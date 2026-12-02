@@ -205,6 +205,28 @@ def compile_marker_regex(pattern=None):
 _MARKER_NUM_RE = re.compile(
     r"^\s*(?:[\(\[#]?\s*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)?)\s*[\)\]]?)(?=$|\s|[:;\-–—])"
 )
+_SITE_PREFIX_RE = re.compile(
+    r"^(?:diagram|position|exercise|puzzle|ex\.?|#)\s*(?=\d)",
+    re.IGNORECASE,
+)
+
+
+def shorten_site(site):
+    """Strip redundant leading 'diagram ' / 'exercise ' prefixes when followed by a number."""
+    s = (site or "").strip()
+    if not s:
+        return ""
+    return _SITE_PREFIX_RE.sub("", s).strip()
+
+
+def extract_marker_number(marker_label):
+    """Return just the numeric token from a marker label like 'Diagram 4' -> '4', or ''."""
+    if not marker_label:
+        return ""
+    parts = marker_label.split(None, 1)
+    if len(parts) == 2 and any(ch.isdigit() for ch in parts[1]):
+        return parts[1].strip()
+    return ""
 
 
 def parse_marker_comment(comment, marker_re):
@@ -375,7 +397,9 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
 
     out = []
     order_idx = start_order_index
-    for start_node, is_marker in starts:
+    clean_site = shorten_site(site)
+    multi = len(starts) > 1
+    for part_idx, (start_node, is_marker) in enumerate(starts):
         board = start_node.board()
         solver_color = board.turn
         if is_marker:
@@ -401,14 +425,21 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
         seen_fens[f4] = occ
         ex_id = make_exercise_id(db_name, f4, occurrence=occ)
 
-        # Build crisp reference label: prefer numbered Diagram label (e.g. 'Diagram 4'), else Site, else '#n'
-        has_marker_num = bool(marker_label and any(ch.isdigit() for ch in marker_label))
-        if has_marker_num:
-            ref = marker_label
-        elif site:
-            ref = site
-        elif marker_label:
-            ref = f"{marker_label} #{game_index}"
+        # Build crisp reference label:
+        # - Multi-position numbered diagram: "4 (4-5)"
+        # - Multi-position unnumbered diagram: "4-5a", "4-5b" (or "#1a", "#1b")
+        # - Single exercise: shortened Site (e.g. "3", "1", "1-4"), else "#n"
+        marker_num = extract_marker_number(marker_label)
+        if marker_num:
+            if clean_site and clean_site.casefold() != marker_num.casefold():
+                ref = f"{marker_num} ({clean_site})"
+            else:
+                ref = marker_num
+        elif multi:
+            suffix = chr(ord("a") + part_idx) if part_idx < 26 else f".{part_idx + 1}"
+            ref = f"{clean_site}{suffix}" if clean_site else f"#{game_index}{suffix}"
+        elif clean_site:
+            ref = clean_site
         else:
             ref = f"#{game_index}"
 

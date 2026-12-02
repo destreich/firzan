@@ -1086,6 +1086,7 @@ select:focus, input:focus {
 
 .res-good { color: var(--good); font-weight: 700; }
 .res-bad { color: var(--bad); font-weight: 700; }
+.ref-parent { color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
 
 .due-tag {
   font-size: 11px;

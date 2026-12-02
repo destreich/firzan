@@ -66,7 +66,9 @@ class TestExercises(unittest.TestCase):
         self.assertEqual(n_games, 3)
         # 4, 5, 16, 17, 18, 12 -> leaf marker 13 has no moves and must be skipped!
         refs = [e.ref for e in exs]
-        self.assertEqual(refs, ["Diagram 4", "Diagram 5", "Diagram 16", "Diagram 17", "Diagram 18", "Diagram 12"])
+        self.assertEqual(refs, [
+            "4 (4-5)", "5 (4-5)", "16 (16-18)", "17 (16-18)", "18 (16-18)", "12"
+        ])
 
         # Diagram 4 stops cleanly BEFORE opponent's 11.c4 (which starts Diagram 5)
         d4 = exs[0]
@@ -104,9 +106,9 @@ class TestExercises(unittest.TestCase):
         self.assertEqual(node_5.mainline_child.san, "Rxh7+")
         self.assertEqual(node_5.sidelines[0].san, "Rxa7+")
 
-        # Evaluation marker parsed cleanly
+        # Evaluation marker parsed cleanly and 'diagram 10' shortened to '10'
         ex1 = exs1[1]
-        self.assertEqual(ex1.ref, "diagram 10")
+        self.assertEqual(ex1.ref, "10")
         self.assertIn("WHITE TO MOVE", ex1.prompt)
         self.assertEqual([n.san for n in ex1.mainline_nodes()], ["Nc3", "Bb4"])
 

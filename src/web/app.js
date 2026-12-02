@@ -510,12 +510,16 @@ class ScidDrillsApp {
       } else if (ex.state === "retired") {
         dueCls = "retired";
       }
+      const refMatch = String(ex.ref || "").match(/^(.+?)\s+(\(.+\))$/);
+      const refHtml = refMatch
+        ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
+        : escapeHtml(ex.ref);
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
         <td title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td>${escapeHtml(ex.ref)}</td>
+        <td>${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${ex.solver_moves}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
