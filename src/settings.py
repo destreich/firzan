@@ -1,0 +1,40 @@
+"""Persisted user settings for SCID Drills."""
+import json
+
+import common
+
+DEFAULT_MARKER_PATTERN = r"\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b"
+
+DEFAULTS = {
+    "scid_dir": common.DEFAULT_SCID_DIR,
+    "exercises_dir": common.DEFAULT_EXERCISES_DIR,
+    "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
+    "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
+    "theme": "slate",              # "slate" | "solarized" | "light"
+    "new_per_day": 15,
+    "opponent_delay_ms": 340,
+    "auto_sync_on_startup": True,
+    "sound_enabled": True,
+    "marker_pattern": DEFAULT_MARKER_PATTERN,
+}
+
+
+def load(path=None):
+    path = path or common.SETTINGS_PATH
+    data = dict(DEFAULTS)
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            for k in DEFAULTS:
+                if k in raw:
+                    data[k] = raw[k]
+    except (OSError, ValueError):
+        pass
+    return data
+
+
+def save(settings_dict, path=None):
+    path = path or common.SETTINGS_PATH
+    out = {k: settings_dict.get(k, v) for k, v in DEFAULTS.items()}
+    common.atomic_write_json(path, out)

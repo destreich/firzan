@@ -1,0 +1,598 @@
+"""Local HTTP + JSON API backend for SCID Drills.
+
+Serves the static web frontend from src/web/ and exposes JSON endpoints for:
+- Strictly read-only SCID 5 database discovery & incremental sync
+- Exercise listing, full variation-tree + legal-move inspection
+- Leitner spaced-repetition grading (move 1), retire/unretire, reset
+- Settings persistence and native OS folder/file pickers
+- Offline cburnett SVG chess pieces served directly from python-chess
+"""
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import unquote, urlparse
+
+import chess
+import chess.svg
+
+import common
+import scid_sync
+import settings as settings_mod
+import srs
+
+WEB_DIR = os.path.join(common.SRC_DIR, "web")
+_PIECES_CACHE = None
+
+
+def get_pieces_svg_map():
+    """Return {symbol: svg_string} for all 12 cburnett chess pieces from python-chess."""
+    global _PIECES_CACHE
+    if _PIECES_CACHE is not None:
+        return _PIECES_CACHE
+    out = {}
+    for sym in "KQRBNPkqrbnp":
+        piece = chess.Piece.from_symbol(sym)
+        # chess.svg.piece generates a clean standalone <svg ... viewBox="0 0 45 45">...</svg>
+        out[sym] = chess.svg.piece(piece)
+    _PIECES_CACHE = out
+    return out
+
+
+def _king_check_square(board):
+    if board.is_check():
+        sq = board.king(board.turn)
+        if sq is not None:
+            return chess.square_name(sq)
+    return None
+
+
+def _legal_moves_map(board):
+    """Map every legal move UCI -> SAN string for instant zero-bug frontend validation."""
+    return {m.uci(): board.san(m) for m in board.legal_moves}
+
+
+def serialize_tree(root_node):
+    """Serialize an Exercise's MoveNode tree for the frontend (including legal moves on mainline)."""
+    counter = [0]
+
+    def _ser(node):
+        nid = counter[0]
+        counter[0] += 1
+        board = chess.Board(node.fen)
+        data = {
+            "nid": nid,
+            "uci": node.uci,
+            "san": node.san,
+            "fen": node.fen,
+            "comment": node.comment,
+            "nags": list(node.nags),
+            "nag_text": common.format_nags(node.nags),
+            "move_label": node.move_label(),
+            "ply": node.ply_from_start,
+            "is_mainline": node.is_mainline,
+            "turn": "w" if board.turn == chess.WHITE else "b",
+            "fullmove": board.fullmove_number,
+            "check_sq": _king_check_square(board),
+            "children": [_ser(c) for c in node.children],
+        }
+        # Include legal moves on every mainline node that has a continuation (where the user plays)
+        if node.is_mainline and node.mainline_child is not None:
+            data["legal"] = _legal_moves_map(board)
+        return data
+
+    return _ser(root_node)
+
+
+class AppState:
+    """Thread-safe application state shared between the HTTP API and desktop shell."""
+
+    def __init__(
+        self,
+        settings_path=None,
+        progress_path=None,
+        sync_state_path=None,
+        cache_dir=None,
+        dialog_provider=None,
+    ):
+        self.settings_path = settings_path or common.SETTINGS_PATH
+        self.progress_path = progress_path or common.PROGRESS_PATH
+        self.sync_state_path = sync_state_path or common.SYNC_STATE_PATH
+        self.cache_dir = cache_dir or common.PGN_CACHE_DIR
+        self.dialog_provider = dialog_provider
+
+        self.lock = threading.RLock()
+        self.cfg = settings_mod.load(self.settings_path)
+        self.progress = srs.Progress(self.progress_path)
+
+        self.discovered_dbs = []
+        self.db_stats = {}
+        self.exercises = []
+        self.exercises_by_id = {}
+        self.last_sync_summary = None
+        self.sync_errors = []
+        self.syncing = False
+
+        self.refresh_discovered_dbs()
+
+    def save_cfg(self):
+        settings_mod.save(self.cfg, self.settings_path)
+
+    def _selected_names(self):
+        sel = self.cfg.get("selected_dbs")
+        if sel is None:
+            return {d["name"] for d in self.discovered_dbs}
+        return set(sel)
+
+    def refresh_discovered_dbs(self):
+        with self.lock:
+            self.discovered_dbs = scid_sync.discover_databases(
+                self.cfg.get("exercises_dir"),
+                extra_dbs=self.cfg.get("extra_dbs") or (),
+            )
+            if self.cfg.get("selected_dbs") is None and self.discovered_dbs:
+                self.cfg["selected_dbs"] = [d["name"] for d in self.discovered_dbs]
+                self.save_cfg()
+            return list(self.discovered_dbs)
+
+    def selected_databases(self):
+        with self.lock:
+            wanted = self._selected_names()
+            return [d for d in self.discovered_dbs if d["name"] in wanted]
+
+    def run_sync(self, force=False):
+        """Run a read-only SCID sync of all selected databases."""
+        with self.lock:
+            if self.syncing:
+                return self.last_sync_summary
+            self.syncing = True
+            self.refresh_discovered_dbs()
+            selected = self.selected_databases()
+            scid_dir = self.cfg.get("scid_dir")
+            marker_pattern = self.cfg.get("marker_pattern")
+
+        try:
+            if not selected:
+                res = {
+                    "exercises": [],
+                    "db_stats": {},
+                    "exported_dbs": [],
+                    "initial_dbs": [],
+                    "new_exercise_ids": [],
+                    "errors": [],
+                }
+            else:
+                res = scid_sync.sync_databases(
+                    selected,
+                    scid_dir=scid_dir,
+                    cache_dir=self.cache_dir,
+                    sync_state_path=self.sync_state_path,
+                    marker_pattern=marker_pattern,
+                    force=force,
+                )
+            with self.lock:
+                self.exercises = res["exercises"]
+                self.exercises_by_id = {e.id: e for e in self.exercises}
+                self.db_stats = res["db_stats"]
+                self.sync_errors = [{"db": n, "error": err} for n, err in res["errors"]]
+                self.last_sync_summary = {
+                    "timestamp": time.time(),
+                    "db_count": len(res["db_stats"]),
+                    "exercise_count": len(self.exercises),
+                    "exported_dbs": res["exported_dbs"],
+                    "initial_dbs": res["initial_dbs"],
+                    "new_count": len(res["new_exercise_ids"]),
+                    "new_ids": res["new_exercise_ids"],
+                    "errors": self.sync_errors,
+                }
+                return self.last_sync_summary
+        finally:
+            with self.lock:
+                self.syncing = False
+
+    def _serialize_exercise_row(self, ex, now):
+        st = self.progress.state(ex.id, now)
+        due_ts = self.progress.due(ex.id)
+        lvl = self.progress.level(ex.id)
+        return {
+            "id": ex.id,
+            "db_name": ex.db_name,
+            "db_label": ex.db_label,
+            "game_index": ex.game_index,
+            "order_index": ex.order_index,
+            "event": ex.event,
+            "site": ex.site,
+            "ref": ex.ref,
+            "title": ex.title,
+            "players": ex.players,
+            "date": ex.date,
+            "side": ex.side,
+            "fen": ex.fen,
+            "last_move": ex.last_move,
+            "prompt": ex.prompt,
+            "marker_label": ex.marker_label,
+            "solver_moves": ex.solver_moves,
+            "mainline_plies": ex.mainline_plies,
+            "is_new": ex.is_new,
+            "state": st,
+            "status": self.progress.status(ex.id),
+            "level": lvl,
+            "due": due_ts,
+            "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
+            "attempts": self.progress.attempts(ex.id),
+        }
+
+    def get_state_payload(self):
+        with self.lock:
+            now = time.time()
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            wanted = self._selected_names()
+            sync_state = scid_sync.SyncState(self.sync_state_path)
+
+            by_db = {}
+            for ex in self.exercises:
+                by_db.setdefault(ex.db_name, []).append(ex)
+
+            dbs_out = []
+            for db in self.discovered_dbs:
+                name = db["name"]
+                checked = name in wanted
+                exs = by_db.get(name, [])
+                st_live = self.db_stats.get(name) or {}
+                st_disk = sync_state.get(name) or {}
+                summ = self.progress.summary(exs, now=now, new_per_day=new_cap) if exs else None
+                dbs_out.append({
+                    "name": name,
+                    "display_name": db["display_name"],
+                    "si5_path": db["si5_path"],
+                    "selected": checked,
+                    "exercise_count": len(exs) if checked else st_disk.get("exercise_count", 0),
+                    "game_count": st_live.get("game_count", st_disk.get("game_count", 0)),
+                    "due": summ["due"] if summ else 0,
+                    "new": summ["new"] if summ else 0,
+                    "solved": summ["solved"] if summ else 0,
+                    "mastered": summ["mastered"] if summ else 0,
+                    "last_synced": st_live.get("last_synced", st_disk.get("last_synced")),
+                    "added_count": st_live.get("added_count", 0),
+                    "exported": bool(st_live.get("exported", False)),
+                })
+
+            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.progress.new_today(now)
+
+            return {
+                "settings": dict(self.cfg),
+                "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
+                "databases": dbs_out,
+                "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
+                "summary": summary,
+                "sync": self.last_sync_summary,
+                "syncing": self.syncing,
+                "intervals": srs.INTERVALS,
+            }
+
+    def get_exercise_detail(self, ex_id):
+        with self.lock:
+            ex = self.exercises_by_id.get(ex_id)
+            if ex is None:
+                return None
+            now = time.time()
+            row = self._serialize_exercise_row(ex, now)
+            row["tree"] = serialize_tree(ex.root)
+            row["pgn"] = ex.to_pgn()
+            row["mainline_san"] = ex.mainline_san()
+            return row
+
+    def record_result(self, ex_id, solved, hinted=False):
+        with self.lock:
+            if ex_id not in self.exercises_by_id:
+                return None
+            now = time.time()
+            level, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
+            ex = self.exercises_by_id[ex_id]
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.progress.new_today(now)
+            return {
+                "exercise": self._serialize_exercise_row(ex, now),
+                "level": level,
+                "due": due,
+                "due_text": srs.format_due(due, now),
+                "summary": summary,
+            }
+
+    def exercise_action(self, ex_id, action):
+        with self.lock:
+            if ex_id not in self.exercises_by_id:
+                return None
+            if action == "retire":
+                self.progress.retire(ex_id)
+            elif action == "unretire":
+                self.progress.unretire(ex_id)
+            elif action == "reset":
+                self.progress.reset(ex_id)
+            else:
+                raise ValueError(f"Unknown action: {action}")
+            return self.get_state_payload()
+
+    def update_databases(self, payload):
+        action = payload.get("action")
+        with self.lock:
+            wanted = self._selected_names()
+            if action == "toggle":
+                name = payload.get("name")
+                if name in wanted:
+                    wanted.remove(name)
+                elif name:
+                    wanted.add(name)
+                self.cfg["selected_dbs"] = sorted(wanted)
+            elif action == "select_all":
+                self.cfg["selected_dbs"] = [d["name"] for d in self.discovered_dbs]
+            elif action == "select_none":
+                self.cfg["selected_dbs"] = []
+            elif action == "add_external":
+                path = payload.get("path")
+                if path and os.path.isfile(path):
+                    abs_path = os.path.abspath(path)
+                    extras = list(self.cfg.get("extra_dbs") or [])
+                    if abs_path not in extras:
+                        extras.append(abs_path)
+                        self.cfg["extra_dbs"] = extras
+                    wanted.add(os.path.splitext(os.path.basename(abs_path))[0])
+                    self.cfg["selected_dbs"] = sorted(wanted)
+            self.save_cfg()
+            self.refresh_discovered_dbs()
+        self.run_sync(force=False)
+        return self.get_state_payload()
+
+    def update_settings(self, payload):
+        resync = False
+        with self.lock:
+            for key in (
+                "scid_dir", "exercises_dir", "theme", "new_per_day",
+                "opponent_delay_ms", "auto_sync_on_startup", "sound_enabled", "marker_pattern",
+            ):
+                if key not in payload:
+                    continue
+                old = self.cfg.get(key)
+                val = payload[key]
+                if key in ("new_per_day", "opponent_delay_ms"):
+                    try:
+                        val = max(0, int(val))
+                    except (TypeError, ValueError):
+                        continue
+                elif key in ("auto_sync_on_startup", "sound_enabled"):
+                    val = bool(val)
+                elif key == "theme" and val not in ("slate", "solarized", "light"):
+                    continue
+                elif key in ("scid_dir", "exercises_dir", "marker_pattern"):
+                    val = str(val).strip()
+                    if key == "marker_pattern" and not val:
+                        val = settings_mod.DEFAULT_MARKER_PATTERN
+                if val != old and key in ("scid_dir", "exercises_dir", "marker_pattern"):
+                    resync = True
+                self.cfg[key] = val
+            self.save_cfg()
+            if resync:
+                self.refresh_discovered_dbs()
+        if resync or payload.get("resync"):
+            self.run_sync(force=False)
+        return self.get_state_payload()
+
+    def pick_folder(self, initial=None):
+        if self.dialog_provider and hasattr(self.dialog_provider, "pick_folder"):
+            return self.dialog_provider.pick_folder(initial)
+        return _tk_pick_folder(initial)
+
+    def pick_si5_file(self, initial=None):
+        if self.dialog_provider and hasattr(self.dialog_provider, "pick_si5_file"):
+            return self.dialog_provider.pick_si5_file(initial)
+        return _tk_pick_si5_file(initial)
+
+    def open_pgn_cache(self):
+        os.makedirs(self.cache_dir, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(self.cache_dir)
+        else:
+            subprocess.Popen(["xdg-open", self.cache_dir])
+        return {"ok": True, "path": self.cache_dir}
+
+
+def _tk_pick_folder(initial=None):
+    import tkinter as tk
+    from tkinter import filedialog
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.attributes("-topmost", True)
+    except tk.TclError:
+        pass
+    chosen = filedialog.askdirectory(initialdir=initial if initial and os.path.isdir(initial) else None)
+    root.destroy()
+    return os.path.normpath(chosen) if chosen else None
+
+
+def _tk_pick_si5_file(initial=None):
+    import tkinter as tk
+    from tkinter import filedialog
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.attributes("-topmost", True)
+    except tk.TclError:
+        pass
+    chosen = filedialog.askopenfilename(
+        title="Select SCID 5 Database (.si5)",
+        initialdir=initial if initial and os.path.isdir(initial) else None,
+        filetypes=[("SCID 5 Database", "*.si5"), ("All files", "*.*")],
+    )
+    root.destroy()
+    return os.path.normpath(chosen) if chosen else None
+
+
+def make_handler(app_state, api_token):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            # Quiet local desktop server
+            pass
+
+        def _send_bytes(self, body, content_type, status=HTTPStatus.OK):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(self, obj, status=HTTPStatus.OK):
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(raw, "application/json; charset=utf-8", status=status)
+
+        def _read_json(self):
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            return json.loads(raw.decode("utf-8"))
+
+        def _check_token(self):
+            return self.headers.get("X-SCID-Token") == api_token
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            if path in ("/", "/index.html"):
+                index_path = os.path.join(WEB_DIR, "index.html")
+                with open(index_path, encoding="utf-8") as f:
+                    html = f.read().replace("__SCID_API_TOKEN__", api_token)
+                self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
+                return
+
+            if path.startswith("/static/"):
+                rel = path[len("/static/"):]
+                safe = os.path.normpath(os.path.join(WEB_DIR, rel))
+                if not safe.startswith(os.path.normpath(WEB_DIR) + os.sep) or not os.path.isfile(safe):
+                    self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                ctype, _ = mimetypes.guess_type(safe)
+                with open(safe, "rb") as f:
+                    self._send_bytes(f.read(), ctype or "application/octet-stream")
+                return
+
+            if path == "/api/pieces.json":
+                self._send_json(get_pieces_svg_map())
+                return
+
+            if path == "/api/state":
+                self._send_json(app_state.get_state_payload())
+                return
+
+            if path.startswith("/api/exercise/"):
+                ex_id = unquote(path[len("/api/exercise/"):])
+                detail = app_state.get_exercise_detail(ex_id)
+                if detail is None:
+                    self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_json(detail)
+                return
+
+            self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+
+        def do_POST(self):
+            if not self._check_token():
+                self._send_json({"error": "Forbidden"}, HTTPStatus.FORBIDDEN)
+                return
+
+            parsed = urlparse(self.path)
+            path = parsed.path
+            try:
+                body = self._read_json()
+            except ValueError:
+                self._send_json({"error": "Invalid JSON"}, HTTPStatus.BAD_REQUEST)
+                return
+
+            try:
+                if path == "/api/sync":
+                    app_state.run_sync(force=bool(body.get("force", False)))
+                    self._send_json(app_state.get_state_payload())
+                    return
+
+                if path == "/api/record":
+                    res = app_state.record_result(
+                        body.get("exercise_id"),
+                        solved=bool(body.get("solved", False)),
+                        hinted=bool(body.get("hinted", False)),
+                    )
+                    if res is None:
+                        self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/exercise/action":
+                    res = app_state.exercise_action(body.get("exercise_id"), body.get("action"))
+                    if res is None:
+                        self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/databases":
+                    res = app_state.update_databases(body)
+                    self._send_json(res)
+                    return
+
+                if path == "/api/settings":
+                    res = app_state.update_settings(body)
+                    self._send_json(res)
+                    return
+
+                if path == "/api/dialog/folder":
+                    chosen = app_state.pick_folder(body.get("initial"))
+                    self._send_json({"path": chosen})
+                    return
+
+                if path == "/api/dialog/file":
+                    chosen = app_state.pick_si5_file(body.get("initial"))
+                    self._send_json({"path": chosen})
+                    return
+
+                if path == "/api/open-cache":
+                    self._send_json(app_state.open_pgn_cache())
+                    return
+
+                self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    return Handler
+
+
+class DrillsServer:
+    """Starts the local HTTP server on a background thread (127.0.0.1:ephemeral)."""
+
+    def __init__(self, app_state=None, host="127.0.0.1", port=0):
+        self.app_state = app_state or AppState()
+        self.api_token = secrets.token_hex(16)
+        handler = make_handler(self.app_state, self.api_token)
+        self.httpd = ThreadingHTTPServer((host, port), handler)
+        self.host, self.port = self.httpd.server_address[:2]
+        self.url = f"http://{self.host}:{self.port}/"
+        self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self.url
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()

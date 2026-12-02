@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="slate">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="scid-token" content="__SCID_API_TOKEN__">
+  <title>SCID Drills</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">♞</div>
+        <div>
+          <div class="brand-name">SCID Drills</div>
+          <div class="brand-sub">Read-only book trainer</div>
+        </div>
+      </div>
+
+      <div class="nav-section">PRACTICE</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-page="drills" id="nav-drills">
+          <span class="nav-icon">✦</span>
+          <span class="nav-label">Drills</span>
+          <span class="nav-badge hidden" id="badge-due">0</span>
+        </button>
+        <button class="nav-item" data-page="databases" id="nav-databases">
+          <span class="nav-icon">◫</span>
+          <span class="nav-label">Databases</span>
+          <span class="nav-badge muted hidden" id="badge-dbs">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-full" id="btn-sync-side" title="Scan selected SCID databases for new or updated exercises (read-only)">
+          <span class="sync-icon" id="sync-icon-side">↻</span>
+          <span id="sync-label-side">Sync SCID now</span>
+        </button>
+
+        <div class="sidebar-row">
+          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths & options">
+            ⚙ Settings
+          </button>
+          <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds">
+            🔊
+          </button>
+        </div>
+
+        <div class="theme-switcher" role="group" aria-label="Theme">
+          <button class="theme-pill" data-theme-choice="slate">Slate</button>
+          <button class="theme-pill" data-theme-choice="solarized">Solarized</button>
+          <button class="theme-pill" data-theme-choice="light">Light</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Toast / Sync Banner -->
+      <div class="toast-stack" id="toast-stack"></div>
+
+      <!-- DRILLS PAGE -->
+      <section class="page active" id="page-drills">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="page-title">Exercise Drills</h1>
+            <span class="meta-summary" id="drill-summary-text"></span>
+          </div>
+          <div class="topbar-right">
+            <div class="today-pill" id="today-pill">
+              <span id="today-text">Loading…</span>
+            </div>
+            <label class="cap-control" title="Suggested daily cap of new exercises">
+              <span>New/day</span>
+              <input type="number" id="input-new-cap" min="0" max="200" value="15">
+            </label>
+          </div>
+        </header>
+
+        <!-- Filters -->
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label for="filter-db">Book</label>
+            <select id="filter-db"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-chapter">Chapter</label>
+            <select id="filter-chapter"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-status">Status</label>
+            <select id="filter-status">
+              <option value="all">All statuses</option>
+              <option value="due_new">Due &amp; New</option>
+              <option value="due">Due for review</option>
+              <option value="new">New only</option>
+              <option value="added">Newly synced</option>
+              <option value="failed">Last failed</option>
+              <option value="mastered">Mastered (Lv 3+)</option>
+              <option value="retired">Retired</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-order">Order</label>
+            <select id="filter-order">
+              <option value="review">Due for review</option>
+              <option value="book">Book order</option>
+              <option value="newest_added">Newly added first</option>
+              <option value="random">Random</option>
+            </select>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="filter-hide-retired" checked>
+            <span>Hide retired</span>
+          </label>
+          <div class="shortcuts-hint">H hint · R restart · S answer · Space next · F flip · Right-click arrows</div>
+        </div>
+
+        <!-- Split Workspace: Board Left, Coach + Variations + Queue Right -->
+        <div class="drill-grid">
+          <div class="board-column">
+            <div class="board-frame">
+              <div class="chess-board" id="chess-board" aria-label="Chess board"></div>
+            </div>
+            <div class="board-footer">
+              <div class="move-dots" id="move-dots" title="Variation progress"></div>
+              <div class="srs-pill" id="srs-pill">SRS: —</div>
+            </div>
+          </div>
+
+          <div class="coach-column">
+            <!-- Coach Card -->
+            <div class="card coach-card">
+              <div class="coach-head">
+                <div class="coach-breadcrumb" id="coach-breadcrumb">Select or sync a SCID database</div>
+                <div class="side-pill hidden" id="side-pill">
+                  <span class="side-swatch" id="side-swatch"></span>
+                  <span id="side-label">White to move</span>
+                </div>
+              </div>
+              <div class="coach-title" id="coach-title">Ready to drill</div>
+
+              <!-- Pre-move / root prompt comment (shown only when present, no move spoilers) -->
+              <div class="pre-prompt hidden" id="pre-prompt"></div>
+
+              <!-- Feedback Banner -->
+              <div class="feedback-box neutral" id="feedback-box">
+                Syncing your selected SCID databases…
+              </div>
+
+              <!-- Action Row -->
+              <div class="action-row">
+                <button class="btn btn-secondary" id="btn-hint" title="Highlight piece to move (H)">💡 Hint</button>
+                <button class="btn btn-secondary" id="btn-restart" title="Restart exercise from move 1 (R)">↺ Restart</button>
+                <button class="btn btn-secondary" id="btn-answer" title="Reveal book solution, sidelines & comments (S)">👁 Show answer</button>
+                <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">Next ▶</button>
+                <div class="spacer"></div>
+                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">⇅ Flip</button>
+              </div>
+            </div>
+
+            <!-- Interactive Variation & Comments Explorer (unlocked when finished / revealed) -->
+            <div class="card variation-card hidden" id="variation-card">
+              <div class="var-head">
+                <div class="var-head-left">
+                  <span class="var-title">Solution &amp; Variations</span>
+                  <span class="var-pos" id="var-pos-label">Start position</span>
+                </div>
+                <div class="var-controls">
+                  <button class="btn btn-ghost btn-xs" id="btn-copy-fen" title="Copy starting FEN">FEN</button>
+                  <button class="btn btn-ghost btn-xs" id="btn-copy-pgn" title="Copy exercise PGN">PGN</button>
+                  <span class="var-divider"></span>
+                  <button class="btn btn-secondary btn-xs" id="btn-var-start" title="Start (Home)">⏮</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-var-back" title="Back (←)">◀</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-var-fwd" title="Forward (→)">▶</button>
+                  <button class="btn btn-secondary btn-xs" id="btn-var-end" title="End (End)">⏭</button>
+                </div>
+              </div>
+              <div class="var-tree" id="var-tree"></div>
+            </div>
+
+            <!-- Exercise Queue -->
+            <div class="card queue-card">
+              <div class="queue-head">
+                <span>Exercise Queue</span>
+                <span class="queue-count" id="queue-count">0</span>
+              </div>
+              <div class="queue-table-wrap">
+                <table class="queue-table">
+                  <thead>
+                    <tr>
+                      <th class="col-res">Res</th>
+                      <th class="col-due">Due</th>
+                      <th class="col-book">Book</th>
+                      <th class="col-ch">Chapter</th>
+                      <th class="col-ref">#</th>
+                      <th class="col-side">Side</th>
+                      <th class="col-moves">Moves</th>
+                      <th class="col-menu"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="queue-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DATABASES PAGE -->
+      <section class="page" id="page-databases">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="page-title">SCID Databases</h1>
+            <span class="meta-summary" id="db-paths-summary"></span>
+          </div>
+          <div class="topbar-right">
+            <button class="btn btn-ghost btn-sm" id="btn-open-cache">📂 Open PGN cache</button>
+            <button class="btn btn-secondary btn-sm" id="btn-force-sync">↻ Force re-export all</button>
+            <button class="btn btn-primary btn-sm" id="btn-sync-dbs">↻ Sync selected now</button>
+          </div>
+        </header>
+
+        <div class="readonly-banner">
+          <span class="ro-icon">🔒</span>
+          <div>
+            <strong>Strictly read-only access:</strong> Selected <code>.si5 / .sg5 / .sn5</code> files are copied into an isolated temporary folder before SCID exports them to cached PGNs. Your original SCID databases are never modified or locked.
+          </div>
+        </div>
+
+        <div class="db-toolbar">
+          <button class="btn btn-secondary btn-sm" id="btn-db-select-all">Select all</button>
+          <button class="btn btn-secondary btn-sm" id="btn-db-select-none">Select none</button>
+          <button class="btn btn-secondary btn-sm" id="btn-db-add-ext">+ Add external .si5…</button>
+        </div>
+
+        <div class="db-cards-grid" id="db-cards-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Context Menu for Queue Items -->
+  <div class="context-menu hidden" id="context-menu"></div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settings-modal">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Settings</h2>
+        <button class="btn btn-ghost btn-xs" id="btn-close-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label for="set-scid-dir">SCID 5.2 folder</label>
+          <div class="input-with-btn">
+            <input type="text" id="set-scid-dir" placeholder="C:\Program Files\SCID 5.2">
+            <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
+          </div>
+          <div class="field-hint" id="scid-exe-hint"></div>
+        </div>
+
+        <div class="form-row">
+          <label for="set-ex-dir">SCID Exercises folder</label>
+          <div class="input-with-btn">
+            <input type="text" id="set-ex-dir" placeholder="C:\Users\Devon\SCID_Data\exercises">
+            <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
+          </div>
+        </div>
+
+        <div class="form-row two-col">
+          <div>
+            <label for="set-delay">Opponent reply delay (ms)</label>
+            <input type="number" id="set-delay" min="0" max="2000" step="50" value="340">
+          </div>
+          <div>
+            <label for="set-new-cap">New exercises / day</label>
+            <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="set-marker">Position marker regex (for multi-diagram games)</label>
+          <div class="input-with-btn">
+            <input type="text" id="set-marker">
+            <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="set-auto-sync">
+          <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>
+        <button class="btn btn-primary" id="btn-save-settings">Save &amp; Sync</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/board.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

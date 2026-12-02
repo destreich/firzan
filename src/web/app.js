@@ -1,0 +1,1324 @@
+/**
+ * SCID Drills — Frontend Application Controller
+ *
+ * State machine:
+ * - awaiting_first: Waiting for move 1. First attempt (or Show Answer) grades spaced repetition.
+ * - playing_line:   Move 1 succeeded! Opponent auto-replies along the mainline; user plays moves 2+
+ *                   without affecting the move-1 SRS grade.
+ * - completed:      Mainline finished or revealed. Interactive Variation & Comments Explorer unlocks!
+ */
+
+const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
+const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
+
+async function apiGet(path) {
+  const res = await fetch(path, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function apiPost(path, body = {}) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SCID-Token": API_TOKEN,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return "Never";
+  const d = new Date(ts * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getMainlineChild(node) {
+  if (node && node.children && node.children.length > 0 && node.children[0].is_mainline) {
+    return node.children[0];
+  }
+  return null;
+}
+
+function getSidelines(node) {
+  if (!node || !node.children) return [];
+  return node.children.filter((c) => !c.is_mainline);
+}
+
+function indexTree(root) {
+  const byNid = new Map();
+  function walk(node, parent) {
+    node._parent = parent;
+    byNid.set(node.nid, node);
+    for (const c of node.children || []) {
+      walk(c, node);
+    }
+  }
+  walk(root, null);
+  return byNid;
+}
+
+class ScidDrillsApp {
+  constructor() {
+    this.state = null;         // payload from /api/state
+    this.filtered = [];        // filtered & ordered exercise rows
+    this.activePage = "drills";
+
+    // Active exercise state
+    this.currentRow = null;
+    this.currentDetail = null; // full payload from /api/exercise/<id>
+    this.nodeIndex = new Map();
+    this.currentNode = null;
+    this.drillState = "idle";  // idle | awaiting_first | playing_line | completed
+    this.drillRecorded = false;
+    this.drillHinted = false;
+    this._timers = [];
+    this._drillToken = 0;
+    this._randomSeed = Math.floor(Math.random() * 1e9);
+
+    this.sound = new window.SoundFX();
+    this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
+      onMove: (uci, san) => this.onUserMove(uci, san),
+    });
+
+    this._bindControls();
+    this._init();
+  }
+
+  async _init() {
+    try {
+      const pieces = await apiGet("/api/pieces.json");
+      this.board.setPieceSvgs(pieces);
+
+      const initial = await apiGet("/api/state");
+      this.applyServerState(initial);
+
+      if (initial.settings.auto_sync_on_startup) {
+        await this.triggerSync(false, true);
+      } else {
+        this.rebuildQueueAndSelect();
+      }
+    } catch (err) {
+      this.showToast(`Startup error: ${err.message}`, "bad");
+    }
+  }
+
+  // ------------------------------------------------------------- DOM bindings
+  _bindControls() {
+    // Sidebar navigation
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => this.showPage(btn.dataset.page));
+    });
+
+    // Theme pills
+    document.querySelectorAll(".theme-pill").forEach((pill) => {
+      pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
+    });
+
+    // Sound toggle
+    document.getElementById("btn-toggle-sound").addEventListener("click", () => this.toggleSound());
+
+    // Sync buttons
+    document.getElementById("btn-sync-side").addEventListener("click", () => this.triggerSync(false, false));
+    document.getElementById("btn-sync-dbs").addEventListener("click", () => this.triggerSync(false, false));
+    document.getElementById("btn-force-sync").addEventListener("click", () => this.triggerSync(true, false));
+    document.getElementById("btn-open-cache").addEventListener("click", () => apiPost("/api/open-cache"));
+
+    // Databases toolbar
+    document.getElementById("btn-db-select-all").addEventListener("click", () => this.updateDatabases({ action: "select_all" }));
+    document.getElementById("btn-db-select-none").addEventListener("click", () => this.updateDatabases({ action: "select_none" }));
+    document.getElementById("btn-db-add-ext").addEventListener("click", () => this.addExternalDb());
+
+    // Filters
+    document.getElementById("filter-db").addEventListener("change", () => {
+      this.refreshChapterOptions();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-chapter").addEventListener("change", () => this.rebuildQueueAndSelect());
+    document.getElementById("filter-status").addEventListener("change", () => this.rebuildQueueAndSelect());
+    document.getElementById("filter-order").addEventListener("change", () => {
+      if (document.getElementById("filter-order").value === "random") {
+        this._randomSeed = Math.floor(Math.random() * 1e9);
+      }
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-hide-retired").addEventListener("change", () => this.rebuildQueueAndSelect());
+
+    // New/day cap
+    const capInput = document.getElementById("input-new-cap");
+    capInput.addEventListener("change", async () => {
+      const val = Math.max(0, parseInt(capInput.value, 10) || 0);
+      capInput.value = val;
+      const st = await apiPost("/api/settings", { new_per_day: val });
+      this.applyServerState(st);
+    });
+
+    // Drill actions
+    document.getElementById("btn-hint").addEventListener("click", () => this.actionHint());
+    document.getElementById("btn-restart").addEventListener("click", () => this.actionRestart());
+    document.getElementById("btn-answer").addEventListener("click", () => this.actionShowAnswer());
+    document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
+    document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
+
+    // Variation stepping
+    document.getElementById("btn-var-start").addEventListener("click", () => this.varGoStart());
+    document.getElementById("btn-var-back").addEventListener("click", () => this.varStepBack());
+    document.getElementById("btn-var-fwd").addEventListener("click", () => this.varStepForward());
+    document.getElementById("btn-var-end").addEventListener("click", () => this.varGoEnd());
+    document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
+    document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
+
+    // Settings modal
+    document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings());
+    document.getElementById("btn-close-settings").addEventListener("click", () => this.closeSettings());
+    document.getElementById("btn-cancel-settings").addEventListener("click", () => this.closeSettings());
+    document.getElementById("btn-save-settings").addEventListener("click", () => this.saveSettings());
+    document.getElementById("btn-reset-marker").addEventListener("click", () => {
+      document.getElementById("set-marker").value = DEFAULT_MARKER_PATTERN;
+    });
+    document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
+    document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
+    document.getElementById("settings-modal").addEventListener("click", (e) => {
+      if (e.target.id === "settings-modal") this.closeSettings();
+    });
+
+    // Global click closes context menu
+    window.addEventListener("click", () => this.hideContextMenu());
+
+    // Keyboard shortcuts
+    window.addEventListener("keydown", (e) => this._onKeyDown(e));
+  }
+
+  _onKeyDown(e) {
+    if (!document.getElementById("settings-modal").classList.contains("hidden")) {
+      if (e.key === "Escape") this.closeSettings();
+      return;
+    }
+    if (this.activePage !== "drills") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "select" || tag === "textarea") return;
+
+    const k = e.key.toLowerCase();
+    if (k === "escape") {
+      this.board._cancelPromotion();
+      this.hideContextMenu();
+      return;
+    }
+    if ((k === " " || k === "enter") && this.drillState === "completed") {
+      e.preventDefault();
+      this.actionNext();
+    } else if (k === "h" && (this.drillState === "awaiting_first" || this.drillState === "playing_line")) {
+      this.actionHint();
+    } else if (k === "r" && this.currentRow) {
+      this.actionRestart();
+    } else if (k === "s" && this.currentRow && this.drillState !== "completed") {
+      this.actionShowAnswer();
+    } else if (k === "f" && this.currentRow) {
+      this.board.flip();
+    } else if (this.drillState === "completed") {
+      if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
+      else if (e.key === "Home") { e.preventDefault(); this.varGoStart(); }
+      else if (e.key === "End") { e.preventDefault(); this.varGoEnd(); }
+    }
+  }
+
+  // ------------------------------------------------------------- navigation & theme
+  showPage(page) {
+    this.activePage = page;
+    document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === `page-${page}`));
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+    if (page === "databases") this.renderDatabases();
+  }
+
+  async setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll(".theme-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.themeChoice === theme);
+    });
+    if (this.state) {
+      this.state.settings.theme = theme;
+      try {
+        await apiPost("/api/settings", { theme });
+      } catch (_) {}
+    }
+  }
+
+  async toggleSound() {
+    this.sound.enabled = !this.sound.enabled;
+    this._updateSoundButton();
+    if (this.state) {
+      this.state.settings.sound_enabled = this.sound.enabled;
+      try {
+        await apiPost("/api/settings", { sound_enabled: this.sound.enabled });
+      } catch (_) {}
+    }
+  }
+
+  _updateSoundButton() {
+    const btn = document.getElementById("btn-toggle-sound");
+    btn.textContent = this.sound.enabled ? "🔊" : "🔇";
+    btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
+  }
+
+  // ------------------------------------------------------------- sync & state
+  setSyncBusy(busy) {
+    const icon = document.getElementById("sync-icon-side");
+    const label = document.getElementById("sync-label-side");
+    icon.classList.toggle("spinning", busy);
+    label.textContent = busy ? "Syncing SCID…" : "Sync SCID now";
+    for (const id of ["btn-sync-side", "btn-sync-dbs", "btn-force-sync"]) {
+      document.getElementById(id).disabled = busy;
+    }
+  }
+
+  async triggerSync(force = false, startup = false) {
+    this.setSyncBusy(true);
+    try {
+      const st = await apiPost("/api/sync", { force });
+      this.applyServerState(st);
+      this.rebuildQueueAndSelect();
+
+      const sync = st.sync;
+      if (sync) {
+        if (sync.errors && sync.errors.length) {
+          const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
+          this.showToast(`Sync warning: ${msg}`, "bad", 7000);
+        } else if (sync.new_count > 0) {
+          this.showToast(
+            `Synced ${sync.db_count} databases · +${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"} added!`,
+            "good",
+            5500
+          );
+        } else if (!startup) {
+          const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
+          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises (${note})`, "info", 3800);
+        }
+      }
+    } catch (err) {
+      this.showToast(`Sync failed: ${err.message}`, "bad", 6000);
+    } finally {
+      this.setSyncBusy(false);
+    }
+  }
+
+  applyServerState(st) {
+    this.state = st;
+    const cfg = st.settings;
+
+    // Theme & sound
+    const theme = cfg.theme || "slate";
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll(".theme-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.themeChoice === theme);
+    });
+    this.sound.enabled = cfg.sound_enabled !== false;
+    this._updateSoundButton();
+    document.getElementById("input-new-cap").value = cfg.new_per_day ?? 15;
+
+    // Badges
+    const dueBadge = document.getElementById("badge-due");
+    if (st.summary.due > 0) {
+      dueBadge.textContent = st.summary.due;
+      dueBadge.classList.remove("hidden");
+    } else {
+      dueBadge.classList.add("hidden");
+    }
+
+    const selCount = st.databases.filter((d) => d.selected).length;
+    const dbBadge = document.getElementById("badge-dbs");
+    if (st.databases.length > 0) {
+      dbBadge.textContent = selCount;
+      dbBadge.classList.remove("hidden");
+    } else {
+      dbBadge.classList.add("hidden");
+    }
+
+    this.refreshBookOptions();
+    this.renderDatabases();
+  }
+
+  refreshBookOptions() {
+    const sel = document.getElementById("filter-db");
+    const prev = sel.value || "__all__";
+    const labels = [...new Set((this.state?.exercises || []).map((e) => e.db_label))].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" })
+    );
+    sel.innerHTML = `<option value="__all__">All books</option>` +
+      labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+    sel.value = labels.includes(prev) ? prev : "__all__";
+    this.refreshChapterOptions();
+  }
+
+  refreshChapterOptions() {
+    const dbVal = document.getElementById("filter-db").value;
+    const sel = document.getElementById("filter-chapter");
+    const prev = sel.value || "__all__";
+    const seen = new Set();
+    const chapters = [];
+    for (const ex of this.state?.exercises || []) {
+      if (dbVal !== "__all__" && ex.db_label !== dbVal) continue;
+      const ch = ex.event || "(No chapter)";
+      if (!seen.has(ch)) {
+        seen.add(ch);
+        chapters.push(ch);
+      }
+    }
+    sel.innerHTML = `<option value="__all__">All chapters</option>` +
+      chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    sel.value = chapters.includes(prev) ? prev : "__all__";
+  }
+
+  // ------------------------------------------------------------- filtering & queue
+  _computeFilteredQueue() {
+    const all = this.state?.exercises || [];
+    const dbVal = document.getElementById("filter-db").value;
+    const chVal = document.getElementById("filter-chapter").value;
+    const statusVal = document.getElementById("filter-status").value;
+    const orderVal = document.getElementById("filter-order").value;
+    const hideRetired = document.getElementById("filter-hide-retired").checked;
+
+    const list = all.filter((ex) => {
+      if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
+      const ch = ex.event || "(No chapter)";
+      if (chVal !== "__all__" && ch !== chVal) return false;
+      if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
+      if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
+      if (statusVal === "due" && ex.state !== "due") return false;
+      if (statusVal === "new" && ex.state !== "new") return false;
+      if (statusVal === "added" && !ex.is_new) return false;
+      if (statusVal === "failed" && ex.status !== "failed") return false;
+      if (statusVal === "mastered" && (ex.level === null || ex.level < 3)) return false;
+      if (statusVal === "retired" && ex.state !== "retired") return false;
+      return true;
+    });
+
+    if (orderVal === "book") {
+      list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
+    } else if (orderVal === "newest_added") {
+      list.sort((a, b) => (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
+    } else if (orderVal === "random") {
+      let s = this._randomSeed;
+      const rand = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+    } else {
+      // Spaced repetition review queue: due (most overdue first) -> new (newly added first, then book order) -> later -> retired
+      const rank = { due: 0, new: 1, later: 2, retired: 3 };
+      list.sort((a, b) => {
+        const ra = rank[a.state] ?? 9;
+        const rb = rank[b.state] ?? 9;
+        if (ra !== rb) return ra - rb;
+        if (a.state === "due" || a.state === "later") {
+          return (a.due || 0) - (b.due || 0);
+        }
+        return (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+      });
+    }
+    return list;
+  }
+
+  rebuildQueueAndSelect(keepCurrent = true) {
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+
+    if (keepCurrent && this.currentRow) {
+      const updated = this.filtered.find((e) => e.id === this.currentRow.id);
+      if (updated) {
+        this.currentRow = updated;
+        this._highlightQueueRow(updated.id);
+        this._updateBoardFooter();
+        return;
+      }
+    }
+    if (this.filtered.length > 0) {
+      this.loadExercise(this.filtered[0]);
+    } else {
+      this.showEmptyState();
+    }
+  }
+
+  renderSummary() {
+    const list = this.filtered;
+    const total = list.length;
+    const tried = list.filter((e) => e.status).length;
+    const solved = list.filter((e) => e.status === "solved").length;
+    const mastered = list.filter((e) => e.level !== null && e.level >= 3).length;
+    const due = list.filter((e) => e.state === "due").length;
+    const newCount = list.filter((e) => e.state === "new").length;
+    const newCap = this.state?.settings?.new_per_day ?? 15;
+    const newToday = this.state?.summary?.new_today ?? 0;
+    const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
+
+    let text = total ? `${total} exercises` : "";
+    if (tried) text += ` · ${tried} tried · ${solved} solved · ${mastered} mastered`;
+    document.getElementById("drill-summary-text").textContent = text;
+
+    const pill = document.getElementById("today-pill");
+    const todayText = document.getElementById("today-text");
+    if (!total) {
+      pill.classList.remove("done");
+      todayText.textContent = "No exercises in view";
+    } else if (due > 0 || newLeft > 0) {
+      pill.classList.remove("done");
+      todayText.textContent = `Today: ${due} due · ${newLeft} new`;
+    } else {
+      pill.classList.add("done");
+      const nextDue = this.state?.summary?.next_due_text;
+      todayText.textContent = nextDue ? `✓ All done for today · Next in ${nextDue}` : "✓ All done for today!";
+    }
+  }
+
+  renderQueueTable() {
+    const tbody = document.getElementById("queue-body");
+    document.getElementById("queue-count").textContent = String(this.filtered.length);
+    const activeId = this.currentRow?.id;
+
+    tbody.innerHTML = this.filtered.map((ex) => {
+      const resHtml = ex.status === "solved"
+        ? `<span class="res-good">✓</span>`
+        : ex.status === "failed"
+          ? `<span class="res-bad">✗</span>`
+          : "";
+      let dueCls = "later";
+      let dueTxt = ex.due_text;
+      if (ex.state === "due") dueCls = "now";
+      else if (ex.state === "new") {
+        dueCls = "new";
+        dueTxt = ex.is_new ? "NEW ★" : "new";
+      } else if (ex.state === "retired") {
+        dueCls = "retired";
+      }
+      return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
+        <td class="col-res">${resHtml}</td>
+        <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
+        <td title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
+        <td title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
+        <td>${escapeHtml(ex.ref)}</td>
+        <td class="col-side">${ex.side[0]}</td>
+        <td class="col-moves">${ex.solver_moves}</td>
+        <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
+      </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const id = tr.dataset.id;
+      tr.addEventListener("click", (e) => {
+        if (e.target.closest(".row-menu-btn")) return;
+        const ex = this.filtered.find((x) => x.id === id);
+        if (ex && (!this.currentRow || ex.id !== this.currentRow.id)) {
+          this.loadExercise(ex);
+        }
+      });
+      tr.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const ex = this.filtered.find((x) => x.id === id);
+        if (ex) this.openContextMenu(e.clientX, e.clientY, ex);
+      });
+    });
+
+    tbody.querySelectorAll(".row-menu-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.menuId;
+        const ex = this.filtered.find((x) => x.id === id);
+        const rect = btn.getBoundingClientRect();
+        if (ex) this.openContextMenu(rect.left - 150, rect.bottom + 4, ex);
+      });
+    });
+  }
+
+  _highlightQueueRow(exId) {
+    const tbody = document.getElementById("queue-body");
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const on = tr.dataset.id === exId;
+      tr.classList.toggle("active", on);
+      if (on) tr.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  // ------------------------------------------------------------- active drill
+  _clearTimers() {
+    for (const t of this._timers) clearTimeout(t);
+    this._timers = [];
+  }
+
+  _schedule(ms, fn) {
+    const tok = this._drillToken;
+    const tid = setTimeout(() => {
+      if (tok !== this._drillToken) return;
+      fn();
+    }, ms);
+    this._timers.push(tid);
+  }
+
+  showEmptyState() {
+    this._clearTimers();
+    this._drillToken++;
+    this.currentRow = null;
+    this.currentDetail = null;
+    this.currentNode = null;
+    this.drillState = "idle";
+
+    this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
+    document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
+    document.getElementById("side-pill").classList.add("hidden");
+    document.getElementById("pre-prompt").classList.add("hidden");
+    document.getElementById("variation-card").classList.add("hidden");
+    document.getElementById("move-dots").innerHTML = "";
+    document.getElementById("srs-pill").textContent = "SRS: —";
+
+    let title = "No exercises available";
+    let body = "Click 'Sync SCID now' in the sidebar or select databases in the Databases tab.";
+    if ((this.state?.exercises || []).length > 0) {
+      title = "No exercises match these filters";
+      body = "Try widening the Book, Chapter, or Status filter above.";
+    } else if ((this.state?.databases || []).length === 0) {
+      title = "No SCID databases found";
+      body = `No .si5 files were found in ${this.state?.settings?.exercises_dir || "(unset)"}. Check Settings.`;
+    }
+    document.getElementById("coach-title").textContent = title;
+    this.setFeedback("neutral", body);
+    this._updateActionButtons();
+  }
+
+  async loadExercise(row) {
+    this._clearTimers();
+    const tok = ++this._drillToken;
+    this.currentRow = row;
+    this._highlightQueueRow(row.id);
+
+    try {
+      const detail = await apiGet(`/api/exercise/${encodeURIComponent(row.id)}`);
+      if (tok !== this._drillToken) return;
+      this.currentDetail = detail;
+      this.nodeIndex = indexTree(detail.tree);
+      this.startFreshDrill();
+    } catch (err) {
+      this.showToast(`Could not load exercise: ${err.message}`, "bad");
+    }
+  }
+
+  startFreshDrill() {
+    this._clearTimers();
+    this._drillToken++;
+    const d = this.currentDetail;
+    if (!d) return;
+
+    this.currentNode = d.tree;
+    this.drillState = "awaiting_first";
+    this.drillRecorded = false;
+    this.drillHinted = false;
+
+    // Hide variations & comments until solved/revealed
+    document.getElementById("variation-card").classList.add("hidden");
+
+    // Breadcrumb + Side pill
+    const crumb = document.getElementById("coach-breadcrumb");
+    crumb.innerHTML = (d.is_new ? `<span class="new-chip">★ NEW</span>` : "") +
+      `<span>${escapeHtml(d.db_label)}</span>` +
+      (d.event ? `<span>·</span><span>${escapeHtml(d.event)}</span>` : "") +
+      `<span>·</span><span>${escapeHtml(d.ref)}</span>`;
+
+    const sidePill = document.getElementById("side-pill");
+    sidePill.classList.remove("hidden");
+    const sw = document.getElementById("side-swatch");
+    sw.className = `side-swatch ${d.side === "White" ? "white" : "black"}`;
+    document.getElementById("side-label").textContent = `${d.side} to move`;
+
+    document.getElementById("coach-title").textContent = d.players
+      ? `${d.players}${d.date ? ` (${d.date})` : ""}`
+      : `${d.event || d.db_label} — ${d.ref}`;
+
+    // Pre-move prompt comment (only if present; move comments stay hidden)
+    const preEl = document.getElementById("pre-prompt");
+    if (d.prompt) {
+      preEl.textContent = d.prompt;
+      preEl.classList.remove("hidden");
+    } else {
+      preEl.classList.add("hidden");
+    }
+
+    const mvWord = d.solver_moves === 1 ? "move" : "moves";
+    this.setFeedback(
+      "neutral",
+      `Find the best first move for ${d.side}.`,
+      `Mainline length: ${d.solver_moves} ${mvWord} · Move 1 grades spaced repetition.`
+    );
+
+    this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
+  _renderBoardForNode(node, { interactive = false, arrows = [], animateFrom = null, clearDrawings = false } = {}) {
+    const d = this.currentDetail;
+    if (!d || !node) return;
+    const isRoot = node.nid === d.tree.nid;
+    this.board.show({
+      fen: node.fen,
+      flipped: d.side === "Black",
+      interactive,
+      legal: interactive ? (node.legal || {}) : {},
+      lastMove: isRoot ? d.last_move : node.uci,
+      checkSq: node.check_sq,
+      hintSq: null,
+      arrows,
+      animateFrom,
+      clearDrawings,
+    });
+  }
+
+  _updateBoardFooter() {
+    const d = this.currentDetail;
+    const row = this.currentRow;
+    if (!d || !row) return;
+
+    const total = d.solver_moves;
+    const ply = this.currentNode ? this.currentNode.ply : 0;
+    const done = Math.min(total, Math.floor((ply + 1) / 2));
+
+    const dotsEl = document.getElementById("move-dots");
+    const maxDots = Math.min(total, 14);
+    let html = "";
+    for (let i = 0; i < maxDots; i++) {
+      const cls = i < done ? "done" : (i === done && this.drillState !== "completed" ? "current" : "");
+      html += `<span class="move-dot ${cls}"></span>`;
+    }
+    html += `<span class="move-dot-label">Move ${done}/${total}</span>`;
+    dotsEl.innerHTML = html;
+
+    const srsEl = document.getElementById("srs-pill");
+    const maxLvl = (this.state?.intervals || []).length || 7;
+    if (row.level === null || row.level === undefined) {
+      srsEl.textContent = "SRS: New";
+    } else if (row.level < 0) {
+      srsEl.textContent = `SRS: Relearning · Next in ${row.due_text}`;
+    } else {
+      srsEl.textContent = `SRS: Lv ${row.level + 1}/${maxLvl} · Next in ${row.due_text}`;
+    }
+  }
+
+  setFeedback(kind, strongText, subText = "") {
+    const box = document.getElementById("feedback-box");
+    box.className = `feedback-box ${kind}`;
+    box.innerHTML = `<span class="fb-strong">${escapeHtml(strongText)}</span>` +
+      (subText ? `<span class="fb-sub">${escapeHtml(subText)}</span>` : "");
+  }
+
+  _updateActionButtons() {
+    const have = Boolean(this.currentDetail);
+    const active = this.drillState === "awaiting_first" || this.drillState === "playing_line";
+    const order = document.getElementById("filter-order").value;
+    const more = order === "review" ? this.filtered.length > 1 : this._neighbour(1) !== null;
+
+    document.getElementById("btn-hint").disabled = !active;
+    document.getElementById("btn-restart").disabled = !have;
+    document.getElementById("btn-answer").disabled = !have || this.drillState === "completed";
+    document.getElementById("btn-next").disabled = !more;
+    document.getElementById("btn-flip").disabled = !have;
+  }
+
+  async _recordMove1(solved) {
+    if (this.drillRecorded || !this.currentRow) return null;
+    this.drillRecorded = true;
+    try {
+      const res = await apiPost("/api/record", {
+        exercise_id: this.currentRow.id,
+        solved,
+        hinted: this.drillHinted,
+      });
+      // Patch local state cleanly
+      this.state.summary = res.summary;
+      const idx = this.state.exercises.findIndex((e) => e.id === res.exercise.id);
+      if (idx >= 0) this.state.exercises[idx] = res.exercise;
+      const fidx = this.filtered.findIndex((e) => e.id === res.exercise.id);
+      if (fidx >= 0) this.filtered[fidx] = res.exercise;
+      this.currentRow = res.exercise;
+      this.renderSummary();
+      this.renderQueueTable();
+      this._updateBoardFooter();
+
+      const dueBadge = document.getElementById("badge-due");
+      if (res.summary.due > 0) {
+        dueBadge.textContent = res.summary.due;
+        dueBadge.classList.remove("hidden");
+      } else {
+        dueBadge.classList.add("hidden");
+      }
+      return res;
+    } catch (err) {
+      this.showToast(`Could not save progress: ${err.message}`, "bad");
+      return null;
+    }
+  }
+
+  _playMoveSound(san, node) {
+    if (node?.check_sq || (san && (san.includes("+") || san.includes("#")))) {
+      this.sound.check();
+    } else if (san && san.includes("x")) {
+      this.sound.capture();
+    } else {
+      this.sound.move();
+    }
+  }
+
+  async onUserMove(uci, san) {
+    if (!this.currentDetail || !this.currentNode) return;
+    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
+
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+
+    if (this.drillState === "awaiting_first") {
+      if (uci === expected.uci) {
+        const rec = await this._recordMove1(true);
+        this.currentNode = expected;
+        const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
+
+        if (!getMainlineChild(this.currentNode)) {
+          this.sound.complete();
+          this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+          this._enterCompleted(
+            "good",
+            `✓ ${expected.move_label} — Correct! Variation complete.`,
+            `Next review in ${dueTxt}. Explore sidelines & book comments below, or press Space for Next.`,
+            this.currentNode
+          );
+        } else {
+          this.sound.correct();
+          this.drillState = "playing_line";
+          this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+          this._updateBoardFooter();
+          this.setFeedback(
+            "good",
+            `✓ ${expected.move_label} — Correct first move!`,
+            `SRS updated (next review in ${dueTxt}). Playing opponent's reply…`
+          );
+          this._updateActionButtons();
+          const delay = this.state?.settings?.opponent_delay_ms ?? 340;
+          this._schedule(delay, () => this._playOpponentReply());
+        }
+      } else {
+        this.sound.wrong();
+        await this._recordMove1(false);
+        const isSideline = (this.currentNode.children || []).some((c) => c.uci === uci);
+        const extra = isSideline ? " (book sideline — find the mainline)" : "";
+        this._renderBoardForNode(this.currentNode, {
+          interactive: false,
+          arrows: [{ from, to, kind: "wrong" }],
+        });
+        this.setFeedback(
+          "bad",
+          `✗ ${san || uci} isn't the book move${extra}.`,
+          "Try again, press H for a hint, or S to show the answer."
+        );
+        this._updateActionButtons();
+        this._schedule(650, () => {
+          if (this.drillState === "awaiting_first") {
+            this._renderBoardForNode(this.currentNode, { interactive: true });
+          }
+        });
+      }
+      return;
+    }
+
+    // playing_line (moves 2+: does NOT affect SRS grade!)
+    if (uci === expected.uci) {
+      this.currentNode = expected;
+      if (!getMainlineChild(this.currentNode)) {
+        this.sound.complete();
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._enterCompleted(
+          "good",
+          `✓ ${expected.move_label} — Variation complete!`,
+          "Explore any sidelines & book comments below, or press Space for Next.",
+          this.currentNode
+        );
+      } else {
+        this._playMoveSound(expected.san, expected);
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._updateBoardFooter();
+        this.setFeedback("good", `✓ ${expected.move_label} — Good!`, "Playing opponent's reply…");
+        const delay = this.state?.settings?.opponent_delay_ms ?? 340;
+        this._schedule(delay, () => this._playOpponentReply());
+      }
+    } else {
+      this.sound.wrong();
+      this._renderBoardForNode(this.currentNode, {
+        interactive: false,
+        arrows: [{ from, to, kind: "wrong" }],
+      });
+      this.setFeedback(
+        "warn",
+        `✗ ${san || uci} isn't the mainline continuation.`,
+        "Your move-1 SRS grade is unchanged. Try again, press H for a hint, or S to reveal the rest."
+      );
+      this._schedule(650, () => {
+        if (this.drillState === "playing_line") {
+          this._renderBoardForNode(this.currentNode, { interactive: true });
+        }
+      });
+    }
+  }
+
+  _playOpponentReply() {
+    if (this.drillState !== "playing_line" || !this.currentNode) return;
+    const opp = getMainlineChild(this.currentNode);
+    if (!opp) {
+      this._enterCompleted(
+        "good",
+        "✓ Variation complete!",
+        "Explore sidelines & book comments below, or press Space for Next.",
+        this.currentNode
+      );
+      return;
+    }
+    const from = opp.uci.slice(0, 2);
+    const to = opp.uci.slice(2, 4);
+    this.currentNode = opp;
+    this._playMoveSound(opp.san, opp);
+
+    if (!getMainlineChild(this.currentNode)) {
+      this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+      this._enterCompleted(
+        "good",
+        `Opponent played ${opp.move_label} — Variation complete!`,
+        "Explore sidelines & book comments below, or press Space for Next.",
+        this.currentNode
+      );
+      return;
+    }
+
+    this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom: { from, to } });
+    this._updateBoardFooter();
+    const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
+    this.setFeedback(
+      "neutral",
+      `Opponent played ${opp.move_label}.`,
+      `Find your next move (${nextNum} of ${this.currentDetail.solver_moves}).`
+    );
+    this._updateActionButtons();
+  }
+
+  _enterCompleted(kind, strongText, subText, selectNode) {
+    this._clearTimers();
+    this.drillState = "completed";
+    this.setFeedback(kind, strongText, subText);
+    this.renderVariationTree();
+    document.getElementById("variation-card").classList.remove("hidden");
+    this.selectVariationNode(selectNode || this.currentDetail.tree, false);
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
+  // ------------------------------------------------------------- actions
+  actionHint() {
+    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+    if (this.drillState === "awaiting_first") this.drillHinted = true;
+    const fromSq = expected.uci.slice(0, 2);
+    this._clearTimers();
+    this._renderBoardForNode(this.currentNode, { interactive: true });
+    this.board.setHint(fromSq);
+    this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, this.drillState === "awaiting_first"
+      ? "Hinted solves stay at SRS level 1 (1 day)."
+      : "Continue playing through the variation.");
+  }
+
+  actionRestart() {
+    if (this.currentDetail) this.startFreshDrill();
+  }
+
+  async actionShowAnswer() {
+    if (!this.currentDetail || this.drillState === "completed") return;
+    let note = "";
+    if (!this.drillRecorded) {
+      await this._recordMove1(false);
+      note = "Marked for relearning (10 min). ";
+    }
+    const anchor = this.currentNode || this.currentDetail.tree;
+    this._enterCompleted(
+      "neutral",
+      "Book solution revealed.",
+      `${note}Click any move or sideline below (or use ← / →) to step through.`,
+      anchor
+    );
+  }
+
+  _neighbour(step) {
+    if (!this.currentRow) return null;
+    const idx = this.filtered.findIndex((e) => e.id === this.currentRow.id);
+    if (idx < 0) return null;
+    const nxt = idx + step;
+    return nxt >= 0 && nxt < this.filtered.length ? this.filtered[nxt] : null;
+  }
+
+  actionNext() {
+    if (!this.currentRow) return;
+    const order = document.getElementById("filter-order").value;
+    let nxt = null;
+    if (order === "review") {
+      const curId = this.currentRow.id;
+      this.filtered = this._computeFilteredQueue();
+      this.renderQueueTable();
+      nxt = this.filtered.find((e) => e.id !== curId) || null;
+    } else {
+      nxt = this._neighbour(1);
+    }
+    if (nxt) this.loadExercise(nxt);
+  }
+
+  // ------------------------------------------------------------- variation explorer
+  renderVariationTree() {
+    const container = document.getElementById("var-tree");
+    const root = this.currentDetail?.tree;
+    if (!root) {
+      container.innerHTML = "";
+      return;
+    }
+
+    const renderMoveSpan = (node, forceNum, isMain) => {
+      const parent = node._parent;
+      let prefix = "";
+      if (parent.turn === "w") prefix = `${parent.fullmove}. `;
+      else if (forceNum) prefix = `${parent.fullmove}… `;
+      const nag = node.nag_text ? ` ${node.nag_text}` : "";
+      let html = `<span class="mv-btn ${isMain ? "main" : "side"}" data-nid="${node.nid}">${escapeHtml(prefix + node.san + nag)}</span>`;
+      if (node.comment) {
+        html += `<span class="mv-comment">${escapeHtml(node.comment)}</span>`;
+      }
+      return html;
+    };
+
+    const renderSeq = (startNode, isMain, depth) => {
+      let html = "";
+      let cur = startNode;
+      let first = true;
+      while (cur) {
+        const primary = isMain ? getMainlineChild(cur) : (cur.children?.[0] || null);
+        const alts = isMain ? getSidelines(cur) : (cur.children?.slice(1) || []);
+
+        if (!primary) {
+          if (alts.length) {
+            for (const alt of alts) {
+              const cls = isMain && depth === 0 ? "sideline-block" : "sideline-inline";
+              html += `<span class="${cls}">( ${renderMoveSpan(alt, true, false)}${renderSeq(alt, false, depth + 1)} )</span>`;
+            }
+          }
+          break;
+        }
+
+        html += renderMoveSpan(primary, first, isMain);
+        first = false;
+
+        if (alts.length) {
+          for (const alt of alts) {
+            const cls = isMain && depth === 0 ? "sideline-block" : "sideline-inline";
+            html += `<span class="${cls}">( ${renderMoveSpan(alt, true, false)}${renderSeq(alt, false, depth + 1)} )</span>`;
+          }
+          first = true;
+        }
+        cur = primary;
+      }
+      return html;
+    };
+
+    container.innerHTML = renderSeq(root, true, 0);
+    container.querySelectorAll(".mv-btn").forEach((el) => {
+      el.addEventListener("click", () => {
+        const nid = parseInt(el.dataset.nid, 10);
+        const node = this.nodeIndex.get(nid);
+        if (node) this.selectVariationNode(node, true);
+      });
+    });
+  }
+
+  selectVariationNode(node, playSound = false) {
+    if (!node || !this.currentDetail) return;
+    const prev = this.currentNode;
+    this.currentNode = node;
+
+    const treeEl = document.getElementById("var-tree");
+    treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
+    const activeEl = treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`);
+    if (activeEl) {
+      activeEl.classList.add("active");
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+
+    const posLbl = document.getElementById("var-pos-label");
+    if (node.nid === this.currentDetail.tree.nid) {
+      posLbl.textContent = "Start position";
+    } else {
+      posLbl.textContent = `${node.move_label}${node.is_mainline ? "" : " (sideline)"}`;
+    }
+
+    const nxt = getMainlineChild(node) || (node.children?.[0] || null);
+    const arrows = nxt ? [{ from: nxt.uci.slice(0, 2), to: nxt.uci.slice(2, 4), kind: "best" }] : [];
+    const animateFrom = (prev && node._parent === prev && node.uci)
+      ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) }
+      : null;
+
+    if (playSound && node.uci) this._playMoveSound(node.san, node);
+    this._renderBoardForNode(node, { interactive: false, arrows, animateFrom });
+  }
+
+  varGoStart() {
+    if (this.currentDetail) this.selectVariationNode(this.currentDetail.tree, false);
+  }
+  varStepBack() {
+    if (this.currentNode?._parent) this.selectVariationNode(this.currentNode._parent, false);
+  }
+  varStepForward() {
+    if (!this.currentNode) return;
+    const nxt = getMainlineChild(this.currentNode) || (this.currentNode.children?.[0] || null);
+    if (nxt) this.selectVariationNode(nxt, true);
+  }
+  varGoEnd() {
+    if (!this.currentNode) return;
+    let cur = this.currentNode;
+    while (true) {
+      const nxt = getMainlineChild(cur) || (cur.children?.[0] || null);
+      if (!nxt) break;
+      cur = nxt;
+    }
+    this.selectVariationNode(cur, false);
+  }
+
+  async copyCurrentFen() {
+    if (!this.currentNode) return;
+    await navigator.clipboard.writeText(this.currentNode.fen);
+    this.showToast("Copied position FEN to clipboard.", "info", 2200);
+  }
+
+  async copyCurrentPgn() {
+    if (!this.currentDetail) return;
+    await navigator.clipboard.writeText(this.currentDetail.pgn);
+    this.showToast("Copied exercise PGN to clipboard.", "info", 2200);
+  }
+
+  // ------------------------------------------------------------- context menu
+  openContextMenu(x, y, ex) {
+    const menu = document.getElementById("context-menu");
+    const isRetired = ex.state === "retired";
+    menu.innerHTML = `
+      <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? "Unretire exercise" : "Retire exercise"}</button>
+      <button class="ctx-item" data-act="reset">Reset SRS progress</button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
+      <button class="ctx-item" data-act="copy_pgn">Copy exercise PGN</button>
+    `;
+    menu.classList.remove("hidden");
+    const mw = menu.offsetWidth || 195;
+    const mh = menu.offsetHeight || 150;
+    const left = Math.min(x, window.innerWidth - mw - 10);
+    const top = Math.min(y, window.innerHeight - mh - 10);
+    menu.style.left = `${Math.max(8, left)}px`;
+    menu.style.top = `${Math.max(8, top)}px`;
+
+    menu.querySelectorAll(".ctx-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = btn.dataset.act;
+        this.hideContextMenu();
+        if (act === "copy_fen") {
+          await navigator.clipboard.writeText(ex.fen);
+          this.showToast("Copied starting FEN.", "info", 2000);
+        } else if (act === "copy_pgn") {
+          const det = await apiGet(`/api/exercise/${encodeURIComponent(ex.id)}`);
+          await navigator.clipboard.writeText(det.pgn);
+          this.showToast("Copied exercise PGN.", "info", 2000);
+        } else {
+          const st = await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
+          this.applyServerState(st);
+          this.rebuildQueueAndSelect();
+        }
+      });
+    });
+  }
+
+  hideContextMenu() {
+    document.getElementById("context-menu").classList.add("hidden");
+  }
+
+  // ------------------------------------------------------------- databases page
+  renderDatabases() {
+    const grid = document.getElementById("db-cards-grid");
+    const cfg = this.state?.settings || {};
+    document.getElementById("db-paths-summary").textContent =
+      `Folder: ${cfg.exercises_dir || "(unset)"} · SCID: ${cfg.scid_dir || "(unset)"}`;
+
+    const dbs = this.state?.databases || [];
+    if (!dbs.length) {
+      grid.innerHTML = `<div class="card">No <code>.si5</code> databases found in <code>${escapeHtml(cfg.exercises_dir || "")}</code>. Check Settings or add an external database.</div>`;
+      return;
+    }
+
+    grid.innerHTML = dbs.map((db) => {
+      const total = Math.max(1, db.exercise_count);
+      const pctMaster = (db.mastered / total) * 100;
+      const pctSolved = (Math.max(0, db.solved - db.mastered) / total) * 100;
+      const pctDue = (db.due / total) * 100;
+
+      return `<div class="db-card ${db.selected ? "selected" : "unselected"}">
+        <div class="db-card-top">
+          <div>
+            <div class="db-card-title">${escapeHtml(db.display_name)}</div>
+            <div class="db-card-sub">${db.exercise_count} exercises · Last synced: ${escapeHtml(formatTimestamp(db.last_synced))}</div>
+          </div>
+          <label class="switch" title="Include this database in startup sync & drills">
+            <input type="checkbox" data-db-toggle="${escapeHtml(db.name)}" ${db.selected ? "checked" : ""}>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="db-progress-bar" title="Green: Mastered · Blue: Solved · Amber: Due">
+          <div class="db-prog-mastered" style="width:${pctMaster.toFixed(1)}%"></div>
+          <div class="db-prog-solved" style="width:${pctSolved.toFixed(1)}%"></div>
+          <div class="db-prog-due" style="width:${pctDue.toFixed(1)}%"></div>
+        </div>
+        <div class="db-stats-row">
+          ${db.selected ? `
+            <span class="stat-chip due">${db.due} due</span>
+            <span class="stat-chip">${db.new} new</span>
+            <span class="stat-chip good">${db.solved} solved</span>
+            <span class="stat-chip good">${db.mastered} mastered</span>
+            ${db.added_count > 0 ? `<span class="stat-chip added">+${db.added_count} new</span>` : ""}
+          ` : `<span class="stat-chip">Not selected</span>`}
+        </div>
+      </div>`;
+    }).join("");
+
+    grid.querySelectorAll("[data-db-toggle]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        this.updateDatabases({ action: "toggle", name: cb.dataset.dbToggle });
+      });
+    });
+  }
+
+  async updateDatabases(payload) {
+    this.setSyncBusy(true);
+    try {
+      const st = await apiPost("/api/databases", payload);
+      this.applyServerState(st);
+      this.rebuildQueueAndSelect();
+    } catch (err) {
+      this.showToast(`Database update failed: ${err.message}`, "bad");
+    } finally {
+      this.setSyncBusy(false);
+    }
+  }
+
+  async addExternalDb() {
+    try {
+      const res = await apiPost("/api/dialog/file", { initial: this.state?.settings?.exercises_dir });
+      if (res.path) {
+        await this.updateDatabases({ action: "add_external", path: res.path });
+        this.showToast(`Added ${res.path}`, "good");
+      }
+    } catch (err) {
+      this.showToast(`Could not add database: ${err.message}`, "bad");
+    }
+  }
+
+  // ------------------------------------------------------------- settings modal
+  openSettings() {
+    const cfg = this.state?.settings || {};
+    document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
+    document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
+    document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 340;
+    document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
+    document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
+    document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
+
+    const hint = document.getElementById("scid-exe-hint");
+    if (this.state?.scid_exe_found) {
+      hint.textContent = "✓ scid.exe detected";
+      hint.className = "field-hint ok";
+    } else {
+      hint.textContent = "✗ scid.exe not found in this folder";
+      hint.className = "field-hint err";
+    }
+    document.getElementById("settings-modal").classList.remove("hidden");
+  }
+
+  closeSettings() {
+    document.getElementById("settings-modal").classList.add("hidden");
+  }
+
+  async browseFolder(inputId) {
+    const inp = document.getElementById(inputId);
+    try {
+      const res = await apiPost("/api/dialog/folder", { initial: inp.value });
+      if (res.path) inp.value = res.path;
+    } catch (err) {
+      this.showToast(`Dialog error: ${err.message}`, "bad");
+    }
+  }
+
+  async saveSettings() {
+    const payload = {
+      scid_dir: document.getElementById("set-scid-dir").value.trim(),
+      exercises_dir: document.getElementById("set-ex-dir").value.trim(),
+      opponent_delay_ms: parseInt(document.getElementById("set-delay").value, 10) || 340,
+      new_per_day: parseInt(document.getElementById("set-new-cap").value, 10) || 15,
+      marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
+      auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
+      resync: true,
+    };
+    this.closeSettings();
+    this.setSyncBusy(true);
+    try {
+      const st = await apiPost("/api/settings", payload);
+      this.applyServerState(st);
+      this.rebuildQueueAndSelect();
+      this.showToast("Settings saved & databases synced.", "good");
+    } catch (err) {
+      this.showToast(`Failed to save settings: ${err.message}`, "bad");
+    } finally {
+      this.setSyncBusy(false);
+    }
+  }
+
+  // ------------------------------------------------------------- toasts
+  showToast(message, kind = "info", durationMs = 4000) {
+    const stack = document.getElementById("toast-stack");
+    const div = document.createElement("div");
+    div.className = `toast ${kind}`;
+    div.textContent = message;
+    stack.appendChild(div);
+    setTimeout(() => {
+      div.style.opacity = "0";
+      div.style.transition = "opacity 220ms ease";
+      setTimeout(() => div.remove(), 240);
+    }, durationMs);
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  window.app = new ScidDrillsApp();
+});

@@ -1,0 +1,288 @@
+"""Strictly read-only SCID 5 (.si5/.sg5/.sn5) discovery, PGN export, and incremental sync.
+
+Safety guarantee:
+    Original SCID database files are NEVER opened directly by scid.exe and NEVER written to.
+    Before conversion, the .si5/.sg5/.sn5 files are copied read-only into an isolated
+    temporary directory, scid.exe exports the temporary copy to a cached PGN file, and the
+    temporary directory is deleted immediately afterward.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import common
+import exercises as ex_mod
+import settings as settings_mod
+
+SCID5_EXTS = (".si5", ".sg5", ".sn5")
+
+_EXPORT_TCL = r"""lassign $argv baseName outFile errFile
+if {$baseName eq "" || $outFile eq ""} {
+    exit 2
+}
+set baseName [file nativename $baseName]
+if {[catch { sc_base open SCID5 $baseName } baseId]} {
+    if {$errFile ne ""} {
+        set ef [open $errFile w]
+        puts $ef "Error opening SCID5 database: $baseId"
+        close $ef
+    }
+    exit 1
+}
+set fp [open $outFile w]
+fconfigure $fp -encoding utf-8
+set nGames [sc_base numGames $baseId]
+for {set i 1} {$i <= $nGames} {incr i} {
+    if {[catch { sc_game load $i } err]} {
+        continue
+    }
+    puts $fp [sc_game pgn -tags 1 -comments 1 -var 1 -width 200]
+    puts $fp ""
+}
+close $fp
+sc_base close $baseId
+exit 0
+"""
+
+
+def database_files(si5_path):
+    """Return existing sibling SCID5 files (.si5, .sg5, .sn5) for a given .si5 path."""
+    base = os.path.splitext(os.path.abspath(si5_path))[0]
+    found = []
+    for ext in SCID5_EXTS:
+        p = base + ext
+        if os.path.isfile(p):
+            found.append(p)
+    return found
+
+
+def database_fingerprint(si5_path):
+    """Deterministic fingerprint of sizes and mtimes across .si5/.sg5/.sn5 (read-only stat)."""
+    parts = []
+    for p in database_files(si5_path):
+        st = os.stat(p)
+        ext = os.path.splitext(p)[1].lower()
+        parts.append(f"{ext}:{st.st_size}:{st.st_mtime_ns}")
+    return "|".join(parts)
+
+
+def discover_databases(exercises_dir=None, extra_dbs=()):
+    """Find all SCID5 (.si5) databases in exercises_dir plus any explicit extra_dbs."""
+    seen = {}
+    candidates = []
+
+    if exercises_dir and os.path.isdir(exercises_dir):
+        try:
+            for entry in sorted(os.scandir(exercises_dir), key=lambda e: e.name.casefold()):
+                if entry.is_file() and entry.name.lower().endswith(".si5"):
+                    candidates.append(entry.path)
+        except OSError:
+            pass
+
+    for extra in extra_dbs or ():
+        if extra and os.path.isfile(extra) and extra.lower().endswith(".si5"):
+            candidates.append(extra)
+
+    dbs = []
+    for path in candidates:
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in seen:
+            continue
+        seen[norm] = True
+        stem = os.path.splitext(os.path.basename(path))[0]
+        dbs.append({
+            "name": stem,
+            "display_name": common.pretty_db_name(stem),
+            "si5_path": os.path.abspath(path),
+            "base_path": os.path.splitext(os.path.abspath(path))[0],
+            "files": database_files(path),
+            "fingerprint": database_fingerprint(path),
+        })
+    return dbs
+
+
+def export_scid_to_pgn(si5_path, out_pgn_path, scid_dir=None, timeout=60):
+    """Convert a SCID5 database to PGN strictly read-only via a temporary copy."""
+    scid_exe = common.find_scid_exe(scid_dir or common.DEFAULT_SCID_DIR)
+    if not scid_exe:
+        raise FileNotFoundError(
+            f"Could not find scid.exe in '{scid_dir}'. Set your SCID 5.2 directory in Settings."
+        )
+    src_files = database_files(si5_path)
+    if not src_files:
+        raise FileNotFoundError(f"SCID database not found: {si5_path}")
+
+    common.ensure_parent_dir(out_pgn_path)
+    with tempfile.TemporaryDirectory(prefix="scid_drills_ro_") as tmpdir:
+        temp_base = os.path.join(tmpdir, "db")
+        for src in src_files:
+            ext = os.path.splitext(src)[1].lower()
+            shutil.copy2(src, temp_base + ext)
+
+        tcl_path = os.path.join(tmpdir, "export.tcl")
+        temp_pgn = os.path.join(tmpdir, "out.pgn")
+        temp_err = os.path.join(tmpdir, "err.txt")
+        with open(tcl_path, "w", encoding="utf-8") as f:
+            f.write(_EXPORT_TCL)
+
+        kwargs = {"capture_output": True, "text": True, "timeout": timeout}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        proc = subprocess.run([scid_exe, tcl_path, temp_base, temp_pgn, temp_err], **kwargs)
+        err_detail = ""
+        if os.path.isfile(temp_err):
+            with open(temp_err, encoding="utf-8", errors="replace") as ef:
+                err_detail = ef.read().strip()
+
+        if proc.returncode != 0 or not os.path.isfile(temp_pgn):
+            msg = err_detail or proc.stderr.strip() or f"scid.exe exited with code {proc.returncode}"
+            raise RuntimeError(f"SCID export failed for {os.path.basename(si5_path)}: {msg}")
+
+        tmp_target = out_pgn_path + ".tmp"
+        shutil.copyfile(temp_pgn, tmp_target)
+        os.replace(tmp_target, out_pgn_path)
+
+    return out_pgn_path
+
+
+class SyncState:
+    """Persists per-database fingerprints and previously seen exercise IDs."""
+
+    def __init__(self, path=None):
+        self.path = path or common.SYNC_STATE_PATH
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.dbs = data.get("dbs", {}) if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            self.dbs = {}
+
+    def get(self, db_name):
+        return self.dbs.get(db_name)
+
+    def update(self, db_name, fingerprint, pgn_path, exercise_ids, game_count, now=None):
+        now = time.time() if now is None else now
+        self.dbs[db_name] = {
+            "fingerprint": fingerprint,
+            "pgn_path": pgn_path,
+            "last_synced": now,
+            "exercise_ids": list(exercise_ids),
+            "game_count": int(game_count),
+            "exercise_count": len(exercise_ids),
+        }
+
+    def save(self):
+        common.atomic_write_json(self.path, {"dbs": self.dbs})
+
+
+def sync_databases(
+    selected_dbs,
+    scid_dir=None,
+    cache_dir=None,
+    sync_state_path=None,
+    marker_pattern=None,
+    force=False,
+    progress_cb=None,
+):
+    """Sync all selected SCID databases (read-only export if changed) and parse all exercises.
+
+    Returns a dict:
+        {
+            "exercises": list[Exercise],
+            "db_stats": dict[db_name -> stats dict],
+            "exported_dbs": list[str],
+            "initial_dbs": list[str],
+            "new_exercise_ids": list[str],       # newly added exercises in previously synced DBs
+            "errors": list[tuple[db_name, str]],
+        }
+    """
+    cache_dir = cache_dir or common.PGN_CACHE_DIR
+    os.makedirs(cache_dir, exist_ok=True)
+    state = SyncState(sync_state_path)
+    marker_pattern = marker_pattern or settings_mod.DEFAULT_MARKER_PATTERN
+
+    all_exercises = []
+    db_stats = {}
+    exported_dbs = []
+    initial_dbs = []
+    new_exercise_ids = []
+    errors = []
+
+    total = len(selected_dbs)
+    for idx, db in enumerate(selected_dbs):
+        name = db["name"]
+        if progress_cb:
+            progress_cb(idx, total, f"Checking {db['display_name']}…")
+
+        pgn_path = os.path.join(cache_dir, f"{name}.pgn")
+        prev = state.get(name)
+        fp = db["fingerprint"]
+        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+
+        if needs_export:
+            if progress_cb:
+                progress_cb(idx, total, f"Exporting {db['display_name']} (read-only)…")
+            try:
+                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                exported_dbs.append(name)
+            except Exception as exc:
+                errors.append((name, str(exc)))
+                # Fall back to cached PGN if one exists so the user isn't blocked
+                if not os.path.isfile(pgn_path):
+                    continue
+
+        try:
+            ex_list, game_count = ex_mod.load_pgn_file(
+                pgn_path, db_name=name, marker_pattern=marker_pattern
+            )
+        except Exception as exc:
+            errors.append((name, f"Failed to parse PGN: {exc}"))
+            continue
+
+        cur_ids = [e.id for e in ex_list]
+        if prev is None:
+            initial_dbs.append(name)
+            added_ids = []
+        else:
+            prev_set = set(prev.get("exercise_ids") or ())
+            added_ids = [eid for eid in cur_ids if eid not in prev_set]
+            added_set = set(added_ids)
+            for e in ex_list:
+                if e.id in added_set:
+                    e.is_new = True
+            new_exercise_ids.extend(added_ids)
+
+        now_ts = time.time()
+        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
+        db_stats[name] = {
+            "name": name,
+            "display_name": db["display_name"],
+            "si5_path": db["si5_path"],
+            "pgn_path": pgn_path,
+            "game_count": game_count,
+            "exercise_count": len(ex_list),
+            "exported": name in exported_dbs,
+            "initial": name in initial_dbs,
+            "added_count": len(added_ids),
+            "last_synced": now_ts,
+        }
+        all_exercises.extend(ex_list)
+
+    if selected_dbs:
+        state.save()
+    if progress_cb:
+        progress_cb(total, total, "Sync complete.")
+
+    return {
+        "exercises": all_exercises,
+        "db_stats": db_stats,
+        "exported_dbs": exported_dbs,
+        "initial_dbs": initial_dbs,
+        "new_exercise_ids": new_exercise_ids,
+        "errors": errors,
+    }

@@ -1,0 +1,97 @@
+"""Shared paths, formatting helpers, and PGN NAG display symbols."""
+import json
+import os
+
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(SRC_DIR)
+DATA_DIR = os.path.join(PROJECT_DIR, "data")
+PGN_CACHE_DIR = os.path.join(DATA_DIR, "pgn_cache")
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+PROGRESS_PATH = os.path.join(DATA_DIR, "drill_progress.json")
+SYNC_STATE_PATH = os.path.join(DATA_DIR, "sync_state.json")
+
+DEFAULT_SCID_DIR = r"C:\Program Files\SCID 5.2"
+DEFAULT_EXERCISES_DIR = r"C:\Users\Devon\SCID_Data\exercises"
+
+NAG_SYMBOLS = {
+    1: "!",
+    2: "?",
+    3: "!!",
+    4: "??",
+    5: "!?",
+    6: "?!",
+    7: "□",
+    10: "=",
+    13: "∞",
+    14: "⩲",
+    15: "⩱",
+    16: "±",
+    17: "∓",
+    18: "+−",
+    19: "−+",
+    20: "+−−",
+    21: "−−+",
+    22: "⊙",
+    32: "⟳",
+    36: "→",
+    40: "↑",
+    44: "⯹",
+    132: "⇄",
+}
+
+
+def ensure_parent_dir(path):
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+
+def atomic_write_json(path, payload):
+    ensure_parent_dir(path)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp, path)
+
+
+def format_nags(nags):
+    """Turn iterable of integer PGN NAGs into standard glyph string (e.g. '! +-')."""
+    if not nags:
+        return ""
+    move_marks = []
+    eval_marks = []
+    for n in sorted(set(int(x) for x in nags)):
+        sym = NAG_SYMBOLS.get(n)
+        if not sym:
+            continue
+        if n <= 7:
+            move_marks.append(sym)
+        else:
+            eval_marks.append(sym)
+    out = "".join(move_marks)
+    if eval_marks:
+        out = (out + " " if out else "") + " ".join(eval_marks)
+    return out
+
+
+def pretty_db_name(stem):
+    """Turn a SCID database filename stem like 'yusupov_boost' into 'yusupov boost'."""
+    return stem.replace("_", " ").strip()
+
+
+def find_scid_exe(scid_dir):
+    """Locate scid.exe inside a SCID 5.x installation directory (or direct exe path)."""
+    if not scid_dir:
+        return None
+    scid_dir = os.path.expanduser(str(scid_dir).strip())
+    if os.path.isfile(scid_dir):
+        return scid_dir
+    for candidate in (
+        os.path.join(scid_dir, "bin", "scid.exe"),
+        os.path.join(scid_dir, "scid.exe"),
+        os.path.join(scid_dir, "bin", "tkscid"),
+        os.path.join(scid_dir, "bin", "scid"),
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return None

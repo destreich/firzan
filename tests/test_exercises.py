@@ -1,0 +1,128 @@
+"""Tests for exercises.py: FEN puzzles, multi-diagram games, markers, sidelines, and stable IDs."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+import exercises
+
+
+SAMPLE_MULTI_DIAGRAM_PGN = """
+[Event "Development of the Pieces"]
+[Site "4-5"]
+[Date "????.??.??"]
+[White ""]
+[Black ""]
+[Result "*"]
+
+1.e4 e5 2.f4 d5 3.exd5 e4 4.Nc3 Nf6 5.d3 Bb4 6.Bd2 {DIAGRAM POSITION (4)} 6...e3 $1 {"open the center"}
+7.Bxe3 O-O 8.Bd2 Bxc3 9.bxc3 Re8+ 10.Be2 Bg4 11.c4 {DIAGRAM POSITION (5)} 11...c6 {"attack spearhead"}
+12.dxc6 Nxc6 *
+
+[Event "Development of the Pieces"]
+[Site "16-18"]
+[Date "????.??.??"]
+[White ""]
+[Black ""]
+[Result "*"]
+
+1.c4 e5 {DIAGRAM POSITION 16} 2.g3 {Marin's move} ( 2.Nc3 Bb4 ) 2...Nc6 {DIAGRAM POSITION 17}
+( 2...c6 3.d4 exd4 4.Qxd4 ) 3.Nc3 $1 {Lasker's principle} 3...Nf6 4.Bg2 {DIAGRAM POSITION 18}
+4...Bc5 5.Nf3 d6 *
+
+[Event "Leaf Marker Test"]
+[Site "12"]
+[Result "*"]
+
+1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 {DIAGRAM POSITION 12} 4...Nc6 5.Nc3 ( 5.Nb5 d6 6.N1c3 a6 7.Na3 {DIAGRAM POSITION 13} ) 5...d6 *
+"""
+
+SAMPLE_FEN_AND_EVAL_PGN = """
+[Event "The windmill"]
+[Site "1-4"]
+[White "Alpha"]
+[Black "Beta"]
+[Date "1958.??.??"]
+[Result "*"]
+[FEN "r2nk1r1/pb3q1p/4p3/3p2pQ/8/BP6/PP3PPP/2R1R1K1 w - - 0 1"]
+
+{Find the forcing tactic}
+1.Rc7 Qxh5 2.Re7+ Kf8 3.Rxb7+ Ke8 4.Re7+ Kf8 5.Rxh7+ ( 5.Rxa7+ $2 Ke8 ) 5...Ke8 6.Rxh5 $18 *
+
+[Event "Bishop and Knights"]
+[Site "diagram 10"]
+[Result "*"]
+
+1.d4 Nf6 2.c4 e6 {EVALUATION POSITION - WHITE TO MOVE
+
+-material even} 3.Nc3 Bb4 *
+"""
+
+
+class TestExercises(unittest.TestCase):
+    def test_multi_diagram_splitting_and_truncation(self):
+        exs, n_games = exercises.load_pgn_text(SAMPLE_MULTI_DIAGRAM_PGN, db_name="300_MICP")
+        self.assertEqual(n_games, 3)
+        # 4, 5, 16, 17, 18, 12 -> leaf marker 13 has no moves and must be skipped!
+        refs = [e.ref for e in exs]
+        self.assertEqual(refs, ["Diagram 4", "Diagram 5", "Diagram 16", "Diagram 17", "Diagram 18", "Diagram 12"])
+
+        # Diagram 4 stops cleanly BEFORE opponent's 11.c4 (which starts Diagram 5)
+        d4 = exs[0]
+        self.assertEqual(d4.side, "Black")
+        self.assertEqual(d4.last_move, "c1d2")
+        self.assertEqual([n.san for n in d4.mainline_nodes()], [
+            "e3", "Bxe3", "O-O", "Bd2", "Bxc3", "bxc3", "Re8+", "Be2", "Bg4"
+        ])
+
+        # Diagram 16: 2.g3 is the sole mainline move; 2...c6 stays a sideline (NOT promoted to mainline!)
+        d16 = exs[2]
+        self.assertEqual(d16.side, "White")
+        self.assertEqual([n.san for n in d16.mainline_nodes()], ["g3"])
+        self.assertEqual(d16.solver_moves, 1)
+        self.assertEqual(len(d16.root.mainline_child.sidelines), 1)
+        self.assertEqual(d16.root.mainline_child.sidelines[0].san, "c6")
+
+        # Diagram 17: includes White's 4.Bg2 (solver's move into Diagram 18) and stops there
+        d17 = exs[3]
+        self.assertEqual(d17.side, "White")
+        self.assertEqual([n.san for n in d17.mainline_nodes()], ["Nc3", "Nf6", "Bg2"])
+
+    def test_fen_and_evaluation_marker_and_stable_ids(self):
+        exs1, _ = exercises.load_pgn_text(SAMPLE_FEN_AND_EVAL_PGN, db_name="book1")
+        self.assertEqual(len(exs1), 2)
+
+        ex0 = exs1[0]
+        self.assertEqual(ex0.prompt, "Find the forcing tactic")
+        self.assertEqual(ex0.players, "Alpha – Beta")
+        self.assertEqual(ex0.date, "1958")
+        self.assertIsNone(ex0.last_move)
+        self.assertEqual(ex0.root.mainline_child.san, "Rc7")
+        # Sideline preserved
+        node_5 = ex0.mainline_nodes()[7]  # after 4...Kf8
+        self.assertEqual(node_5.mainline_child.san, "Rxh7+")
+        self.assertEqual(node_5.sidelines[0].san, "Rxa7+")
+
+        # Evaluation marker parsed cleanly
+        ex1 = exs1[1]
+        self.assertEqual(ex1.ref, "diagram 10")
+        self.assertIn("WHITE TO MOVE", ex1.prompt)
+        self.assertEqual([n.san for n in ex1.mainline_nodes()], ["Nc3", "Bb4"])
+
+        # Editing comments or adding a sideline does NOT change the stable exercise ID
+        edited = SAMPLE_FEN_AND_EVAL_PGN.replace("Find the forcing tactic", "Updated prompt text")
+        exs2, _ = exercises.load_pgn_text(edited, db_name="book1")
+        self.assertEqual(exs1[0].id, exs2[0].id)
+        self.assertEqual(exs1[1].id, exs2[1].id)
+
+    def test_to_pgn_roundtrip(self):
+        exs, _ = exercises.load_pgn_text(SAMPLE_FEN_AND_EVAL_PGN, db_name="book1")
+        pgn_out = exs[0].to_pgn()
+        self.assertIn("[FEN ", pgn_out)
+        self.assertIn("1. Rc7", pgn_out)
+        self.assertIn("5. Rxa7+", pgn_out)
+
+
+if __name__ == "__main__":
+    unittest.main()
