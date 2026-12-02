@@ -11,9 +11,9 @@
   <div class="app-shell">
     <!-- Sidebar -->
     <aside class="sidebar">
-      <div class="brand">
+      <div class="brand" title="SCID Drills">
         <div class="brand-icon" aria-hidden="true">♞</div>
-        <div>
+        <div class="brand-text">
           <div class="brand-name">SCID Drills</div>
           <div class="brand-sub">Read-only book trainer</div>
         </div>
@@ -21,12 +21,12 @@
 
       <div class="nav-section">PRACTICE</div>
       <nav class="nav-list">
-        <button class="nav-item active" data-page="drills" id="nav-drills">
+        <button class="nav-item active" data-page="drills" id="nav-drills" title="Exercise Drills">
           <span class="nav-icon">✦</span>
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
         </button>
-        <button class="nav-item" data-page="databases" id="nav-databases">
+        <button class="nav-item" data-page="databases" id="nav-databases" title="SCID Databases">
           <span class="nav-icon">◫</span>
           <span class="nav-label">Databases</span>
           <span class="nav-badge muted hidden" id="badge-dbs">0</span>
@@ -38,12 +38,12 @@
       <div class="sidebar-footer">
         <button class="btn btn-primary btn-full" id="btn-sync-side" title="Scan selected SCID databases for new or updated exercises (read-only)">
           <span class="sync-icon" id="sync-icon-side">↻</span>
-          <span id="sync-label-side">Sync SCID now</span>
+          <span class="sync-label" id="sync-label-side">Sync SCID now</span>
         </button>
 
         <div class="sidebar-row">
-          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths & options">
-            ⚙ Settings
+          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths, scale &amp; options">
+            <span>⚙</span><span class="btn-label"> Settings</span>
           </button>
           <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds">
             🔊
@@ -55,6 +55,9 @@
           <button class="theme-pill" data-theme-choice="solarized">Solarized</button>
           <button class="theme-pill" data-theme-choice="light">Light</button>
         </div>
+        <button class="btn btn-ghost btn-icon theme-cycle-btn" id="btn-cycle-theme" title="Cycle theme (Slate / Solarized / Light)">
+          ◐
+        </button>
       </div>
     </aside>
 
@@ -117,7 +120,8 @@
             <input type="checkbox" id="filter-hide-retired" checked>
             <span>Hide retired</span>
           </label>
-          <div class="shortcuts-hint">H hint · R restart · S answer · Space next · F flip · Right-click arrows</div>
+          <div class="shortcuts-hint">H hint · R restart · S answer · Space next · F flip · Ctrl+/− zoom</div>
+          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="H hint · R restart · S answer · Space next · F flip · ←/→ step · Right-click arrows · Ctrl+/−/0 zoom">?</button>
         </div>
 
         <!-- Split Workspace: Board Left, Coach + Variations + Queue Right -->
@@ -271,14 +275,25 @@
           </div>
         </div>
 
-        <div class="form-row two-col">
+        <div class="form-row three-col">
           <div>
-            <label for="set-delay">Opponent reply delay (ms)</label>
+            <label for="set-delay">Reply delay (ms)</label>
             <input type="number" id="set-delay" min="0" max="2000" step="50" value="340">
           </div>
           <div>
-            <label for="set-new-cap">New exercises / day</label>
+            <label for="set-new-cap">New / day</label>
             <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
+          </div>
+          <div>
+            <label for="set-ui-scale">UI Scale (Ctrl +/−)</label>
+            <select id="set-ui-scale">
+              <option value="0.85">85% (Compact)</option>
+              <option value="0.95">95%</option>
+              <option value="1">100% (Auto)</option>
+              <option value="1.1">110%</option>
+              <option value="1.2">120%</option>
+              <option value="1.35">135% (Large)</option>
+            </select>
           </div>
         </div>
 
@@ -293,6 +308,10 @@
         <label class="checkbox-row">
           <input type="checkbox" id="set-auto-sync">
           <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="set-auto-import">
+          <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
         </label>
       </div>
       <div class="modal-foot">

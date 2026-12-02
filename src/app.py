@@ -69,7 +69,7 @@ def main(argv=None):
             url,
             width=1360,
             height=890,
-            min_size=(1020, 680),
+            min_size=(760, 560),
             background_color=bg,
         )
         dialog_provider.window = window

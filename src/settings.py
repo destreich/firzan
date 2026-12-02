@@ -9,8 +9,11 @@ DEFAULTS = {
     "scid_dir": common.DEFAULT_SCID_DIR,
     "exercises_dir": common.DEFAULT_EXERCISES_DIR,
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
+    "excluded_dbs": [],            # Databases explicitly toggled off by the user
+    "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
     "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
     "theme": "slate",              # "slate" | "solarized" | "light"
+    "ui_scale": 1.0,               # User zoom multiplier (0.80 - 1.45) applied on top of fluid scale
     "new_per_day": 15,
     "opponent_delay_ms": 340,
     "auto_sync_on_startup": True,

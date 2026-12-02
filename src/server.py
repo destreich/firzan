@@ -118,16 +118,21 @@ class AppState:
         self.last_sync_summary = None
         self.sync_errors = []
         self.syncing = False
+        self._pending_new_dbs = []
 
         self.refresh_discovered_dbs()
 
     def save_cfg(self):
         settings_mod.save(self.cfg, self.settings_path)
 
+    def _excluded_names(self):
+        return set(self.cfg.get("excluded_dbs") or ())
+
     def _selected_names(self):
+        excluded = self._excluded_names()
         sel = self.cfg.get("selected_dbs")
         if sel is None:
-            return {d["name"] for d in self.discovered_dbs}
+            return {d["name"] for d in self.discovered_dbs if d["name"] not in excluded}
         return set(sel)
 
     def refresh_discovered_dbs(self):
@@ -136,9 +141,25 @@ class AppState:
                 self.cfg.get("exercises_dir"),
                 extra_dbs=self.cfg.get("extra_dbs") or (),
             )
-            if self.cfg.get("selected_dbs") is None and self.discovered_dbs:
-                self.cfg["selected_dbs"] = [d["name"] for d in self.discovered_dbs]
-                self.save_cfg()
+            discovered_names = [d["name"] for d in self.discovered_dbs]
+            excluded = self._excluded_names()
+            sel = self.cfg.get("selected_dbs")
+
+            if sel is None:
+                if discovered_names:
+                    self.cfg["selected_dbs"] = [n for n in discovered_names if n not in excluded]
+                    self.save_cfg()
+            elif self.cfg.get("auto_import_new_dbs", True):
+                discovered_set = set(discovered_names)
+                sel_set = set(sel) & discovered_set
+                added = [n for n in discovered_names if n not in sel_set and n not in excluded]
+                new_sel = sorted(sel_set | set(added))
+                if new_sel != sorted(sel):
+                    self.cfg["selected_dbs"] = new_sel
+                    self.save_cfg()
+                for n in added:
+                    if n not in self._pending_new_dbs:
+                        self._pending_new_dbs.append(n)
             return list(self.discovered_dbs)
 
     def selected_databases(self):
@@ -153,6 +174,8 @@ class AppState:
                 return self.last_sync_summary
             self.syncing = True
             self.refresh_discovered_dbs()
+            new_dbs = list(self._pending_new_dbs)
+            self._pending_new_dbs.clear()
             selected = self.selected_databases()
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
@@ -181,14 +204,24 @@ class AppState:
                 self.exercises_by_id = {e.id: e for e in self.exercises}
                 self.db_stats = res["db_stats"]
                 self.sync_errors = [{"db": n, "error": err} for n, err in res["errors"]]
+                # Mark exercises inside brand-new auto-imported DBs as newly added too
+                new_db_set = set(new_dbs)
+                new_db_ex_ids = []
+                if new_db_set:
+                    for ex in self.exercises:
+                        if ex.db_name in new_db_set:
+                            ex.is_new = True
+                            new_db_ex_ids.append(ex.id)
+                all_new_ids = list(dict.fromkeys(res["new_exercise_ids"] + new_db_ex_ids))
                 self.last_sync_summary = {
                     "timestamp": time.time(),
                     "db_count": len(res["db_stats"]),
                     "exercise_count": len(self.exercises),
                     "exported_dbs": res["exported_dbs"],
                     "initial_dbs": res["initial_dbs"],
-                    "new_count": len(res["new_exercise_ids"]),
-                    "new_ids": res["new_exercise_ids"],
+                    "new_dbs": new_dbs,
+                    "new_count": len(all_new_ids),
+                    "new_ids": all_new_ids,
                     "errors": self.sync_errors,
                 }
                 return self.last_sync_summary
@@ -327,17 +360,23 @@ class AppState:
         action = payload.get("action")
         with self.lock:
             wanted = self._selected_names()
+            excluded = self._excluded_names()
             if action == "toggle":
                 name = payload.get("name")
                 if name in wanted:
                     wanted.remove(name)
+                    excluded.add(name)
                 elif name:
                     wanted.add(name)
+                    excluded.discard(name)
                 self.cfg["selected_dbs"] = sorted(wanted)
+                self.cfg["excluded_dbs"] = sorted(excluded)
             elif action == "select_all":
                 self.cfg["selected_dbs"] = [d["name"] for d in self.discovered_dbs]
+                self.cfg["excluded_dbs"] = []
             elif action == "select_none":
                 self.cfg["selected_dbs"] = []
+                self.cfg["excluded_dbs"] = sorted(excluded | {d["name"] for d in self.discovered_dbs})
             elif action == "add_external":
                 path = payload.get("path")
                 if path and os.path.isfile(path):
@@ -346,8 +385,11 @@ class AppState:
                     if abs_path not in extras:
                         extras.append(abs_path)
                         self.cfg["extra_dbs"] = extras
-                    wanted.add(os.path.splitext(os.path.basename(abs_path))[0])
+                    stem = os.path.splitext(os.path.basename(abs_path))[0]
+                    wanted.add(stem)
+                    excluded.discard(stem)
                     self.cfg["selected_dbs"] = sorted(wanted)
+                    self.cfg["excluded_dbs"] = sorted(excluded)
             self.save_cfg()
             self.refresh_discovered_dbs()
         self.run_sync(force=False)
@@ -357,8 +399,9 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "theme", "new_per_day",
-                "opponent_delay_ms", "auto_sync_on_startup", "sound_enabled", "marker_pattern",
+                "scid_dir", "exercises_dir", "theme", "ui_scale", "new_per_day",
+                "opponent_delay_ms", "auto_sync_on_startup", "auto_import_new_dbs",
+                "sound_enabled", "marker_pattern",
             ):
                 if key not in payload:
                     continue
@@ -369,7 +412,12 @@ class AppState:
                         val = max(0, int(val))
                     except (TypeError, ValueError):
                         continue
-                elif key in ("auto_sync_on_startup", "sound_enabled"):
+                elif key == "ui_scale":
+                    try:
+                        val = round(max(0.75, min(1.50, float(val))), 2)
+                    except (TypeError, ValueError):
+                        continue
+                elif key in ("auto_sync_on_startup", "auto_import_new_dbs", "sound_enabled"):
                     val = bool(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
                     continue
@@ -377,7 +425,7 @@ class AppState:
                     val = str(val).strip()
                     if key == "marker_pattern" and not val:
                         val = settings_mod.DEFAULT_MARKER_PATTERN
-                if val != old and key in ("scid_dir", "exercises_dir", "marker_pattern"):
+                if val != old and key in ("scid_dir", "exercises_dir", "marker_pattern", "auto_import_new_dbs"):
                     resync = True
                 self.cfg[key] = val
             self.save_cfg()

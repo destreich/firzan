@@ -96,7 +96,52 @@ class ScidDrillsApp {
     });
 
     this._bindControls();
+    this._initBoardResizer();
     this._init();
+  }
+
+  _initBoardResizer() {
+    const grid = document.querySelector(".drill-grid");
+    if (!grid) return;
+    const scheduleUpdate = () => {
+      if (this._resizeRaf) cancelAnimationFrame(this._resizeRaf);
+      this._resizeRaf = requestAnimationFrame(() => this._updateBoardSize());
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      this._ro = new ResizeObserver(scheduleUpdate);
+      this._ro.observe(grid);
+    }
+    window.addEventListener("resize", scheduleUpdate);
+    scheduleUpdate();
+  }
+
+  _updateBoardSize() {
+    const grid = document.querySelector(".drill-grid");
+    if (!grid || this.activePage !== "drills") return;
+    const rect = grid.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const stacked = window.innerWidth <= 900;
+    const footer = document.querySelector(".board-footer");
+    const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
+    const framePad = 16;
+
+    let raw;
+    if (stacked) {
+      const maxW = rect.width - framePad;
+      const maxH = Math.max(300, window.innerHeight * 0.56);
+      raw = Math.max(256, Math.min(maxW, maxH, 584));
+    } else {
+      const availH = Math.max(264, rect.height - footerH - framePad);
+      // Keep generous breathing room for the right column while letting the board dominate large screens
+      const minCoachW = Math.max(350, Math.min(620, rect.width * 0.43));
+      const availW = Math.max(264, rect.width - minCoachW - 22 - framePad);
+      raw = Math.max(264, Math.min(availH, availW, 920));
+    }
+
+    // Snap to exact multiple of 8px so every square is crisp integer pixels
+    const snapped = Math.floor(raw / 8) * 8;
+    document.documentElement.style.setProperty("--board-size", `${snapped}px`);
   }
 
   async _init() {
@@ -124,9 +169,20 @@ class ScidDrillsApp {
       btn.addEventListener("click", () => this.showPage(btn.dataset.page));
     });
 
-    // Theme pills
+    // Theme pills & compact sidebar theme cycle button
     document.querySelectorAll(".theme-pill").forEach((pill) => {
       pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
+    });
+    document.getElementById("btn-cycle-theme")?.addEventListener("click", () => {
+      const order = ["slate", "solarized", "light"];
+      const cur = document.documentElement.dataset.theme || "slate";
+      const nxt = order[(order.indexOf(cur) + 1) % order.length];
+      this.setTheme(nxt);
+    });
+
+    // Shortcuts '?' button (shown on narrower screens)
+    document.getElementById("btn-shortcuts-help")?.addEventListener("click", () => {
+      this.showToast("H hint · R restart · S answer · Space next · F flip · ←/→ step · Right-click arrows · Ctrl +/−/0 zoom", "info", 6000);
     });
 
     // Sound toggle
@@ -204,12 +260,32 @@ class ScidDrillsApp {
   }
 
   _onKeyDown(e) {
+    // Ctrl+/Ctrl-/Ctrl+0 fluid UI zoom works on every page
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") {
+        e.preventDefault();
+        this.nudgeUiScale(0.05);
+        return;
+      }
+      if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") {
+        e.preventDefault();
+        this.nudgeUiScale(-0.05);
+        return;
+      }
+      if (e.key === "0" || e.code === "Numpad0") {
+        e.preventDefault();
+        this.applyUiScale(1.0, true, true);
+        return;
+      }
+      return;
+    }
+
     if (!document.getElementById("settings-modal").classList.contains("hidden")) {
       if (e.key === "Escape") this.closeSettings();
       return;
     }
     if (this.activePage !== "drills") return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
 
@@ -244,6 +320,29 @@ class ScidDrillsApp {
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === `page-${page}`));
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
     if (page === "databases") this.renderDatabases();
+    else requestAnimationFrame(() => this._updateBoardSize());
+  }
+
+  async applyUiScale(scale, persist = false, notify = false) {
+    const clamped = Math.round(Math.max(0.75, Math.min(1.50, Number(scale) || 1.0)) * 100) / 100;
+    this._uiScale = clamped;
+    document.documentElement.style.setProperty("--ui-scale", String(clamped));
+    requestAnimationFrame(() => this._updateBoardSize());
+    if (notify) {
+      const pct = Math.round(clamped * 100);
+      this.showToast(`UI Scale: ${pct}%${clamped === 1 ? " (Auto)" : " (Ctrl+0 to reset)"}`, "info", 1800);
+    }
+    if (persist && this.state) {
+      this.state.settings.ui_scale = clamped;
+      try {
+        await apiPost("/api/settings", { ui_scale: clamped });
+      } catch (_) {}
+    }
+  }
+
+  nudgeUiScale(delta) {
+    const cur = this._uiScale ?? this.state?.settings?.ui_scale ?? 1.0;
+    this.applyUiScale(cur + delta, true, true);
   }
 
   async setTheme(theme) {
@@ -299,12 +398,15 @@ class ScidDrillsApp {
         if (sync.errors && sync.errors.length) {
           const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
           this.showToast(`Sync warning: ${msg}`, "bad", 7000);
-        } else if (sync.new_count > 0) {
-          this.showToast(
-            `Synced ${sync.db_count} databases · +${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"} added!`,
-            "good",
-            5500
-          );
+        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0) {
+          const parts = [`Synced ${sync.db_count} databases`];
+          if (sync.new_dbs && sync.new_dbs.length > 0) {
+            parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
+          }
+          if (sync.new_count > 0) {
+            parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
+          }
+          this.showToast(parts.join(" · "), "good", 6000);
         } else if (!startup) {
           const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
           this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises (${note})`, "info", 3800);
@@ -321,12 +423,13 @@ class ScidDrillsApp {
     this.state = st;
     const cfg = st.settings;
 
-    // Theme & sound
+    // Theme, UI scale & sound
     const theme = cfg.theme || "slate";
     document.documentElement.dataset.theme = theme;
     document.querySelectorAll(".theme-pill").forEach((p) => {
       p.classList.toggle("active", p.dataset.themeChoice === theme);
     });
+    this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this._updateSoundButton();
     document.getElementById("input-new-cap").value = cfg.new_per_day ?? 15;
@@ -1258,6 +1361,26 @@ class ScidDrillsApp {
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
     document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
+    document.getElementById("set-auto-import").checked = cfg.auto_import_new_dbs !== false;
+
+    const scaleSel = document.getElementById("set-ui-scale");
+    const curScale = Number(cfg.ui_scale ?? 1.0);
+    // Pick nearest preset option (or add custom option if set via Ctrl+/Ctrl-)
+    const presets = [...scaleSel.options].map((o) => Number(o.value));
+    const exact = presets.find((v) => Math.abs(v - curScale) < 0.01);
+    if (exact !== undefined) {
+      scaleSel.value = String(exact);
+    } else {
+      let custom = scaleSel.querySelector('option[data-custom="1"]');
+      if (!custom) {
+        custom = document.createElement("option");
+        custom.dataset.custom = "1";
+        scaleSel.appendChild(custom);
+      }
+      custom.value = String(curScale);
+      custom.textContent = `${Math.round(curScale * 100)}% (Custom)`;
+      scaleSel.value = String(curScale);
+    }
 
     const hint = document.getElementById("scid-exe-hint");
     if (this.state?.scid_exe_found) {
@@ -1290,8 +1413,10 @@ class ScidDrillsApp {
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
       opponent_delay_ms: parseInt(document.getElementById("set-delay").value, 10) || 340,
       new_per_day: parseInt(document.getElementById("set-new-cap").value, 10) || 15,
+      ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
+      auto_import_new_dbs: document.getElementById("set-auto-import").checked,
       resync: true,
     };
     this.closeSettings();

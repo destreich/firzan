@@ -59,10 +59,54 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 403)
         ctx.exception.close()
 
-        # POST with valid token succeeds
-        st = self._post_json("/api/settings", {"theme": "solarized", "new_per_day": 20}, token=self.srv.api_token)
+        # POST with valid token succeeds (including ui_scale clamping)
+        st = self._post_json(
+            "/api/settings",
+            {"theme": "solarized", "new_per_day": 20, "ui_scale": 1.25},
+            token=self.srv.api_token,
+        )
         self.assertEqual(st["settings"]["theme"], "solarized")
         self.assertEqual(st["settings"]["new_per_day"], 20)
+        self.assertAlmostEqual(st["settings"]["ui_scale"], 1.25)
+
+    def test_auto_import_new_db_respects_excluded(self):
+        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
+            self.skipTest("SCID 5.2 or exercises directory not present on this machine")
+
+        import shutil
+        # Create an isolated exercises folder with 2 real SCID DBs copied read-only
+        ex_dir = os.path.join(self.tmp.name, "ex_folder")
+        os.makedirs(ex_dir, exist_ok=True)
+        real_dbs = scid_sync.discover_databases(common.DEFAULT_EXERCISES_DIR)
+        if len(real_dbs) < 3:
+            self.skipTest("Need at least 3 SCID DBs for auto-import test")
+
+        for db in real_dbs[:2]:
+            for f in db["files"]:
+                shutil.copy2(f, os.path.join(ex_dir, os.path.basename(f)))
+
+        # Point server to isolated folder & sync
+        st1 = self._post_json("/api/settings", {"exercises_dir": ex_dir, "resync": True}, token=self.srv.api_token)
+        names_1 = {d["name"] for d in st1["databases"] if d["selected"]}
+        self.assertEqual(names_1, {real_dbs[0]["name"], real_dbs[1]["name"]})
+
+        # Explicitly disable the second database
+        disabled_name = real_dbs[1]["name"]
+        st2 = self._post_json("/api/databases", {"action": "toggle", "name": disabled_name}, token=self.srv.api_token)
+        self.assertIn(disabled_name, st2["settings"]["excluded_dbs"])
+        self.assertEqual({d["name"] for d in st2["databases"] if d["selected"]}, {real_dbs[0]["name"]})
+
+        # Now drop a brand-new 3rd .si5 database into the exercises folder and sync!
+        new_db = real_dbs[2]
+        for f in new_db["files"]:
+            shutil.copy2(f, os.path.join(ex_dir, os.path.basename(f)))
+
+        st3 = self._post_json("/api/sync", {"force": False}, token=self.srv.api_token)
+        selected_3 = {d["name"] for d in st3["databases"] if d["selected"]}
+        # New DB auto-imported, previously disabled DB stays disabled!
+        self.assertEqual(selected_3, {real_dbs[0]["name"], new_db["name"]})
+        self.assertEqual(st3["sync"]["new_dbs"], [new_db["name"]])
+        self.assertGreater(st3["sync"]["new_count"], 0)
 
     def test_end_to_end_sync_exercise_detail_and_srs_record(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
