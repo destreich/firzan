@@ -2206,7 +2206,200 @@ class ScidDrillsApp {
     this.showToast("Copied exercise PGN to clipboard.", "info", 2200);
   }
 
+  _isStandardStartFen(fen) {
+    const parts = String(fen || "").trim().split(/\s+/);
+    return (
+      parts.slice(0, 4).join(" ") === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -" &&
+      (parts.length < 6 || parts[5] === "1")
+    );
+  }
+
+  _formatPgnMove(parentTurn, parentFullmove, san, forceNum) {
+    if (parentTurn === "w") return `${parentFullmove}. ${san}`;
+    if (forceNum) return `${parentFullmove}... ${san}`;
+    return san;
+  }
+
+  _formatFreePlayPgn(baseNode, stack, forceFirstNum = true) {
+    const tokens = [];
+    let turn = baseNode.turn;
+    let fullmove = baseNode.fullmove;
+    for (let i = 0; i < stack.length; i++) {
+      const step = stack[i];
+      tokens.push(this._formatPgnMove(turn, fullmove, step.san, forceFirstNum && i === 0));
+      turn = step.turn;
+      fullmove = step.fullmove;
+    }
+    return tokens.join(" ");
+  }
+
+  _serializeTreeToPgn(root, activeNode = null, freePlayStack = [], mainlineOnly = false) {
+    if (!root) return "";
+    const activeNid = activeNode ? activeNode.nid : null;
+    const fp = Array.isArray(freePlayStack) ? freePlayStack : [];
+
+    const serializeSeq = (startNode, isMain) => {
+      const tokens = [];
+      let cur = startNode;
+      let first = true;
+      while (cur) {
+        const children = cur.children || [];
+        let primary = isMain ? getMainlineChild(cur) : (children[0] || null);
+        let alts = isMain ? getSidelines(cur) : children.slice(1);
+        if (!primary && alts.length > 0) {
+          primary = alts[0];
+          alts = alts.slice(1);
+        }
+        if (mainlineOnly) alts = [];
+
+        if (!primary) {
+          if (cur.nid === activeNid && fp.length > 0) {
+            tokens.push(this._formatFreePlayPgn(cur, fp, first));
+          }
+          break;
+        }
+
+        tokens.push(this._formatPgnMove(cur.turn, cur.fullmove, primary.san, first));
+        first = false;
+
+        let emittedVar = false;
+        for (const alt of alts) {
+          const altHead = this._formatPgnMove(cur.turn, cur.fullmove, alt.san, true);
+          const altTail = serializeSeq(alt, false);
+          tokens.push(`(${altTail ? `${altHead} ${altTail}` : altHead})`);
+          emittedVar = true;
+        }
+
+        if (cur.nid === activeNid && fp.length > 0) {
+          tokens.push(`(${this._formatFreePlayPgn(cur, fp, true)})`);
+          emittedVar = true;
+        }
+
+        if (emittedVar) first = true;
+        cur = primary;
+      }
+      return tokens.join(" ");
+    };
+
+    const moves = serializeSeq(root, true).trim();
+    if (!moves) return "";
+    if (this._isStandardStartFen(root.fen)) {
+      return moves;
+    }
+    return `[SetUp "1"]\n[FEN "${root.fen.trim()}"]\n\n${moves}`;
+  }
+
+  _serializeActiveLineToPgn(root, activeNode = null, freePlayStack = []) {
+    if (!root) return "";
+    const fp = Array.isArray(freePlayStack) ? freePlayStack : [];
+    const path = [];
+    if (activeNode && activeNode.nid !== root.nid) {
+      let cur = activeNode;
+      while (cur && cur._parent) {
+        path.push(cur);
+        cur = cur._parent;
+      }
+      path.reverse();
+    }
+    let tail = path.length > 0 ? path[path.length - 1] : root;
+    if (fp.length === 0) {
+      while (true) {
+        const nxt = getMainlineChild(tail) || (tail.children?.[0] || null);
+        if (!nxt) break;
+        path.push(nxt);
+        tail = nxt;
+      }
+    }
+
+    const tokens = [];
+    let parent = root;
+    for (let i = 0; i < path.length; i++) {
+      const node = path[i];
+      tokens.push(this._formatPgnMove(parent.turn, parent.fullmove, node.san, i === 0));
+      parent = node;
+    }
+    if (fp.length > 0) {
+      tokens.push(this._formatFreePlayPgn(parent, fp, tokens.length === 0));
+    }
+    const moves = tokens.join(" ").trim();
+    if (!moves) return "";
+    if (this._isStandardStartFen(root.fen)) return moves;
+    return `[SetUp "1"]\n[FEN "${root.fen.trim()}"]\n\n${moves}`;
+  }
+
+  _isNodeOnMainline(root, node) {
+    if (!root || !node) return false;
+    if (node.nid === root.nid) return true;
+    let cur = node;
+    while (cur && cur.nid !== root.nid) {
+      if (!cur.is_mainline) return false;
+      cur = cur._parent;
+    }
+    return cur?.nid === root.nid;
+  }
+
+  _buildLichessUrlForDetail(detail, activeNode = null, freePlayStack = []) {
+    const root = detail?.tree;
+    const side = detail?.side || "White";
+    const colorQ = side === "Black" ? "?color=black" : "";
+    const fp = Array.isArray(freePlayStack) ? freePlayStack : [];
+
+    if (root && ((root.children && root.children.length > 0) || fp.length > 0)) {
+      const buildPgnUrl = (pgnText, hash = "") => {
+        const encodedPgn = encodeURIComponent(pgnText).replace(/%20/g, "_");
+        return `https://lichess.org/analysis/pgn/${encodedPgn}${colorQ}${hash}`;
+      };
+
+      const basePly = ((root.fullmove || 1) - 1) * 2 + (root.turn === "b" ? 1 : 0);
+      let hash = "";
+      if (activeNode && this._isNodeOnMainline(root, activeNode)) {
+        const isLeaf = !activeNode.children || activeNode.children.length === 0;
+        if (fp.length === 0 && activeNode.ply > 0) {
+          hash = `#${basePly + activeNode.ply}`;
+        } else if (fp.length > 0 && isLeaf) {
+          hash = `#${basePly + activeNode.ply + fp.length}`;
+        }
+      }
+
+      const fullPgn = this._serializeTreeToPgn(root, activeNode, fp, false);
+      if (fullPgn) {
+        const fullUrl = buildPgnUrl(fullPgn, hash);
+        // Keep well below Windows ShellExecute ~2048-char URL limit
+        if (fullUrl.length <= 1900) return fullUrl;
+      }
+
+      const linePgn = this._serializeActiveLineToPgn(root, activeNode, fp);
+      if (linePgn) {
+        const lineHash = activeNode && (activeNode.ply > 0 || fp.length > 0)
+          ? `#${basePly + activeNode.ply + fp.length}`
+          : "";
+        const lineUrl = buildPgnUrl(linePgn, lineHash);
+        if (lineUrl.length <= 1900) return lineUrl;
+      }
+    }
+
+    // Fallback for zero-move positions or exceptionally long lines
+    const fen = (fp.length > 0 ? fp[fp.length - 1].fen : null) || activeNode?.fen || root?.fen || detail?.fen;
+    if (!fen) return null;
+    const encoded = encodeURIComponent(fen.trim()).replace(/%20/g, "_").replace(/%2F/gi, "/");
+    return `https://lichess.org/analysis/${encoded}${colorQ}`;
+  }
+
+  async openLichessForDetail(detail, activeNode = null, freePlayStack = []) {
+    const url = this._buildLichessUrlForDetail(detail, activeNode, freePlayStack);
+    if (!url) return;
+    try {
+      await apiPost("/api/open-url", { url });
+    } catch (err) {
+      this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+    }
+  }
+
   async openCurrentOnLichess(fenOverride = null, sideOverride = null) {
+    if (!fenOverride && this.currentDetail?.tree) {
+      await this.openLichessForDetail(this.currentDetail, this.currentNode, this.freePlayStack);
+      return;
+    }
     const fen = fenOverride || this._activePosition()?.fen;
     if (!fen) return;
     const side = sideOverride || this.currentDetail?.side || "White";
@@ -2247,7 +2440,13 @@ class ScidDrillsApp {
         const act = btn.dataset.act;
         this.hideContextMenu();
         if (act === "open_lichess") {
-          await this.openCurrentOnLichess(ex.fen, ex.side);
+          if (this.currentDetail && this.currentDetail.id === ex.id) {
+            await this.openCurrentOnLichess();
+          } else {
+            const ep = isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
+            const det = await apiGet(ep);
+            await this.openLichessForDetail(det);
+          }
         } else if (act === "copy_fen") {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);
