@@ -1173,13 +1173,11 @@ class ScidDrillsApp {
       const animateFrom = { from: this.currentNode.uci.slice(0, 2), to: this.currentNode.uci.slice(2, 4) };
       this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom, clearDrawings: true });
       const oppNote = (this.currentNode.comment || "").trim();
-      const startSub = oppNote
-        ? `${oppNote} (${totalMoves} ${mvWord} · full line grades FSRS)`
-        : `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`;
       this.setFeedback(
         "neutral",
         `Opponent played ${this.currentNode.move_label}.`,
-        startSub
+        `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`,
+        oppNote
       );
     } else {
       this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
@@ -1267,7 +1265,7 @@ class ScidDrillsApp {
     }
   }
 
-  setFeedback(kind, strongText, subText = "") {
+  setFeedback(kind, strongText, subText = "", noteText = "") {
     const box = document.getElementById("feedback-box");
     box.className = `feedback-box ${kind}`;
     let text = String(strongText || "");
@@ -1280,6 +1278,7 @@ class ScidDrillsApp {
       iconHtml = ICONS.resBad;
     }
     box.innerHTML = `<span class="fb-strong">${iconHtml}<span>${escapeHtml(text)}</span></span>` +
+      (noteText ? `<span class="fb-note">${escapeHtml(noteText)}</span>` : "") +
       (subText ? `<span class="fb-sub">${escapeHtml(subText)}</span>` : "");
   }
 
@@ -1417,18 +1416,18 @@ class ScidDrillsApp {
     }
   }
 
-  _queueOpponentReply(strongText, srsPrefix = "") {
+  _queueOpponentReply(strongText, srsPrefix = "", noteText = "") {
     this.awaitingReply = true;
     const auto = this._isAutoReply();
     if (auto) {
       const sub = `${srsPrefix}Playing opponent's reply…`;
-      this.setFeedback("good", strongText, sub);
+      this.setFeedback("good", strongText, sub, noteText);
       this._updateActionButtons();
       const delay = this.state?.settings?.opponent_delay_ms ?? 800;
       this._schedule(delay, () => this._playOpponentReply());
     } else {
       const sub = `${srsPrefix}Press Space / Enter / → or click "Reply ▶" for opponent's move.`;
-      this.setFeedback("good", strongText, sub);
+      this.setFeedback("good", strongText, sub, noteText);
       this._updateActionButtons();
     }
   }
@@ -1613,15 +1612,14 @@ class ScidDrillsApp {
       this.canUndoSlip = false;
       this.currentNode = expected;
       const moveNote = (expected.comment || "").trim();
-      this._lastMoveComment = moveNote ? `${expected.move_label} — ${moveNote}` : "";
+      this._lastMoveComment = moveNote ? `${expected.move_label}: ${moveNote}` : "";
       if (!getMainlineChild(this.currentNode)) {
         await this._finishOpeningLine(from, to);
       } else {
         this._playMoveSound(expected.san, expected);
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
         this._updateBoardFooter();
-        const notePrefix = moveNote ? `${moveNote} · ` : "";
-        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`, notePrefix);
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`, "", moveNote);
       }
       return;
     }
@@ -1648,7 +1646,8 @@ class ScidDrillsApp {
       this.setFeedback(
         "bad",
         `✗ Trap: ${trapLabel} — not your repertoire move.`,
-        `${trapNote} Try again, press H for a hint, S to reveal${undoHint}.`
+        `Try again, press H for a hint, S to reveal${undoHint}.`,
+        trapNote
       );
     } else {
       this.setFeedback(
@@ -1679,9 +1678,9 @@ class ScidDrillsApp {
       ? `✓ Opponent played ${oppMoveLabel} — Line complete!`
       : `✓ ${this.currentNode?.move_label || "Line"} — Line complete!`;
     const sub = plan
-      ? `${plan} · Next review in ${dueTxt}.`
+      ? `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`
       : `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`;
-    this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode);
+    this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode, plan);
   }
 
   async _playOpponentReply() {
@@ -1732,13 +1731,11 @@ class ScidDrillsApp {
       const oppNote = (opp.comment || "").trim();
       const contextNote = oppNote || this._lastMoveComment || "";
       this._lastMoveComment = "";
-      const sub = contextNote
-        ? `${contextNote} · Move ${nextNum} of ${total}.`
-        : `Find your next repertoire move (${nextNum} of ${total}).`;
       this.setFeedback(
         "neutral",
         `Opponent played ${opp.move_label}.`,
-        sub
+        `Find your next repertoire move (${nextNum} of ${total}).`,
+        contextNote
       );
     } else {
       const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
@@ -1751,13 +1748,13 @@ class ScidDrillsApp {
     this._updateActionButtons();
   }
 
-  _enterCompleted(kind, strongText, subText, selectNode) {
+  _enterCompleted(kind, strongText, subText, selectNode, noteText = "") {
     this._clearTimers();
     this.awaitingReply = false;
     this.canUndoSlip = false;
     this.freePlayStack = [];
     this.drillState = "completed";
-    this.setFeedback(kind, strongText, subText);
+    this.setFeedback(kind, strongText, subText, noteText);
     this.renderVariationTree();
     document.getElementById("variation-card").classList.remove("hidden");
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);

@@ -30,6 +30,8 @@
   --accent-text: #6cd097;
   --due-new: #6bb4cc;
   --due-mastered: #56c98a;
+  --note-text: #8cd3eb;
+  --note-border: rgba(107, 180, 204, 0.55);
   --good: #56c98a;
   --good-bg: rgba(86, 201, 138, 0.1);
   --bad: #e56b6f;
@@ -66,6 +68,8 @@
   --accent-text: #7bd49c;
   --due-new: #64b5d6;
   --due-mastered: #9fd25a;
+  --note-text: #7ccbe8;
+  --note-border: rgba(100, 181, 214, 0.55);
   --good: #9fd25a;
   --good-bg: rgba(159, 210, 90, 0.12);
   --bad: #ee796c;
@@ -102,6 +106,8 @@
   --accent-text: #226643;
   --due-new: #257794;
   --due-mastered: #15803d;
+  --note-text: #1b6580;
+  --note-border: rgba(37, 119, 148, 0.45);
   --good: #15803d;
   --good-bg: rgba(21, 128, 61, 0.09);
   --bad: #c92a2a;
@@ -1099,6 +1105,20 @@ select:focus, input:focus {
 .feedback-box.good .fb-strong { color: var(--good); }
 .feedback-box.bad .fb-strong { color: var(--bad); }
 .feedback-box.warn .fb-strong { color: var(--warn); }
+.feedback-box .fb-note {
+  display: block;
+  font-size: 0.84rem;
+  line-height: 1.38;
+  color: var(--note-text);
+  border-left: 2px solid var(--note-border);
+  padding-left: 0.52rem;
+  margin-top: 0.28rem;
+  margin-bottom: 0.14rem;
+}
+.feedback-box.bad .fb-note {
+  color: var(--warn);
+  border-left-color: var(--warn);
+}
 .feedback-box .fb-sub { display: block; font-size: 0.79rem; color: var(--text-muted); margin-top: 0.14rem; }
 
 .action-row {
