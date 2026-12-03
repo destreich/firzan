@@ -316,16 +316,41 @@
           <!-- KPI Strip -->
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
-          <!-- 14-Day FSRS Review Forecast -->
-          <div class="card stats-card">
-            <div class="stats-card-head">
-              <div>
-                <div class="stats-card-title">14-Day Review Forecast</div>
-                <div class="stats-card-sub">Scheduled FSRS reviews due by day (excluding new &amp; retired cards)</div>
+          <!-- Study Activity & 14-Day FSRS Review Forecast -->
+          <div class="stats-two-col">
+            <div class="card stats-card">
+              <div class="stats-card-head">
+                <div>
+                  <div class="stats-card-title">Study Activity &amp; Streak</div>
+                  <div class="stats-card-sub" id="stats-activity-sub">Daily reviews over the last 20 weeks</div>
+                </div>
+                <div class="streak-pills" id="stats-streak-pills"></div>
               </div>
-              <span class="stats-card-badge" id="stats-forecast-total"></span>
+              <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
+              <div class="heatmap-foot">
+                <span class="heatmap-meta" id="stats-activity-meta"></span>
+                <div class="heatmap-legend" aria-hidden="true">
+                  <span>Less</span>
+                  <span class="hm-cell lv-0"></span>
+                  <span class="hm-cell lv-1"></span>
+                  <span class="hm-cell lv-2"></span>
+                  <span class="hm-cell lv-3"></span>
+                  <span class="hm-cell lv-4"></span>
+                  <span>More</span>
+                </div>
+              </div>
             </div>
-            <div class="forecast-chart" id="stats-forecast-chart"></div>
+
+            <div class="card stats-card">
+              <div class="stats-card-head">
+                <div>
+                  <div class="stats-card-title">14-Day Review Forecast</div>
+                  <div class="stats-card-sub">Scheduled FSRS reviews due by day</div>
+                </div>
+                <span class="stats-card-badge" id="stats-forecast-total"></span>
+              </div>
+              <div class="forecast-chart" id="stats-forecast-chart"></div>
+            </div>
           </div>
 
           <!-- Per-Book Progress & Hardest Exercises -->

@@ -185,8 +185,10 @@ class Progress:
         relearn_minutes=DEFAULT_RELEARN_MINUTES,
         enable_fuzz=DEFAULT_ENABLE_FUZZ,
         weights=DEFAULT_FSRS_WEIGHTS,
+        log_path=None,
     ):
         self.path = path or common.PROGRESS_PATH
+        self.log_path = log_path or os.path.join(os.path.dirname(os.path.abspath(self.path)), "review_log.jsonl")
         self.retention = _clamp(float(retention), 0.70, 0.98)
         self.max_interval = max(30, int(max_interval))
         self.relearn_minutes = max(1, int(relearn_minutes))
@@ -264,6 +266,7 @@ class Progress:
         entry.setdefault("lapses", 0)
 
         w = self.weights
+        elapsed_days = 0.0
         if s is None or d is None:
             # Brand-new card
             s_new = init_stability(rating, w)
@@ -307,6 +310,17 @@ class Progress:
         # Drop legacy Leitner level field once migrated to FSRS
         entry.pop("level", None)
         self.save()
+        self._append_review_log({
+            "ts": round(now, 3),
+            "day": _day(now),
+            "id": ex_id,
+            "rating": rating,
+            "passed": bool(passed),
+            "elapsed_days": round(elapsed_days, 4),
+            "stability": round(s_new, 4),
+            "difficulty": round(d_new, 4),
+            "interval": round(interval_days, 4),
+        })
         return s_new, d_new, due
 
     def retire(self, ex_id, now=None):
@@ -563,6 +577,167 @@ class Progress:
     def save(self):
         common.atomic_write_json(self.path, self.data)
         self._maybe_backup()
+
+    def _append_review_log(self, event):
+        try:
+            common.ensure_parent_dir(self.log_path)
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(event, separators=(",", ":")) + "\n")
+        except OSError:
+            pass
+
+    def undo_last_log(self, ex_id):
+        """Remove the trailing review_log.jsonl entry if it belongs to ex_id (mouse-slip undo)."""
+        if not os.path.isfile(self.log_path):
+            return False
+        try:
+            with open(self.log_path, encoding="utf-8") as f:
+                lines = [ln for ln in f.read().splitlines() if ln.strip()]
+            if not lines:
+                return False
+            last = json.loads(lines[-1])
+            if last.get("id") != ex_id:
+                return False
+            lines.pop()
+            tmp = self.log_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                for ln in lines:
+                    f.write(ln + "\n")
+            os.replace(tmp, self.log_path)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def read_review_log(self):
+        """Read all recorded review events from review_log.jsonl."""
+        if not os.path.isfile(self.log_path):
+            return []
+        events = []
+        try:
+            with open(self.log_path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                        if isinstance(obj, dict):
+                            events.append(obj)
+                    except ValueError:
+                        continue
+        except OSError:
+            return []
+        return events
+
+    def activity_calendar(self, weeks=18, now=None):
+        """Build study streak metrics and a Sunday-to-Saturday activity heatmap grid."""
+        import datetime
+
+        now = time.time() if now is None else now
+        today_dt = datetime.date.fromtimestamp(now)
+        today_str = today_dt.isoformat()
+
+        counts_by_day = {}
+        logged_pairs = set()
+        for ev in self.read_review_log():
+            d_str = ev.get("day") or (_day(ev["ts"]) if ev.get("ts") else None)
+            if not d_str:
+                continue
+            counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
+            if ev.get("id"):
+                logged_pairs.add((d_str, ev["id"]))
+
+        # Merge pre-log legacy reviews from drill_progress.json without double-counting
+        for ex_id, entry in self.data.items():
+            if not isinstance(entry, dict) or not entry.get("attempts"):
+                continue
+            seen_ts = entry.get("seen")
+            if not seen_ts:
+                continue
+            d_str = _day(seen_ts)
+            if (d_str, ex_id) not in logged_pairs:
+                counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
+
+        # Compute current streak (active today, or yesterday if today not yet started) & longest streak
+        active_dates = sorted(
+            datetime.date.fromisoformat(d)
+            for d, c in counts_by_day.items()
+            if c > 0
+        )
+        active_set = set(active_dates)
+
+        longest_streak = 0
+        run = 0
+        prev_d = None
+        for d in active_dates:
+            if prev_d is not None and (d - prev_d).days == 1:
+                run += 1
+            else:
+                run = 1
+            if run > longest_streak:
+                longest_streak = run
+            prev_d = d
+
+        studied_today = today_dt in active_set
+        cursor = today_dt if studied_today else (today_dt - datetime.timedelta(days=1))
+        current_streak = 0
+        while cursor in active_set:
+            current_streak += 1
+            cursor -= datetime.timedelta(days=1)
+
+        # Build Sunday-aligned grid of `weeks` columns (Sun=0 .. Sat=6)
+        # Python weekday(): Mon=0 .. Sun=6 -> sun_idx = (weekday + 1) % 7
+        today_sun_idx = (today_dt.weekday() + 1) % 7
+        end_sat = today_dt + datetime.timedelta(days=(6 - today_sun_idx))
+        start_sun = end_sat - datetime.timedelta(days=weeks * 7 - 1)
+
+        def _level(c):
+            if c <= 0:
+                return 0
+            if c <= 4:
+                return 1
+            if c <= 9:
+                return 2
+            if c <= 19:
+                return 3
+            return 4
+
+        cols = []
+        last_month = None
+        for w_idx in range(weeks):
+            col_start = start_sun + datetime.timedelta(days=w_idx * 7)
+            month_lbl = ""
+            # Label column when a new month begins on or during this week
+            for off in range(7):
+                d_check = col_start + datetime.timedelta(days=off)
+                if d_check <= today_dt and d_check.month != last_month and (w_idx == 0 or d_check.day <= 7):
+                    month_lbl = d_check.strftime("%b")
+                    last_month = d_check.month
+                    break
+            days = []
+            for dow in range(7):
+                d = col_start + datetime.timedelta(days=dow)
+                d_str = d.isoformat()
+                future = d > today_dt
+                cnt = 0 if future else counts_by_day.get(d_str, 0)
+                days.append({
+                    "date": d_str,
+                    "count": cnt,
+                    "level": 0 if future else _level(cnt),
+                    "today": d_str == today_str,
+                    "future": future,
+                })
+            cols.append({"month": month_lbl, "days": days})
+
+        return {
+            "current_streak": current_streak,
+            "longest_streak": longest_streak,
+            "studied_today": studied_today,
+            "today_count": counts_by_day.get(today_str, 0),
+            "active_days": len(active_dates),
+            "total_reviews": sum(counts_by_day.values()),
+            "weeks": cols,
+        }
 
 
 def review_queue(exercises, progress, now=None):

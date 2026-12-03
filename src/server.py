@@ -401,6 +401,7 @@ class AppState:
             snap = self._last_record_undo["snapshot"]
             self._last_record_undo = None
             self.progress.restore(ex_id, snap)
+            self.progress.undo_last_log(ex_id)
             now = time.time()
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
@@ -446,6 +447,7 @@ class AppState:
             return {
                 "summary": summary,
                 "forecast": forecast,
+                "activity": self.progress.activity_calendar(weeks=20, now=now),
                 "books": books,
                 "hardest": [self._serialize_exercise_row(e, now) for e in hardest_sorted],
                 "total_attempts": total_attempts,

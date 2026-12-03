@@ -202,8 +202,23 @@ class ScidDrillsApp {
 
     // Shortcuts '?' button (shown on narrower screens)
     document.getElementById("btn-shortcuts-help")?.addEventListener("click", () => {
-      this.showToast("H hint · R restart · S answer · Space next · F flip · ←/→ step · Right-click arrows · Ctrl +/−/0 zoom", "info", 6000);
+      this.showToast("H hint · R restart · S answer · Space next · F flip · ←/→/Scroll step · ↑/↓ sidelines · Right-click arrows · Ctrl +/−/0 zoom", "info", 6500);
     });
+
+    // Mouse-wheel move stepping over the board (post-solve)
+    const boardEl = document.getElementById("chess-board");
+    let lastWheelAt = 0;
+    boardEl?.addEventListener("wheel", (e) => {
+      if (this.activePage !== "drills" || this.drillState !== "completed") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const nowMs = performance.now();
+      if (nowMs - lastWheelAt < 55) return;
+      lastWheelAt = nowMs;
+      if (e.deltaY > 0) this.varStepForward();
+      else this.varStepBack();
+    }, { passive: false });
 
     // Sound toggle
     document.getElementById("btn-toggle-sound").addEventListener("click", () => this.toggleSound());
@@ -364,6 +379,8 @@ class ScidDrillsApp {
     } else if (this.drillState === "completed") {
       if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); this.varCycleBranch(-1); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); this.varCycleBranch(1); }
       else if (e.key === "Home") { e.preventDefault(); this.varGoStart(); }
       else if (e.key === "End") { e.preventDefault(); this.varGoEnd(); }
     }
@@ -1599,6 +1616,42 @@ class ScidDrillsApp {
     }
     this.selectVariationNode(cur, false);
   }
+  varCycleBranch(delta) {
+    if (this.freePlayStack.length > 0 || !this.currentNode) return;
+    const node = this.currentNode;
+    // 1. If current node has siblings under its immediate parent, switch among them
+    if (node._parent && (node._parent.children?.length || 0) > 1) {
+      const sibs = node._parent.children;
+      const idx = sibs.indexOf(node);
+      const nxtIdx = idx + delta;
+      if (nxtIdx >= 0 && nxtIdx < sibs.length) {
+        this.selectVariationNode(sibs[nxtIdx], true);
+        return;
+      }
+    }
+    // 2. If current node itself is a branch point (e.g. root or move before sidelines), enter mainline (up) or first sideline (down)
+    if ((node.children?.length || 0) > 1) {
+      const target = delta > 0 ? node.children[1] : node.children[0];
+      if (target) {
+        this.selectVariationNode(target, true);
+        return;
+      }
+    }
+    // 3. Otherwise walk up to the nearest ancestor that has a sibling in `delta` direction
+    let cur = node._parent;
+    while (cur && cur._parent) {
+      const sibs = cur._parent.children || [];
+      if (sibs.length > 1) {
+        const idx = sibs.indexOf(cur);
+        const nxtIdx = idx + delta;
+        if (nxtIdx >= 0 && nxtIdx < sibs.length) {
+          this.selectVariationNode(sibs[nxtIdx], true);
+          return;
+        }
+      }
+      cur = cur._parent;
+    }
+  }
 
   async copyCurrentFen() {
     const pos = this._activePosition();
@@ -1734,6 +1787,57 @@ class ScidDrillsApp {
         <div class="kpi-sub">${st.total_lapses || 0} total lapses</div>
       </div>
     `;
+
+    // Study Activity Calendar & Streak
+    const act = st.activity || {};
+    const curStreak = act.current_streak || 0;
+    const bestStreak = act.longest_streak || 0;
+    const todayCnt = act.today_count || 0;
+    const activeDays = act.active_days || 0;
+    const streakPills = document.getElementById("stats-streak-pills");
+    if (streakPills) {
+      streakPills.innerHTML = `
+        <span class="streak-pill ${curStreak > 0 ? "active" : ""}" title="${act.studied_today ? "Reviewed today — streak active!" : "Complete a drill today to extend your streak"}">
+          <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 2c.5 4-2.5 6.5-2.5 10a4.5 4.5 0 0 0 9 0c0-3-2-5.5-3.5-7.5-.2 1.8-1.2 2.8-2.2 3.2C13.5 5.6 13 3.5 12 2z"/></svg>
+          <span>${curStreak}d streak</span>
+        </span>
+        <span class="streak-pill muted" title="Longest consecutive study streak">Best ${bestStreak}d</span>
+      `;
+    }
+    const actMeta = document.getElementById("stats-activity-meta");
+    if (actMeta) {
+      actMeta.textContent = `${todayCnt} today · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+    }
+    const hmEl = document.getElementById("stats-activity-heatmap");
+    if (hmEl) {
+      const weeks = act.weeks || [];
+      const dayLabels = ["", "M", "", "W", "", "F", ""];
+      let html = `<div class="hm-grid">`;
+      html += `<div class="hm-dow-col"><span class="hm-month-lbl"></span>`;
+      for (const lbl of dayLabels) {
+        html += `<span class="hm-dow-lbl">${lbl}</span>`;
+      }
+      html += `</div>`;
+      for (const wk of weeks) {
+        html += `<div class="hm-week-col">`;
+        html += `<span class="hm-month-lbl">${escapeHtml(wk.month || "")}</span>`;
+        for (const day of wk.days || []) {
+          const title = day.future
+            ? day.date
+            : `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}`;
+          const cls = [
+            "hm-cell",
+            `lv-${day.level || 0}`,
+            day.today ? "today" : "",
+            day.future ? "future" : "",
+          ].filter(Boolean).join(" ");
+          html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
+        }
+        html += `</div>`;
+      }
+      html += `</div>`;
+      hmEl.innerHTML = html;
+    }
 
     // 14-day forecast bar chart
     const forecast = st.forecast || [];

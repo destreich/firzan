@@ -144,6 +144,8 @@ class TestServerAPI(unittest.TestCase):
         # /api/stats returns valid structure even when empty
         stats = self._get_json("/api/stats")
         self.assertEqual(len(stats["forecast"]), 14)
+        self.assertIn("activity", stats)
+        self.assertEqual(len(stats["activity"]["weeks"]), 20)
         self.assertIn("books", stats)
         self.assertIn("hardest", stats)
 
@@ -232,6 +234,8 @@ class TestServerAPI(unittest.TestCase):
         stats = self._get_json("/api/stats")
         self.assertEqual(stats["total_attempts"], 1)
         self.assertEqual(stats["total_passed"], 1)
+        self.assertEqual(stats["activity"]["current_streak"], 1)
+        self.assertEqual(stats["activity"]["today_count"], 1)
         self.assertGreaterEqual(stats["backup_count"], 1)
 
         # Retire and reset via exercise action

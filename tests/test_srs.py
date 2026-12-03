@@ -200,6 +200,39 @@ class TestFSRS(unittest.TestCase):
         self.assertEqual(bstats[0]["passed"], 1)
         self.assertEqual(bstats[0]["lapses"], 2)
 
+    def test_review_log_undo_and_activity_streaks(self):
+        t_day3 = 1_700_200_000.0
+        t_day2 = t_day3 - srs.DAY
+        t_day1 = t_day3 - 2 * srs.DAY
+
+        # Record 3 consecutive days -> 3-day streak
+        self.prog.record("c1", solved=True, now=t_day1)
+        self.prog.record("c2", solved=True, now=t_day2)
+        self.prog.record("c3", solved=False, now=t_day3)
+
+        events = self.prog.read_review_log()
+        self.assertEqual(len(events), 3)
+        self.assertEqual(events[-1]["id"], "c3")
+        self.assertFalse(events[-1]["passed"])
+
+        cal = self.prog.activity_calendar(weeks=8, now=t_day3)
+        self.assertEqual(cal["current_streak"], 3)
+        self.assertEqual(cal["longest_streak"], 3)
+        self.assertTrue(cal["studied_today"])
+        self.assertEqual(cal["today_count"], 1)
+        self.assertEqual(len(cal["weeks"]), 8)
+
+        # Undoing c3 removes its trailing log line cleanly
+        snap = None
+        self.prog.restore("c3", snap)
+        self.assertTrue(self.prog.undo_last_log("c3"))
+        self.assertEqual(len(self.prog.read_review_log()), 2)
+        # Streak still 2 (active up through yesterday) even with 0 reviews today
+        cal2 = self.prog.activity_calendar(weeks=8, now=t_day3)
+        self.assertEqual(cal2["current_streak"], 2)
+        self.assertFalse(cal2["studied_today"])
+        self.assertEqual(cal2["today_count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
