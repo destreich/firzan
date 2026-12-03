@@ -1958,7 +1958,8 @@ select:focus, input:focus {
 }
 
 .stats-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 26rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   background: var(--field);
@@ -1972,6 +1973,9 @@ select:focus, input:focus {
 }
 
 .stats-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   text-align: left;
   font-size: 0.68rem;
   font-weight: 600;
@@ -1982,6 +1986,66 @@ select:focus, input:focus {
   padding: 0.44rem 0.6rem;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+}
+
+.stats-bd-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.scope-switcher.scope-sm .scope-btn {
+  padding: 0.14rem 0.48rem;
+  font-size: 0.72rem;
+}
+#btn-ch-started.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+
+.stats-group-row {
+  background: var(--surface);
+  cursor: pointer;
+  user-select: none;
+}
+.stats-group-row:hover {
+  background: var(--surface-hi);
+}
+.stats-group-row td {
+  font-weight: 600;
+  color: var(--text-strong);
+  border-bottom: 1px solid var(--border);
+}
+.grp-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.9rem;
+  margin-right: 0.25rem;
+  color: var(--text-muted);
+  transition: transform 120ms ease;
+  vertical-align: -2px;
+}
+.stats-group-row.expanded .grp-chev {
+  transform: rotate(90deg);
+  color: var(--text-strong);
+}
+.grp-count {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: 0.35rem;
+}
+.stats-ch-row td:first-child {
+  padding-left: 1.55rem;
+}
+.stats-ch-row.is-untouched {
+  opacity: 0.56;
+}
+.stats-ch-row.is-untouched:hover {
+  opacity: 1;
 }
 
 .stats-table td {

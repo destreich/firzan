@@ -138,6 +138,9 @@ class ScidDrillsApp {
     this.activePage = "drills";
     this.trainerMode = "exercises"; // "exercises" | "openings"
     this.statsScope = "all";        // "all" | "exercises" | "openings"
+    this.statsChSide = "all";       // "all" | "White" | "Black"
+    this.statsChStartedOnly = false;
+    this.statsExpandedGroups = null; // Set<string> of expanded opening family keys
 
     // Active drill state
     this.currentRow = null;
@@ -370,6 +373,25 @@ class ScidDrillsApp {
 
     // Global click closes context menu
     window.addEventListener("click", () => this.hideContextMenu());
+
+    // Openings chapter progress controls (Side filter, Started toggle, Expand/Collapse)
+    document.querySelectorAll("#stats-ch-side .scope-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.statsChSide = btn.dataset.chSide || "all";
+        document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.chSide === this.statsChSide);
+        });
+        this.renderStats();
+      });
+    });
+    document.getElementById("btn-ch-started")?.addEventListener("click", () => {
+      this.statsChStartedOnly = !this.statsChStartedOnly;
+      document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
+      this.renderStats();
+    });
+    document.getElementById("btn-ch-expand")?.addEventListener("click", () => {
+      this._toggleAllStatsGroups();
+    });
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => this._onKeyDown(e));
@@ -2447,10 +2469,13 @@ class ScidDrillsApp {
     const bdTitle = document.getElementById("stats-breakdown-title");
     const bdSub = document.getElementById("stats-breakdown-sub");
     const bdCol = document.getElementById("stats-breakdown-col");
+    const bdControls = document.getElementById("stats-bd-controls");
+    if (bdControls) bdControls.classList.toggle("hidden", scope !== "openings");
+
     if (scope === "openings") {
       bdTitle.textContent = "Progress by Chapter";
-      bdSub.textContent = "Click any chapter to drill its repertoire lines";
-      bdCol.textContent = "Chapter";
+      bdSub.textContent = "Grouped by opening family · click a group to expand, or a chapter to drill";
+      bdCol.textContent = "Family / Chapter";
     } else if (scope === "exercises") {
       bdTitle.textContent = "Progress by Book";
       bdSub.textContent = "Click any book to jump into its drills";
@@ -2465,16 +2490,14 @@ class ScidDrillsApp {
     const rows = st.breakdown || st.books || [];
     if (!rows.length) {
       booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No synced sources yet.</td></tr>`;
+    } else if (scope === "openings") {
+      this._renderGroupedOpeningChapters(booksBody, rows);
     } else {
       booksBody.innerHTML = rows.map((b, idx) => {
         const acc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
         let labelHtml;
         let tip;
-        if (b.kind === "opening_chapter") {
-          const sCls = b.side === "White" ? "white" : "black";
-          labelHtml = `<span class="kind-tag ${sCls}">${b.side[0]}</span><strong>${escapeHtml(b.chapter)}</strong>`;
-          tip = `${b.db_label} / ${b.chapter}`;
-        } else if (scope === "all") {
+        if (scope === "all") {
           const tag = b.kind === "repertoire" ? `<span class="kind-tag op">OP</span>` : `<span class="kind-tag ex">EX</span>`;
           labelHtml = `${tag}<strong>${escapeHtml(b.db_label)}</strong>`;
           tip = b.db_label;
@@ -2495,15 +2518,7 @@ class ScidDrillsApp {
         tr.addEventListener("click", () => {
           const b = rows[parseInt(tr.dataset.bdIdx, 10)];
           if (!b) return;
-          if (b.kind === "opening_chapter") {
-            this.showPage("openings", true);
-            document.getElementById("filter-db").value = b.side;
-            this.refreshChapterOptions();
-            document.getElementById("filter-chapter").value = b.chapter;
-            document.getElementById("filter-status").value = "all";
-            this._persistFilters();
-            this.rebuildQueueAndSelect(false);
-          } else if (b.kind === "repertoire") {
+          if (b.kind === "repertoire") {
             this.showPage("openings", true);
             const sideGuess = /black/i.test(b.db_name) ? "Black" : (/white/i.test(b.db_name) ? "White" : "__all__");
             document.getElementById("filter-db").value = sideGuess;
@@ -2567,6 +2582,162 @@ class ScidDrillsApp {
         });
       });
     }
+  }
+
+  _classifyOpeningGroup(row) {
+    const ch = String(row.chapter || "").trim();
+    const side = row.side === "White" ? "White" : "Black";
+    const m = ch.match(/^([A-Za-z])\d+\b/);
+    const letter = m ? m[1].toUpperCase() : "";
+    if (side === "White") {
+      if (letter === "E" || letter === "W") return { key: "W:E", order: 1, side, label: "1.e4 e5" };
+      if (letter === "S") return { key: "W:S", order: 2, side, label: "Sicilian (1...c5)" };
+      if (letter === "F") return { key: "W:F", order: 3, side, label: "French (1...e6)" };
+      if (letter === "C") return { key: "W:C", order: 4, side, label: "Caro-Kann (1...c6)" };
+      if (letter === "O") return { key: "W:O", order: 5, side, label: "Other 1.e4" };
+      return { key: "W:Z", order: 6, side, label: "Other White" };
+    }
+    if (letter === "E" || letter === "B") return { key: "B:E", order: 11, side, label: "vs 1.e4" };
+    if (letter === "D") return { key: "B:D", order: 12, side, label: "vs 1.d4" };
+    return { key: "B:Z", order: 13, side, label: "Other Black" };
+  }
+
+  _buildOpeningChapterGroups(rows) {
+    const filtered = rows.filter((r) => {
+      if (this.statsChSide !== "all" && r.side !== this.statsChSide) return false;
+      if (this.statsChStartedOnly && !(r.tried > 0 || r.due > 0)) return false;
+      return true;
+    });
+    const map = new Map();
+    for (const r of filtered) {
+      const meta = this._classifyOpeningGroup(r);
+      if (!map.has(meta.key)) {
+        map.set(meta.key, {
+          ...meta,
+          items: [],
+          total: 0,
+          tried: 0,
+          mastered: 0,
+          due: 0,
+          attempts: 0,
+          passed: 0,
+          stabSum: 0,
+          stabCnt: 0,
+        });
+      }
+      const g = map.get(meta.key);
+      g.items.push(r);
+      g.total += r.total || 0;
+      g.tried += r.tried || 0;
+      g.mastered += r.mastered || 0;
+      g.due += r.due || 0;
+      g.attempts += r.attempts || 0;
+      g.passed += r.passed || 0;
+      if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
+        g.stabSum += r.avg_stability * r.tried;
+        g.stabCnt += r.tried;
+      }
+    }
+    return [...map.values()].sort((a, b) => a.order - b.order);
+  }
+
+  _toggleAllStatsGroups() {
+    const rows = this.statsData?.breakdown || [];
+    const groups = this._buildOpeningChapterGroups(rows);
+    if (!this.statsExpandedGroups) this.statsExpandedGroups = new Set();
+    const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+    if (allOpen) {
+      this.statsExpandedGroups.clear();
+    } else {
+      for (const g of groups) this.statsExpandedGroups.add(g.key);
+    }
+    this.renderStats();
+  }
+
+  _renderGroupedOpeningChapters(booksBody, rows) {
+    const groups = this._buildOpeningChapterGroups(rows);
+    if (!this.statsExpandedGroups) {
+      this.statsExpandedGroups = new Set();
+      for (const g of groups) {
+        if (g.tried > 0 || g.due > 0) this.statsExpandedGroups.add(g.key);
+      }
+    }
+    const expBtn = document.getElementById("btn-ch-expand");
+    if (expBtn) {
+      const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+      expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+    }
+    if (!groups.length) {
+      const msg = this.statsChStartedOnly
+        ? "No started chapters match this filter yet."
+        : "No opening chapters match this filter.";
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">${msg}</td></tr>`;
+      return;
+    }
+
+    const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
+    const chapterLookup = [];
+    const htmlParts = [];
+
+    for (const g of groups) {
+      const open = this.statsChStartedOnly || this.statsExpandedGroups.has(g.key);
+      const sCls = g.side === "White" ? "white" : "black";
+      const acc = g.attempts > 0 ? `${Math.round((100 * g.passed) / g.attempts)}%` : "—";
+      const avgS = g.stabCnt > 0 ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "—";
+      htmlParts.push(`
+        <tr class="stats-group-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(g.key)}">
+          <td>
+            <span class="grp-chev">${chevSvg}</span><span class="kind-tag ${sCls}">${g.side[0]}</span>${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
+          </td>
+          <td class="num">${g.tried}/${g.total}</td>
+          <td class="num good">${g.mastered}</td>
+          <td class="num ${g.due > 0 ? "warn" : ""}">${g.due}</td>
+          <td class="num">${acc}</td>
+          <td class="num">${avgS}</td>
+        </tr>
+      `);
+      if (open) {
+        for (const b of g.items) {
+          const idx = chapterLookup.length;
+          chapterLookup.push(b);
+          const bAcc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
+          const untouched = !(b.tried > 0 || b.due > 0);
+          htmlParts.push(`
+            <tr class="clickable-row stats-ch-row ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
+              <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
+              <td class="num">${b.tried}/${b.total}</td>
+              <td class="num good">${b.mastered}</td>
+              <td class="num ${b.due > 0 ? "warn" : ""}">${b.due}</td>
+              <td class="num">${bAcc}</td>
+              <td class="num">${escapeHtml(b.avg_stability_text || "—")}</td>
+            </tr>
+          `);
+        }
+      }
+    }
+
+    booksBody.innerHTML = htmlParts.join("");
+    booksBody.querySelectorAll("[data-grp-key]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const key = tr.dataset.grpKey;
+        if (this.statsExpandedGroups.has(key)) this.statsExpandedGroups.delete(key);
+        else this.statsExpandedGroups.add(key);
+        this.renderStats();
+      });
+    });
+    booksBody.querySelectorAll("[data-ch-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const b = chapterLookup[parseInt(tr.dataset.chIdx, 10)];
+        if (!b) return;
+        this.showPage("openings", true);
+        document.getElementById("filter-db").value = b.side;
+        this.refreshChapterOptions();
+        document.getElementById("filter-chapter").value = b.chapter;
+        document.getElementById("filter-status").value = "all";
+        this._persistFilters();
+        this.rebuildQueueAndSelect(false);
+      });
+    });
   }
 
   // ------------------------------------------------------------- databases page
