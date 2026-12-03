@@ -1325,14 +1325,12 @@ class ScidDrillsApp {
       posLbl.textContent = `${node.move_label}${node.is_mainline ? "" : " (sideline)"}`;
     }
 
-    const nxt = getMainlineChild(node) || (node.children?.[0] || null);
-    const arrows = nxt ? [{ from: nxt.uci.slice(0, 2), to: nxt.uci.slice(2, 4), kind: "best" }] : [];
     const animateFrom = (prev && node._parent === prev && node.uci)
       ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) }
       : null;
 
     if (playSound && node.uci) this._playMoveSound(node.san, node);
-    this._renderBoardForNode(node, { interactive: false, arrows, animateFrom });
+    this._renderBoardForNode(node, { interactive: false, arrows: [], animateFrom });
   }
 
   varGoStart() {
