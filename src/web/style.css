@@ -1080,7 +1080,22 @@ select:focus, input:focus {
   color: var(--text-strong);
 }
 
-.feedback-box .fb-strong { font-weight: 600; }
+.feedback-box .fb-strong {
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+}
+.feedback-box .fb-strong .icon-res,
+.hint-inline .icon-res {
+  margin: 0;
+  flex-shrink: 0;
+}
+.hint-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
 .feedback-box.good .fb-strong { color: var(--good); }
 .feedback-box.bad .fb-strong { color: var(--bad); }
 .feedback-box.warn .fb-strong { color: var(--warn); }

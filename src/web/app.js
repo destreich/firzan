@@ -755,7 +755,7 @@ class ScidDrillsApp {
     } else {
       pill.classList.add("done");
       const nextDue = this.state?.summary?.next_due_text;
-      todayText.textContent = nextDue ? `✓ All done for today · Next in ${nextDue}` : "✓ All done for today!";
+      todayText.textContent = nextDue ? `All done for today · Next in ${nextDue}` : "All done for today";
     }
   }
 
@@ -1019,7 +1019,16 @@ class ScidDrillsApp {
   setFeedback(kind, strongText, subText = "") {
     const box = document.getElementById("feedback-box");
     box.className = `feedback-box ${kind}`;
-    box.innerHTML = `<span class="fb-strong">${escapeHtml(strongText)}</span>` +
+    let text = String(strongText || "");
+    let iconHtml = "";
+    if (text.startsWith("✓ ")) {
+      text = text.slice(2);
+      iconHtml = ICONS.resGood;
+    } else if (text.startsWith("✗ ")) {
+      text = text.slice(2);
+      iconHtml = ICONS.resBad;
+    }
+    box.innerHTML = `<span class="fb-strong">${iconHtml}<span>${escapeHtml(text)}</span></span>` +
       (subText ? `<span class="fb-sub">${escapeHtml(subText)}</span>` : "");
   }
 
@@ -2097,10 +2106,10 @@ class ScidDrillsApp {
 
     const hint = document.getElementById("scid-exe-hint");
     if (this.state?.scid_exe_found) {
-      hint.textContent = "✓ scid.exe detected";
+      hint.innerHTML = `<span class="hint-inline">${ICONS.resGood}<span>scid.exe detected</span></span>`;
       hint.className = "field-hint ok";
     } else {
-      hint.textContent = "✗ scid.exe not found in this folder";
+      hint.innerHTML = `<span class="hint-inline">${ICONS.resBad}<span>scid.exe not found in this folder</span></span>`;
       hint.className = "field-hint err";
     }
     document.getElementById("settings-modal").classList.remove("hidden");
