@@ -22,11 +22,18 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Launch the desktop app by double-clicking **`SCID Drills.pyw`**, or run from a terminal:
+Launch the desktop app using the **`SCID Drills.lnk`** Windows shortcut (which carries the custom Bishop icon and can be copied to your Desktop or pinned to the Taskbar/Start Menu), by double-clicking **`SCID Drills.pyw`**, or from a terminal:
 ```powershell
 python src/app.py
 # Or open in your default web browser instead:
 python src/app.py --browser
+```
+
+To generate or reinstall the Windows shortcut on any machine (with optional `-Desktop` / `-StartMenu` flags):
+```powershell
+.\Create Shortcut.ps1
+# or:
+.\Create Shortcut.ps1 -Desktop -StartMenu
 ```
 
 ## Keyboard Shortcuts

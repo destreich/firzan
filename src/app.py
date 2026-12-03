@@ -9,7 +9,31 @@ import sys
 import time
 import webbrowser
 
+import common
 import server
+
+ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "scid-drills.ico")
+
+
+def _configure_windows_shell():
+    """Set explicit AppUserModelID (for taskbar icon grouping/pinning) and Per-Monitor DPI v2."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SCIDDrills.Desktop")
+    except Exception:
+        pass
+    try:
+        import ctypes
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
 
 
 class _WebviewDialogProvider:
@@ -39,24 +63,8 @@ class _WebviewDialogProvider:
         return os.path.normpath(res[0]) if res else None
 
 
-def _enable_windows_dpi_awareness():
-    """Ensure crisp native HiDPI rendering on Windows 10/11 displays."""
-    if sys.platform != "win32":
-        return
-    try:
-        import ctypes
-        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
-        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    except Exception:
-        try:
-            import ctypes
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except Exception:
-            pass
-
-
 def main(argv=None):
-    _enable_windows_dpi_awareness()
+    _configure_windows_shell()
     parser = argparse.ArgumentParser(description="SCID Drills — Spaced-repetition SCID chess exercise trainer")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native window")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: ephemeral)")
@@ -90,8 +98,9 @@ def main(argv=None):
             background_color=bg,
         )
         dialog_provider.window = window
+        icon_arg = ICON_PATH if os.path.isfile(ICON_PATH) else None
         try:
-            webview.start(gui="edgechromium" if sys.platform == "win32" else None)
+            webview.start(gui="edgechromium" if sys.platform == "win32" else None, icon=icon_arg)
         finally:
             srv.stop()
     else:
