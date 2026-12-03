@@ -646,9 +646,7 @@ select:focus, input:focus {
   border-radius: 0.6rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  display: inline-grid;
-  grid-template-columns: auto var(--board-size);
-  grid-template-rows: var(--board-size) auto;
+  display: inline-block;
 }
 
 .chess-board {
@@ -666,6 +664,9 @@ select:focus, input:focus {
 }
 
 [data-coords="outside"] .board-frame {
+  display: inline-grid;
+  grid-template-columns: auto var(--board-size);
+  grid-template-rows: var(--board-size) auto;
   padding: 0.4rem 0.45rem 0.25rem 0.2rem;
 }
 
