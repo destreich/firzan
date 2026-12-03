@@ -145,7 +145,7 @@ class TestServerAPI(unittest.TestCase):
         stats = self._get_json("/api/stats")
         self.assertEqual(len(stats["forecast"]), 14)
         self.assertIn("activity", stats)
-        self.assertEqual(len(stats["activity"]["weeks"]), 20)
+        self.assertEqual(len(stats["activity"]["weeks"]), 26)
         self.assertIn("books", stats)
         self.assertIn("hardest", stats)
 

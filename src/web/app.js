@@ -1808,20 +1808,29 @@ class ScidDrillsApp {
     if (actMeta) {
       actMeta.textContent = `${todayCnt} today · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
     }
+    const weeks = act.weeks || [];
+    const actSub = document.getElementById("stats-activity-sub");
+    if (actSub && weeks.length) {
+      actSub.textContent = `Daily reviews over the last ${weeks.length} weeks`;
+    }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
-      const weeks = act.weeks || [];
-      const dayLabels = ["", "M", "", "W", "", "F", ""];
-      let html = `<div class="hm-grid">`;
-      html += `<div class="hm-dow-col"><span class="hm-month-lbl"></span>`;
-      for (const lbl of dayLabels) {
-        html += `<span class="hm-dow-lbl">${lbl}</span>`;
-      }
-      html += `</div>`;
+      const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
+      // Row 0: corner spacer + month labels
+      html += `<span class="hm-corner"></span>`;
       for (const wk of weeks) {
-        html += `<div class="hm-week-col">`;
         html += `<span class="hm-month-lbl">${escapeHtml(wk.month || "")}</span>`;
-        for (const day of wk.days || []) {
+      }
+      // Rows 1..7: Sun..Sat label + each week's square for that day of week
+      for (let dow = 0; dow < 7; dow++) {
+        html += `<span class="hm-dow-lbl">${dayLabels[dow]}</span>`;
+        for (const wk of weeks) {
+          const day = (wk.days || [])[dow];
+          if (!day) {
+            html += `<span class="hm-cell lv-0 future"></span>`;
+            continue;
+          }
           const title = day.future
             ? day.date
             : `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}`;
@@ -1833,7 +1842,6 @@ class ScidDrillsApp {
           ].filter(Boolean).join(" ");
           html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
         }
-        html += `</div>`;
       }
       html += `</div>`;
       hmEl.innerHTML = html;

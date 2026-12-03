@@ -447,7 +447,7 @@ class AppState:
             return {
                 "summary": summary,
                 "forecast": forecast,
-                "activity": self.progress.activity_calendar(weeks=20, now=now),
+                "activity": self.progress.activity_calendar(weeks=26, now=now),
                 "books": books,
                 "hardest": [self._serialize_exercise_row(e, now) for e in hardest_sorted],
                 "total_attempts": total_attempts,
