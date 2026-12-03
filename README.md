@@ -8,10 +8,10 @@ Modern spaced-repetition chess exercise trainer for exercises stored in SCID 5 (
 - **Smart exercise parsing**:
   - Handles standard FEN-setup exercises starting directly at the puzzle position.
   - Handles full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers — including single games containing multiple diagram positions (such as *300 Most Important Chess Positions*).
-- **Book-faithful variation drilling**:
-  - Leitner spaced repetition (`1, 3, 7, 14, 30, 60, 120` days) is graded on finding the correct **first move**.
-  - Once you find move 1, the opponent auto-replies and you play through the rest of the mainline variation.
-  - Move comments stay hidden while solving (headers and pre-move prompts are shown); once finished or revealed, the full interactive Variation & Comments Explorer (mainline, nested sidelines, NAGs, and book comments) unlocks.
+- **Book-faithful variation drilling with FSRS-5**:
+  - **FSRS-5 spaced repetition** (target retention, max interval, relearn delay, and interval fuzz configurable in Settings) grades automatically on **move 1** (`Clean` = Good, `Hint` = Hard, `Miss/Reveal` = Again).
+  - Once you find move 1, the opponent replies (auto after configurable delay or manual advance) and you play through the rest of the mainline variation — hints and misses on moves 2+ do not affect FSRS.
+  - Move comments stay hidden while solving (headers and pre-move prompts are shown); once finished or revealed, the full interactive Variation & Comments Explorer (mainline, nested sidelines, En Croissant-colored NAGs, and book comments) unlocks.
 - **Modern native desktop UI**:
   - Opens in a native Windows Edge WebView2 desktop window via `pywebview` (or pass `--browser` to open in your default browser).
   - HiDPI SVG chess pieces served offline from `python-chess`, smooth piece-slide animations, drag-and-drop + click-to-move, inline promotion chooser, Lichess-style right-click calculation arrows & circles, toggleable Web Audio sounds, and three themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*).

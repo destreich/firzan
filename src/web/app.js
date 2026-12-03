@@ -272,6 +272,7 @@ class ScidDrillsApp {
     document.getElementById("btn-reset-marker").addEventListener("click", () => {
       document.getElementById("set-marker").value = DEFAULT_MARKER_PATTERN;
     });
+    document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
     document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
     document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
@@ -609,7 +610,7 @@ class ScidDrillsApp {
       if (statusVal === "new" && ex.state !== "new") return false;
       if (statusVal === "added" && !ex.is_new) return false;
       if (statusVal === "failed" && ex.status !== "failed") return false;
-      if (statusVal === "mastered" && (ex.level === null || ex.level < 3)) return false;
+      if (statusVal === "mastered" && !ex.mastered) return false;
       if (statusVal === "retired" && ex.state !== "retired") return false;
       return true;
     });
@@ -629,13 +630,21 @@ class ScidDrillsApp {
         [list[i], list[j]] = [list[j], list[i]];
       }
     } else {
-      // Spaced repetition review queue: due (most overdue first) -> new (newly added first, then book order) -> later -> retired
+      // FSRS review queue: due (relearn first, then lowest retrievability) -> new -> later -> retired
       const rank = { due: 0, new: 1, later: 2, retired: 3 };
       list.sort((a, b) => {
         const ra = rank[a.state] ?? 9;
         const rb = rank[b.state] ?? 9;
         if (ra !== rb) return ra - rb;
-        if (a.state === "due" || a.state === "later") {
+        if (a.state === "due") {
+          const fa = a.status === "failed" ? 0 : 1;
+          const fb = b.status === "failed" ? 0 : 1;
+          if (fa !== fb) return fa - fb;
+          const retDiff = (a.retrievability ?? 0) - (b.retrievability ?? 0);
+          if (Math.abs(retDiff) > 1e-6) return retDiff;
+          return (a.due || 0) - (b.due || 0);
+        }
+        if (a.state === "later") {
           return (a.due || 0) - (b.due || 0);
         }
         return (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
@@ -670,7 +679,7 @@ class ScidDrillsApp {
     const total = list.length;
     const tried = list.filter((e) => e.status).length;
     const solved = list.filter((e) => e.status === "solved").length;
-    const mastered = list.filter((e) => e.level !== null && e.level >= 3).length;
+    const mastered = list.filter((e) => e.mastered).length;
     const due = list.filter((e) => e.state === "due").length;
     const newCount = list.filter((e) => e.state === "new").length;
     const newCap = this.state?.settings?.new_per_day ?? 15;
@@ -931,13 +940,19 @@ class ScidDrillsApp {
     dotsEl.innerHTML = html;
 
     const srsEl = document.getElementById("srs-pill");
-    const maxLvl = (this.state?.intervals || []).length || 7;
-    if (row.level === null || row.level === undefined) {
-      srsEl.textContent = "SRS: New";
-    } else if (row.level < 0) {
-      srsEl.textContent = `SRS: Relearning · Next in ${row.due_text}`;
+    if (row.stability === null || row.stability === undefined) {
+      srsEl.textContent = "FSRS: New";
+      srsEl.title = "New exercise — solve move 1 to initialize FSRS stability and difficulty";
+    } else if (row.status === "failed") {
+      srsEl.textContent = `FSRS: Relearn · Next in ${row.due_text}`;
+      srsEl.title = `Stability: ${row.stability}d · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
     } else {
-      srsEl.textContent = `SRS: Lv ${row.level + 1}/${maxLvl} · Next in ${row.due_text}`;
+      const dTxt = row.difficulty !== null && row.difficulty !== undefined ? row.difficulty.toFixed(1) : "—";
+      const rPct = row.retrievability !== null && row.retrievability !== undefined
+        ? `${Math.round(row.retrievability * 100)}%`
+        : "—";
+      srsEl.textContent = `FSRS: S ${row.stability_text} · D ${dTxt} · Next in ${row.due_text}`;
+      srsEl.title = `Stability: ${row.stability} days · Difficulty: ${dTxt}/10 · Recall prob: ${rPct} · Lapses: ${row.lapses}`;
     }
   }
 
@@ -1191,8 +1206,8 @@ class ScidDrillsApp {
     this._renderBoardForNode(this.currentNode, { interactive: true });
     this.board.setHint(fromSq);
     this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, this.drillState === "awaiting_first"
-      ? "Hinted solves stay at SRS level 1 (1 day)."
-      : "Continue playing through the variation.");
+      ? "Hint on move 1 grades as FSRS Hard."
+      : "Continue playing through the variation (hints on moves 2+ do not affect FSRS).");
   }
 
   actionRestart() {
@@ -1503,6 +1518,19 @@ class ScidDrillsApp {
     el.innerHTML = html;
   }
 
+  resetFsrsDefaults() {
+    const defs = this.state?.fsrs_defaults || {
+      fsrs_retention: 0.90,
+      fsrs_max_interval: 365,
+      fsrs_relearn_minutes: 10,
+      fsrs_enable_fuzz: true,
+    };
+    document.getElementById("set-fsrs-retention").value = Math.round(defs.fsrs_retention * 100);
+    document.getElementById("set-fsrs-max-ivl").value = defs.fsrs_max_interval;
+    document.getElementById("set-fsrs-relearn").value = defs.fsrs_relearn_minutes;
+    document.getElementById("set-fsrs-fuzz").checked = defs.fsrs_enable_fuzz !== false;
+  }
+
   // ------------------------------------------------------------- settings modal
   openSettings() {
     const cfg = this.state?.settings || {};
@@ -1515,6 +1543,10 @@ class ScidDrillsApp {
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
     this._renderBoardSwatch(bTheme);
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
+    document.getElementById("set-fsrs-retention").value = Math.round((cfg.fsrs_retention ?? 0.90) * 100);
+    document.getElementById("set-fsrs-max-ivl").value = cfg.fsrs_max_interval ?? 365;
+    document.getElementById("set-fsrs-relearn").value = cfg.fsrs_relearn_minutes ?? 10;
+    document.getElementById("set-fsrs-fuzz").checked = cfg.fsrs_enable_fuzz !== false;
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
     document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
     document.getElementById("set-auto-import").checked = cfg.auto_import_new_dbs !== false;
@@ -1566,6 +1598,9 @@ class ScidDrillsApp {
   async saveSettings() {
     const rawDelay = parseInt(document.getElementById("set-delay").value, 10);
     const rawCap = parseInt(document.getElementById("set-new-cap").value, 10);
+    const rawRet = parseFloat(document.getElementById("set-fsrs-retention").value);
+    const rawMaxIvl = parseInt(document.getElementById("set-fsrs-max-ivl").value, 10);
+    const rawRelearn = parseInt(document.getElementById("set-fsrs-relearn").value, 10);
     const payload = {
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
@@ -1575,6 +1610,10 @@ class ScidDrillsApp {
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
       auto_play_reply: document.getElementById("set-auto-reply").checked,
+      fsrs_retention: Number.isNaN(rawRet) ? 0.90 : rawRet / 100.0,
+      fsrs_max_interval: Number.isNaN(rawMaxIvl) ? 365 : rawMaxIvl,
+      fsrs_relearn_minutes: Number.isNaN(rawRelearn) ? 10 : rawRelearn,
+      fsrs_enable_fuzz: document.getElementById("set-fsrs-fuzz").checked,
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
       auto_import_new_dbs: document.getElementById("set-auto-import").checked,

@@ -17,6 +17,10 @@ DEFAULTS = {
     "board_coords": "inside",      # "inside" | "outside" | "hidden"
     "ui_scale": 1.0,               # User zoom multiplier (0.75 - 1.50) applied on top of fluid scale
     "new_per_day": 15,
+    "fsrs_retention": 0.90,        # Target recall probability (0.70 - 0.98)
+    "fsrs_max_interval": 365,      # Maximum interval in days (30 - 3650)
+    "fsrs_relearn_minutes": 10,    # Minutes before a missed exercise returns
+    "fsrs_enable_fuzz": True,      # Small +/-5% jitter on >=7d intervals to prevent clumps
     "opponent_delay_ms": 800,
     "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
     "auto_sync_on_startup": True,

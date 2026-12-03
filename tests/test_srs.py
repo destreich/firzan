@@ -1,4 +1,6 @@
-"""Tests for srs.py: Leitner spaced repetition intervals, hints, relearn, retire, and queue ordering."""
+"""Tests for srs.py: FSRS-5 scheduling, graceful lapses, overdue recall, retention tuning,
+legacy Leitner migration, and review queue ordering."""
+import json
 import os
 import sys
 import tempfile
@@ -10,50 +12,117 @@ import exercises
 import srs
 
 
-class TestSRS(unittest.TestCase):
+class TestFSRS(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.prog_path = os.path.join(self.tmp.name, "progress.json")
-        self.prog = srs.Progress(self.prog_path)
+        # Disable fuzz in deterministic unit tests so interval math is exact
+        self.prog = srs.Progress(self.prog_path, enable_fuzz=False)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_first_solve_and_hint_and_progression(self):
+    def test_first_solve_good_vs_hard_and_progression(self):
         t0 = 1_700_000_000.0
-        # New card solved cleanly -> level 1 (3 days)
-        lvl, due = self.prog.record("ex1", solved=True, hinted=False, now=t0)
-        self.assertEqual(lvl, 1)
-        self.assertAlmostEqual(due, t0 + 3 * srs.DAY)
+        # Clean solve on new card -> Good (~3.17d stability -> 3d interval at 90% retention)
+        s1, d1, due1 = self.prog.record("ex1", solved=True, hinted=False, now=t0)
+        self.assertAlmostEqual(s1, srs.DEFAULT_FSRS_WEIGHTS[2], places=4)
+        self.assertGreaterEqual(d1, 1.0)
+        self.assertLessEqual(d1, 10.0)
+        ivl1 = (due1 - t0) / srs.DAY
+        self.assertAlmostEqual(ivl1, 3.0)
         self.assertEqual(self.prog.state("ex1", now=t0 + 100), "later")
-        self.assertEqual(self.prog.state("ex1", now=due + 1), "due")
+        self.assertEqual(self.prog.state("ex1", now=due1 + 1), "due")
 
-        # Solving when due advances to level 2 (7 days)
-        lvl2, due2 = self.prog.record("ex1", solved=True, hinted=False, now=due + 10)
-        self.assertEqual(lvl2, 2)
-        self.assertAlmostEqual(due2, due + 10 + 7 * srs.DAY)
+        # Solving when due grows stability significantly
+        s2, d2, due2 = self.prog.record("ex1", solved=True, hinted=False, now=due1)
+        self.assertGreater(s2, s1 * 2.0)
+        self.assertGreater((due2 - due1) / srs.DAY, ivl1)
 
-        # Hinted first solve starts at level 0 (1 day)
-        lvl_h, due_h = self.prog.record("ex2", solved=True, hinted=True, now=t0)
-        self.assertEqual(lvl_h, 0)
-        self.assertAlmostEqual(due_h, t0 + 1 * srs.DAY)
+        # Hinted solve on move 1 -> Hard (smaller initial stability & higher difficulty than Good)
+        sh, dh, dueh = self.prog.record("ex2", solved=True, hinted=True, now=t0)
+        self.assertLess(sh, s1)
+        self.assertGreater(dh, d1)
+        self.assertAlmostEqual((dueh - t0) / srs.DAY, 1.0)
 
-    def test_fail_relearn_and_retire_and_persistence(self):
+    def test_graceful_lapse_on_mature_card_and_relearn(self):
         t0 = 1_700_000_000.0
-        self.prog.record("ex1", solved=True, now=t0)
-        lvl, due = self.prog.record("ex1", solved=False, now=t0 + 10)
-        self.assertEqual(lvl, -1)
-        self.assertAlmostEqual(due, t0 + 10 + srs.RELEARN_MINUTES * 60)
-        self.assertEqual(self.prog.status("ex1"), "failed")
+        # Build up a mature card over several due solves
+        t = t0
+        for _ in range(4):
+            s, d, due = self.prog.record("mature", solved=True, now=t)
+            t = due
+        self.assertGreater(s, 30.0)
+        self.assertTrue(self.prog.is_mastered("mature"))
 
-        self.prog.retire("ex1", now=t0)
-        self.assertEqual(self.prog.state("ex1", now=t0), "retired")
+        # Lapse on a mature card: stability drops gracefully (NOT nuked to 0.4d!)
+        # and returns after relearn_minutes
+        s_lapse, d_lapse, due_lapse = self.prog.record("mature", solved=False, now=t)
+        self.assertLess(s_lapse, s)
+        self.assertGreater(s_lapse, 2.0)
+        self.assertGreater(d_lapse, d)
+        self.assertEqual(self.prog.lapses("mature"), 1)
+        self.assertEqual(self.prog.status("mature"), "failed")
+        self.assertAlmostEqual(due_lapse, t + self.prog.relearn_minutes * 60)
 
-        # Reload from disk
-        reloaded = srs.Progress(self.prog_path)
-        self.assertEqual(reloaded.state("ex1", now=t0), "retired")
-        self.assertTrue(reloaded.unretire("ex1"))
-        self.assertEqual(reloaded.state("ex1", now=due + 1), "due")
+        # Retire / persist / unretire
+        self.prog.retire("mature", now=t)
+        self.assertEqual(self.prog.state("mature", now=t), "retired")
+        reloaded = srs.Progress(self.prog_path, enable_fuzz=False)
+        self.assertEqual(reloaded.state("mature", now=t), "retired")
+        self.assertTrue(reloaded.unretire("mature"))
+        self.assertEqual(reloaded.state("mature", now=due_lapse + 1), "due")
+
+    def test_overdue_recall_rewards_stronger_stability(self):
+        t0 = 1_700_000_000.0
+        _, _, due_a = self.prog.record("ontime", solved=True, now=t0)
+        _, _, due_b = self.prog.record("overdue", solved=True, now=t0)
+
+        s_ontime, _, _ = self.prog.record("ontime", solved=True, now=due_a)
+        s_overdue, _, _ = self.prog.record("overdue", solved=True, now=due_b + 10 * srs.DAY)
+        self.assertGreater(s_overdue, s_ontime)
+
+    def test_retention_and_max_interval_settings(self):
+        t0 = 1_700_000_000.0
+        self.prog.configure(retention=0.95, max_interval=60, relearn_minutes=5)
+        s_hi, _, due_hi = self.prog.record("c1", solved=True, now=t0)
+        ivl_hi = (due_hi - t0) / srs.DAY
+
+        self.prog.configure(retention=0.80, max_interval=60, relearn_minutes=5)
+        s_lo, _, due_lo = self.prog.record("c2", solved=True, now=t0)
+        ivl_lo = (due_lo - t0) / srs.DAY
+        self.assertLess(ivl_hi, ivl_lo)
+
+        # Verify custom relearn_minutes is used on miss
+        _, _, due_miss = self.prog.record("c3", solved=False, now=t0)
+        self.assertAlmostEqual(due_miss, t0 + 5 * 60)
+
+    def test_legacy_leitner_migration(self):
+        t0 = 1_700_000_000.0
+        legacy = {
+            "legacy_card": {
+                "attempts": 3,
+                "solved": 3,
+                "first": t0 - 20 * srs.DAY,
+                "last": "solved",
+                "seen": t0 - 7 * srs.DAY,
+                "level": 3,  # 14-day Leitner level
+                "due": t0 + 7 * srs.DAY,
+            }
+        }
+        with open(self.prog_path, "w", encoding="utf-8") as f:
+            json.dump(legacy, f)
+
+        migrated = srs.Progress(self.prog_path, enable_fuzz=False)
+        self.assertAlmostEqual(migrated.stability("legacy_card"), 14.0)
+        self.assertAlmostEqual(migrated.difficulty("legacy_card"), 5.0)
+        self.assertEqual(migrated.state("legacy_card", now=t0), "later")
+
+        # Next solve smoothly upgrades entry to FSRS-5 on disk
+        s_next, _, _ = migrated.record("legacy_card", solved=True, now=t0 + 7 * srs.DAY)
+        self.assertGreater(s_next, 14.0)
+        self.assertEqual(migrated.data["legacy_card"]["algo"], "fsrs5")
+        self.assertNotIn("level", migrated.data["legacy_card"])
 
     def test_review_queue_ordering(self):
         pgn = """
@@ -74,7 +143,7 @@ class TestSRS(unittest.TestCase):
 """
         exs, _ = exercises.load_pgn_text(pgn, db_name="endgames")
         t0 = 1_700_000_000.0
-        # exs[0] -> later, exs[1] -> due, exs[2] -> new (and newly synced)
+        # exs[0] -> later, exs[1] -> due (relearning), exs[2] -> new (and newly synced)
         self.prog.record(exs[0].id, solved=True, now=t0)
         self.prog.record(exs[1].id, solved=False, now=t0 - 1000)
         exs[2].is_new = True

@@ -109,7 +109,7 @@
               <option value="new">New only</option>
               <option value="added">Newly synced</option>
               <option value="failed">Last failed</option>
-              <option value="mastered">Mastered (Lv 3+)</option>
+              <option value="mastered">Mastered (21d+)</option>
               <option value="retired">Retired</option>
             </select>
           </div>
@@ -385,6 +385,32 @@
             </select>
           </div>
           <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-head">
+            <span>Spaced Repetition (FSRS-5)</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-fsrs">Reset FSRS defaults</button>
+          </div>
+          <div class="form-row three-col">
+            <div>
+              <label for="set-fsrs-retention" title="Target probability of recalling an exercise when it comes due (higher = more frequent reviews)">Target retention (%)</label>
+              <input type="number" id="set-fsrs-retention" min="70" max="98" step="1" value="90">
+            </div>
+            <div>
+              <label for="set-fsrs-max-ivl" title="Longest interval allowed between reviews">Max interval (days)</label>
+              <input type="number" id="set-fsrs-max-ivl" min="30" max="3650" step="5" value="365">
+            </div>
+            <div>
+              <label for="set-fsrs-relearn" title="Minutes until a missed exercise returns for relearning">Relearn delay (min)</label>
+              <input type="number" id="set-fsrs-relearn" min="1" max="120" step="1" value="10">
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-fsrs-fuzz" checked>
+            <span>Spread review dates (±5% fuzz on 7d+ intervals to avoid clumps)</span>
+          </label>
+          <div class="field-hint">Move 1 grades FSRS automatically: Clean = Good · Hint = Hard · Miss/Reveal = Again. Moves 2+ are ungraded.</div>
         </div>
 
         <div class="form-row">

@@ -109,7 +109,13 @@ class AppState:
 
         self.lock = threading.RLock()
         self.cfg = settings_mod.load(self.settings_path)
-        self.progress = srs.Progress(self.progress_path)
+        self.progress = srs.Progress(
+            self.progress_path,
+            retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
+            max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
+            relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
+            enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
+        )
 
         self.discovered_dbs = []
         self.db_stats = {}
@@ -232,7 +238,9 @@ class AppState:
     def _serialize_exercise_row(self, ex, now):
         st = self.progress.state(ex.id, now)
         due_ts = self.progress.due(ex.id)
-        lvl = self.progress.level(ex.id)
+        stab = self.progress.stability(ex.id)
+        diff = self.progress.difficulty(ex.id)
+        retr = self.progress.current_retrievability(ex.id, now)
         return {
             "id": ex.id,
             "db_name": ex.db_name,
@@ -255,7 +263,12 @@ class AppState:
             "is_new": ex.is_new,
             "state": st,
             "status": self.progress.status(ex.id),
-            "level": lvl,
+            "stability": round(stab, 2) if stab is not None else None,
+            "stability_text": srs.format_stability(stab),
+            "difficulty": round(diff, 2) if diff is not None else None,
+            "retrievability": round(retr, 3) if retr is not None else None,
+            "lapses": self.progress.lapses(ex.id),
+            "mastered": self.progress.is_mastered(ex.id),
             "due": due_ts,
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
             "attempts": self.progress.attempts(ex.id),
@@ -308,7 +321,13 @@ class AppState:
                 "summary": summary,
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
-                "intervals": srs.INTERVALS,
+                "fsrs_defaults": {
+                    "fsrs_retention": srs.DEFAULT_RETENTION,
+                    "fsrs_max_interval": srs.DEFAULT_MAX_INTERVAL,
+                    "fsrs_relearn_minutes": srs.DEFAULT_RELEARN_MINUTES,
+                    "fsrs_enable_fuzz": srs.DEFAULT_ENABLE_FUZZ,
+                    "mastered_days": srs.MASTERED_STABILITY_DAYS,
+                },
             }
 
     def get_exercise_detail(self, ex_id):
@@ -328,7 +347,7 @@ class AppState:
             if ex_id not in self.exercises_by_id:
                 return None
             now = time.time()
-            level, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
+            stab, diff, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
             summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
@@ -336,7 +355,8 @@ class AppState:
             summary["new_today"] = self.progress.new_today(now)
             return {
                 "exercise": self._serialize_exercise_row(ex, now),
-                "level": level,
+                "stability": round(stab, 2),
+                "difficulty": round(diff, 2),
                 "due": due,
                 "due_text": srs.format_due(due, now),
                 "summary": summary,
@@ -400,6 +420,7 @@ class AppState:
         with self.lock:
             for key in (
                 "scid_dir", "exercises_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
+                "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
                 "opponent_delay_ms", "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
@@ -413,14 +434,32 @@ class AppState:
                         val = max(0, int(val))
                     except (TypeError, ValueError):
                         continue
+                elif key == "fsrs_retention":
+                    try:
+                        f = float(val)
+                        if f > 1.0:
+                            f = f / 100.0
+                        val = round(max(0.70, min(0.98, f)), 3)
+                    except (TypeError, ValueError):
+                        continue
+                elif key == "fsrs_max_interval":
+                    try:
+                        val = max(30, min(3650, int(val)))
+                    except (TypeError, ValueError):
+                        continue
+                elif key == "fsrs_relearn_minutes":
+                    try:
+                        val = max(1, min(120, int(val)))
+                    except (TypeError, ValueError):
+                        continue
                 elif key == "ui_scale":
                     try:
                         val = round(max(0.75, min(1.50, float(val))), 2)
                     except (TypeError, ValueError):
                         continue
                 elif key in (
-                    "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
-                    "sound_enabled", "filter_hide_retired",
+                    "fsrs_enable_fuzz", "auto_play_reply", "auto_sync_on_startup",
+                    "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
                 ):
                     val = bool(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
@@ -438,6 +477,13 @@ class AppState:
                 if val != old and key in ("scid_dir", "exercises_dir", "marker_pattern", "auto_import_new_dbs"):
                     resync = True
                 self.cfg[key] = val
+
+            self.progress.configure(
+                retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
+                max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
+                relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
+                enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
+            )
             self.save_cfg()
             if resync:
                 self.refresh_discovered_dbs()

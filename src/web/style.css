@@ -1575,6 +1575,27 @@ select:focus, input:focus {
   padding-top: 0.2rem;
 }
 
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.78rem 0.9rem;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+}
+
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  letter-spacing: 0.01em;
+}
+
 .input-with-btn { display: flex; gap: 0.45rem; }
 .input-with-btn input { flex: 1; min-width: 0; }
 

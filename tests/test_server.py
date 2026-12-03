@@ -89,13 +89,28 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st["settings"]["filter_order"], "book")
         self.assertFalse(st["settings"]["filter_hide_retired"])
 
-        # Verify new board themes and coordinate modes are accepted
+        # Verify new board themes, coordinate modes, and FSRS settings are accepted & clamped
         for bt in ("winter", "science", "encroissant"):
             st_bt = self._post_json("/api/settings", {"board_theme": bt}, token=self.srv.api_token)
             self.assertEqual(st_bt["settings"]["board_theme"], bt)
         for bc in ("outside", "hidden", "inside"):
             st_bc = self._post_json("/api/settings", {"board_coords": bc}, token=self.srv.api_token)
             self.assertEqual(st_bc["settings"]["board_coords"], bc)
+        st_fsrs = self._post_json(
+            "/api/settings",
+            {
+                "fsrs_retention": 0.92,
+                "fsrs_max_interval": 180,
+                "fsrs_relearn_minutes": 15,
+                "fsrs_enable_fuzz": False,
+            },
+            token=self.srv.api_token,
+        )
+        self.assertAlmostEqual(st_fsrs["settings"]["fsrs_retention"], 0.92)
+        self.assertEqual(st_fsrs["settings"]["fsrs_max_interval"], 180)
+        self.assertEqual(st_fsrs["settings"]["fsrs_relearn_minutes"], 15)
+        self.assertFalse(st_fsrs["settings"]["fsrs_enable_fuzz"])
+        self.assertIn("fsrs_defaults", st_fsrs)
 
     def test_auto_import_new_db_respects_excluded(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
@@ -152,13 +167,14 @@ class TestServerAPI(unittest.TestCase):
         first_move = detail["tree"]["children"][0]
         self.assertIn(first_move["uci"], detail["tree"]["legal"])
 
-        # Grade move 1 as solved
+        # Grade move 1 as solved (FSRS Good)
         rec = self._post_json(
             "/api/record",
             {"exercise_id": ex_row["id"], "solved": True, "hinted": False},
             token=self.srv.api_token,
         )
-        self.assertEqual(rec["level"], 1)
+        self.assertGreater(rec["stability"], 1.0)
+        self.assertGreaterEqual(rec["difficulty"], 1.0)
         self.assertEqual(rec["exercise"]["status"], "solved")
         self.assertEqual(rec["summary"]["solved"], 1)
 

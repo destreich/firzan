@@ -1,20 +1,52 @@
-"""Leitner-style spaced repetition scheduling and progress tracking.
+"""FSRS-5 spaced repetition scheduling and progress tracking.
 
-Adapted from pgn-tools' drills.Progress:
-- Solving a drill moves it up one level: intervals are 1, 3, 7, 14, 30, 60, 120 days.
-- Solving a brand-new drill without a hint starts it at 3 days (level 1); with a hint, 1 day (level 0).
-- Failing (or revealing the answer before solving) drops it to relearning (-1): due in 10 minutes.
-- Solving with a hint, or early (before due), keeps the current level (>= 0) and resets the wait.
+Implements the Free Spaced Repetition Scheduler (FSRS-5) in pure Python with zero external
+dependencies, plus seamless automatic migration from legacy Leitner entries in
+data/drill_progress.json.
+
+Automatic chess-drill rating mapping:
+    - Miss (wrong move 1 or Show answer) -> Rating 1 (Again): graceful stability drop + relearn
+    - Solved with a hint                 -> Rating 2 (Hard)
+    - Solved cleanly                     -> Rating 3 (Good)
+    - Rating 4 (Easy) is also supported by the scheduler.
 """
 import json
+import math
 import random
 import time
 
 import common
 
-INTERVALS = [1, 3, 7, 14, 30, 60, 120]   # days until next review, one per level
-RELEARN_MINUTES = 10                      # failed drill returns this soon in the same session
-NEW_PER_DAY = 15                          # suggested daily cap of new drills
+# Official FSRS-5 default parameters (w0..w18)
+DEFAULT_FSRS_WEIGHTS = (
+    0.40255, 1.18385, 3.173, 15.69105,     # w0..w3: initial stability (Again, Hard, Good, Easy)
+    7.1949, 0.5345, 1.4604, 0.0046,        # w4..w7: initial difficulty & mean reversion
+    1.54575, 0.1192, 1.01925,              # w8..w10: stability increase on recall
+    1.9395, 0.11, 0.29605, 2.2698,         # w11..w14: stability after lapse (Again)
+    0.2315, 2.9898,                        # w15: hard penalty, w16: easy bonus
+    0.51655, 0.6621,                       # w17..w18: short-term (same-day) stability update
+)
+
+FSRS_FACTOR = 19.0 / 81.0
+FSRS_DECAY = -0.5
+
+# Rating constants
+AGAIN = 1
+HARD = 2
+GOOD = 3
+EASY = 4
+
+# Sane FSRS defaults
+DEFAULT_RETENTION = 0.90
+DEFAULT_MAX_INTERVAL = 365
+DEFAULT_RELEARN_MINUTES = 10
+DEFAULT_ENABLE_FUZZ = True
+MASTERED_STABILITY_DAYS = 21.0
+
+# Legacy Leitner intervals (retained solely for migrating pre-FSRS progress entries)
+_LEGACY_INTERVALS = [1, 3, 7, 14, 30, 60, 120]
+
+NEW_PER_DAY = 15
 DAY = 86400
 
 ORDERS = {
@@ -27,6 +59,86 @@ ORDERS = {
 
 def _day(ts):
     return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+
+def _clamp(val, lo, hi):
+    return max(lo, min(hi, val))
+
+
+def retrievability(elapsed_days, stability):
+    """Probability of recall R(t, S) in [0, 1] after elapsed_days with given stability (days)."""
+    if stability is None or stability <= 0:
+        return 0.0
+    t = max(0.0, float(elapsed_days))
+    return (1.0 + FSRS_FACTOR * t / float(stability)) ** FSRS_DECAY
+
+
+def next_interval(stability, retention=DEFAULT_RETENTION, max_interval=DEFAULT_MAX_INTERVAL):
+    """Interval in days at which recall probability drops to `retention`."""
+    r = _clamp(float(retention), 0.70, 0.99)
+    raw = (float(stability) / FSRS_FACTOR) * ((r ** (1.0 / FSRS_DECAY)) - 1.0)
+    return _clamp(raw, 1.0, float(max_interval))
+
+
+def init_stability(rating, w=DEFAULT_FSRS_WEIGHTS):
+    return max(0.1, float(w[rating - 1]))
+
+
+def init_difficulty(rating, w=DEFAULT_FSRS_WEIGHTS):
+    d = w[4] - math.exp(w[5] * (rating - 1)) + 1.0
+    return _clamp(d, 1.0, 10.0)
+
+
+def next_difficulty(d, rating, w=DEFAULT_FSRS_WEIGHTS):
+    delta = -w[6] * (rating - 3)
+    d_prime = d + delta * ((10.0 - d) / 9.0)
+    d0_easy = init_difficulty(EASY, w)
+    return _clamp(w[7] * d0_easy + (1.0 - w[7]) * d_prime, 1.0, 10.0)
+
+
+def short_term_stability(s, rating, w=DEFAULT_FSRS_WEIGHTS):
+    """FSRS-5 same-day (<1 day elapsed) stability update."""
+    s_new = s * math.exp(w[17] * (rating - 3 + w[18]))
+    if rating == AGAIN:
+        s_new = min(s_new, s)
+    return max(0.1, s_new)
+
+
+def next_recall_stability(d, s, r, rating, w=DEFAULT_FSRS_WEIGHTS):
+    hard_penalty = w[15] if rating == HARD else 1.0
+    easy_bonus = w[16] if rating == EASY else 1.0
+    inc = (
+        math.exp(w[8])
+        * (11.0 - d)
+        * (s ** (-w[9]))
+        * (math.exp(w[10] * (1.0 - r)) - 1.0)
+        * hard_penalty
+        * easy_bonus
+    )
+    return max(0.1, s * (1.0 + inc))
+
+
+def next_forget_stability(d, s, r, w=DEFAULT_FSRS_WEIGHTS):
+    s_lapse = (
+        w[11]
+        * (d ** (-w[12]))
+        * (((s + 1.0) ** w[13]) - 1.0)
+        * math.exp(w[14] * (1.0 - r))
+    )
+    return max(0.1, min(s_lapse, s))
+
+
+def _apply_fuzz(interval_days, max_interval, rng=None):
+    """Apply gentle +/-5% fuzz on intervals >= 7 days so batches spread smoothly."""
+    if interval_days < 7.0:
+        return round(interval_days)
+    r = rng if rng is not None else random
+    delta = max(1.0, interval_days * 0.05)
+    lo = max(2, int(round(interval_days - delta)))
+    hi = min(int(max_interval), int(round(interval_days + delta)))
+    if hi <= lo:
+        return round(interval_days)
+    return r.randint(lo, hi)
 
 
 def format_due(due, now=None):
@@ -43,11 +155,38 @@ def format_due(due, now=None):
     return f"{round(wait / DAY)} d"
 
 
-class Progress:
-    """Per-exercise attempts, results, and spaced-repetition schedule saved as JSON."""
+def format_stability(stability):
+    """Compact stability readout: '3.2d', '18d', '4.1mo'."""
+    if stability is None:
+        return "—"
+    s = float(stability)
+    if s < 1.0:
+        return f"{max(1, round(s * 24))}h"
+    if s < 10.0:
+        return f"{s:.1f}d"
+    if s < 90.0:
+        return f"{round(s)}d"
+    return f"{s / 30.0:.1f}mo"
 
-    def __init__(self, path=None):
+
+class Progress:
+    """Per-exercise FSRS-5 memory state and review history persisted as JSON."""
+
+    def __init__(
+        self,
+        path=None,
+        retention=DEFAULT_RETENTION,
+        max_interval=DEFAULT_MAX_INTERVAL,
+        relearn_minutes=DEFAULT_RELEARN_MINUTES,
+        enable_fuzz=DEFAULT_ENABLE_FUZZ,
+        weights=DEFAULT_FSRS_WEIGHTS,
+    ):
         self.path = path or common.PROGRESS_PATH
+        self.retention = _clamp(float(retention), 0.70, 0.98)
+        self.max_interval = max(30, int(max_interval))
+        self.relearn_minutes = max(1, int(relearn_minutes))
+        self.enable_fuzz = bool(enable_fuzz)
+        self.weights = tuple(weights)
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.data = json.load(f)
@@ -56,42 +195,118 @@ class Progress:
         if not isinstance(self.data, dict):
             self.data = {}
 
-    def _schedule(self, ex_id):
-        """Return (level, due) for an exercise; (None, None) if never tried. -1 = relearning."""
+    def configure(self, retention=None, max_interval=None, relearn_minutes=None, enable_fuzz=None):
+        """Update live FSRS scheduling parameters (used when Settings change)."""
+        if retention is not None:
+            self.retention = _clamp(float(retention), 0.70, 0.98)
+        if max_interval is not None:
+            self.max_interval = max(30, int(max_interval))
+        if relearn_minutes is not None:
+            self.relearn_minutes = max(1, int(relearn_minutes))
+        if enable_fuzz is not None:
+            self.enable_fuzz = bool(enable_fuzz)
+
+    def _memory(self, ex_id):
+        """Return (stability, difficulty, due, seen) or (None, None, None, None) if new.
+
+        Transparently migrates legacy Leitner entries on read.
+        """
         entry = self.data.get(ex_id)
         if not entry or "last" not in entry:
-            return None, None
-        if "level" in entry and "due" in entry:
-            return entry["level"], entry["due"]
-        seen = entry.get("seen", 0)
-        if entry.get("last") == "solved":
-            return 0, seen + INTERVALS[0] * DAY
-        return -1, seen + RELEARN_MINUTES * 60
+            return None, None, None, None
 
-    def record(self, ex_id, solved, hinted=False, now=None):
-        now = time.time() if now is None else now
-        level, due = self._schedule(ex_id)
-        entry = self.data.setdefault(ex_id, {"attempts": 0, "solved": 0, "first": now})
-        entry.setdefault("first", entry.get("seen", now))
-        if not solved:
-            level, due = -1, now + RELEARN_MINUTES * 60
+        seen = entry.get("seen", 0)
+        due = entry.get("due")
+
+        if "stability" in entry and "difficulty" in entry:
+            return float(entry["stability"]), float(entry["difficulty"]), due, seen
+
+        # Legacy Leitner migration: derive sensible starting (stability, difficulty)
+        lvl = entry.get("level")
+        if lvl is not None and lvl >= 0:
+            s = float(_LEGACY_INTERVALS[min(int(lvl), len(_LEGACY_INTERVALS) - 1)])
+            d = 5.0
+        elif entry.get("last") == "solved":
+            s = 1.0
+            d = 5.0
         else:
-            if level is None:
-                level = 0 if hinted else 1
-            elif hinted or due > now:
-                level = max(level, 0)
+            s = 0.5
+            d = 6.5
+
+        if due is None:
+            due = seen + (s * DAY if entry.get("last") == "solved" else self.relearn_minutes * 60)
+        return s, d, due, seen
+
+    def record(self, ex_id, solved=True, hinted=False, rating=None, now=None, rng=None):
+        """Record a review using FSRS-5.
+
+        Returns (stability, difficulty, due).
+        """
+        now = time.time() if now is None else now
+        if rating is None:
+            if not solved:
+                rating = AGAIN
+            elif hinted:
+                rating = HARD
             else:
-                level = min(level + 1, len(INTERVALS) - 1)
-            due = now + INTERVALS[level] * DAY
+                rating = GOOD
+        rating = int(_clamp(rating, AGAIN, EASY))
+        passed = rating >= HARD
+
+        s, d, _prev_due, seen = self._memory(ex_id)
+        entry = self.data.setdefault(ex_id, {"attempts": 0, "solved": 0, "lapses": 0, "first": now})
+        entry.setdefault("first", entry.get("seen", now))
+        entry.setdefault("lapses", 0)
+
+        w = self.weights
+        if s is None or d is None:
+            # Brand-new card
+            s_new = init_stability(rating, w)
+            d_new = init_difficulty(rating, w)
+        else:
+            elapsed_days = max(0.0, (now - (seen or now)) / DAY)
+            d_new = next_difficulty(d, rating, w)
+            if elapsed_days < 1.0:
+                s_new = short_term_stability(s, rating, w)
+            else:
+                r = retrievability(elapsed_days, s)
+                if rating == AGAIN:
+                    s_new = next_forget_stability(d, s, r, w)
+                else:
+                    s_new = next_recall_stability(d, s, r, rating, w)
+
+        if rating == AGAIN:
+            due = now + self.relearn_minutes * 60
+            entry["lapses"] = entry.get("lapses", 0) + 1
+            interval_days = self.relearn_minutes / 1440.0
+        else:
+            raw_ivl = next_interval(s_new, self.retention, self.max_interval)
+            if self.enable_fuzz:
+                interval_days = float(_apply_fuzz(raw_ivl, self.max_interval, rng=rng))
+            else:
+                interval_days = float(max(1, min(self.max_interval, round(raw_ivl))))
+            due = now + interval_days * DAY
+
         entry["attempts"] = entry.get("attempts", 0) + 1
-        entry["solved"] = entry.get("solved", 0) + int(bool(solved))
-        entry.update(last="solved" if solved else "failed", seen=now, level=level, due=due)
+        entry["solved"] = entry.get("solved", 0) + int(passed)
+        entry.update(
+            algo="fsrs5",
+            last="solved" if passed else "failed",
+            last_rating=rating,
+            seen=now,
+            due=due,
+            stability=round(s_new, 4),
+            difficulty=round(d_new, 4),
+            interval=round(interval_days, 4),
+        )
+        # Drop legacy Leitner level field once migrated to FSRS
+        entry.pop("level", None)
         self.save()
-        return level, due
+        return s_new, d_new, due
 
     def retire(self, ex_id, now=None):
         now = time.time() if now is None else now
-        entry = self.data.setdefault(ex_id, {"attempts": 0, "solved": 0, "first": now})
+        entry = self.data.setdefault(ex_id, {"attempts": 0, "solved": 0, "lapses": 0, "first": now})
         entry["retired"] = True
         self.save()
 
@@ -114,13 +329,31 @@ class Progress:
         return self.data.get(ex_id, {}).get("last")
 
     def due(self, ex_id):
-        return self._schedule(ex_id)[1]
+        return self._memory(ex_id)[2]
 
-    def level(self, ex_id):
-        return self._schedule(ex_id)[0]
+    def stability(self, ex_id):
+        return self._memory(ex_id)[0]
+
+    def difficulty(self, ex_id):
+        return self._memory(ex_id)[1]
+
+    def current_retrievability(self, ex_id, now=None):
+        s, _d, _due, seen = self._memory(ex_id)
+        if s is None or not seen:
+            return None
+        now = time.time() if now is None else now
+        elapsed = max(0.0, (now - seen) / DAY)
+        return retrievability(elapsed, s)
+
+    def lapses(self, ex_id):
+        return self.data.get(ex_id, {}).get("lapses", 0)
 
     def attempts(self, ex_id):
         return self.data.get(ex_id, {}).get("attempts", 0)
+
+    def is_mastered(self, ex_id):
+        s = self.stability(ex_id)
+        return s is not None and s >= MASTERED_STABILITY_DAYS and self.status(ex_id) == "solved"
 
     def state(self, ex_id, now=None):
         """'new', 'due', 'later', or 'retired'."""
@@ -145,7 +378,7 @@ class Progress:
         states = [self.state(e.id, now) for e in exercises]
         later = [self.due(e.id) for e, s in zip(exercises, states) if s == "later"]
         new_count = states.count("new")
-        mastered = sum(1 for e in exercises if (self.level(e.id) or -2) >= 3)
+        mastered = sum(1 for e in exercises if self.is_mastered(e.id))
         return {
             "total": len(exercises),
             "tried": len(tried),
@@ -164,14 +397,20 @@ class Progress:
 
 
 def review_queue(exercises, progress, now=None):
-    """Spaced-repetition order: due (most overdue first), then new (newly added first, then book order),
-    then later (soonest due first), then retired."""
+    """FSRS review order: due (lowest retrievability / most overdue first), then new
+    (newly added first, then book order), then later (soonest due first), then retired."""
     now = time.time() if now is None else now
     groups = {"due": [], "new": [], "later": [], "retired": []}
     for ex in exercises:
         groups[progress.state(ex.id, now)].append(ex)
-    for key in ("due", "later"):
-        groups[key].sort(key=lambda e: progress.due(e.id))
+
+    # For due cards: relearning (failed) first, then lowest retrievability (most likely to forget)
+    groups["due"].sort(key=lambda e: (
+        0 if progress.status(e.id) == "failed" else 1,
+        progress.current_retrievability(e.id, now) or 0.0,
+        progress.due(e.id) or 0.0,
+    ))
+    groups["later"].sort(key=lambda e: progress.due(e.id) or 0.0)
     groups["new"].sort(key=lambda e: (0 if e.is_new else 1, e.db_name.casefold(), e.order_index))
     return groups["due"] + groups["new"] + groups["later"] + groups["retired"]
 
