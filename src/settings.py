@@ -18,6 +18,7 @@ DEFAULTS = {
     "board_coords": "inside",      # "inside" | "outside" | "hidden"
     "ui_scale": 1.0,               # User zoom multiplier (0.75 - 1.50) applied on top of fluid scale
     "new_per_day": 15,
+    "opening_new_per_day": 15,
     "fsrs_retention": 0.90,        # Target recall probability (0.70 - 0.98)
     "fsrs_max_interval": 365,      # Maximum interval in days (30 - 3650)
     "fsrs_relearn_minutes": 10,    # Minutes before a missed exercise returns

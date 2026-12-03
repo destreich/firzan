@@ -297,13 +297,15 @@ class ScidDrillsApp {
       this.rebuildQueueAndSelect();
     });
 
-    // New/day cap
+    // New/day cap (separate for exercises vs openings)
     const capInput = document.getElementById("input-new-cap");
     capInput.addEventListener("change", async () => {
       const val = Math.max(0, parseInt(capInput.value, 10) || 0);
       capInput.value = val;
-      const st = await apiPost("/api/settings", { new_per_day: val });
+      const key = this.isOpeningMode() ? "opening_new_per_day" : "new_per_day";
+      const st = await apiPost("/api/settings", { [key]: val });
       this.applyServerState(st);
+      this.updateHeaderCounts();
     });
 
     // Drill actions
@@ -470,6 +472,18 @@ class ScidDrillsApp {
     document.getElementById("queue-title").textContent = isOp ? "Repertoire Lines" : "Exercise Queue";
     document.getElementById("th-book").textContent = isOp ? "Repertoire" : "Book";
     document.getElementById("th-ref").textContent = isOp ? "Line" : "#";
+    const capLbl = document.getElementById("cap-control-label");
+    if (capLbl) capLbl.textContent = isOp ? "New lines / day" : "New ex / day";
+    const capWrap = document.getElementById("cap-control-wrap");
+    if (capWrap) {
+      capWrap.title = isOp
+        ? "Daily cap of new opening lines (independent of exercises)"
+        : "Daily cap of new exercises (independent of openings)";
+    }
+    const cfg = this.state?.settings || {};
+    document.getElementById("input-new-cap").value = isOp
+      ? (cfg.opening_new_per_day ?? 15)
+      : (cfg.new_per_day ?? 15);
     this._updateStartModeButton();
     this._restoreModeFiltersFromSettings();
   }
@@ -673,7 +687,9 @@ class ScidDrillsApp {
     this.sound.enabled = cfg.sound_enabled !== false;
     this._updateSoundButton();
     this._updateReplyModeButton();
-    document.getElementById("input-new-cap").value = cfg.new_per_day ?? 15;
+    document.getElementById("input-new-cap").value = this.isOpeningMode()
+      ? (cfg.opening_new_per_day ?? 15)
+      : (cfg.new_per_day ?? 15);
 
     // Badges
     const dueBadge = document.getElementById("badge-due");
@@ -888,7 +904,9 @@ class ScidDrillsApp {
     const mastered = list.filter((e) => e.mastered).length;
     const due = list.filter((e) => e.state === "due").length;
     const newCount = list.filter((e) => e.state === "new").length;
-    const newCap = this.state?.settings?.new_per_day ?? 15;
+    const newCap = isOp
+      ? (this.state?.settings?.opening_new_per_day ?? 15)
+      : (this.state?.settings?.new_per_day ?? 15);
     const activeSummary = isOp ? this.state?.opening_summary : this.state?.summary;
     const newToday = activeSummary?.new_today ?? 0;
     const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
@@ -2592,6 +2610,8 @@ class ScidDrillsApp {
     if (repInp) repInp.value = cfg.repertoire_dir || "";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
+    const opCapInp = document.getElementById("set-opening-new-cap");
+    if (opCapInp) opCapInp.value = cfg.opening_new_per_day ?? 15;
     document.getElementById("set-unmarked-sideline").value = cfg.unmarked_sideline_mode || "retry";
     const opStartSel = document.getElementById("set-opening-start");
     if (opStartSel) opStartSel.value = cfg.opening_start_mode || "branch";
@@ -2655,6 +2675,7 @@ class ScidDrillsApp {
   async saveSettings() {
     const rawDelay = parseInt(document.getElementById("set-delay").value, 10);
     const rawCap = parseInt(document.getElementById("set-new-cap").value, 10);
+    const rawOpCap = parseInt(document.getElementById("set-opening-new-cap")?.value, 10);
     const rawRet = parseFloat(document.getElementById("set-fsrs-retention").value);
     const rawMaxIvl = parseInt(document.getElementById("set-fsrs-max-ivl").value, 10);
     const rawRelearn = parseInt(document.getElementById("set-fsrs-relearn").value, 10);
@@ -2665,6 +2686,7 @@ class ScidDrillsApp {
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
+      opening_new_per_day: Number.isNaN(rawOpCap) ? 15 : Math.max(0, rawOpCap),
       unmarked_sideline_mode: document.getElementById("set-unmarked-sideline").value || "retry",
       opening_start_mode: document.getElementById("set-opening-start")?.value || "branch",
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,

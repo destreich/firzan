@@ -264,9 +264,16 @@ class TestServerAPI(unittest.TestCase):
         self.assertIn("opening_summary", st)
         self.assertIn("repertoires", st)
 
-        # Settings: opening_start_mode persists
-        st_mode = self._post_json("/api/settings", {"opening_start_mode": "start"}, token=self.srv.api_token)
+        # Settings: opening_start_mode and opening_new_per_day persist independently of new_per_day
+        st_mode = self._post_json(
+            "/api/settings",
+            {"opening_start_mode": "start", "new_per_day": 10, "opening_new_per_day": 6},
+            token=self.srv.api_token,
+        )
         self.assertEqual(st_mode["settings"]["opening_start_mode"], "start")
+        self.assertEqual(st_mode["settings"]["new_per_day"], 10)
+        self.assertEqual(st_mode["settings"]["opening_new_per_day"], 6)
+        self.assertEqual(st_mode["opening_summary"]["new_left"], 6)
         st_mode2 = self._post_json("/api/settings", {"opening_start_mode": "branch"}, token=self.srv.api_token)
         self.assertEqual(st_mode2["settings"]["opening_start_mode"], "branch")
 

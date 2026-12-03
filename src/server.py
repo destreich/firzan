@@ -452,7 +452,8 @@ class AppState:
             summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
             summary["new_today"] = self.progress.new_today(now)
 
-            op_summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            op_new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
+            op_summary = self.rep_progress.summary(self.openings, now=now, new_per_day=op_new_cap)
             op_summary["next_due_text"] = srs.format_due(op_summary["next_due"], now) if op_summary["next_due"] else ""
             op_summary["new_today"] = self.rep_progress.new_today(now)
 
@@ -554,7 +555,7 @@ class AppState:
             stab, diff, due = self.rep_progress.record(line_id, solved=bool(solved), hinted=bool(hinted), now=now)
             self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap}
             ln = self.openings_by_id[line_id]
-            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
             summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
             summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
             summary["new_today"] = self.rep_progress.new_today(now)
@@ -579,7 +580,7 @@ class AppState:
             self.rep_progress.undo_last_log(line_id)
             now = time.time()
             ln = self.openings_by_id[line_id]
-            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
             summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
             summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
             summary["new_today"] = self.rep_progress.new_today(now)
@@ -608,9 +609,10 @@ class AppState:
         with self.lock:
             now = time.time()
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            op_new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
 
             ex_summ = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
-            op_summ = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            op_summ = self.rep_progress.summary(self.openings, now=now, new_per_day=op_new_cap)
 
             ex_fc = self.progress.forecast(self.exercises, days=14, now=now)
             op_fc = self.rep_progress.forecast(self.openings, days=14, now=now)
@@ -791,7 +793,8 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "repertoire_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
+                "scid_dir", "exercises_dir", "repertoire_dir", "theme", "board_theme", "board_coords", "ui_scale",
+                "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
                 "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode", "opening_start_mode",
                 "auto_sync_on_startup", "auto_import_new_dbs",
@@ -804,7 +807,7 @@ class AppState:
                     continue
                 old = self.cfg.get(key)
                 val = payload[key]
-                if key in ("new_per_day", "opponent_delay_ms"):
+                if key in ("new_per_day", "opening_new_per_day", "opponent_delay_ms"):
                     try:
                         val = max(0, int(val))
                     except (TypeError, ValueError):

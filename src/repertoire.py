@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import hashlib
 import io
 import os
+import re
 from typing import Optional
 
 import chess
@@ -304,7 +305,10 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
 
 def load_repertoire_pgn_text(pgn_text, db_name):
     """Parse all OpeningLine items from a repertoire PGN string."""
-    stream = io.StringIO(pgn_text)
+    # Guard against SCID 5's PGN exporter occasionally emitting an extra blank line
+    # right between a long pre-game {comment} and move 1, which splits the game in python-chess.
+    cleaned = re.sub(r"\}[ \t]*\r?\n[ \t]*\r?\n(?=\d+\.)", "}\n", pgn_text)
+    stream = io.StringIO(cleaned)
     lines = []
     seen_fens = {}
     game_index = 0

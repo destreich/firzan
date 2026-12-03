@@ -98,8 +98,8 @@
             <div class="today-pill" id="today-pill">
               <span id="today-text">Loading…</span>
             </div>
-            <label class="cap-control" title="Suggested daily cap of new exercises">
-              <span>New / day</span>
+            <label class="cap-control" id="cap-control-wrap" title="Suggested daily cap of new exercises">
+              <span id="cap-control-label">New ex / day</span>
               <input type="number" id="input-new-cap" min="0" max="200" value="15">
             </label>
           </div>
@@ -499,9 +499,13 @@
                 <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
               </div>
               <div>
-                <label for="set-delay">Opponent reply delay (ms)</label>
-                <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
+                <label for="set-opening-new-cap">New opening lines / day</label>
+                <input type="number" id="set-opening-new-cap" min="0" max="200" step="1" value="15">
               </div>
+            </div>
+            <div class="form-row">
+              <label for="set-delay">Opponent reply delay (ms)</label>
+              <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
             </div>
             <div class="form-row two-col">
               <div>
