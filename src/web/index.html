@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="slate">
+<html lang="en" data-theme="slate" data-board="encroissant">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -161,8 +161,10 @@
                 <button class="btn btn-secondary" id="btn-hint" title="Highlight piece to move (H)">💡 Hint</button>
                 <button class="btn btn-secondary" id="btn-restart" title="Restart exercise from move 1 (R)">↺ Restart</button>
                 <button class="btn btn-secondary" id="btn-answer" title="Reveal book solution, sidelines & comments (S)">👁 Show answer</button>
+                <button class="btn btn-primary hidden" id="btn-reply" title="Play opponent's mainline reply (Space / Enter / →)">Reply ▶</button>
                 <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">Next ▶</button>
                 <div class="spacer"></div>
+                <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">⏩ Auto</button>
                 <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">⇅ Flip</button>
               </div>
             </div>
@@ -278,7 +280,7 @@
         <div class="form-row three-col">
           <div>
             <label for="set-delay">Reply delay (ms)</label>
-            <input type="number" id="set-delay" min="0" max="2000" step="50" value="340">
+            <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
           </div>
           <div>
             <label for="set-new-cap">New / day</label>
@@ -294,6 +296,22 @@
               <option value="1.2">120%</option>
               <option value="1.35">135% (Large)</option>
             </select>
+          </div>
+        </div>
+
+        <div class="form-row two-col">
+          <div>
+            <label for="set-board-theme">Board color style</label>
+            <select id="set-board-theme">
+              <option value="encroissant">En Croissant Gray</option>
+              <option value="classic">Classic Slate-Cream</option>
+            </select>
+          </div>
+          <div style="justify-content:flex-end;">
+            <label class="checkbox-row" style="padding-bottom:0.25rem;">
+              <input type="checkbox" id="set-auto-reply">
+              <span>Auto-play opponent replies</span>
+            </label>
           </div>
         </div>
 

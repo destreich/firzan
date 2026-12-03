@@ -59,13 +59,23 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 403)
         ctx.exception.close()
 
-        # POST with valid token succeeds (including ui_scale clamping)
+        # POST with valid token succeeds (including ui_scale, board_theme, auto_play_reply)
         st = self._post_json(
             "/api/settings",
-            {"theme": "solarized", "new_per_day": 20, "ui_scale": 1.25},
+            {
+                "theme": "solarized",
+                "board_theme": "classic",
+                "auto_play_reply": False,
+                "opponent_delay_ms": 950,
+                "new_per_day": 20,
+                "ui_scale": 1.25,
+            },
             token=self.srv.api_token,
         )
         self.assertEqual(st["settings"]["theme"], "solarized")
+        self.assertEqual(st["settings"]["board_theme"], "classic")
+        self.assertFalse(st["settings"]["auto_play_reply"])
+        self.assertEqual(st["settings"]["opponent_delay_ms"], 950)
         self.assertEqual(st["settings"]["new_per_day"], 20)
         self.assertAlmostEqual(st["settings"]["ui_scale"], 1.25)
 

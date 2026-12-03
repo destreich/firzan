@@ -13,9 +13,11 @@ DEFAULTS = {
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
     "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
     "theme": "slate",              # "slate" | "solarized" | "light"
-    "ui_scale": 1.0,               # User zoom multiplier (0.80 - 1.45) applied on top of fluid scale
+    "board_theme": "encroissant",  # "encroissant" | "classic"
+    "ui_scale": 1.0,               # User zoom multiplier (0.75 - 1.50) applied on top of fluid scale
     "new_per_day": 15,
-    "opponent_delay_ms": 340,
+    "opponent_delay_ms": 800,
+    "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
     "auto_sync_on_startup": True,
     "sound_enabled": True,
     "marker_pattern": DEFAULT_MARKER_PATTERN,

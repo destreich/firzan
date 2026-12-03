@@ -84,6 +84,7 @@ class ScidDrillsApp {
     this.nodeIndex = new Map();
     this.currentNode = null;
     this.drillState = "idle";  // idle | awaiting_first | playing_line | completed
+    this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
     this._timers = [];
@@ -227,6 +228,8 @@ class ScidDrillsApp {
     document.getElementById("btn-hint").addEventListener("click", () => this.actionHint());
     document.getElementById("btn-restart").addEventListener("click", () => this.actionRestart());
     document.getElementById("btn-answer").addEventListener("click", () => this.actionShowAnswer());
+    document.getElementById("btn-reply").addEventListener("click", () => this.advanceOpponentReply());
+    document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
@@ -295,10 +298,15 @@ class ScidDrillsApp {
       this.hideContextMenu();
       return;
     }
+    if (this.awaitingReply && (k === " " || k === "enter" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      this.advanceOpponentReply();
+      return;
+    }
     if ((k === " " || k === "enter") && this.drillState === "completed") {
       e.preventDefault();
       this.actionNext();
-    } else if (k === "h" && (this.drillState === "awaiting_first" || this.drillState === "playing_line")) {
+    } else if (k === "h" && !this.awaitingReply && (this.drillState === "awaiting_first" || this.drillState === "playing_line")) {
       this.actionHint();
     } else if (k === "r" && this.currentRow) {
       this.actionRestart();
@@ -375,6 +383,44 @@ class ScidDrillsApp {
     btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
   }
 
+  _isAutoReply() {
+    return this.state?.settings?.auto_play_reply !== false;
+  }
+
+  _updateReplyModeButton() {
+    const btn = document.getElementById("btn-reply-mode");
+    if (!btn) return;
+    const auto = this._isAutoReply();
+    btn.textContent = auto ? "⏩ Auto" : "⏯ Manual";
+    btn.classList.toggle("manual", !auto);
+    const delay = this.state?.settings?.opponent_delay_ms ?? 800;
+    btn.title = auto
+      ? `Opponent replies automatically after ${delay} ms (click to switch to Manual)`
+      : "Manual mode: press Space / Enter or click Reply ▶ to play opponent's move (click to switch to Auto)";
+  }
+
+  async toggleReplyMode() {
+    const nextVal = !this._isAutoReply();
+    if (this.state) this.state.settings.auto_play_reply = nextVal;
+    this._updateReplyModeButton();
+    if (this.awaitingReply) {
+      if (nextVal) {
+        this.advanceOpponentReply();
+      } else {
+        this._clearTimers();
+        this.setFeedback(
+          "good",
+          `✓ ${this.currentNode?.move_label || "Good"} — Manual reply mode.`,
+          "Press Space / Enter / → or click Reply ▶ for opponent's move."
+        );
+        this._updateActionButtons();
+      }
+    }
+    try {
+      await apiPost("/api/settings", { auto_play_reply: nextVal });
+    } catch (_) {}
+  }
+
   // ------------------------------------------------------------- sync & state
   setSyncBusy(busy) {
     const icon = document.getElementById("sync-icon-side");
@@ -423,15 +469,17 @@ class ScidDrillsApp {
     this.state = st;
     const cfg = st.settings;
 
-    // Theme, UI scale & sound
+    // Theme, board palette, UI scale, reply mode & sound
     const theme = cfg.theme || "slate";
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.board = cfg.board_theme || "encroissant";
     document.querySelectorAll(".theme-pill").forEach((p) => {
       p.classList.toggle("active", p.dataset.themeChoice === theme);
     });
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this._updateSoundButton();
+    this._updateReplyModeButton();
     document.getElementById("input-new-cap").value = cfg.new_per_day ?? 15;
 
     // Badges
@@ -687,6 +735,7 @@ class ScidDrillsApp {
     this.currentDetail = null;
     this.currentNode = null;
     this.drillState = "idle";
+    this.awaitingReply = false;
 
     this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
     document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
@@ -735,6 +784,7 @@ class ScidDrillsApp {
 
     this.currentNode = d.tree;
     this.drillState = "awaiting_first";
+    this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
 
@@ -779,7 +829,15 @@ class ScidDrillsApp {
     this._updateActionButtons();
   }
 
-  _renderBoardForNode(node, { interactive = false, arrows = [], animateFrom = null, clearDrawings = false } = {}) {
+  _badgeForNode(node) {
+    const d = this.currentDetail;
+    if (!d || !node || node.nid === d.tree.nid || !node.uci) return null;
+    const resolved = window.resolveNagBadge(node.nags);
+    if (!resolved) return null;
+    return { sq: node.uci.slice(2, 4), sym: resolved.sym, color: resolved.color };
+  }
+
+  _renderBoardForNode(node, { interactive = false, arrows = [], animateFrom = null, clearDrawings = false, showBadge = true } = {}) {
     const d = this.currentDetail;
     if (!d || !node) return;
     const isRoot = node.nid === d.tree.nid;
@@ -792,6 +850,7 @@ class ScidDrillsApp {
       checkSq: node.check_sq,
       hintSq: null,
       arrows,
+      nagBadge: showBadge ? this._badgeForNode(node) : null,
       animateFrom,
       clearDrawings,
     });
@@ -836,7 +895,7 @@ class ScidDrillsApp {
 
   _updateActionButtons() {
     const have = Boolean(this.currentDetail);
-    const active = this.drillState === "awaiting_first" || this.drillState === "playing_line";
+    const active = (this.drillState === "awaiting_first" || this.drillState === "playing_line") && !this.awaitingReply;
     const order = document.getElementById("filter-order").value;
     const more = order === "review" ? this.filtered.length > 1 : this._neighbour(1) !== null;
 
@@ -845,6 +904,11 @@ class ScidDrillsApp {
     document.getElementById("btn-answer").disabled = !have || this.drillState === "completed";
     document.getElementById("btn-next").disabled = !more;
     document.getElementById("btn-flip").disabled = !have;
+
+    const replyBtn = document.getElementById("btn-reply");
+    const showManualReply = this.awaitingReply && !this._isAutoReply();
+    replyBtn.classList.toggle("hidden", !showManualReply);
+    replyBtn.disabled = !this.awaitingReply;
   }
 
   async _recordMove1(solved) {
@@ -891,8 +955,30 @@ class ScidDrillsApp {
     }
   }
 
+  _queueOpponentReply(strongText, srsPrefix = "") {
+    this.awaitingReply = true;
+    const auto = this._isAutoReply();
+    if (auto) {
+      const sub = `${srsPrefix}Playing opponent's reply…`;
+      this.setFeedback("good", strongText, sub);
+      this._updateActionButtons();
+      const delay = this.state?.settings?.opponent_delay_ms ?? 800;
+      this._schedule(delay, () => this._playOpponentReply());
+    } else {
+      const sub = `${srsPrefix}Press Space / Enter / → or click "Reply ▶" for opponent's move.`;
+      this.setFeedback("good", strongText, sub);
+      this._updateActionButtons();
+    }
+  }
+
+  advanceOpponentReply() {
+    if (!this.awaitingReply) return;
+    this._clearTimers();
+    this._playOpponentReply();
+  }
+
   async onUserMove(uci, san) {
-    if (!this.currentDetail || !this.currentNode) return;
+    if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
 
     const expected = getMainlineChild(this.currentNode);
@@ -921,14 +1007,10 @@ class ScidDrillsApp {
           this.drillState = "playing_line";
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
           this._updateBoardFooter();
-          this.setFeedback(
-            "good",
+          this._queueOpponentReply(
             `✓ ${expected.move_label} — Correct first move!`,
-            `SRS updated (next review in ${dueTxt}). Playing opponent's reply…`
+            `SRS updated (next review in ${dueTxt}). `
           );
-          this._updateActionButtons();
-          const delay = this.state?.settings?.opponent_delay_ms ?? 340;
-          this._schedule(delay, () => this._playOpponentReply());
         }
       } else {
         this.sound.wrong();
@@ -970,9 +1052,7 @@ class ScidDrillsApp {
         this._playMoveSound(expected.san, expected);
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
         this._updateBoardFooter();
-        this.setFeedback("good", `✓ ${expected.move_label} — Good!`, "Playing opponent's reply…");
-        const delay = this.state?.settings?.opponent_delay_ms ?? 340;
-        this._schedule(delay, () => this._playOpponentReply());
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`);
       }
     } else {
       this.sound.wrong();
@@ -994,6 +1074,7 @@ class ScidDrillsApp {
   }
 
   _playOpponentReply() {
+    this.awaitingReply = false;
     if (this.drillState !== "playing_line" || !this.currentNode) return;
     const opp = getMainlineChild(this.currentNode);
     if (!opp) {
@@ -1034,6 +1115,7 @@ class ScidDrillsApp {
 
   _enterCompleted(kind, strongText, subText, selectNode) {
     this._clearTimers();
+    this.awaitingReply = false;
     this.drillState = "completed";
     this.setFeedback(kind, strongText, subText);
     this.renderVariationTree();
@@ -1116,7 +1198,9 @@ class ScidDrillsApp {
       if (parent.turn === "w") prefix = `${parent.fullmove}. `;
       else if (forceNum) prefix = `${parent.fullmove}… `;
       const nag = node.nag_text ? ` ${node.nag_text}` : "";
-      let html = `<span class="mv-btn ${isMain ? "main" : "side"}" data-nid="${node.nid}">${escapeHtml(prefix + node.san + nag)}</span>`;
+      const badge = window.resolveNagBadge(node.nags);
+      const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
+      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}" data-nid="${node.nid}">${escapeHtml(prefix + node.san + nag)}</span>`;
       if (node.comment) {
         html += `<span class="mv-comment">${escapeHtml(node.comment)}</span>`;
       }
@@ -1357,8 +1441,10 @@ class ScidDrillsApp {
     const cfg = this.state?.settings || {};
     document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
-    document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 340;
+    document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
+    document.getElementById("set-board-theme").value = cfg.board_theme || "encroissant";
+    document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
     document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
     document.getElementById("set-auto-import").checked = cfg.auto_import_new_dbs !== false;
@@ -1408,12 +1494,16 @@ class ScidDrillsApp {
   }
 
   async saveSettings() {
+    const rawDelay = parseInt(document.getElementById("set-delay").value, 10);
+    const rawCap = parseInt(document.getElementById("set-new-cap").value, 10);
     const payload = {
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
-      opponent_delay_ms: parseInt(document.getElementById("set-delay").value, 10) || 340,
-      new_per_day: parseInt(document.getElementById("set-new-cap").value, 10) || 15,
+      opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
+      new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
+      board_theme: document.getElementById("set-board-theme").value || "encroissant",
+      auto_play_reply: document.getElementById("set-auto-reply").checked,
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
       auto_import_new_dbs: document.getElementById("set-auto-import").checked,
