@@ -48,6 +48,15 @@ async function apiPost(path, body = {}) {
   return data;
 }
 
+function formatDueLive(dueTs, nowSec) {
+  if (dueTs === null || dueTs === undefined) return "new";
+  const delta = dueTs - nowSec;
+  if (delta <= 0) return "due";
+  if (delta < 3600) return `${Math.max(1, Math.round(delta / 60))} min`;
+  if (delta < 86400) return `${Math.max(1, Math.round(delta / 3600))} h`;
+  return `${Math.max(1, Math.round(delta / 86400))} d`;
+}
+
 function escapeHtml(s) {
   return String(s || "")
     .replace(/&/g, "&amp;")
@@ -155,6 +164,7 @@ class ScidDrillsApp {
 
     this._bindControls();
     this._initBoardResizer();
+    this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
     this._init();
   }
 
@@ -305,7 +315,7 @@ class ScidDrillsApp {
       const key = this.isOpeningMode() ? "opening_new_per_day" : "new_per_day";
       const st = await apiPost("/api/settings", { [key]: val });
       this.applyServerState(st);
-      this.updateHeaderCounts();
+      this.renderSummary();
     });
 
     // Drill actions
@@ -621,6 +631,71 @@ class ScidDrillsApp {
     try {
       await apiPost("/api/settings", { auto_play_reply: nextVal });
     } catch (_) {}
+  }
+
+  _updateSidebarDueBadges() {
+    if (!this.state) return;
+    const dueBadge = document.getElementById("badge-due");
+    if (this.state.summary?.due > 0) {
+      dueBadge.textContent = this.state.summary.due;
+      dueBadge.classList.remove("hidden");
+    } else {
+      dueBadge.classList.add("hidden");
+    }
+    const opBadge = document.getElementById("badge-openings-due");
+    const opDue = this.state.opening_summary?.due || 0;
+    if (opBadge) {
+      if (opDue > 0) {
+        opBadge.textContent = opDue;
+        opBadge.classList.remove("hidden");
+      } else {
+        opBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  refreshLiveDueTimers() {
+    if (!this.state) return;
+    const nowSec = Date.now() / 1000;
+    let changed = false;
+
+    const refreshList = (arr, summ) => {
+      let dueCnt = 0;
+      let nextDue = null;
+      for (const item of arr || []) {
+        if (item.state === "retired" || item.due === null || item.due === undefined) continue;
+        const nextState = item.due <= nowSec ? "due" : "later";
+        const nextText = formatDueLive(item.due, nowSec);
+        if (item.state !== nextState || item.due_text !== nextText) {
+          item.state = nextState;
+          item.due_text = nextText;
+          changed = true;
+        }
+        if (nextState === "due") {
+          dueCnt++;
+        } else if (nextDue === null || item.due < nextDue) {
+          nextDue = item.due;
+        }
+      }
+      if (summ) {
+        const nextTxt = nextDue !== null ? formatDueLive(nextDue, nowSec) : "";
+        if (summ.due !== dueCnt || summ.next_due_text !== nextTxt) {
+          summ.due = dueCnt;
+          summ.next_due = nextDue;
+          summ.next_due_text = nextTxt;
+          changed = true;
+        }
+      }
+    };
+
+    refreshList(this.state.exercises, this.state.summary);
+    refreshList(this.state.openings, this.state.opening_summary);
+    if (!changed) return;
+
+    this._updateSidebarDueBadges();
+    this.renderSummary();
+    this.renderQueueTable();
+    this._updateBoardFooter();
   }
 
   // ------------------------------------------------------------- sync & state
@@ -2213,15 +2288,17 @@ class ScidDrillsApp {
     const s = st.summary || {};
 
     const metaEl = document.getElementById("stats-meta-summary");
-    const bkpTxt = st.backup_count ? ` · ${st.backup_count} daily backup${st.backup_count === 1 ? "" : "s"}` : "";
     if (scope === "all") {
-      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines${bkpTxt}`;
+      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines · ${s.tried || 0} tried`;
     } else if (scope === "openings") {
-      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} tried${bkpTxt}`;
+      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} tried`;
     } else {
-      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried${bkpTxt}`;
+      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried`;
     }
 
+    const accLabel = scope === "openings"
+      ? "Line Accuracy"
+      : (scope === "all" ? "Overall Accuracy" : "First-Try Accuracy");
     const accTxt = st.overall_accuracy !== null && st.overall_accuracy !== undefined
       ? `${st.overall_accuracy.toFixed(0)}%`
       : "—";
@@ -2231,13 +2308,14 @@ class ScidDrillsApp {
     const masteredSub = scope === "all"
       ? `${s.ex_mastered || 0} ex · ${s.op_mastered || 0} lines`
       : `${s.solved || 0} solved · ${s.new || 0} new`;
+    const opDueCnt = s.op_due || 0;
     const dueSub = scope === "all"
-      ? `${s.ex_due || 0} ex · ${s.op_due || 0} lines due · ${st.total_lapses || 0} lapses`
+      ? `${s.ex_due || 0} ex · ${opDueCnt} ${opDueCnt === 1 ? "line" : "lines"} due · ${st.total_lapses || 0} lapses`
       : `${st.total_lapses || 0} total lapses`;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">${scope === "openings" ? "Line Accuracy" : "First-Try Accuracy"}</div>
+        <div class="kpi-label">${accLabel}</div>
         <div class="kpi-value">${accTxt}</div>
         <div class="kpi-sub">${st.total_passed || 0} / ${st.total_attempts || 0} attempts</div>
       </div>

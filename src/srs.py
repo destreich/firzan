@@ -396,7 +396,7 @@ class Progress:
         if self.lapses(ex_id) >= 2:
             return True
         d = self.difficulty(ex_id)
-        return d is not None and d >= 7.0 and self.lapses(ex_id) >= 1
+        return d is not None and d >= 8.2 and self.lapses(ex_id) >= 1
 
     def is_mastered(self, ex_id):
         s = self.stability(ex_id)

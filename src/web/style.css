@@ -1594,6 +1594,10 @@ select:focus, input:focus {
   padding-right: 0.2rem;
 }
 
+.stats-scroll > * {
+  flex-shrink: 0;
+}
+
 .stats-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
