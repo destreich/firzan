@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from urllib.parse import unquote, urlparse
+import webbrowser
 
 import chess
 import chess.svg
@@ -82,12 +83,35 @@ def serialize_tree(root_node):
             "check_sq": _king_check_square(board),
             "children": [_ser(c) for c in node.children],
         }
-        # Include legal moves on every mainline node that has a continuation (where the user plays)
-        if node.is_mainline and node.mainline_child is not None:
-            data["legal"] = _legal_moves_map(board)
+        # Include legal moves on every node so both solving and post-solve free-play are instant
+        data["legal"] = _legal_moves_map(board)
         return data
 
     return _ser(root_node)
+
+
+def step_board_move(fen, uci):
+    """Apply a legal UCI move to any FEN (used for post-solve free-play exploration)."""
+    board = chess.Board(fen)
+    move = chess.Move.from_uci(str(uci or "").strip())
+    if move not in board.legal_moves:
+        raise ValueError(f"Illegal move: {uci}")
+    san = board.san(move)
+    prev_turn = "w" if board.turn == chess.WHITE else "b"
+    prev_fullmove = board.fullmove_number
+    board.push(move)
+    return {
+        "uci": move.uci(),
+        "san": san,
+        "move_label": f"{prev_fullmove}. {san}" if prev_turn == "w" else f"{prev_fullmove}... {san}",
+        "fen": board.fen(),
+        "turn": "w" if board.turn == chess.WHITE else "b",
+        "fullmove": board.fullmove_number,
+        "check_sq": _king_check_square(board),
+        "legal": _legal_moves_map(board),
+        "is_checkmate": board.is_checkmate(),
+        "is_stalemate": board.is_stalemate(),
+    }
 
 
 class AppState:
@@ -125,6 +149,7 @@ class AppState:
         self.sync_errors = []
         self.syncing = False
         self._pending_new_dbs = []
+        self._last_record_undo = None
 
         self.refresh_discovered_dbs()
 
@@ -268,10 +293,12 @@ class AppState:
             "difficulty": round(diff, 2) if diff is not None else None,
             "retrievability": round(retr, 3) if retr is not None else None,
             "lapses": self.progress.lapses(ex.id),
+            "leech": self.progress.is_leech(ex.id),
             "mastered": self.progress.is_mastered(ex.id),
             "due": due_ts,
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
             "attempts": self.progress.attempts(ex.id),
+            "solved_count": self.progress.solved_count(ex.id),
         }
 
     def get_state_payload(self):
@@ -347,7 +374,9 @@ class AppState:
             if ex_id not in self.exercises_by_id:
                 return None
             now = time.time()
+            prior_snap = self.progress.snapshot(ex_id)
             stab, diff, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
+            self._last_record_undo = {"exercise_id": ex_id, "snapshot": prior_snap}
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
             summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
@@ -361,6 +390,81 @@ class AppState:
                 "due_text": srs.format_due(due, now),
                 "summary": summary,
             }
+
+    def undo_last_record(self, ex_id):
+        """Restore the previous FSRS state for ex_id (one-click mouse-slip undo)."""
+        with self.lock:
+            if ex_id not in self.exercises_by_id:
+                return None
+            if not self._last_record_undo or self._last_record_undo.get("exercise_id") != ex_id:
+                return None
+            snap = self._last_record_undo["snapshot"]
+            self._last_record_undo = None
+            self.progress.restore(ex_id, snap)
+            now = time.time()
+            ex = self.exercises_by_id[ex_id]
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.progress.new_today(now)
+            return {
+                "exercise": self._serialize_exercise_row(ex, now),
+                "summary": summary,
+                "restored": True,
+            }
+
+    def get_stats_payload(self):
+        with self.lock:
+            now = time.time()
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.progress.new_today(now)
+
+            forecast = self.progress.forecast(self.exercises, days=14, now=now)
+            books = self.progress.book_stats(self.exercises, now=now)
+
+            total_attempts = sum(b["attempts"] for b in books)
+            total_passed = sum(b["passed"] for b in books)
+            total_lapses = sum(b["lapses"] for b in books)
+            stabs = [self.progress.stability(e.id) for e in self.exercises if self.progress.stability(e.id) is not None]
+            diffs = [self.progress.difficulty(e.id) for e in self.exercises if self.progress.difficulty(e.id) is not None]
+            avg_stab = (sum(stabs) / len(stabs)) if stabs else None
+            avg_diff = (sum(diffs) / len(diffs)) if diffs else None
+
+            tried_exs = [e for e in self.exercises if self.progress.status(e.id) and self.progress.state(e.id, now) != "retired"]
+            hardest_sorted = sorted(
+                tried_exs,
+                key=lambda e: (
+                    -self.progress.lapses(e.id),
+                    -(self.progress.difficulty(e.id) or 0.0),
+                    self.progress.stability(e.id) if self.progress.stability(e.id) is not None else 1e9,
+                ),
+            )[:12]
+            leech_count = sum(1 for e in tried_exs if self.progress.is_leech(e.id))
+
+            return {
+                "summary": summary,
+                "forecast": forecast,
+                "books": books,
+                "hardest": [self._serialize_exercise_row(e, now) for e in hardest_sorted],
+                "total_attempts": total_attempts,
+                "total_passed": total_passed,
+                "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,
+                "avg_stability": round(avg_stab, 1) if avg_stab is not None else None,
+                "avg_stability_text": srs.format_stability(avg_stab) if avg_stab is not None else "—",
+                "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
+                "total_lapses": total_lapses,
+                "leech_count": leech_count,
+                "backup_count": len(self.progress.backup_files()),
+            }
+
+    def open_external_url(self, url):
+        target = str(url or "").strip()
+        if not target.startswith("https://lichess.org/"):
+            raise ValueError("Only https://lichess.org/ URLs are allowed")
+        webbrowser.open(target)
+        return {"ok": True, "url": target}
 
     def exercise_action(self, ex_id, action):
         with self.lock:
@@ -421,7 +525,8 @@ class AppState:
             for key in (
                 "scid_dir", "exercises_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
-                "opponent_delay_ms", "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
+                "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode",
+                "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
             ):
@@ -467,6 +572,8 @@ class AppState:
                 elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
                     continue
                 elif key == "board_coords" and val not in ("inside", "outside", "hidden"):
+                    continue
+                elif key == "unmarked_sideline_mode" and val not in ("retry", "miss"):
                     continue
                 elif key in ("filter_db", "filter_chapter", "filter_status", "filter_order"):
                     val = str(val).strip() or "__all__"
@@ -600,6 +707,10 @@ def make_handler(app_state, api_token):
                 self._send_json(app_state.get_state_payload())
                 return
 
+            if path == "/api/stats":
+                self._send_json(app_state.get_stats_payload())
+                return
+
             if path.startswith("/api/exercise/"):
                 ex_id = unquote(path[len("/api/exercise/"):])
                 detail = app_state.get_exercise_detail(ex_id)
@@ -640,6 +751,32 @@ def make_handler(app_state, api_token):
                         self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
                     else:
                         self._send_json(res)
+                    return
+
+                if path == "/api/record/undo":
+                    res = app_state.undo_last_record(body.get("exercise_id"))
+                    if res is None:
+                        self._send_json({"error": "Nothing to undo for this exercise"}, HTTPStatus.CONFLICT)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/board/step":
+                    try:
+                        res = step_board_move(body.get("fen"), body.get("uci"))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    self._send_json(res)
+                    return
+
+                if path == "/api/open-url":
+                    try:
+                        res = app_state.open_external_url(body.get("url", ""))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    self._send_json(res)
                     return
 
                 if path == "/api/exercise/action":

@@ -496,11 +496,12 @@ class ChessBoardWidget {
       drawArrow(arr.from, arr.to, arr.color, 0.78);
     }
 
-    // System arrows (best / wrong)
+    // System arrows (best / wrong / info / warn)
     const palette = {
       best: "#22c55e",
       wrong: "#ef4444",
       info: "#3b82f6",
+      warn: "#f59e0b",
     };
     for (const arr of this.arrows) {
       drawArrow(arr.from, arr.to, palette[arr.kind] || palette.info, 0.86);

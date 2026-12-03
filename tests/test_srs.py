@@ -151,6 +151,55 @@ class TestFSRS(unittest.TestCase):
         ordered = srs.review_queue(exs, self.prog, now=t0)
         self.assertEqual([e.id for e in ordered], [exs[1].id, exs[2].id, exs[0].id])
 
+    def test_snapshot_restore_backups_forecast_and_hardest_order(self):
+        pgn = """
+[Event "Ch"]
+[Site "1"]
+[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]
+1. Kd1 *
+
+[Event "Ch"]
+[Site "2"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+1. Ke1 *
+"""
+        exs, _ = exercises.load_pgn_text(pgn, db_name="tactics")
+        t0 = 1_700_000_000.0
+
+        # Snapshot before miss on brand-new card -> restore returns it to brand-new
+        snap_new = self.prog.snapshot(exs[0].id)
+        self.assertIsNone(snap_new)
+        self.prog.record(exs[0].id, solved=False, now=t0)
+        self.assertEqual(self.prog.lapses(exs[0].id), 1)
+        # Rolling daily backup created automatically inside temp backups dir
+        self.assertGreaterEqual(len(self.prog.backup_files()), 1)
+
+        self.prog.restore(exs[0].id, snap_new)
+        self.assertIsNone(self.prog.status(exs[0].id))
+        self.assertEqual(self.prog.lapses(exs[0].id), 0)
+
+        # Build stats: exs[0] solved cleanly, exs[1] lapsed twice (leech!)
+        self.prog.record(exs[0].id, solved=True, now=t0)
+        self.prog.record(exs[1].id, solved=False, now=t0)
+        self.prog.record(exs[1].id, solved=False, now=t0 + 600)
+        self.assertTrue(self.prog.is_leech(exs[1].id))
+
+        # Hardest ordering places the lapsed leech first
+        hardest = srs.order_exercises(exs, "hardest", self.prog, now=t0 + 700)
+        self.assertEqual(hardest[0].id, exs[1].id)
+
+        # Forecast has 14 days and includes both scheduled cards
+        fc = self.prog.forecast(exs, days=14, now=t0 + 700)
+        self.assertEqual(len(fc), 14)
+        self.assertEqual(sum(d["count"] for d in fc), 2)
+
+        # Per-book stats reports attempts, lapses, accuracy
+        bstats = self.prog.book_stats(exs, now=t0 + 700)
+        self.assertEqual(len(bstats), 1)
+        self.assertEqual(bstats[0]["attempts"], 3)
+        self.assertEqual(bstats[0]["passed"], 1)
+        self.assertEqual(bstats[0]["lapses"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

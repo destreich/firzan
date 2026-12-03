@@ -73,6 +73,13 @@ function getSidelines(node) {
   return node.children.filter((c) => !c.is_mainline);
 }
 
+function classifySideline(node) {
+  const nags = node?.nags || [];
+  if (nags.some((n) => n === 1 || n === 3 || n === 5)) return "good";
+  if (nags.some((n) => n === 2 || n === 4 || n === 6)) return "bad";
+  return "unmarked";
+}
+
 function indexTree(root) {
   const byNid = new Map();
   function walk(node, parent) {
@@ -101,6 +108,9 @@ class ScidDrillsApp {
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+    this.statsData = null;
     this._timers = [];
     this._drillToken = 0;
     this._randomSeed = Math.floor(Math.random() * 1e9);
@@ -251,20 +261,30 @@ class ScidDrillsApp {
     document.getElementById("btn-hint").addEventListener("click", () => this.actionHint());
     document.getElementById("btn-restart").addEventListener("click", () => this.actionRestart());
     document.getElementById("btn-answer").addEventListener("click", () => this.actionShowAnswer());
+    document.getElementById("btn-undo-slip").addEventListener("click", () => this.actionUndoSlip());
     document.getElementById("btn-reply").addEventListener("click", () => this.advanceOpponentReply());
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
-    // Variation stepping
+    // Variation stepping & free-play / Lichess
     document.getElementById("btn-var-start").addEventListener("click", () => this.varGoStart());
     document.getElementById("btn-var-back").addEventListener("click", () => this.varStepBack());
     document.getElementById("btn-var-fwd").addEventListener("click", () => this.varStepForward());
     document.getElementById("btn-var-end").addEventListener("click", () => this.varGoEnd());
+    document.getElementById("btn-var-return").addEventListener("click", () => this.exitFreePlay());
+    document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
     document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
-    // Settings modal
+    // Stats page controls
+    document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats(true));
+    document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
+
+    // Settings modal & tabs
+    document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => this.setSettingsTab(tab.dataset.settingsTab));
+    });
     document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings());
     document.getElementById("btn-close-settings").addEventListener("click", () => this.closeSettings());
     document.getElementById("btn-cancel-settings").addEventListener("click", () => this.closeSettings());
@@ -355,6 +375,7 @@ class ScidDrillsApp {
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === `page-${page}`));
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
     if (page === "databases") this.renderDatabases();
+    else if (page === "stats") this.loadStats(false);
     else requestAnimationFrame(() => this._updateBoardSize());
   }
 
@@ -610,6 +631,7 @@ class ScidDrillsApp {
       if (statusVal === "new" && ex.state !== "new") return false;
       if (statusVal === "added" && !ex.is_new) return false;
       if (statusVal === "failed" && ex.status !== "failed") return false;
+      if (statusVal === "leeches" && !(ex.leech || (ex.lapses || 0) >= 1)) return false;
       if (statusVal === "mastered" && !ex.mastered) return false;
       if (statusVal === "retired" && ex.state !== "retired") return false;
       return true;
@@ -619,6 +641,19 @@ class ScidDrillsApp {
       list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
     } else if (orderVal === "newest_added") {
       list.sort((a, b) => (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
+    } else if (orderVal === "hardest") {
+      list.sort((a, b) => {
+        const ta = a.status ? 0 : 1;
+        const tb = b.status ? 0 : 1;
+        if (ta !== tb) return ta - tb;
+        const lapDiff = (b.lapses || 0) - (a.lapses || 0);
+        if (lapDiff !== 0) return lapDiff;
+        const dDiff = (b.difficulty ?? 0) - (a.difficulty ?? 0);
+        if (Math.abs(dDiff) > 1e-6) return dDiff;
+        const sDiff = (a.stability ?? 1e9) - (b.stability ?? 1e9);
+        if (Math.abs(sDiff) > 1e-6) return sDiff;
+        return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+      });
     } else if (orderVal === "random") {
       let s = this._randomSeed;
       const rand = () => {
@@ -800,6 +835,8 @@ class ScidDrillsApp {
     this.currentNode = null;
     this.drillState = "idle";
     this.awaitingReply = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
 
     this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
     document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
@@ -851,6 +888,8 @@ class ScidDrillsApp {
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
 
     // Hide variations & comments until solved/revealed
     document.getElementById("variation-card").classList.add("hidden");
@@ -979,6 +1018,59 @@ class ScidDrillsApp {
     const showManualReply = this.awaitingReply && !this._isAutoReply();
     replyBtn.classList.toggle("hidden", !showManualReply);
     replyBtn.disabled = !this.awaitingReply;
+
+    const undoBtn = document.getElementById("btn-undo-slip");
+    if (undoBtn) {
+      const showUndo = this.canUndoSlip && this.drillState === "awaiting_first" && !this.awaitingReply;
+      undoBtn.classList.toggle("hidden", !showUndo);
+      undoBtn.disabled = !showUndo;
+    }
+  }
+
+  _patchExerciseFromServer(exercise, summary) {
+    if (!this.state) return;
+    if (summary) this.state.summary = summary;
+    const idx = this.state.exercises.findIndex((e) => e.id === exercise.id);
+    if (idx >= 0) this.state.exercises[idx] = exercise;
+    const fidx = this.filtered.findIndex((e) => e.id === exercise.id);
+    if (fidx >= 0) this.filtered[fidx] = exercise;
+    if (this.currentRow && this.currentRow.id === exercise.id) {
+      this.currentRow = exercise;
+    }
+    this.renderSummary();
+    this.renderQueueTable();
+    this._updateBoardFooter();
+
+    if (summary) {
+      const dueBadge = document.getElementById("badge-due");
+      if (summary.due > 0) {
+        dueBadge.textContent = summary.due;
+        dueBadge.classList.remove("hidden");
+      } else {
+        dueBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  async actionUndoSlip() {
+    if (!this.canUndoSlip || !this.currentRow) return;
+    try {
+      const res = await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
+      this._clearTimers();
+      this.drillRecorded = false;
+      this.canUndoSlip = false;
+      this._patchExerciseFromServer(res.exercise, res.summary);
+      this._renderBoardForNode(this.currentNode, { interactive: true });
+      this.setFeedback(
+        "neutral",
+        "Move-1 slip undone — FSRS state restored.",
+        `Find the best first move for ${this.currentDetail?.side || "the side to move"}.`
+      );
+      this._updateActionButtons();
+      this.showToast("Mouse slip undone — prior FSRS schedule restored.", "info", 2400);
+    } catch (err) {
+      this.showToast(`Could not undo slip: ${err.message}`, "bad");
+    }
   }
 
   async _recordMove1(solved) {
@@ -990,24 +1082,7 @@ class ScidDrillsApp {
         solved,
         hinted: this.drillHinted,
       });
-      // Patch local state cleanly
-      this.state.summary = res.summary;
-      const idx = this.state.exercises.findIndex((e) => e.id === res.exercise.id);
-      if (idx >= 0) this.state.exercises[idx] = res.exercise;
-      const fidx = this.filtered.findIndex((e) => e.id === res.exercise.id);
-      if (fidx >= 0) this.filtered[fidx] = res.exercise;
-      this.currentRow = res.exercise;
-      this.renderSummary();
-      this.renderQueueTable();
-      this._updateBoardFooter();
-
-      const dueBadge = document.getElementById("badge-due");
-      if (res.summary.due > 0) {
-        dueBadge.textContent = res.summary.due;
-        dueBadge.classList.remove("hidden");
-      } else {
-        dueBadge.classList.add("hidden");
-      }
+      this._patchExerciseFromServer(res.exercise, res.summary);
       return res;
     } catch (err) {
       this.showToast(`Could not save progress: ${err.message}`, "bad");
@@ -1049,6 +1124,11 @@ class ScidDrillsApp {
 
   async onUserMove(uci, san) {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
+
+    if (this.drillState === "completed") {
+      await this._handleFreePlayMove(uci, san);
+      return;
+    }
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
 
     const expected = getMainlineChild(this.currentNode);
@@ -1056,9 +1136,11 @@ class ScidDrillsApp {
 
     const from = uci.slice(0, 2);
     const to = uci.slice(2, 4);
+    const sideline = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
 
     if (this.drillState === "awaiting_first") {
       if (uci === expected.uci) {
+        this.canUndoSlip = false;
         const rec = await this._recordMove1(true);
         this.currentNode = expected;
         const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
@@ -1069,7 +1151,7 @@ class ScidDrillsApp {
           this._enterCompleted(
             "good",
             `✓ ${expected.move_label} — Correct! Variation complete.`,
-            `Next review in ${dueTxt}. Explore sidelines & book comments below, or press Space for Next.`,
+            `Next review in ${dueTxt}. Explore sidelines, drag free-play moves, or press Space for Next.`,
             this.currentNode
           );
         } else {
@@ -1083,18 +1165,66 @@ class ScidDrillsApp {
           );
         }
       } else {
+        // Smart book sideline handling:
+        // - Good (!, !!, !?): always free retry
+        // - Bad (?, ??, ?! ): always miss (FSRS lapse)
+        // - Unmarked: follows settings.unmarked_sideline_mode ("retry" default | "miss")
+        const slKind = sideline ? classifySideline(sideline) : null;
+        const unmarkedMode = this.state?.settings?.unmarked_sideline_mode || "retry";
+        const freeRetry = Boolean(sideline) && (
+          slKind === "good" || (slKind === "unmarked" && unmarkedMode === "retry")
+        );
+
+        if (freeRetry) {
+          this.sound.move();
+          const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+          this._renderBoardForNode(this.currentNode, {
+            interactive: false,
+            arrows: [{ from, to, kind: slKind === "good" ? "info" : "warn" }],
+          });
+          if (slKind === "good") {
+            this.setFeedback(
+              "warn",
+              `Good book alternative (${slLabel}) — try the mainline.`,
+              "No SRS penalty. Find the book's primary move, or press S to view all variations."
+            );
+          } else {
+            this.setFeedback(
+              "warn",
+              `Book sideline (${slLabel}) — not the mainline.`,
+              "No SRS penalty. Try the book's mainline, press H for a hint, or S to show the answer."
+            );
+          }
+          this._updateActionButtons();
+          this._schedule(650, () => {
+            if (this.drillState === "awaiting_first") {
+              this._renderBoardForNode(this.currentNode, { interactive: true });
+            }
+          });
+          return;
+        }
+
         this.sound.wrong();
+        const wasUnrecorded = !this.drillRecorded;
         await this._recordMove1(false);
-        const isSideline = (this.currentNode.children || []).some((c) => c.uci === uci);
-        const extra = isSideline ? " (book sideline — find the mainline)" : "";
+        if (wasUnrecorded) this.canUndoSlip = true;
+
         this._renderBoardForNode(this.currentNode, {
           interactive: false,
           arrows: [{ from, to, kind: "wrong" }],
         });
+        let headline = `✗ ${san || uci} isn't the book move.`;
+        if (sideline) {
+          const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+          headline = slKind === "bad"
+            ? `✗ ${slLabel} is an inferior book sideline.`
+            : `✗ ${slLabel} is a book sideline — not the mainline.`;
+        }
+        const undoHint = this.canUndoSlip ? ", or click Undo slip if accidental" : "";
         this.setFeedback(
           "bad",
-          `✗ ${san || uci} isn't the book move${extra}.`,
-          "Try again, press H for a hint, or S to show the answer."
+          headline,
+          `Try again, press H for a hint, S to show the answer${undoHint}.`
         );
         this._updateActionButtons();
         this._schedule(650, () => {
@@ -1115,7 +1245,7 @@ class ScidDrillsApp {
         this._enterCompleted(
           "good",
           `✓ ${expected.move_label} — Variation complete!`,
-          "Explore any sidelines & book comments below, or press Space for Next.",
+          "Explore sidelines, drag free-play moves on the board, or press Space for Next.",
           this.currentNode
         );
       } else {
@@ -1125,14 +1255,22 @@ class ScidDrillsApp {
         this._queueOpponentReply(`✓ ${expected.move_label} — Good!`);
       }
     } else {
+      const slKind = sideline ? classifySideline(sideline) : null;
       this.sound.wrong();
       this._renderBoardForNode(this.currentNode, {
         interactive: false,
-        arrows: [{ from, to, kind: "wrong" }],
+        arrows: [{ from, to, kind: slKind === "good" ? "info" : "wrong" }],
       });
+      let headline = `✗ ${san || uci} isn't the mainline continuation.`;
+      if (sideline) {
+        const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+        headline = slKind === "good"
+          ? `Good alternative (${slLabel}) — try the book's mainline continuation.`
+          : `Book sideline (${slLabel}) — try the book's mainline continuation.`;
+      }
       this.setFeedback(
         "warn",
-        `✗ ${san || uci} isn't the mainline continuation.`,
+        headline,
         "Your move-1 SRS grade is unchanged. Try again, press H for a hint, or S to reveal the rest."
       );
       this._schedule(650, () => {
@@ -1186,6 +1324,8 @@ class ScidDrillsApp {
   _enterCompleted(kind, strongText, subText, selectNode) {
     this._clearTimers();
     this.awaitingReply = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
     this.drillState = "completed";
     this.setFeedback(kind, strongText, subText);
     this.renderVariationTree();
@@ -1216,6 +1356,7 @@ class ScidDrillsApp {
 
   async actionShowAnswer() {
     if (!this.currentDetail || this.drillState === "completed") return;
+    this.canUndoSlip = false;
     let note = "";
     if (!this.drillRecorded) {
       await this._recordMove1(false);
@@ -1225,7 +1366,7 @@ class ScidDrillsApp {
     this._enterCompleted(
       "neutral",
       "Book solution revealed.",
-      `${note}Click any move or sideline below (or use ← / →) to step through.`,
+      `${note}Click any move below, use ← / →, or drag moves on the board to explore.`,
       anchor
     );
   }
@@ -1320,9 +1461,79 @@ class ScidDrillsApp {
     });
   }
 
+  _activePosition() {
+    if (this.freePlayStack.length > 0) {
+      return this.freePlayStack[this.freePlayStack.length - 1];
+    }
+    return this.currentNode;
+  }
+
+  _updateFreePlayIndicator() {
+    const posLbl = document.getElementById("var-pos-label");
+    const retBtn = document.getElementById("btn-var-return");
+    if (this.freePlayStack.length > 0) {
+      const top = this.freePlayStack[this.freePlayStack.length - 1];
+      const suffix = top.is_checkmate ? " · Checkmate" : top.is_stalemate ? " · Stalemate" : "";
+      posLbl.textContent = `Free play: ${top.move_label}${suffix}`;
+      posLbl.classList.add("free-play");
+      retBtn?.classList.remove("hidden");
+    } else {
+      posLbl.classList.remove("free-play");
+      retBtn?.classList.add("hidden");
+      if (!this.currentNode || !this.currentDetail || this.currentNode.nid === this.currentDetail.tree.nid) {
+        posLbl.textContent = "Start position";
+      } else {
+        posLbl.textContent = `${this.currentNode.move_label}${this.currentNode.is_mainline ? "" : " (sideline)"}`;
+      }
+    }
+  }
+
+  async _handleFreePlayMove(uci, _san) {
+    const active = this._activePosition();
+    if (!active || !this.currentDetail) return;
+
+    // If on a book node and the user plays an existing book child (mainline or sideline), jump into the book tree!
+    if (this.freePlayStack.length === 0 && this.currentNode) {
+      const bookMatch = (this.currentNode.children || []).find((c) => c.uci === uci);
+      if (bookMatch) {
+        this.selectVariationNode(bookMatch, true);
+        return;
+      }
+    }
+
+    try {
+      const step = await apiPost("/api/board/step", { fen: active.fen, uci });
+      this.freePlayStack.push(step);
+      this._playMoveSound(step.san, step);
+      this.board.show({
+        fen: step.fen,
+        flipped: null,
+        interactive: Object.keys(step.legal || {}).length > 0,
+        legal: step.legal || {},
+        lastMove: step.uci,
+        checkSq: step.check_sq,
+        hintSq: null,
+        arrows: [],
+        nagBadge: null,
+        animateFrom: { from: uci.slice(0, 2), to: uci.slice(2, 4) },
+        clearDrawings: false,
+      });
+      this._updateFreePlayIndicator();
+    } catch (err) {
+      this.showToast(`Free-play move error: ${err.message}`, "bad");
+    }
+  }
+
+  exitFreePlay() {
+    if (!this.currentNode) return;
+    this.freePlayStack = [];
+    this.selectVariationNode(this.currentNode, false);
+  }
+
   selectVariationNode(node, playSound = false) {
     if (!node || !this.currentDetail) return;
-    const prev = this.currentNode;
+    const prev = this.freePlayStack.length === 0 ? this.currentNode : null;
+    this.freePlayStack = [];
     this.currentNode = node;
 
     const treeEl = document.getElementById("var-tree");
@@ -1333,34 +1544,53 @@ class ScidDrillsApp {
       activeEl.scrollIntoView({ block: "nearest" });
     }
 
-    const posLbl = document.getElementById("var-pos-label");
-    if (node.nid === this.currentDetail.tree.nid) {
-      posLbl.textContent = "Start position";
-    } else {
-      posLbl.textContent = `${node.move_label}${node.is_mainline ? "" : " (sideline)"}`;
-    }
+    this._updateFreePlayIndicator();
 
     const animateFrom = (prev && node._parent === prev && node.uci)
       ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) }
       : null;
 
     if (playSound && node.uci) this._playMoveSound(node.san, node);
-    this._renderBoardForNode(node, { interactive: false, arrows: [], animateFrom });
+    this._renderBoardForNode(node, { interactive: true, arrows: [], animateFrom });
   }
 
   varGoStart() {
     if (this.currentDetail) this.selectVariationNode(this.currentDetail.tree, false);
   }
   varStepBack() {
+    if (this.freePlayStack.length > 0) {
+      this.freePlayStack.pop();
+      if (this.freePlayStack.length === 0) {
+        this.selectVariationNode(this.currentNode, false);
+      } else {
+        const top = this.freePlayStack[this.freePlayStack.length - 1];
+        this.board.show({
+          fen: top.fen,
+          flipped: null,
+          interactive: Object.keys(top.legal || {}).length > 0,
+          legal: top.legal || {},
+          lastMove: top.uci,
+          checkSq: top.check_sq,
+          hintSq: null,
+          arrows: [],
+          nagBadge: null,
+          clearDrawings: false,
+        });
+        this._updateFreePlayIndicator();
+      }
+      return;
+    }
     if (this.currentNode?._parent) this.selectVariationNode(this.currentNode._parent, false);
   }
   varStepForward() {
+    if (this.freePlayStack.length > 0) return;
     if (!this.currentNode) return;
     const nxt = getMainlineChild(this.currentNode) || (this.currentNode.children?.[0] || null);
     if (nxt) this.selectVariationNode(nxt, true);
   }
   varGoEnd() {
     if (!this.currentNode) return;
+    this.freePlayStack = [];
     let cur = this.currentNode;
     while (true) {
       const nxt = getMainlineChild(cur) || (cur.children?.[0] || null);
@@ -1371,8 +1601,9 @@ class ScidDrillsApp {
   }
 
   async copyCurrentFen() {
-    if (!this.currentNode) return;
-    await navigator.clipboard.writeText(this.currentNode.fen);
+    const pos = this._activePosition();
+    if (!pos) return;
+    await navigator.clipboard.writeText(pos.fen);
     this.showToast("Copied position FEN to clipboard.", "info", 2200);
   }
 
@@ -1380,6 +1611,20 @@ class ScidDrillsApp {
     if (!this.currentDetail) return;
     await navigator.clipboard.writeText(this.currentDetail.pgn);
     this.showToast("Copied exercise PGN to clipboard.", "info", 2200);
+  }
+
+  async openCurrentOnLichess(fenOverride = null, sideOverride = null) {
+    const fen = fenOverride || this._activePosition()?.fen;
+    if (!fen) return;
+    const side = sideOverride || this.currentDetail?.side || "White";
+    const encoded = encodeURIComponent(fen.trim()).replace(/%20/g, "_").replace(/%2F/gi, "/");
+    const colorQ = side === "Black" ? "?color=black" : "";
+    const url = `https://lichess.org/analysis/${encoded}${colorQ}`;
+    try {
+      await apiPost("/api/open-url", { url });
+    } catch (err) {
+      this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+    }
   }
 
   // ------------------------------------------------------------- context menu
@@ -1390,12 +1635,13 @@ class ScidDrillsApp {
       <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? "Unretire exercise" : "Retire exercise"}</button>
       <button class="ctx-item" data-act="reset">Reset SRS progress</button>
       <div class="ctx-sep"></div>
+      <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
       <button class="ctx-item" data-act="copy_pgn">Copy exercise PGN</button>
     `;
     menu.classList.remove("hidden");
     const mw = menu.offsetWidth || 195;
-    const mh = menu.offsetHeight || 150;
+    const mh = menu.offsetHeight || 175;
     const left = Math.min(x, window.innerWidth - mw - 10);
     const top = Math.min(y, window.innerHeight - mh - 10);
     menu.style.left = `${Math.max(8, left)}px`;
@@ -1405,7 +1651,9 @@ class ScidDrillsApp {
       btn.addEventListener("click", async () => {
         const act = btn.dataset.act;
         this.hideContextMenu();
-        if (act === "copy_fen") {
+        if (act === "open_lichess") {
+          await this.openCurrentOnLichess(ex.fen, ex.side);
+        } else if (act === "copy_fen") {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);
         } else if (act === "copy_pgn") {
@@ -1423,6 +1671,153 @@ class ScidDrillsApp {
 
   hideContextMenu() {
     document.getElementById("context-menu").classList.add("hidden");
+  }
+
+  // ------------------------------------------------------------- stats page
+  async loadStats(notify = false) {
+    try {
+      const data = await apiGet("/api/stats");
+      this.statsData = data;
+      this.renderStats();
+      if (notify) this.showToast("Stats refreshed.", "info", 1600);
+    } catch (err) {
+      this.showToast(`Could not load stats: ${err.message}`, "bad");
+    }
+  }
+
+  jumpToHardestDrills() {
+    document.getElementById("filter-db").value = "__all__";
+    this.refreshChapterOptions();
+    document.getElementById("filter-chapter").value = "__all__";
+    document.getElementById("filter-status").value = "all";
+    document.getElementById("filter-order").value = "hardest";
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
+    this.showPage("drills");
+  }
+
+  renderStats() {
+    const st = this.statsData;
+    if (!st) return;
+    const s = st.summary || {};
+
+    const metaEl = document.getElementById("stats-meta-summary");
+    const bkpTxt = st.backup_count ? ` · ${st.backup_count} daily progress backup${st.backup_count === 1 ? "" : "s"}` : "";
+    metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried${bkpTxt}`;
+
+    const accTxt = st.overall_accuracy !== null && st.overall_accuracy !== undefined
+      ? `${st.overall_accuracy.toFixed(0)}%`
+      : "—";
+    const diffTxt = st.avg_difficulty !== null && st.avg_difficulty !== undefined
+      ? `Avg difficulty ${st.avg_difficulty.toFixed(1)}/10`
+      : "No reviews recorded yet";
+
+    document.getElementById("stats-kpi-grid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">First-Try Accuracy</div>
+        <div class="kpi-value">${accTxt}</div>
+        <div class="kpi-sub">${st.total_passed || 0} / ${st.total_attempts || 0} attempts</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Mastered (21d+)</div>
+        <div class="kpi-value good">${s.mastered || 0}</div>
+        <div class="kpi-sub">${s.solved || 0} solved · ${s.new || 0} new</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Avg FSRS Stability</div>
+        <div class="kpi-value accent">${escapeHtml(st.avg_stability_text || "—")}</div>
+        <div class="kpi-sub">${escapeHtml(diffTxt)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Due Today · Leeches</div>
+        <div class="kpi-value warn">${s.due || 0} <span class="kpi-sep">/</span> ${st.leech_count || 0}</div>
+        <div class="kpi-sub">${st.total_lapses || 0} total lapses</div>
+      </div>
+    `;
+
+    // 14-day forecast bar chart
+    const forecast = st.forecast || [];
+    const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
+    document.getElementById("stats-forecast-total").textContent = `${total14} scheduled in 14d`;
+    const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
+    const chartEl = document.getElementById("stats-forecast-chart");
+    chartEl.innerHTML = forecast.map((d) => {
+      const pct = d.count > 0 ? Math.max(8, Math.round((d.count / maxCnt) * 100)) : 2;
+      const cls = d.day_offset === 0 ? "today" : (d.count > 0 ? "has-due" : "empty");
+      return `<div class="forecast-col" title="${escapeHtml(d.date)}: ${d.count} review${d.count === 1 ? "" : "s"}">
+        <span class="forecast-val ${d.count > 0 ? "" : "zero"}">${d.count > 0 ? d.count : ""}</span>
+        <div class="forecast-bar-wrap">
+          <div class="forecast-bar ${cls}" style="height:${pct}%"></div>
+        </div>
+        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(d.label)}</span>
+      </div>`;
+    }).join("");
+
+    // Per-book breakdown
+    const booksBody = document.getElementById("stats-books-body");
+    const books = st.books || [];
+    if (!books.length) {
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No selected books yet.</td></tr>`;
+    } else {
+      booksBody.innerHTML = books.map((b) => {
+        const acc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
+        return `<tr class="clickable-row" data-stats-book="${escapeHtml(b.db_label)}">
+          <td title="${escapeHtml(b.db_label)}"><strong>${escapeHtml(b.db_label)}</strong></td>
+          <td class="num">${b.tried}/${b.total}</td>
+          <td class="num good">${b.mastered}</td>
+          <td class="num ${b.due > 0 ? "warn" : ""}">${b.due}</td>
+          <td class="num">${acc}</td>
+          <td class="num">${escapeHtml(b.avg_stability_text || "—")}</td>
+        </tr>`;
+      }).join("");
+      booksBody.querySelectorAll("[data-stats-book]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          document.getElementById("filter-db").value = tr.dataset.statsBook;
+          this.refreshChapterOptions();
+          document.getElementById("filter-chapter").value = "__all__";
+          document.getElementById("filter-status").value = "all";
+          this._persistFilters();
+          this.rebuildQueueAndSelect(false);
+          this.showPage("drills");
+        });
+      });
+    }
+
+    // Hardest / Leeches
+    const hardBody = document.getElementById("stats-hardest-body");
+    const hardest = st.hardest || [];
+    if (!hardest.length) {
+      hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
+    } else {
+      hardBody.innerHTML = hardest.map((ex) => {
+        const dTxt = ex.difficulty !== null && ex.difficulty !== undefined ? ex.difficulty.toFixed(1) : "—";
+        const sub = [ex.event, ex.ref].filter(Boolean).join(" · ");
+        return `<tr class="clickable-row" data-stats-ex="${escapeHtml(ex.id)}">
+          <td title="${escapeHtml(ex.db_label + " / " + sub)}"><strong>${escapeHtml(ex.db_label)}</strong> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
+          <td class="num ${ex.lapses > 0 ? "bad" : ""}">${ex.lapses}</td>
+          <td class="num">${dTxt}</td>
+          <td class="num">${escapeHtml(ex.stability_text || "—")}</td>
+          <td class="num">${escapeHtml(ex.due_text || "—")}</td>
+        </tr>`;
+      }).join("");
+      hardBody.querySelectorAll("[data-stats-ex]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const targetId = tr.dataset.statsEx;
+          const row = (this.state?.exercises || []).find((e) => e.id === targetId);
+          if (!row) return;
+          document.getElementById("filter-db").value = "__all__";
+          this.refreshChapterOptions();
+          document.getElementById("filter-chapter").value = "__all__";
+          document.getElementById("filter-status").value = "all";
+          this._persistFilters();
+          this.filtered = this._computeFilteredQueue();
+          this.renderSummary();
+          this.renderQueueTable();
+          this.showPage("drills");
+          this.loadExercise(row);
+        });
+      });
+    }
   }
 
   // ------------------------------------------------------------- databases page
@@ -1532,12 +1927,25 @@ class ScidDrillsApp {
   }
 
   // ------------------------------------------------------------- settings modal
-  openSettings() {
+  setSettingsTab(tabName) {
+    document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((btn) => {
+      const active = btn.dataset.settingsTab === tabName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll(".settings-panel[data-settings-panel]").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.settingsPanel === tabName);
+    });
+  }
+
+  openSettings(initialTab = "drills") {
     const cfg = this.state?.settings || {};
+    this.setSettingsTab(initialTab);
     document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
+    document.getElementById("set-unmarked-sideline").value = cfg.unmarked_sideline_mode || "retry";
     const bTheme = cfg.board_theme || "encroissant";
     document.getElementById("set-board-theme").value = bTheme;
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
@@ -1601,11 +2009,13 @@ class ScidDrillsApp {
     const rawRet = parseFloat(document.getElementById("set-fsrs-retention").value);
     const rawMaxIvl = parseInt(document.getElementById("set-fsrs-max-ivl").value, 10);
     const rawRelearn = parseInt(document.getElementById("set-fsrs-relearn").value, 10);
+    const prev = this.state?.settings || {};
     const payload = {
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
+      unmarked_sideline_mode: document.getElementById("set-unmarked-sideline").value || "retry",
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
@@ -1617,19 +2027,25 @@ class ScidDrillsApp {
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
       auto_import_new_dbs: document.getElementById("set-auto-import").checked,
-      resync: true,
     };
+    const needsSync = (
+      payload.scid_dir !== (prev.scid_dir || "") ||
+      payload.exercises_dir !== (prev.exercises_dir || "") ||
+      payload.marker_pattern !== (prev.marker_pattern || DEFAULT_MARKER_PATTERN) ||
+      payload.auto_import_new_dbs !== (prev.auto_import_new_dbs !== false)
+    );
     this.closeSettings();
-    this.setSyncBusy(true);
+    if (needsSync) this.setSyncBusy(true);
     try {
       const st = await apiPost("/api/settings", payload);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
-      this.showToast("Settings saved & databases synced.", "good");
+      if (this.activePage === "stats") this.loadStats(false);
+      this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");
     } catch (err) {
       this.showToast(`Failed to save settings: ${err.message}`, "bad");
     } finally {
-      this.setSyncBusy(false);
+      if (needsSync) this.setSyncBusy(false);
     }
   }
 

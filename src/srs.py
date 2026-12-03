@@ -10,8 +10,10 @@ Automatic chess-drill rating mapping:
     - Solved cleanly                     -> Rating 3 (Good)
     - Rating 4 (Easy) is also supported by the scheduler.
 """
+import copy
 import json
 import math
+import os
 import random
 import time
 
@@ -53,8 +55,11 @@ ORDERS = {
     "review": "Due for review",
     "book": "Book order",
     "newest_added": "Newly added first",
+    "hardest": "Hardest / Leeches",
     "random": "Random",
 }
+
+MAX_DAILY_BACKUPS = 10
 
 
 def _day(ts):
@@ -324,6 +329,19 @@ class Progress:
             return True
         return False
 
+    def snapshot(self, ex_id):
+        """Return a deep copy of an exercise's stored SRS dict (or None if not yet present)."""
+        entry = self.data.get(ex_id)
+        return copy.deepcopy(entry) if entry is not None else None
+
+    def restore(self, ex_id, snap):
+        """Restore a prior snapshot (used for one-click mouse-slip undo)."""
+        if snap is None:
+            self.data.pop(ex_id, None)
+        else:
+            self.data[ex_id] = copy.deepcopy(snap)
+        self.save()
+
     def status(self, ex_id):
         """None (never tried), 'solved', or 'failed'."""
         return self.data.get(ex_id, {}).get("last")
@@ -350,6 +368,18 @@ class Progress:
 
     def attempts(self, ex_id):
         return self.data.get(ex_id, {}).get("attempts", 0)
+
+    def solved_count(self, ex_id):
+        return self.data.get(ex_id, {}).get("solved", 0)
+
+    def is_leech(self, ex_id):
+        """True if an exercise has repeated lapses or high FSRS difficulty."""
+        if not self.status(ex_id):
+            return False
+        if self.lapses(ex_id) >= 2:
+            return True
+        d = self.difficulty(ex_id)
+        return d is not None and d >= 7.0 and self.lapses(ex_id) >= 1
 
     def is_mastered(self, ex_id):
         s = self.stability(ex_id)
@@ -392,8 +422,147 @@ class Progress:
             "next_due": min(later) if later else None,
         }
 
+    def forecast(self, exercises, days=14, now=None):
+        """Return a 14-day review due forecast bucketed by local calendar day."""
+        now = time.time() if now is None else now
+        lt = time.localtime(now)
+        # Local midnight at start of today
+        start_of_today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, lt.tm_wday, lt.tm_yday, lt.tm_isdst))
+        counts = [0] * days
+        for ex in exercises:
+            if self.data.get(ex.id, {}).get("retired"):
+                continue
+            due = self.due(ex.id)
+            if due is None:
+                continue
+            if due <= start_of_today + DAY:
+                counts[0] += 1
+            else:
+                offset = int((due - start_of_today) // DAY)
+                if 0 <= offset < days:
+                    counts[offset] += 1
+        out = []
+        for idx in range(days):
+            day_ts = start_of_today + idx * DAY + 43200  # noon avoids DST boundary edge cases
+            d_lt = time.localtime(day_ts)
+            if idx == 0:
+                label = "Today"
+            elif idx == 1:
+                label = "Tmrw"
+            else:
+                label = time.strftime("%a %d", d_lt).lstrip("0")
+            out.append({
+                "day_offset": idx,
+                "date": time.strftime("%Y-%m-%d", d_lt),
+                "label": label,
+                "count": counts[idx],
+            })
+        return out
+
+    def book_stats(self, exercises, now=None):
+        """Return per-book mastery, accuracy, and average FSRS stability/difficulty metrics."""
+        now = time.time() if now is None else now
+        by_db = {}
+        order = []
+        for ex in exercises:
+            if ex.db_name not in by_db:
+                by_db[ex.db_name] = {"label": ex.db_label, "items": []}
+                order.append(ex.db_name)
+            by_db[ex.db_name]["items"].append(ex)
+
+        rows = []
+        for db_name in order:
+            items = by_db[db_name]["items"]
+            tried = 0
+            solved = 0
+            mastered = 0
+            due = 0
+            new_cnt = 0
+            attempts = 0
+            passed = 0
+            lapses = 0
+            stabs = []
+            diffs = []
+            for ex in items:
+                st = self.state(ex.id, now)
+                if st == "due":
+                    due += 1
+                elif st == "new":
+                    new_cnt += 1
+                status = self.status(ex.id)
+                if status:
+                    tried += 1
+                    if status == "solved":
+                        solved += 1
+                    if self.is_mastered(ex.id):
+                        mastered += 1
+                    s = self.stability(ex.id)
+                    d = self.difficulty(ex.id)
+                    if s is not None:
+                        stabs.append(s)
+                    if d is not None:
+                        diffs.append(d)
+                attempts += self.attempts(ex.id)
+                passed += self.solved_count(ex.id)
+                lapses += self.lapses(ex.id)
+            rows.append({
+                "db_name": db_name,
+                "db_label": by_db[db_name]["label"],
+                "total": len(items),
+                "tried": tried,
+                "solved": solved,
+                "mastered": mastered,
+                "due": due,
+                "new": new_cnt,
+                "attempts": attempts,
+                "passed": passed,
+                "lapses": lapses,
+                "accuracy": round(100.0 * passed / attempts, 1) if attempts > 0 else None,
+                "avg_stability": round(sum(stabs) / len(stabs), 1) if stabs else None,
+                "avg_stability_text": format_stability(sum(stabs) / len(stabs)) if stabs else "—",
+                "avg_difficulty": round(sum(diffs) / len(diffs), 1) if diffs else None,
+            })
+        return rows
+
+    def _backup_dir(self):
+        return os.path.join(os.path.dirname(os.path.abspath(self.path)), "backups")
+
+    def backup_files(self):
+        bdir = self._backup_dir()
+        if not os.path.isdir(bdir):
+            return []
+        files = [
+            os.path.join(bdir, f)
+            for f in os.listdir(bdir)
+            if f.startswith("drill_progress_") and f.endswith(".json")
+        ]
+        files.sort()
+        return files
+
+    def _maybe_backup(self, now=None):
+        """Maintain rolling daily snapshots of drill_progress.json (up to MAX_DAILY_BACKUPS)."""
+        if not self.data:
+            return
+        try:
+            today = _day(time.time() if now is None else now)
+            bdir = self._backup_dir()
+            os.makedirs(bdir, exist_ok=True)
+            target = os.path.join(bdir, f"drill_progress_{today}.json")
+            if not os.path.exists(target):
+                common.atomic_write_json(target, self.data)
+            files = self.backup_files()
+            if len(files) > MAX_DAILY_BACKUPS:
+                for old in files[: len(files) - MAX_DAILY_BACKUPS]:
+                    try:
+                        os.remove(old)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
     def save(self):
         common.atomic_write_json(self.path, self.data)
+        self._maybe_backup()
 
 
 def review_queue(exercises, progress, now=None):
@@ -421,6 +590,18 @@ def order_exercises(exercises, order, progress, seed=None, now=None):
         return sorted(items, key=lambda e: (e.db_name.casefold(), e.order_index))
     if order == "newest_added":
         return sorted(items, key=lambda e: (0 if e.is_new else 1, e.db_name.casefold(), e.order_index))
+    if order == "hardest":
+        return sorted(
+            items,
+            key=lambda e: (
+                0 if progress.status(e.id) else 1,
+                -progress.lapses(e.id),
+                -(progress.difficulty(e.id) or 0.0),
+                progress.stability(e.id) if progress.stability(e.id) is not None else 1e9,
+                e.db_name.casefold(),
+                e.order_index,
+            ),
+        )
     if order == "random":
         random.Random(seed).shuffle(items)
         return items

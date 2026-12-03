@@ -23,6 +23,7 @@ DEFAULTS = {
     "fsrs_enable_fuzz": True,      # Small +/-5% jitter on >=7d intervals to prevent clumps
     "opponent_delay_ms": 800,
     "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
+    "unmarked_sideline_mode": "retry",  # "retry" (no FSRS penalty) | "miss" (count as FSRS lapse)
     "auto_sync_on_startup": True,
     "sound_enabled": True,
     "marker_pattern": DEFAULT_MARKER_PATTERN,

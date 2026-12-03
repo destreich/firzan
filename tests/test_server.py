@@ -103,6 +103,7 @@ class TestServerAPI(unittest.TestCase):
                 "fsrs_max_interval": 180,
                 "fsrs_relearn_minutes": 15,
                 "fsrs_enable_fuzz": False,
+                "unmarked_sideline_mode": "miss",
             },
             token=self.srv.api_token,
         )
@@ -110,7 +111,41 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st_fsrs["settings"]["fsrs_max_interval"], 180)
         self.assertEqual(st_fsrs["settings"]["fsrs_relearn_minutes"], 15)
         self.assertFalse(st_fsrs["settings"]["fsrs_enable_fuzz"])
+        self.assertEqual(st_fsrs["settings"]["unmarked_sideline_mode"], "miss")
         self.assertIn("fsrs_defaults", st_fsrs)
+
+    def test_free_play_step_stats_and_url_whitelist(self):
+        # Step a legal free-play move from starting position
+        step = self._post_json(
+            "/api/board/step",
+            {"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "uci": "e2e4"},
+            token=self.srv.api_token,
+        )
+        self.assertEqual(step["san"], "e4")
+        self.assertEqual(step["turn"], "b")
+        self.assertIn("e7e5", step["legal"])
+
+        # Illegal move returns 400
+        with self.assertRaises(HTTPError) as ctx:
+            self._post_json(
+                "/api/board/step",
+                {"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "uci": "e2e5"},
+                token=self.srv.api_token,
+            )
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
+
+        # Non-Lichess URL must be rejected by /api/open-url
+        with self.assertRaises(HTTPError) as ctx2:
+            self._post_json("/api/open-url", {"url": "https://example.com"}, token=self.srv.api_token)
+        self.assertEqual(ctx2.exception.code, 400)
+        ctx2.exception.close()
+
+        # /api/stats returns valid structure even when empty
+        stats = self._get_json("/api/stats")
+        self.assertEqual(len(stats["forecast"]), 14)
+        self.assertIn("books", stats)
+        self.assertIn("hardest", stats)
 
     def test_auto_import_new_db_respects_excluded(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
@@ -177,6 +212,27 @@ class TestServerAPI(unittest.TestCase):
         self.assertGreaterEqual(rec["difficulty"], 1.0)
         self.assertEqual(rec["exercise"]["status"], "solved")
         self.assertEqual(rec["summary"]["solved"], 1)
+
+        # Mouse-slip undo restores prior state cleanly
+        undone = self._post_json(
+            "/api/record/undo",
+            {"exercise_id": ex_row["id"]},
+            token=self.srv.api_token,
+        )
+        self.assertTrue(undone["restored"])
+        self.assertIsNone(undone["exercise"]["status"])
+        self.assertEqual(undone["summary"]["solved"], 0)
+
+        # Re-record and verify stats endpoint reflects the recorded attempt
+        self._post_json(
+            "/api/record",
+            {"exercise_id": ex_row["id"], "solved": True, "hinted": False},
+            token=self.srv.api_token,
+        )
+        stats = self._get_json("/api/stats")
+        self.assertEqual(stats["total_attempts"], 1)
+        self.assertEqual(stats["total_passed"], 1)
+        self.assertGreaterEqual(stats["backup_count"], 1)
 
         # Retire and reset via exercise action
         st2 = self._post_json(

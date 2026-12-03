@@ -42,6 +42,10 @@
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
         </button>
+        <button class="nav-item" data-page="stats" id="nav-stats" title="Study Stats &amp; FSRS Forecast">
+          <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span class="nav-label">Stats</span>
+        </button>
         <button class="nav-item" data-page="databases" id="nav-databases" title="SCID Databases">
           <svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
           <span class="nav-label">Databases</span>
@@ -117,6 +121,7 @@
               <option value="new">New only</option>
               <option value="added">Newly synced</option>
               <option value="failed">Last failed</option>
+              <option value="leeches">Hardest / Leeches</option>
               <option value="mastered">Mastered (21d+)</option>
               <option value="retired">Retired</option>
             </select>
@@ -127,6 +132,7 @@
               <option value="review">Due for review</option>
               <option value="book">Book order</option>
               <option value="newest_added">Newly added first</option>
+              <option value="hardest">Hardest / Leeches</option>
               <option value="random">Random</option>
             </select>
           </div>
@@ -196,6 +202,10 @@
                   <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                   <span>Show answer</span>
                 </button>
+                <button class="btn btn-warn hidden" id="btn-undo-slip" title="Undo accidental move-1 mouse slip and restore prior FSRS state">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+                  <span>Undo slip</span>
+                </button>
                 <button class="btn btn-primary hidden" id="btn-reply" title="Play opponent's mainline reply (Space / Enter / →)">
                   <span>Reply</span>
                   <svg class="icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
@@ -222,8 +232,13 @@
                 <div class="var-head-left">
                   <span class="var-title">Solution &amp; Variations</span>
                   <span class="var-pos" id="var-pos-label">Start position</span>
+                  <button class="btn btn-warn btn-xs hidden" id="btn-var-return" title="Return from free-play to the book variation tree">Back to book</button>
                 </div>
                 <div class="var-controls">
+                  <button class="btn btn-ghost btn-xs" id="btn-open-lichess" title="Open current position on Lichess Analysis">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                    <span>Lichess</span>
+                  </button>
                   <button class="btn btn-ghost btn-xs" id="btn-copy-fen" title="Copy current position FEN">
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                     <span>FEN</span>
@@ -271,6 +286,93 @@
                     </tr>
                   </thead>
                   <tbody id="queue-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STATS PAGE -->
+      <section class="page" id="page-stats">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="page-title">Study Stats</h1>
+            <span class="meta-summary" id="stats-meta-summary"></span>
+          </div>
+          <div class="topbar-right">
+            <button class="btn btn-secondary btn-sm" id="btn-drill-hardest">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+              <span>Drill hardest</span>
+            </button>
+            <button class="btn btn-ghost btn-sm" id="btn-refresh-stats">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="stats-scroll">
+          <!-- KPI Strip -->
+          <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
+
+          <!-- 14-Day FSRS Review Forecast -->
+          <div class="card stats-card">
+            <div class="stats-card-head">
+              <div>
+                <div class="stats-card-title">14-Day Review Forecast</div>
+                <div class="stats-card-sub">Scheduled FSRS reviews due by day (excluding new &amp; retired cards)</div>
+              </div>
+              <span class="stats-card-badge" id="stats-forecast-total"></span>
+            </div>
+            <div class="forecast-chart" id="stats-forecast-chart"></div>
+          </div>
+
+          <!-- Per-Book Progress & Hardest Exercises -->
+          <div class="stats-two-col">
+            <div class="card stats-card">
+              <div class="stats-card-head">
+                <div>
+                  <div class="stats-card-title">Progress by Book</div>
+                  <div class="stats-card-sub">Click any book to jump into its drills</div>
+                </div>
+              </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>Book</th>
+                      <th class="num">Done</th>
+                      <th class="num">Mastered</th>
+                      <th class="num">Due</th>
+                      <th class="num">Accuracy</th>
+                      <th class="num">Avg S</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-books-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card stats-card">
+              <div class="stats-card-head">
+                <div>
+                  <div class="stats-card-title">Hardest / Leeches</div>
+                  <div class="stats-card-sub">Highest FSRS difficulty &amp; lapses — click to open</div>
+                </div>
+              </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>Book / Position</th>
+                      <th class="num">Lapses</th>
+                      <th class="num">Diff</th>
+                      <th class="num">Stab</th>
+                      <th class="num">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-hardest-body"></tbody>
                 </table>
               </div>
             </div>
@@ -327,126 +429,176 @@
 
   <!-- Settings Modal -->
   <div class="modal-backdrop hidden" id="settings-modal">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-head">
         <h2 id="settings-title">Settings</h2>
         <button class="btn btn-ghost btn-xs" id="btn-close-settings" aria-label="Close">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
+
+      <div class="modal-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="modal-tab active" data-settings-tab="drills" role="tab" aria-selected="true">Drills &amp; FSRS</button>
+        <button type="button" class="modal-tab" data-settings-tab="appearance" role="tab" aria-selected="false">Appearance</button>
+        <button type="button" class="modal-tab" data-settings-tab="scid" role="tab" aria-selected="false">SCID &amp; Sync</button>
+      </div>
+
       <div class="modal-body">
-        <div class="form-row">
-          <label for="set-scid-dir">SCID 5.2 folder</label>
-          <div class="input-with-btn">
-            <input type="text" id="set-scid-dir" placeholder="C:\Program Files\SCID 5.2">
-            <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
-          </div>
-          <div class="field-hint" id="scid-exe-hint"></div>
-        </div>
-
-        <div class="form-row">
-          <label for="set-ex-dir">SCID Exercises folder</label>
-          <div class="input-with-btn">
-            <input type="text" id="set-ex-dir" placeholder="C:\Users\Devon\SCID_Data\exercises">
-            <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
-          </div>
-        </div>
-
-        <div class="form-row three-col">
-          <div>
-            <label for="set-delay">Reply delay (ms)</label>
-            <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
-          </div>
-          <div>
-            <label for="set-new-cap">New / day</label>
-            <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
-          </div>
-          <div>
-            <label for="set-ui-scale">UI Scale (Ctrl ±)</label>
-            <select id="set-ui-scale">
-              <option value="0.85">85% (Compact)</option>
-              <option value="0.95">95%</option>
-              <option value="1">100% (Auto)</option>
-              <option value="1.1">110%</option>
-              <option value="1.2">120%</option>
-              <option value="1.35">135% (Large)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-row board-theme-row">
-          <div class="board-theme-select-col">
-            <label for="set-board-theme">Board colors</label>
-            <select id="set-board-theme">
-              <option value="encroissant">Silver &amp; Slate</option>
-              <option value="winter">Ice &amp; Steel Blue</option>
-              <option value="science">Ivory &amp; Sage Green</option>
-              <option value="classic">Cream &amp; Teal</option>
-            </select>
-          </div>
-          <div class="board-theme-select-col">
-            <label for="set-board-coords">Coordinates</label>
-            <select id="set-board-coords">
-              <option value="inside">Inside squares</option>
-              <option value="outside">Outside border</option>
-              <option value="hidden">Hidden</option>
-            </select>
-          </div>
-          <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
-        </div>
-
-        <div class="settings-group">
-          <div class="settings-group-head">
-            <span>Spaced Repetition (FSRS-5)</span>
-            <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-fsrs">Reset FSRS defaults</button>
-          </div>
-          <div class="form-row three-col">
-            <div>
-              <label for="set-fsrs-retention" title="Target probability of recalling an exercise when it comes due (higher = more frequent reviews)">Target retention (%)</label>
-              <input type="number" id="set-fsrs-retention" min="70" max="98" step="1" value="90">
+        <!-- Tab 1: Drills & FSRS -->
+        <div class="settings-panel active" data-settings-panel="drills">
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Drill Behavior</span>
             </div>
-            <div>
-              <label for="set-fsrs-max-ivl" title="Longest interval allowed between reviews">Max interval (days)</label>
-              <input type="number" id="set-fsrs-max-ivl" min="30" max="3650" step="5" value="365">
+            <div class="form-row two-col">
+              <div>
+                <label for="set-new-cap">New exercises / day</label>
+                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
+              </div>
+              <div>
+                <label for="set-delay">Opponent reply delay (ms)</label>
+                <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
+              </div>
             </div>
-            <div>
-              <label for="set-fsrs-relearn" title="Minutes until a missed exercise returns for relearning">Relearn delay (min)</label>
-              <input type="number" id="set-fsrs-relearn" min="1" max="120" step="1" value="10">
+            <div class="form-row">
+              <label for="set-unmarked-sideline">Unmarked book sidelines (no ! / ? annotation)</label>
+              <select id="set-unmarked-sideline">
+                <option value="retry">Retry without penalty (default)</option>
+                <option value="miss">Count as miss (FSRS lapse)</option>
+              </select>
+              <div class="field-hint">Good sidelines (! / !! / !?) always allow free retry; mistake sidelines (? / ?? / ?!) always count as a miss.</div>
             </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-auto-reply">
+              <span>Auto-play opponent replies after delay (off = manual advance)</span>
+            </label>
           </div>
-          <label class="checkbox-row">
-            <input type="checkbox" id="set-fsrs-fuzz" checked>
-            <span>Spread review dates (±5% fuzz on 7d+ intervals to avoid clumps)</span>
-          </label>
-          <div class="field-hint">Move 1 grades FSRS automatically: Clean = Good · Hint = Hard · Miss/Reveal = Again. Moves 2+ are ungraded.</div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Spaced Repetition (FSRS-5)</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-fsrs">Reset FSRS defaults</button>
+            </div>
+            <div class="form-row three-col">
+              <div>
+                <label for="set-fsrs-retention" title="Target probability of recalling an exercise when it comes due (higher = more frequent reviews)">Target retention (%)</label>
+                <input type="number" id="set-fsrs-retention" min="70" max="98" step="1" value="90">
+              </div>
+              <div>
+                <label for="set-fsrs-max-ivl" title="Longest interval allowed between reviews">Max interval (days)</label>
+                <input type="number" id="set-fsrs-max-ivl" min="30" max="3650" step="5" value="365">
+              </div>
+              <div>
+                <label for="set-fsrs-relearn" title="Minutes until a missed exercise returns for relearning">Relearn delay (min)</label>
+                <input type="number" id="set-fsrs-relearn" min="1" max="120" step="1" value="10">
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-fsrs-fuzz" checked>
+              <span>Spread review dates (±5% fuzz on 7d+ intervals to avoid clumps)</span>
+            </label>
+            <div class="field-hint">Move 1 grades FSRS automatically: Clean = Good · Hint = Hard · Miss/Reveal = Again. Moves 2+ are ungraded.</div>
+          </div>
         </div>
 
-        <div class="form-row">
-          <label for="set-marker">Position marker regex (for multi-diagram games)</label>
-          <div class="input-with-btn">
-            <input type="text" id="set-marker">
-            <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
+        <!-- Tab 2: Appearance -->
+        <div class="settings-panel" data-settings-panel="appearance">
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Chessboard</span>
+            </div>
+            <div class="form-row board-theme-row">
+              <div class="board-theme-select-col">
+                <label for="set-board-theme">Board colors</label>
+                <select id="set-board-theme">
+                  <option value="encroissant">Silver &amp; Slate</option>
+                  <option value="winter">Ice &amp; Steel Blue</option>
+                  <option value="science">Ivory &amp; Sage Green</option>
+                  <option value="classic">Cream &amp; Teal</option>
+                </select>
+              </div>
+              <div class="board-theme-select-col">
+                <label for="set-board-coords">Coordinates</label>
+                <select id="set-board-coords">
+                  <option value="inside">Inside squares</option>
+                  <option value="outside">Outside border</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
+              <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Interface</span>
+            </div>
+            <div class="form-row">
+              <label for="set-ui-scale">UI Scale (or press Ctrl + / − / 0 anytime)</label>
+              <select id="set-ui-scale">
+                <option value="0.85">85% (Compact)</option>
+                <option value="0.95">95%</option>
+                <option value="1">100% (Auto)</option>
+                <option value="1.1">110%</option>
+                <option value="1.2">120%</option>
+                <option value="1.35">135% (Large)</option>
+              </select>
+            </div>
+            <div class="field-hint">App theme (Slate / Solarized / Light) and board sound can also be toggled directly from the sidebar.</div>
           </div>
         </div>
 
-        <div class="settings-checks">
-          <label class="checkbox-row">
-            <input type="checkbox" id="set-auto-reply">
-            <span>Auto-play opponent replies after delay (off = manual advance)</span>
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="set-auto-sync">
-            <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="set-auto-import">
-            <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
-          </label>
+        <!-- Tab 3: SCID & Sync -->
+        <div class="settings-panel" data-settings-panel="scid">
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Folders</span>
+            </div>
+            <div class="form-row">
+              <label for="set-scid-dir">SCID 5.2 folder</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-scid-dir" placeholder="C:\Program Files\SCID 5.2">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
+              </div>
+              <div class="field-hint" id="scid-exe-hint"></div>
+            </div>
+
+            <div class="form-row">
+              <label for="set-ex-dir">SCID Exercises folder</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-ex-dir" placeholder="C:\Users\Devon\SCID_Data\exercises">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Sync &amp; Parsing</span>
+            </div>
+            <div class="form-row">
+              <label for="set-marker">Position marker regex (for multi-diagram games)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-marker">
+                <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-auto-sync">
+              <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-auto-import">
+              <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
+            </label>
+            <div class="field-hint">Automatic daily rolling backups of your FSRS progress (last 10 days) are kept in <code>data/backups/</code>.</div>
+          </div>
         </div>
       </div>
+
       <div class="modal-foot">
         <button class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>
-        <button class="btn btn-primary" id="btn-save-settings">Save &amp; Sync</button>
+        <button class="btn btn-primary" id="btn-save-settings">Save Settings</button>
       </div>
     </div>
   </div>
