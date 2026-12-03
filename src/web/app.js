@@ -1342,18 +1342,19 @@ class ScidDrillsApp {
     dotsEl.innerHTML = html;
 
     const srsEl = document.getElementById("srs-pill");
+    const duePart = row.due_text === "due" ? "Due now" : `Next in ${row.due_text}`;
     if (row.stability === null || row.stability === undefined) {
       srsEl.textContent = "FSRS: New";
-      srsEl.title = "New exercise — solve move 1 to initialize FSRS stability and difficulty";
+      srsEl.title = "New card — complete to initialize FSRS stability and difficulty";
     } else if (row.status === "failed") {
-      srsEl.textContent = `FSRS: Relearn · Next in ${row.due_text}`;
+      srsEl.textContent = `FSRS: Relearn · ${duePart}`;
       srsEl.title = `Stability: ${row.stability}d · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
     } else {
       const dTxt = row.difficulty !== null && row.difficulty !== undefined ? row.difficulty.toFixed(1) : "—";
       const rPct = row.retrievability !== null && row.retrievability !== undefined
         ? `${Math.round(row.retrievability * 100)}%`
         : "—";
-      srsEl.textContent = `FSRS: S ${row.stability_text} · D ${dTxt} · Next in ${row.due_text}`;
+      srsEl.textContent = `FSRS: S ${row.stability_text} · D ${dTxt} · ${duePart}`;
       srsEl.title = `Stability: ${row.stability} days · Difficulty: ${dTxt}/10 · Recall prob: ${rPct} · Lapses: ${row.lapses}`;
     }
   }
