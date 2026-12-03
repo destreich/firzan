@@ -106,10 +106,12 @@ class TestExercises(unittest.TestCase):
         self.assertEqual(node_5.mainline_child.san, "Rxh7+")
         self.assertEqual(node_5.sidelines[0].san, "Rxa7+")
 
-        # Evaluation marker parsed cleanly and 'diagram 10' shortened to '10'
+        # Evaluation marker parsed cleanly, 'diagram 10' shortened to '10',
+        # and SCID double-newline breaks collapse to single newlines
         ex1 = exs1[1]
         self.assertEqual(ex1.ref, "10")
-        self.assertIn("WHITE TO MOVE", ex1.prompt)
+        self.assertEqual(ex1.prompt, "WHITE TO MOVE\n-material even")
+        self.assertNotIn("\n\n", ex1.prompt)
         self.assertEqual([n.san for n in ex1.mainline_nodes()], ["Nc3", "Bb4"])
 
         # Editing comments or adding a sideline does NOT change the stable exercise ID

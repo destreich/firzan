@@ -236,7 +236,7 @@ def parse_marker_comment(comment, marker_re):
         'DIAGRAM POSITION (4)' -> ('Diagram 4', '')
         'DIAGRAM POSITION 16'  -> ('Diagram 16', '')
         'DIAGRAM POSITION -- "Open the center"' -> ('Diagram', '"Open the center"')
-        'EVALUATION POSITION - WHITE TO MOVE\\n\\n-note' -> ('Evaluation', 'WHITE TO MOVE\\n\\n-note')
+        'EVALUATION POSITION - WHITE TO MOVE\\n\\n-note' -> ('Evaluation', 'WHITE TO MOVE\\n-note')
     """
     text = (comment or "").strip()
     m = marker_re.search(text)
@@ -267,7 +267,7 @@ def parse_marker_comment(comment, marker_re):
 
 
 def _unwrap_comment(text):
-    """Collapse PGN line-wrap newlines inside paragraphs while keeping intentional blank lines."""
+    """Normalize SCID PGN comments: unwrap soft line-wraps into spaces and collapse blank-line breaks to single newlines."""
     if not text:
         return ""
     text = text.replace("\r\n", "\n").strip()
@@ -282,7 +282,7 @@ def _unwrap_comment(text):
             cleaned.append("\n".join(lines))
         else:
             cleaned.append(" ".join(lines))
-    return "\n\n".join(cleaned)
+    return "\n".join(cleaned)
 
 
 def _find_marker_nodes(game, marker_re):
