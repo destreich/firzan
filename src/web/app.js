@@ -1790,11 +1790,18 @@ class ScidDrillsApp {
     this._clearTimers();
     this._renderBoardForNode(this.currentNode, { interactive: true });
     this.board.setHint(fromSq);
-    const sub = this.drillState === "playing_opening"
-      ? "Hint used — finishing cleanly grades this line as FSRS Hard."
-      : this.drillState === "awaiting_first"
-        ? "Hint on move 1 grades as FSRS Hard."
-        : "Continue playing through the variation (hints on moves 2+ do not affect FSRS).";
+    let sub;
+    if (this.drillState === "playing_opening") {
+      sub = (this.drillRecorded || this.openingMissed)
+        ? "Line already graded as FSRS Again — finish playing through to practice."
+        : "Hint used — finishing cleanly grades this line as FSRS Hard.";
+    } else if (this.drillState === "awaiting_first") {
+      sub = this.drillRecorded
+        ? "Exercise already graded as FSRS Again — play through to practice."
+        : "Hint on move 1 grades as FSRS Hard.";
+    } else {
+      sub = "Continue playing through the variation (hints on moves 2+ do not affect FSRS).";
+    }
     this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, sub);
   }
 
