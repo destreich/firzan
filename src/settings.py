@@ -21,6 +21,11 @@ DEFAULTS = {
     "auto_sync_on_startup": True,
     "sound_enabled": True,
     "marker_pattern": DEFAULT_MARKER_PATTERN,
+    "filter_db": "__all__",
+    "filter_chapter": "__all__",
+    "filter_status": "all",
+    "filter_order": "review",
+    "filter_hide_retired": True,
 }
 
 

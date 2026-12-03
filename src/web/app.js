@@ -200,20 +200,34 @@ class ScidDrillsApp {
     document.getElementById("btn-db-select-none").addEventListener("click", () => this.updateDatabases({ action: "select_none" }));
     document.getElementById("btn-db-add-ext").addEventListener("click", () => this.addExternalDb());
 
-    // Filters
+    // Filters (persisted to settings so restart restores your exact set/filters)
     document.getElementById("filter-db").addEventListener("change", () => {
+      if (this.state) {
+        this.state.settings.filter_db = document.getElementById("filter-db").value;
+      }
       this.refreshChapterOptions();
+      this._persistFilters();
       this.rebuildQueueAndSelect();
     });
-    document.getElementById("filter-chapter").addEventListener("change", () => this.rebuildQueueAndSelect());
-    document.getElementById("filter-status").addEventListener("change", () => this.rebuildQueueAndSelect());
+    document.getElementById("filter-chapter").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-status").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
     document.getElementById("filter-order").addEventListener("change", () => {
       if (document.getElementById("filter-order").value === "random") {
         this._randomSeed = Math.floor(Math.random() * 1e9);
       }
+      this._persistFilters();
       this.rebuildQueueAndSelect();
     });
-    document.getElementById("filter-hide-retired").addEventListener("change", () => this.rebuildQueueAndSelect());
+    document.getElementById("filter-hide-retired").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
 
     // New/day cap
     const capInput = document.getElementById("input-new-cap");
@@ -500,26 +514,52 @@ class ScidDrillsApp {
       dbBadge.classList.add("hidden");
     }
 
+    // Restore saved non-dynamic filter controls
+    const statusSel = document.getElementById("filter-status");
+    if (cfg.filter_status && [...statusSel.options].some((o) => o.value === cfg.filter_status)) {
+      statusSel.value = cfg.filter_status;
+    }
+    const orderSel = document.getElementById("filter-order");
+    if (cfg.filter_order && [...orderSel.options].some((o) => o.value === cfg.filter_order)) {
+      orderSel.value = cfg.filter_order;
+    }
+    document.getElementById("filter-hide-retired").checked = cfg.filter_hide_retired !== false;
+
     this.refreshBookOptions();
     this.renderDatabases();
   }
 
+  async _persistFilters() {
+    if (!this.state) return;
+    const payload = {
+      filter_db: document.getElementById("filter-db").value || "__all__",
+      filter_chapter: document.getElementById("filter-chapter").value || "__all__",
+      filter_status: document.getElementById("filter-status").value || "all",
+      filter_order: document.getElementById("filter-order").value || "review",
+      filter_hide_retired: document.getElementById("filter-hide-retired").checked,
+    };
+    Object.assign(this.state.settings, payload);
+    try {
+      await apiPost("/api/settings", payload);
+    } catch (_) {}
+  }
+
   refreshBookOptions() {
     const sel = document.getElementById("filter-db");
-    const prev = sel.value || "__all__";
+    const desired = this.state?.settings?.filter_db || sel.value || "__all__";
     const labels = [...new Set((this.state?.exercises || []).map((e) => e.db_label))].sort((a, b) =>
       a.localeCompare(b, undefined, { sensitivity: "base" })
     );
     sel.innerHTML = `<option value="__all__">All books</option>` +
       labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
-    sel.value = labels.includes(prev) ? prev : "__all__";
+    sel.value = labels.includes(desired) ? desired : "__all__";
     this.refreshChapterOptions();
   }
 
   refreshChapterOptions() {
     const dbVal = document.getElementById("filter-db").value;
     const sel = document.getElementById("filter-chapter");
-    const prev = sel.value || "__all__";
+    const desired = this.state?.settings?.filter_chapter || sel.value || "__all__";
     const seen = new Set();
     const chapters = [];
     for (const ex of this.state?.exercises || []) {
@@ -532,7 +572,7 @@ class ScidDrillsApp {
     }
     sel.innerHTML = `<option value="__all__">All chapters</option>` +
       chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-    sel.value = chapters.includes(prev) ? prev : "__all__";
+    sel.value = chapters.includes(desired) ? desired : "__all__";
   }
 
   // ------------------------------------------------------------- filtering & queue

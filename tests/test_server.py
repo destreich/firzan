@@ -69,6 +69,11 @@ class TestServerAPI(unittest.TestCase):
                 "opponent_delay_ms": 950,
                 "new_per_day": 20,
                 "ui_scale": 1.25,
+                "filter_db": "yusupov boost",
+                "filter_chapter": "The windmill",
+                "filter_status": "due_new",
+                "filter_order": "book",
+                "filter_hide_retired": False,
             },
             token=self.srv.api_token,
         )
@@ -78,6 +83,11 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st["settings"]["opponent_delay_ms"], 950)
         self.assertEqual(st["settings"]["new_per_day"], 20)
         self.assertAlmostEqual(st["settings"]["ui_scale"], 1.25)
+        self.assertEqual(st["settings"]["filter_db"], "yusupov boost")
+        self.assertEqual(st["settings"]["filter_chapter"], "The windmill")
+        self.assertEqual(st["settings"]["filter_status"], "due_new")
+        self.assertEqual(st["settings"]["filter_order"], "book")
+        self.assertFalse(st["settings"]["filter_hide_retired"])
 
     def test_auto_import_new_db_respects_excluded(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):

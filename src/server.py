@@ -402,6 +402,7 @@ class AppState:
                 "scid_dir", "exercises_dir", "theme", "board_theme", "ui_scale", "new_per_day",
                 "opponent_delay_ms", "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
+                "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
             ):
                 if key not in payload:
                     continue
@@ -417,12 +418,17 @@ class AppState:
                         val = round(max(0.75, min(1.50, float(val))), 2)
                     except (TypeError, ValueError):
                         continue
-                elif key in ("auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs", "sound_enabled"):
+                elif key in (
+                    "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
+                    "sound_enabled", "filter_hide_retired",
+                ):
                     val = bool(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
                     continue
                 elif key == "board_theme" and val not in ("encroissant", "classic"):
                     continue
+                elif key in ("filter_db", "filter_chapter", "filter_status", "filter_order"):
+                    val = str(val).strip() or "__all__"
                 elif key in ("scid_dir", "exercises_dir", "marker_pattern"):
                     val = str(val).strip()
                     if key == "marker_pattern" and not val:
