@@ -39,7 +39,24 @@ class _WebviewDialogProvider:
         return os.path.normpath(res[0]) if res else None
 
 
+def _enable_windows_dpi_awareness():
+    """Ensure crisp native HiDPI rendering on Windows 10/11 displays."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+
+
 def main(argv=None):
+    _enable_windows_dpi_awareness()
     parser = argparse.ArgumentParser(description="SCID Drills — Spaced-repetition SCID chess exercise trainer")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native window")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: ephemeral)")

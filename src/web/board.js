@@ -380,14 +380,16 @@ class ChessBoardWidget {
     }
   }
 
-  _createPieceNode(sym, sq, noAnim = false) {
+  _createPieceNode(sym, sq) {
     const div = document.createElement("div");
-    div.className = "piece-node" + (noAnim ? " no-anim" : "");
+    div.className = "piece-node";
     div.dataset.sq = sq;
     div.dataset.sym = sym;
     div.innerHTML = this.piecesSvg[sym] || "";
     const [col, row] = this._sqToColRow(sq);
-    div.style.transform = `translate(${col * 100}%, ${row * 100}%)`;
+    div.style.left = `${col * 12.5}%`;
+    div.style.top = `${row * 12.5}%`;
+    div.style.transform = "";
     return div;
   }
 
@@ -399,20 +401,24 @@ class ChessBoardWidget {
     const animFrom = !instant && animateFrom ? animateFrom.from : null;
 
     for (const [sq, sym] of Object.entries(this.pieces)) {
+      const node = this._createPieceNode(sym, sq);
+      this.pieceLayer.appendChild(node);
+      this._pieceEls[sq] = node;
+
       if (sq === animTo && animFrom) {
-        const node = this._createPieceNode(sym, animFrom, true);
-        node.dataset.sq = sq;
-        this.pieceLayer.appendChild(node);
-        this._pieceEls[sq] = node;
-        // Force layout, then smoothly glide to destination
+        const [fromCol, fromRow] = this._sqToColRow(animFrom);
+        const [toCol, toRow] = this._sqToColRow(sq);
+        const dx = (fromCol - toCol) * 100;
+        const dy = (fromRow - toRow) * 100;
+        node.style.transform = `translate(${dx}%, ${dy}%)`;
+        // Force layout, then smoothly glide to 0,0 and clear transform when settled so SVG renders natively crisp
         void node.offsetWidth;
-        node.classList.remove("no-anim");
-        const [col, row] = this._sqToColRow(sq);
-        node.style.transform = `translate(${col * 100}%, ${row * 100}%)`;
-      } else {
-        const node = this._createPieceNode(sym, sq, true);
-        this.pieceLayer.appendChild(node);
-        this._pieceEls[sq] = node;
+        node.classList.add("gliding");
+        node.style.transform = "translate(0%, 0%)";
+        node.addEventListener("transitionend", () => {
+          node.classList.remove("gliding");
+          node.style.transform = "";
+        }, { once: true });
       }
     }
   }
@@ -610,11 +616,14 @@ class ChessBoardWidget {
     }
     if (this._drag.moved) {
       const rect = this.el.getBoundingClientRect();
+      const [origCol, origRow] = this._sqToColRow(this._drag.from);
       const sqW = rect.width / 8;
       const sqH = rect.height / 8;
-      const px = e.clientX - rect.left - sqW / 2;
-      const py = e.clientY - rect.top - sqH / 2;
-      this._drag.pieceEl.style.transform = `translate(${px}px, ${py}px) scale(1.08)`;
+      const origX = origCol * sqW + sqW / 2;
+      const origY = origRow * sqH + sqH / 2;
+      const dx = (e.clientX - rect.left) - origX;
+      const dy = (e.clientY - rect.top) - origY;
+      this._drag.pieceEl.style.transform = `translate(${dx}px, ${dy}px) scale(1.06)`;
     }
   }
 
@@ -651,15 +660,15 @@ class ChessBoardWidget {
     if (dropSq && this._legalTargetsFrom(drag.from).has(dropSq)) {
       this._commitAttempt(drag.from, dropSq);
     } else {
-      // Snap piece back to origin
-      const [col, row] = this._sqToColRow(drag.from);
-      drag.pieceEl.style.transform = `translate(${col * 100}%, ${row * 100}%)`;
+      // Snap piece back cleanly with no lingering GPU transform
+      drag.pieceEl.style.transform = "";
     }
   }
 
   _cancelDrag() {
     if (this._drag) {
       this._drag.pieceEl.classList.remove("dragging");
+      this._drag.pieceEl.style.transform = "";
       this._drag = null;
     }
   }
