@@ -48,13 +48,14 @@ class TestRepertoireParsing(unittest.TestCase):
         main_line, berlin_line = lines[0], lines[1]
         self.assertEqual(main_line.side, "White")
         self.assertEqual(main_line.chapter, "W1 Ruy Lopez")
-        self.assertIn("3...a6", main_line.ref)
-        self.assertIn("3...Nf6", berlin_line.ref)
+        # Trunk-first: primary mainline drills from move 1 so shared intro moves are covered!
+        self.assertEqual(main_line.ref, "main")
+        self.assertEqual(main_line.branch_ply, 0)
+        self.assertEqual(main_line.player_moves_branch, 7)  # 1.e4 through 7.Bb3
 
-        # Divergence is at Black's move 3 (ply 6) -> branch_ply = 6 (White's turn to play 4.Ba4 / 4.d3)
-        self.assertEqual(main_line.branch_ply, 6)
+        # Sideline (3...Nf6) diverges at ply 6 -> branch_ply = 6 (White's turn for 4.d3, 5.c3)
+        self.assertEqual(berlin_line.ref, "3...Nf6")
         self.assertEqual(berlin_line.branch_ply, 6)
-        self.assertEqual(main_line.player_moves_branch, 4)   # 4.Ba4, 5.O-O, 6.Re1, 7.Bb3
         self.assertEqual(berlin_line.player_moves_branch, 2)  # 4.d3, 5.c3
         self.assertEqual(main_line.leaf_comment, "Mainline Ruy Lopez.")
         self.assertEqual(berlin_line.leaf_comment, "Solid anti-Berlin setup.")
@@ -80,8 +81,10 @@ class TestRepertoireParsing(unittest.TestCase):
         ln = lines[0]
         self.assertEqual(ln.side, "Black")
         self.assertEqual(ln.ref, "main")
-        self.assertEqual(ln.branch_ply, 0)
+        # For Black, move 1 starts at ply 1 (right after White's 1.d4)
+        self.assertEqual(ln.branch_ply, 1)
         self.assertEqual(ln.player_moves_full, 7)
+        self.assertEqual(ln.player_moves_branch, 7)
 
         # Verify 6...Ne4?! trap is attached after 6.Bh4 (index 10)
         nodes = ln.mainline_nodes()
@@ -109,6 +112,23 @@ class TestRepertoireParsing(unittest.TestCase):
 """
         lines, _ = repertoire.load_repertoire_pgn_text(pgn, db_name="MyRep")
         self.assertEqual(lines[0].side, "Black")
+
+    def test_nested_subtrunk_coverage_in_from_branch_mode(self):
+        pgn = """
+[Event "E6 Scotch"]
+[Site "Rep_Black"]
+[Result "*"]
+1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Bc5 5. Be3 (5. Nxc6 Qf6 6. Qf3 (6. Qd2 dxc6 7. Nc3 Be6) 6... bxc6 7. Qg3 d6) 5... Qf6 6. c3 Nge7 *
+"""
+        lines, _ = repertoire.load_repertoire_pgn_text(pgn, db_name="Black_Repertoire")
+        self.assertEqual(len(lines), 3)
+        by_ref = {ln.ref: ln for ln in lines}
+        # Main line starts from move 1 (ply 1, right after 1.e4)
+        self.assertEqual(by_ref["main"].branch_ply, 1)
+        # Sub-trunk 5.Nxc6 starts right after 5.Nxc6 (ply 9) -> covers 5...Qf6! AND 6...bxc6
+        self.assertEqual(by_ref["5.Nxc6"].branch_ply, 9)
+        # Nested sideline 6.Qd2 starts right after 6.Qd2 (ply 11) -> covers 6...dxc6
+        self.assertEqual(by_ref["5.Nxc6 / 6.Qd2"].branch_ply, 11)
 
     def test_real_scid_repertoires_readonly_sync(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_REPERTOIRE_DIR):

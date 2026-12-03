@@ -199,17 +199,18 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
             return
 
         is_branch = len(playable) > 1
-        for child in playable:
+        for child_idx, child in enumerate(playable):
             next_board = board.copy(stack=False)
             next_board.push(child.move)
             ply = len(path) + 1
             new_last_branch = last_branch_ply
             new_labels = branch_labels
-            if is_branch:
+            if is_branch and child_idx > 0:
                 lbl = _format_move_short(board, child.move)
                 new_labels = branch_labels + [lbl]
-                # If branch is on opponent's move, start player right AFTER opponent's move (at `ply`).
-                # If branch is on player's move, start right BEFORE player's move (at `ply - 1`).
+                # Trunk-first: primary continuation (child_idx == 0) inherits the parent's
+                # start ply so the shared mainline/sub-trunk leading into this branch is always
+                # drilled. Sidelines (child_idx > 0) start right at their own divergence ply.
                 new_last_branch = ply if board.turn != rep_color else (ply - 1)
             path.append((child, board.copy(stack=False), traps))
             _walk(child, next_board, path, new_last_branch, new_labels)
@@ -257,19 +258,13 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
         if not player_plies:
             continue
 
-        # Ensure branch_ply always leaves at least 1 player move to play, and lands on player's turn
-        branch_ply = max(0, min(raw_branch_ply, len(path) - 1))
-        if not any(p > branch_ply for p in player_plies):
-            branch_ply = max(0, player_plies[-1] - 1)
-        # Align branch_ply so it is the player's turn (or 0 if White starts at move 1)
-        # For White: player moves at plies 1, 3, 5... -> turn is White at even ply (0, 2, 4...)
-        # For Black: player moves at plies 2, 4, 6... -> turn is Black at odd ply (1, 3, 5...)
-        if branch_ply > 0:
-            want_parity = 0 if rep_color == chess.WHITE else 1
-            if (branch_ply % 2) != want_parity:
-                branch_ply = max(0, branch_ply - 1)
-                if branch_ply == 0 and rep_color == chess.BLACK and len(path) >= 2:
-                    branch_ply = 1
+        # Align branch_ply so it always lands on the repertoire player's turn and leaves >= 1 move:
+        # - White (startpos): player moves at plies 1, 3, 5... -> min_start_ply = 0 (even)
+        # - Black (startpos): player moves at plies 2, 4, 6... -> min_start_ply = 1 (odd, after White's move 1)
+        min_start_ply = player_plies[0] - 1
+        branch_ply = max(min_start_ply, min(raw_branch_ply, player_plies[-1] - 1))
+        if (branch_ply % 2) != (min_start_ply % 2):
+            branch_ply = max(min_start_ply, branch_ply - 1)
 
         moves_from_branch = sum(1 for p in player_plies if p > branch_ply)
         leaf_fen4 = ex_mod.fen4_key(cur_node.fen)
