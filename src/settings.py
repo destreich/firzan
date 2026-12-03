@@ -8,6 +8,7 @@ DEFAULT_MARKER_PATTERN = r"\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSIT
 DEFAULTS = {
     "scid_dir": common.DEFAULT_SCID_DIR,
     "exercises_dir": common.DEFAULT_EXERCISES_DIR,
+    "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
     "excluded_dbs": [],            # Databases explicitly toggled off by the user
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
@@ -24,6 +25,7 @@ DEFAULTS = {
     "opponent_delay_ms": 800,
     "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
     "unmarked_sideline_mode": "retry",  # "retry" (no FSRS penalty) | "miss" (count as FSRS lapse)
+    "opening_start_mode": "branch",     # "branch" (start at branch point) | "start" (from move 1)
     "auto_sync_on_startup": True,
     "sound_enabled": True,
     "marker_pattern": DEFAULT_MARKER_PATTERN,
@@ -32,6 +34,11 @@ DEFAULTS = {
     "filter_status": "all",
     "filter_order": "review",
     "filter_hide_retired": True,
+    "opening_filter_side": "__all__",
+    "opening_filter_chapter": "__all__",
+    "opening_filter_status": "all",
+    "opening_filter_order": "review",
+    "opening_filter_hide_retired": True,
 }
 
 

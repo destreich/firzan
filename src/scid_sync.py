@@ -16,6 +16,7 @@ import time
 
 import common
 import exercises as ex_mod
+import repertoire as rep_mod
 import settings as settings_mod
 
 SCID5_EXTS = (".si5", ".sg5", ".sn5")
@@ -284,5 +285,84 @@ def sync_databases(
         "exported_dbs": exported_dbs,
         "initial_dbs": initial_dbs,
         "new_exercise_ids": new_exercise_ids,
+        "errors": errors,
+    }
+
+
+def sync_repertoires(
+    repertoire_dbs,
+    scid_dir=None,
+    cache_dir=None,
+    sync_state_path=None,
+    force=False,
+):
+    """Strictly read-only SCID sync for opening repertoire databases."""
+    cache_dir = cache_dir or common.REPERTOIRE_CACHE_DIR
+    os.makedirs(cache_dir, exist_ok=True)
+    state = SyncState(sync_state_path or common.REPERTOIRE_SYNC_STATE_PATH)
+
+    all_lines = []
+    db_stats = {}
+    exported_dbs = []
+    new_line_ids = []
+    errors = []
+
+    for db in repertoire_dbs:
+        name = db["name"]
+        pgn_path = os.path.join(cache_dir, f"{name}.pgn")
+        prev = state.get(name)
+        fp = db["fingerprint"]
+        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+
+        if needs_export:
+            try:
+                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                exported_dbs.append(name)
+            except Exception as exc:
+                errors.append((name, str(exc)))
+                if not os.path.isfile(pgn_path):
+                    continue
+
+        try:
+            lines_list, game_count = rep_mod.load_repertoire_pgn_file(pgn_path, db_name=name)
+        except Exception as exc:
+            errors.append((name, f"Failed to parse repertoire PGN: {exc}"))
+            continue
+
+        cur_ids = [ln.id for ln in lines_list]
+        if prev is not None:
+            prev_set = set(prev.get("exercise_ids") or ())
+            added_ids = [lid for lid in cur_ids if lid not in prev_set]
+            added_set = set(added_ids)
+            for ln in lines_list:
+                if ln.id in added_set:
+                    ln.is_new = True
+            new_line_ids.extend(added_ids)
+        else:
+            added_ids = []
+
+        now_ts = time.time()
+        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
+        db_stats[name] = {
+            "name": name,
+            "display_name": db["display_name"],
+            "si5_path": db["si5_path"],
+            "pgn_path": pgn_path,
+            "game_count": game_count,
+            "line_count": len(lines_list),
+            "exported": name in exported_dbs,
+            "added_count": len(added_ids),
+            "last_synced": now_ts,
+        }
+        all_lines.extend(lines_list)
+
+    if repertoire_dbs:
+        state.save()
+
+    return {
+        "lines": all_lines,
+        "db_stats": db_stats,
+        "exported_dbs": exported_dbs,
+        "new_line_ids": new_line_ids,
         "errors": errors,
     }

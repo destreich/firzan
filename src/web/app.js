@@ -82,6 +82,33 @@ function classifySideline(node) {
   return "unmarked";
 }
 
+function getNodeAtPly(root, targetPly) {
+  let cur = root;
+  let ply = 0;
+  while (cur && ply < targetPly) {
+    const nxt = getMainlineChild(cur);
+    if (!nxt) break;
+    cur = nxt;
+    ply++;
+  }
+  return cur;
+}
+
+function extractTrapNote(trapNode) {
+  if (!trapNode) return "";
+  if (trapNode.comment) return trapNode.comment;
+  let cur = trapNode.children?.[0] || null;
+  const seq = [];
+  while (cur) {
+    seq.push(`${cur.move_label || cur.san}`);
+    if (cur.comment) {
+      return `${seq.join(" ")}: ${cur.comment}`;
+    }
+    cur = cur.children?.[0] || null;
+  }
+  return seq.length ? `Refuted by ${seq.join(" ")}.` : "Annotated mistake in your repertoire.";
+}
+
 function indexTree(root) {
   const byNid = new Map();
   function walk(node, parent) {
@@ -98,18 +125,22 @@ function indexTree(root) {
 class ScidDrillsApp {
   constructor() {
     this.state = null;         // payload from /api/state
-    this.filtered = [];        // filtered & ordered exercise rows
+    this.filtered = [];        // filtered & ordered exercise or opening rows
     this.activePage = "drills";
+    this.trainerMode = "exercises"; // "exercises" | "openings"
+    this.statsScope = "all";        // "all" | "exercises" | "openings"
 
-    // Active exercise state
+    // Active drill state
     this.currentRow = null;
-    this.currentDetail = null; // full payload from /api/exercise/<id>
+    this.currentDetail = null; // full payload from /api/exercise/<id> or /api/opening/<id>
     this.nodeIndex = new Map();
     this.currentNode = null;
-    this.drillState = "idle";  // idle | awaiting_first | playing_line | completed
+    this.drillState = "idle";  // idle | awaiting_first | playing_line | playing_opening | completed
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
+    this.openingMissed = false;
+    this.openingStartPly = 0;
     this.canUndoSlip = false;
     this.freePlayStack = [];
     this.statsData = null;
@@ -144,7 +175,7 @@ class ScidDrillsApp {
 
   _updateBoardSize() {
     const grid = document.querySelector(".drill-grid");
-    if (!grid || this.activePage !== "drills") return;
+    if (!grid || (this.activePage !== "drills" && this.activePage !== "openings")) return;
     const rect = grid.getBoundingClientRect();
     if (rect.width <= 0) return;
 
@@ -211,7 +242,7 @@ class ScidDrillsApp {
     const boardEl = document.getElementById("chess-board");
     let lastWheelAt = 0;
     boardEl?.addEventListener("wheel", (e) => {
-      if (this.activePage !== "drills" || this.drillState !== "completed") return;
+      if ((this.activePage !== "drills" && this.activePage !== "openings") || this.drillState !== "completed") return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!e.deltaY) return;
       e.preventDefault();
@@ -236,10 +267,11 @@ class ScidDrillsApp {
     document.getElementById("btn-db-select-none").addEventListener("click", () => this.updateDatabases({ action: "select_none" }));
     document.getElementById("btn-db-add-ext").addEventListener("click", () => this.addExternalDb());
 
-    // Filters (persisted to settings so restart restores your exact set/filters)
+    // Filters (persisted to settings per mode so restart restores your exact set/filters)
     document.getElementById("filter-db").addEventListener("change", () => {
       if (this.state) {
-        this.state.settings.filter_db = document.getElementById("filter-db").value;
+        const key = this.isOpeningMode() ? "opening_filter_side" : "filter_db";
+        this.state.settings[key] = document.getElementById("filter-db").value;
       }
       this.refreshChapterOptions();
       this._persistFilters();
@@ -280,6 +312,7 @@ class ScidDrillsApp {
     document.getElementById("btn-answer").addEventListener("click", () => this.actionShowAnswer());
     document.getElementById("btn-undo-slip").addEventListener("click", () => this.actionUndoSlip());
     document.getElementById("btn-reply").addEventListener("click", () => this.advanceOpponentReply());
+    document.getElementById("btn-start-mode").addEventListener("click", () => this.toggleOpeningStartMode());
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
@@ -297,6 +330,9 @@ class ScidDrillsApp {
     // Stats page controls
     document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats(true));
     document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
+    document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
+    });
 
     // Settings modal & tabs
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {
@@ -312,6 +348,7 @@ class ScidDrillsApp {
     document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
     document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
     document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
+    document.getElementById("btn-browse-rep")?.addEventListener("click", () => this.browseFolder("set-rep-dir"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
     });
@@ -351,7 +388,7 @@ class ScidDrillsApp {
       if (e.key === "Escape") this.closeSettings();
       return;
     }
-    if (this.activePage !== "drills") return;
+    if (this.activePage !== "drills" && this.activePage !== "openings") return;
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
@@ -367,10 +404,11 @@ class ScidDrillsApp {
       this.advanceOpponentReply();
       return;
     }
+    const canHint = this.drillState === "awaiting_first" || this.drillState === "playing_line" || this.drillState === "playing_opening";
     if ((k === " " || k === "enter") && this.drillState === "completed") {
       e.preventDefault();
       this.actionNext();
-    } else if (k === "h" && !this.awaitingReply && (this.drillState === "awaiting_first" || this.drillState === "playing_line")) {
+    } else if (k === "h" && !this.awaitingReply && canHint) {
       this.actionHint();
     } else if (k === "r" && this.currentRow) {
       this.actionRestart();
@@ -389,13 +427,94 @@ class ScidDrillsApp {
   }
 
   // ------------------------------------------------------------- navigation & theme
-  showPage(page) {
+  isOpeningMode() {
+    return this.trainerMode === "openings";
+  }
+
+  _openingStartMode() {
+    return this.state?.settings?.opening_start_mode || "branch";
+  }
+
+  _updateStartModeButton() {
+    const btn = document.getElementById("btn-start-mode");
+    if (!btn) return;
+    const isOp = this.isOpeningMode();
+    btn.classList.toggle("hidden", !isOp);
+    if (!isOp) return;
+    const fromBranch = this._openingStartMode() !== "start";
+    const span = btn.querySelector("span");
+    if (span) span.textContent = fromBranch ? "From branch" : "From move 1";
+    btn.classList.toggle("manual", !fromBranch);
+    btn.title = fromBranch
+      ? "Starts at each line's branch point (click to play from move 1)"
+      : "Playing every line from move 1 (click to start from branch point)";
+  }
+
+  async toggleOpeningStartMode() {
+    const next = this._openingStartMode() === "branch" ? "start" : "branch";
+    if (this.state) this.state.settings.opening_start_mode = next;
+    this._updateStartModeButton();
+    if (this.isOpeningMode() && this.currentDetail) {
+      this.renderQueueTable();
+      this.startFreshDrill();
+    }
+    try {
+      await apiPost("/api/settings", { opening_start_mode: next });
+    } catch (_) {}
+  }
+
+  _syncModeChrome() {
+    const isOp = this.isOpeningMode();
+    document.getElementById("drills-page-title").textContent = isOp ? "Opening Repertoire" : "Exercise Drills";
+    document.getElementById("filter-db-label").textContent = isOp ? "Side" : "Book";
+    document.getElementById("queue-title").textContent = isOp ? "Repertoire Lines" : "Exercise Queue";
+    document.getElementById("th-book").textContent = isOp ? "Repertoire" : "Book";
+    document.getElementById("th-ref").textContent = isOp ? "Line" : "#";
+    this._updateStartModeButton();
+    this._restoreModeFiltersFromSettings();
+  }
+
+  _restoreModeFiltersFromSettings() {
+    const cfg = this.state?.settings || {};
+    const isOp = this.isOpeningMode();
+    const statusKey = isOp ? "opening_filter_status" : "filter_status";
+    const orderKey = isOp ? "opening_filter_order" : "filter_order";
+    const hideKey = isOp ? "opening_filter_hide_retired" : "filter_hide_retired";
+
+    const statusSel = document.getElementById("filter-status");
+    const sv = cfg[statusKey] || "all";
+    statusSel.value = [...statusSel.options].some((o) => o.value === sv) ? sv : "all";
+
+    const orderSel = document.getElementById("filter-order");
+    const ov = cfg[orderKey] || "review";
+    orderSel.value = [...orderSel.options].some((o) => o.value === ov) ? ov : "review";
+
+    document.getElementById("filter-hide-retired").checked = cfg[hideKey] !== false;
+    this.refreshBookOptions();
+  }
+
+  showPage(page, skipRebuild = false) {
     this.activePage = page;
-    document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === `page-${page}`));
+    const sectionId = (page === "openings") ? "page-drills" : `page-${page}`;
+    document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
-    if (page === "databases") this.renderDatabases();
-    else if (page === "stats") this.loadStats(false);
-    else requestAnimationFrame(() => this._updateBoardSize());
+
+    if (page === "drills" || page === "openings") {
+      const nextMode = page === "openings" ? "openings" : "exercises";
+      const modeChanged = nextMode !== this.trainerMode;
+      this.trainerMode = nextMode;
+      if (modeChanged) {
+        this._syncModeChrome();
+        if (!skipRebuild) this.rebuildQueueAndSelect(false);
+      } else {
+        this._updateStartModeButton();
+      }
+      requestAnimationFrame(() => this._updateBoardSize());
+    } else if (page === "databases") {
+      this.renderDatabases();
+    } else if (page === "stats") {
+      this.loadStats(false);
+    }
   }
 
   async applyUiScale(scale, persist = false, notify = false) {
@@ -513,7 +632,7 @@ class ScidDrillsApp {
         if (sync.errors && sync.errors.length) {
           const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
           this.showToast(`Sync warning: ${msg}`, "bad", 7000);
-        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0) {
+        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0) {
           const parts = [`Synced ${sync.db_count} databases`];
           if (sync.new_dbs && sync.new_dbs.length > 0) {
             parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
@@ -521,10 +640,14 @@ class ScidDrillsApp {
           if (sync.new_count > 0) {
             parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
           }
+          if ((sync.new_opening_count || 0) > 0) {
+            parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
+          }
           this.showToast(parts.join(" · "), "good", 6000);
         } else if (!startup) {
           const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
-          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises (${note})`, "info", 3800);
+          const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
+          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart} (${note})`, "info", 3800);
         }
       }
     } catch (err) {
@@ -561,6 +684,17 @@ class ScidDrillsApp {
       dueBadge.classList.add("hidden");
     }
 
+    const opDue = st.opening_summary?.due || 0;
+    const opBadge = document.getElementById("badge-openings-due");
+    if (opBadge) {
+      if (opDue > 0) {
+        opBadge.textContent = opDue;
+        opBadge.classList.remove("hidden");
+      } else {
+        opBadge.classList.add("hidden");
+      }
+    }
+
     const selCount = st.databases.filter((d) => d.selected).length;
     const dbBadge = document.getElementById("badge-dbs");
     if (st.databases.length > 0) {
@@ -570,30 +704,27 @@ class ScidDrillsApp {
       dbBadge.classList.add("hidden");
     }
 
-    // Restore saved non-dynamic filter controls
-    const statusSel = document.getElementById("filter-status");
-    if (cfg.filter_status && [...statusSel.options].some((o) => o.value === cfg.filter_status)) {
-      statusSel.value = cfg.filter_status;
-    }
-    const orderSel = document.getElementById("filter-order");
-    if (cfg.filter_order && [...orderSel.options].some((o) => o.value === cfg.filter_order)) {
-      orderSel.value = cfg.filter_order;
-    }
-    document.getElementById("filter-hide-retired").checked = cfg.filter_hide_retired !== false;
-
-    this.refreshBookOptions();
+    this._syncModeChrome();
     this.renderDatabases();
   }
 
   async _persistFilters() {
     if (!this.state) return;
-    const payload = {
-      filter_db: document.getElementById("filter-db").value || "__all__",
-      filter_chapter: document.getElementById("filter-chapter").value || "__all__",
-      filter_status: document.getElementById("filter-status").value || "all",
-      filter_order: document.getElementById("filter-order").value || "review",
-      filter_hide_retired: document.getElementById("filter-hide-retired").checked,
-    };
+    const payload = this.isOpeningMode()
+      ? {
+          opening_filter_side: document.getElementById("filter-db").value || "__all__",
+          opening_filter_chapter: document.getElementById("filter-chapter").value || "__all__",
+          opening_filter_status: document.getElementById("filter-status").value || "all",
+          opening_filter_order: document.getElementById("filter-order").value || "review",
+          opening_filter_hide_retired: document.getElementById("filter-hide-retired").checked,
+        }
+      : {
+          filter_db: document.getElementById("filter-db").value || "__all__",
+          filter_chapter: document.getElementById("filter-chapter").value || "__all__",
+          filter_status: document.getElementById("filter-status").value || "all",
+          filter_order: document.getElementById("filter-order").value || "review",
+          filter_hide_retired: document.getElementById("filter-hide-retired").checked,
+        };
     Object.assign(this.state.settings, payload);
     try {
       await apiPost("/api/settings", payload);
@@ -602,6 +733,15 @@ class ScidDrillsApp {
 
   refreshBookOptions() {
     const sel = document.getElementById("filter-db");
+    if (this.isOpeningMode()) {
+      const desired = this.state?.settings?.opening_filter_side || sel.value || "__all__";
+      sel.innerHTML = `<option value="__all__">All sides</option>` +
+        `<option value="White">White Repertoire</option>` +
+        `<option value="Black">Black Repertoire</option>`;
+      sel.value = (desired === "White" || desired === "Black") ? desired : "__all__";
+      this.refreshChapterOptions();
+      return;
+    }
     const desired = this.state?.settings?.filter_db || sel.value || "__all__";
     const labels = [...new Set((this.state?.exercises || []).map((e) => e.db_label))].sort((a, b) =>
       a.localeCompare(b, undefined, { sensitivity: "base" })
@@ -615,12 +755,18 @@ class ScidDrillsApp {
   refreshChapterOptions() {
     const dbVal = document.getElementById("filter-db").value;
     const sel = document.getElementById("filter-chapter");
-    const desired = this.state?.settings?.filter_chapter || sel.value || "__all__";
+    const isOp = this.isOpeningMode();
+    const desired = (isOp ? this.state?.settings?.opening_filter_chapter : this.state?.settings?.filter_chapter) || sel.value || "__all__";
+    const source = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const seen = new Set();
     const chapters = [];
-    for (const ex of this.state?.exercises || []) {
-      if (dbVal !== "__all__" && ex.db_label !== dbVal) continue;
-      const ch = ex.event || "(No chapter)";
+    for (const item of source) {
+      if (isOp) {
+        if (dbVal !== "__all__" && item.side !== dbVal) continue;
+      } else {
+        if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
+      }
+      const ch = item.event || "(No chapter)";
       if (!seen.has(ch)) {
         seen.add(ch);
         chapters.push(ch);
@@ -633,7 +779,8 @@ class ScidDrillsApp {
 
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
-    const all = this.state?.exercises || [];
+    const isOp = this.isOpeningMode();
+    const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const dbVal = document.getElementById("filter-db").value;
     const chVal = document.getElementById("filter-chapter").value;
     const statusVal = document.getElementById("filter-status").value;
@@ -641,7 +788,11 @@ class ScidDrillsApp {
     const hideRetired = document.getElementById("filter-hide-retired").checked;
 
     const list = all.filter((ex) => {
-      if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
+      if (isOp) {
+        if (dbVal !== "__all__" && ex.side !== dbVal) return false;
+      } else {
+        if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
+      }
       const ch = ex.event || "(No chapter)";
       if (chVal !== "__all__" && ch !== chVal) return false;
       if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
@@ -729,6 +880,7 @@ class ScidDrillsApp {
   }
 
   renderSummary() {
+    const isOp = this.isOpeningMode();
     const list = this.filtered;
     const total = list.length;
     const tried = list.filter((e) => e.status).length;
@@ -737,10 +889,12 @@ class ScidDrillsApp {
     const due = list.filter((e) => e.state === "due").length;
     const newCount = list.filter((e) => e.state === "new").length;
     const newCap = this.state?.settings?.new_per_day ?? 15;
-    const newToday = this.state?.summary?.new_today ?? 0;
+    const activeSummary = isOp ? this.state?.opening_summary : this.state?.summary;
+    const newToday = activeSummary?.new_today ?? 0;
     const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
 
-    let text = total ? `${total} exercises` : "";
+    const noun = isOp ? "lines" : "exercises";
+    let text = total ? `${total} ${noun}` : "";
     if (tried) text += ` · ${tried} tried · ${solved} solved · ${mastered} mastered`;
     document.getElementById("drill-summary-text").textContent = text;
 
@@ -748,13 +902,13 @@ class ScidDrillsApp {
     const todayText = document.getElementById("today-text");
     if (!total) {
       pill.classList.remove("done");
-      todayText.textContent = "No exercises in view";
+      todayText.textContent = isOp ? "No lines in view" : "No exercises in view";
     } else if (due > 0 || newLeft > 0) {
       pill.classList.remove("done");
       todayText.textContent = `Today: ${due} due · ${newLeft} new`;
     } else {
       pill.classList.add("done");
-      const nextDue = this.state?.summary?.next_due_text;
+      const nextDue = activeSummary?.next_due_text;
       todayText.textContent = nextDue ? `All done for today · Next in ${nextDue}` : "All done for today";
     }
   }
@@ -785,14 +939,17 @@ class ScidDrillsApp {
       const refHtml = refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
         : escapeHtml(ex.ref);
+      const movesCol = this.isOpeningMode()
+        ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+        : ex.solver_moves;
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
         <td title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td>${refHtml}</td>
+        <td title="${escapeHtml(ex.ref)}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
-        <td class="col-moves">${ex.solver_moves}</td>
+        <td class="col-moves">${movesCol}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
       </tr>`;
     }).join("");
@@ -867,12 +1024,16 @@ class ScidDrillsApp {
     document.getElementById("move-dots").innerHTML = "";
     document.getElementById("srs-pill").textContent = "SRS: —";
 
-    let title = "No exercises available";
-    let body = "Click 'Sync SCID now' in the sidebar or select databases in the Databases tab.";
-    if ((this.state?.exercises || []).length > 0) {
-      title = "No exercises match these filters";
-      body = "Try widening the Book, Chapter, or Status filter above.";
-    } else if ((this.state?.databases || []).length === 0) {
+    const isOp = this.isOpeningMode();
+    let title = isOp ? "No opening lines available" : "No exercises available";
+    let body = isOp
+      ? `No repertoire .si5 files found in ${this.state?.settings?.repertoire_dir || "(unset)"}. Check Settings → SCID & Sync.`
+      : "Click 'Sync SCID' in the sidebar or select databases in the Databases tab.";
+    const totalLoaded = isOp ? (this.state?.openings || []).length : (this.state?.exercises || []).length;
+    if (totalLoaded > 0) {
+      title = isOp ? "No opening lines match these filters" : "No exercises match these filters";
+      body = "Try widening the Side, Chapter, or Status filter above.";
+    } else if (!isOp && (this.state?.databases || []).length === 0) {
       title = "No SCID databases found";
       body = `No .si5 files were found in ${this.state?.settings?.exercises_dir || "(unset)"}. Check Settings.`;
     }
@@ -886,15 +1047,19 @@ class ScidDrillsApp {
     const tok = ++this._drillToken;
     this.currentRow = row;
     this._highlightQueueRow(row.id);
+    const isOp = row.kind === "opening" || this.isOpeningMode();
+    const endpoint = isOp
+      ? `/api/opening/${encodeURIComponent(row.id)}`
+      : `/api/exercise/${encodeURIComponent(row.id)}`;
 
     try {
-      const detail = await apiGet(`/api/exercise/${encodeURIComponent(row.id)}`);
+      const detail = await apiGet(endpoint);
       if (tok !== this._drillToken) return;
       this.currentDetail = detail;
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
     } catch (err) {
-      this.showToast(`Could not load exercise: ${err.message}`, "bad");
+      this.showToast(`Could not load item: ${err.message}`, "bad");
     }
   }
 
@@ -904,11 +1069,18 @@ class ScidDrillsApp {
     const d = this.currentDetail;
     if (!d) return;
 
+    if (d.kind === "opening" || this.isOpeningMode()) {
+      this._startFreshOpeningDrill(d);
+      return;
+    }
+
     this.currentNode = d.tree;
     this.drillState = "awaiting_first";
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillHinted = false;
+    this.openingMissed = false;
+    this.openingStartPly = 0;
     this.canUndoSlip = false;
     this.freePlayStack = [];
 
@@ -953,6 +1125,70 @@ class ScidDrillsApp {
     this._updateActionButtons();
   }
 
+  _startFreshOpeningDrill(d) {
+    this.drillState = "playing_opening";
+    this.awaitingReply = false;
+    this.drillRecorded = false;
+    this.drillHinted = false;
+    this.openingMissed = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+
+    document.getElementById("variation-card").classList.add("hidden");
+
+    const fromBranch = this._openingStartMode() !== "start";
+    let startPly = fromBranch ? (d.branch_ply || 0) : (d.side === "Black" ? 1 : 0);
+    const startNode = getNodeAtPly(d.tree, startPly);
+    if (!startNode || !getMainlineChild(startNode)) {
+      startPly = 0;
+    }
+    this.openingStartPly = startPly;
+    this.currentNode = getNodeAtPly(d.tree, startPly) || d.tree;
+
+    const crumb = document.getElementById("coach-breadcrumb");
+    crumb.innerHTML = (d.is_new ? `<span class="new-chip">NEW</span>` : "") +
+      `<span>${escapeHtml(d.db_label)}</span>` +
+      `<span>/</span><span>${escapeHtml(d.ref)}</span>`;
+
+    const sidePill = document.getElementById("side-pill");
+    sidePill.classList.remove("hidden");
+    const sw = document.getElementById("side-swatch");
+    sw.className = `side-swatch ${d.side === "White" ? "white" : "black"}`;
+    document.getElementById("side-label").textContent = `${d.side} to move`;
+
+    document.getElementById("coach-title").textContent = d.chapter || d.db_label;
+
+    const preEl = document.getElementById("pre-prompt");
+    if (d.intro_comment) {
+      preEl.textContent = d.intro_comment;
+      preEl.classList.remove("hidden");
+    } else {
+      preEl.classList.add("hidden");
+    }
+
+    const totalMoves = fromBranch ? d.player_moves_branch : d.player_moves_full;
+    const mvWord = totalMoves === 1 ? "move" : "moves";
+    if (startPly > 0 && this.currentNode.uci) {
+      const animateFrom = { from: this.currentNode.uci.slice(0, 2), to: this.currentNode.uci.slice(2, 4) };
+      this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom, clearDrawings: true });
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${this.currentNode.move_label}.`,
+        `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`
+      );
+    } else {
+      this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
+      this.setFeedback(
+        "neutral",
+        `Play your opening line for ${d.side}.`,
+        `${totalMoves} ${mvWord} · Full line grades FSRS.`
+      );
+    }
+
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
   _badgeForNode(node) {
     const d = this.currentDetail;
     if (!d || !node || node.nid === d.tree.nid || !node.uci) return null;
@@ -985,9 +1221,19 @@ class ScidDrillsApp {
     const row = this.currentRow;
     if (!d || !row) return;
 
-    const total = d.solver_moves;
-    const ply = this.currentNode ? this.currentNode.ply : 0;
-    const done = Math.min(total, Math.floor((ply + 1) / 2));
+    const isOp = d.kind === "opening" || this.isOpeningMode();
+    let total;
+    let done;
+    if (isOp) {
+      const fromBranch = this._openingStartMode() !== "start";
+      total = fromBranch ? d.player_moves_branch : d.player_moves_full;
+      const relPly = Math.max(0, (this.currentNode ? this.currentNode.ply : 0) - this.openingStartPly);
+      done = Math.min(total, Math.floor((relPly + 1) / 2));
+    } else {
+      total = d.solver_moves;
+      const ply = this.currentNode ? this.currentNode.ply : 0;
+      done = Math.min(total, Math.floor((ply + 1) / 2));
+    }
 
     const dotsEl = document.getElementById("move-dots");
     const maxDots = Math.min(total, 14);
@@ -1034,7 +1280,11 @@ class ScidDrillsApp {
 
   _updateActionButtons() {
     const have = Boolean(this.currentDetail);
-    const active = (this.drillState === "awaiting_first" || this.drillState === "playing_line") && !this.awaitingReply;
+    const active = (
+      this.drillState === "awaiting_first" ||
+      this.drillState === "playing_line" ||
+      this.drillState === "playing_opening"
+    ) && !this.awaitingReply;
     const order = document.getElementById("filter-order").value;
     const more = order === "review" ? this.filtered.length > 1 : this._neighbour(1) !== null;
 
@@ -1051,50 +1301,82 @@ class ScidDrillsApp {
 
     const undoBtn = document.getElementById("btn-undo-slip");
     if (undoBtn) {
-      const showUndo = this.canUndoSlip && this.drillState === "awaiting_first" && !this.awaitingReply;
+      const undoPhase = this.drillState === "awaiting_first" || this.drillState === "playing_opening";
+      const showUndo = this.canUndoSlip && undoPhase && !this.awaitingReply;
       undoBtn.classList.toggle("hidden", !showUndo);
       undoBtn.disabled = !showUndo;
     }
   }
 
-  _patchExerciseFromServer(exercise, summary) {
-    if (!this.state) return;
-    if (summary) this.state.summary = summary;
-    const idx = this.state.exercises.findIndex((e) => e.id === exercise.id);
-    if (idx >= 0) this.state.exercises[idx] = exercise;
-    const fidx = this.filtered.findIndex((e) => e.id === exercise.id);
-    if (fidx >= 0) this.filtered[fidx] = exercise;
-    if (this.currentRow && this.currentRow.id === exercise.id) {
-      this.currentRow = exercise;
+  _patchExerciseFromServer(item, summary, isOpening = false) {
+    if (!this.state || !item) return;
+    const listKey = isOpening ? "openings" : "exercises";
+    if (summary) {
+      if (isOpening) this.state.opening_summary = summary;
+      else this.state.summary = summary;
+    }
+    const arr = this.state[listKey] || [];
+    const idx = arr.findIndex((e) => e.id === item.id);
+    if (idx >= 0) arr[idx] = item;
+    const fidx = this.filtered.findIndex((e) => e.id === item.id);
+    if (fidx >= 0) this.filtered[fidx] = item;
+    if (this.currentRow && this.currentRow.id === item.id) {
+      this.currentRow = item;
     }
     this.renderSummary();
     this.renderQueueTable();
     this._updateBoardFooter();
 
     if (summary) {
-      const dueBadge = document.getElementById("badge-due");
-      if (summary.due > 0) {
-        dueBadge.textContent = summary.due;
-        dueBadge.classList.remove("hidden");
-      } else {
-        dueBadge.classList.add("hidden");
+      const badgeId = isOpening ? "badge-openings-due" : "badge-due";
+      const dueBadge = document.getElementById(badgeId);
+      if (dueBadge) {
+        if (summary.due > 0) {
+          dueBadge.textContent = summary.due;
+          dueBadge.classList.remove("hidden");
+        } else {
+          dueBadge.classList.add("hidden");
+        }
       }
+    }
+  }
+
+  async _recordOpening(solved) {
+    if (this.drillRecorded || !this.currentRow) return null;
+    this.drillRecorded = true;
+    try {
+      const res = await apiPost("/api/opening/record", {
+        line_id: this.currentRow.id,
+        solved,
+        hinted: this.drillHinted,
+      });
+      this._patchExerciseFromServer(res.opening, res.summary, true);
+      return res;
+    } catch (err) {
+      this.showToast(`Could not save opening progress: ${err.message}`, "bad");
+      return null;
     }
   }
 
   async actionUndoSlip() {
     if (!this.canUndoSlip || !this.currentRow) return;
+    const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     try {
-      const res = await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
+      const res = isOp
+        ? await apiPost("/api/opening/record/undo", { line_id: this.currentRow.id })
+        : await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
       this._clearTimers();
       this.drillRecorded = false;
+      this.openingMissed = false;
       this.canUndoSlip = false;
-      this._patchExerciseFromServer(res.exercise, res.summary);
+      this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
       this._renderBoardForNode(this.currentNode, { interactive: true });
       this.setFeedback(
         "neutral",
-        "Move-1 slip undone — FSRS state restored.",
-        `Find the best first move for ${this.currentDetail?.side || "the side to move"}.`
+        "Slip undone — FSRS state restored.",
+        isOp
+          ? "Continue playing your repertoire move."
+          : `Find the best first move for ${this.currentDetail?.side || "the side to move"}.`
       );
       this._updateActionButtons();
       this.showToast("Mouse slip undone — prior FSRS schedule restored.", "info", 2400);
@@ -1157,6 +1439,10 @@ class ScidDrillsApp {
 
     if (this.drillState === "completed") {
       await this._handleFreePlayMove(uci, san);
+      return;
+    }
+    if (this.drillState === "playing_opening") {
+      await this._handleOpeningMove(uci, san);
       return;
     }
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
@@ -1311,17 +1597,101 @@ class ScidDrillsApp {
     }
   }
 
-  _playOpponentReply() {
+  async _handleOpeningMove(uci, san) {
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+
+    if (uci === expected.uci) {
+      this.canUndoSlip = false;
+      this.currentNode = expected;
+      if (!getMainlineChild(this.currentNode)) {
+        await this._finishOpeningLine(from, to);
+      } else {
+        this._playMoveSound(expected.san, expected);
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._updateBoardFooter();
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`);
+      }
+      return;
+    }
+
+    // Wrong move in opening line -> check if it's an annotated SCID trap!
+    const trap = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
+    this.sound.wrong();
+    this.openingMissed = true;
+    const wasUnrecorded = !this.drillRecorded;
+    if (!this.drillRecorded) {
+      await this._recordOpening(false);
+    }
+    if (wasUnrecorded) this.canUndoSlip = true;
+
+    this._renderBoardForNode(this.currentNode, {
+      interactive: false,
+      arrows: [{ from, to, kind: "wrong" }],
+    });
+
+    const undoHint = this.canUndoSlip ? ", or click Undo slip if accidental" : "";
+    if (trap) {
+      const trapLabel = `${trap.san}${trap.nag_text || ""}`;
+      const trapNote = extractTrapNote(trap);
+      this.setFeedback(
+        "bad",
+        `✗ Trap: ${trapLabel} — not your repertoire move.`,
+        `${trapNote} Try again, press H for a hint, S to reveal${undoHint}.`
+      );
+    } else {
+      this.setFeedback(
+        "bad",
+        `✗ ${san || uci} isn't your repertoire move.`,
+        `Try again, press H for a hint, S to reveal${undoHint}.`
+      );
+    }
+    this._updateActionButtons();
+    this._schedule(650, () => {
+      if (this.drillState === "playing_opening") {
+        this._renderBoardForNode(this.currentNode, { interactive: true });
+      }
+    });
+  }
+
+  async _finishOpeningLine(from = null, to = null, oppMoveLabel = null) {
+    let rec = null;
+    if (!this.drillRecorded) {
+      rec = await this._recordOpening(!this.openingMissed);
+    }
+    this.sound.complete();
+    const anim = from && to ? { from, to } : null;
+    this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: anim });
+    const dueTxt = rec ? rec.due_text : (this.currentRow?.due_text || "—");
+    const plan = this.currentDetail?.leaf_comment || "";
+    const head = oppMoveLabel
+      ? `✓ Opponent played ${oppMoveLabel} — Line complete!`
+      : `✓ ${this.currentNode?.move_label || "Line"} — Line complete!`;
+    const sub = plan
+      ? `${plan} · Next review in ${dueTxt}.`
+      : `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`;
+    this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode);
+  }
+
+  async _playOpponentReply() {
     this.awaitingReply = false;
-    if (this.drillState !== "playing_line" || !this.currentNode) return;
+    const isOp = this.drillState === "playing_opening";
+    if ((this.drillState !== "playing_line" && !isOp) || !this.currentNode) return;
     const opp = getMainlineChild(this.currentNode);
     if (!opp) {
-      this._enterCompleted(
-        "good",
-        "✓ Variation complete!",
-        "Explore sidelines & book comments below, or press Space for Next.",
-        this.currentNode
-      );
+      if (isOp) {
+        await this._finishOpeningLine();
+      } else {
+        this._enterCompleted(
+          "good",
+          "✓ Variation complete!",
+          "Explore sidelines & book comments below, or press Space for Next.",
+          this.currentNode
+        );
+      }
       return;
     }
     const from = opp.uci.slice(0, 2);
@@ -1330,24 +1700,40 @@ class ScidDrillsApp {
     this._playMoveSound(opp.san, opp);
 
     if (!getMainlineChild(this.currentNode)) {
-      this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
-      this._enterCompleted(
-        "good",
-        `Opponent played ${opp.move_label} — Variation complete!`,
-        "Explore sidelines & book comments below, or press Space for Next.",
-        this.currentNode
-      );
+      if (isOp) {
+        await this._finishOpeningLine(from, to, opp.move_label);
+      } else {
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._enterCompleted(
+          "good",
+          `Opponent played ${opp.move_label} — Variation complete!`,
+          "Explore sidelines & book comments below, or press Space for Next.",
+          this.currentNode
+        );
+      }
       return;
     }
 
     this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom: { from, to } });
     this._updateBoardFooter();
-    const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
-    this.setFeedback(
-      "neutral",
-      `Opponent played ${opp.move_label}.`,
-      `Find your next move (${nextNum} of ${this.currentDetail.solver_moves}).`
-    );
+    if (isOp) {
+      const fromBranch = this._openingStartMode() !== "start";
+      const total = fromBranch ? this.currentDetail.player_moves_branch : this.currentDetail.player_moves_full;
+      const relPly = Math.max(0, this.currentNode.ply - this.openingStartPly);
+      const nextNum = Math.floor(relPly / 2) + 1;
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${opp.move_label}.`,
+        `Find your next repertoire move (${nextNum} of ${total}).`
+      );
+    } else {
+      const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${opp.move_label}.`,
+        `Find your next move (${nextNum} of ${this.currentDetail.solver_moves}).`
+      );
+    }
     this._updateActionButtons();
   }
 
@@ -1367,17 +1753,20 @@ class ScidDrillsApp {
 
   // ------------------------------------------------------------- actions
   actionHint() {
-    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
+    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line" && this.drillState !== "playing_opening") return;
     const expected = getMainlineChild(this.currentNode);
     if (!expected) return;
-    if (this.drillState === "awaiting_first") this.drillHinted = true;
+    if (this.drillState === "awaiting_first" || this.drillState === "playing_opening") this.drillHinted = true;
     const fromSq = expected.uci.slice(0, 2);
     this._clearTimers();
     this._renderBoardForNode(this.currentNode, { interactive: true });
     this.board.setHint(fromSq);
-    this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, this.drillState === "awaiting_first"
-      ? "Hint on move 1 grades as FSRS Hard."
-      : "Continue playing through the variation (hints on moves 2+ do not affect FSRS).");
+    const sub = this.drillState === "playing_opening"
+      ? "Hint used — finishing cleanly grades this line as FSRS Hard."
+      : this.drillState === "awaiting_first"
+        ? "Hint on move 1 grades as FSRS Hard."
+        : "Continue playing through the variation (hints on moves 2+ do not affect FSRS).";
+    this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, sub);
   }
 
   actionRestart() {
@@ -1387,16 +1776,20 @@ class ScidDrillsApp {
   async actionShowAnswer() {
     if (!this.currentDetail || this.drillState === "completed") return;
     this.canUndoSlip = false;
+    const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
     let note = "";
     if (!this.drillRecorded) {
-      await this._recordMove1(false);
-      note = "Marked for relearning (10 min). ";
+      if (isOp) await this._recordOpening(false);
+      else await this._recordMove1(false);
+      const mins = this.state?.settings?.fsrs_relearn_minutes ?? 10;
+      note = `Marked for relearning (${mins} min). `;
     }
     const anchor = this.currentNode || this.currentDetail.tree;
+    const plan = isOp && this.currentDetail.leaf_comment ? `${this.currentDetail.leaf_comment} · ` : "";
     this._enterCompleted(
       "neutral",
-      "Book solution revealed.",
-      `${note}Click any move below, use ← / →, or drag moves on the board to explore.`,
+      isOp ? "Repertoire line revealed." : "Book solution revealed.",
+      `${note}${plan}Click any move below, use ← / →, or drag moves on the board to explore.`,
       anchor
     );
   }
@@ -1697,13 +2090,15 @@ class ScidDrillsApp {
   openContextMenu(x, y, ex) {
     const menu = document.getElementById("context-menu");
     const isRetired = ex.state === "retired";
+    const isOp = ex.kind === "opening" || this.isOpeningMode();
+    const noun = isOp ? "line" : "exercise";
     menu.innerHTML = `
-      <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? "Unretire exercise" : "Retire exercise"}</button>
+      <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
       <button class="ctx-item" data-act="reset">Reset SRS progress</button>
       <div class="ctx-sep"></div>
       <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
-      <button class="ctx-item" data-act="copy_pgn">Copy exercise PGN</button>
+      <button class="ctx-item" data-act="copy_pgn">Copy PGN</button>
     `;
     menu.classList.remove("hidden");
     const mw = menu.offsetWidth || 195;
@@ -1723,11 +2118,14 @@ class ScidDrillsApp {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);
         } else if (act === "copy_pgn") {
-          const det = await apiGet(`/api/exercise/${encodeURIComponent(ex.id)}`);
+          const ep = isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
+          const det = await apiGet(ep);
           await navigator.clipboard.writeText(det.pgn);
-          this.showToast("Copied exercise PGN.", "info", 2000);
+          this.showToast("Copied PGN.", "info", 2000);
         } else {
-          const st = await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
+          const st = isOp
+            ? await apiPost("/api/opening/action", { line_id: ex.id, action: act })
+            : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
           this.applyServerState(st);
           this.rebuildQueueAndSelect();
         }
@@ -1740,9 +2138,18 @@ class ScidDrillsApp {
   }
 
   // ------------------------------------------------------------- stats page
+  setStatsScope(scope) {
+    if (!["all", "exercises", "openings"].includes(scope)) return;
+    this.statsScope = scope;
+    document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.statsScope === scope);
+    });
+    this.loadStats(false);
+  }
+
   async loadStats(notify = false) {
     try {
-      const data = await apiGet("/api/stats");
+      const data = await apiGet(`/api/stats?scope=${encodeURIComponent(this.statsScope)}`);
       this.statsData = data;
       this.renderStats();
       if (notify) this.showToast("Stats refreshed.", "info", 1600);
@@ -1752,6 +2159,8 @@ class ScidDrillsApp {
   }
 
   jumpToHardestDrills() {
+    const targetPage = this.statsScope === "openings" ? "openings" : "drills";
+    this.showPage(targetPage, true);
     document.getElementById("filter-db").value = "__all__";
     this.refreshChapterOptions();
     document.getElementById("filter-chapter").value = "__all__";
@@ -1759,17 +2168,23 @@ class ScidDrillsApp {
     document.getElementById("filter-order").value = "hardest";
     this._persistFilters();
     this.rebuildQueueAndSelect(false);
-    this.showPage("drills");
   }
 
   renderStats() {
     const st = this.statsData;
     if (!st) return;
+    const scope = st.scope || this.statsScope || "all";
     const s = st.summary || {};
 
     const metaEl = document.getElementById("stats-meta-summary");
-    const bkpTxt = st.backup_count ? ` · ${st.backup_count} daily progress backup${st.backup_count === 1 ? "" : "s"}` : "";
-    metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried${bkpTxt}`;
+    const bkpTxt = st.backup_count ? ` · ${st.backup_count} daily backup${st.backup_count === 1 ? "" : "s"}` : "";
+    if (scope === "all") {
+      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines${bkpTxt}`;
+    } else if (scope === "openings") {
+      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} tried${bkpTxt}`;
+    } else {
+      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried${bkpTxt}`;
+    }
 
     const accTxt = st.overall_accuracy !== null && st.overall_accuracy !== undefined
       ? `${st.overall_accuracy.toFixed(0)}%`
@@ -1777,17 +2192,23 @@ class ScidDrillsApp {
     const diffTxt = st.avg_difficulty !== null && st.avg_difficulty !== undefined
       ? `Avg difficulty ${st.avg_difficulty.toFixed(1)}/10`
       : "No reviews recorded yet";
+    const masteredSub = scope === "all"
+      ? `${s.ex_mastered || 0} ex · ${s.op_mastered || 0} lines`
+      : `${s.solved || 0} solved · ${s.new || 0} new`;
+    const dueSub = scope === "all"
+      ? `${s.ex_due || 0} ex · ${s.op_due || 0} lines due · ${st.total_lapses || 0} lapses`
+      : `${st.total_lapses || 0} total lapses`;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">First-Try Accuracy</div>
+        <div class="kpi-label">${scope === "openings" ? "Line Accuracy" : "First-Try Accuracy"}</div>
         <div class="kpi-value">${accTxt}</div>
         <div class="kpi-sub">${st.total_passed || 0} / ${st.total_attempts || 0} attempts</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Mastered (21d+)</div>
         <div class="kpi-value good">${s.mastered || 0}</div>
-        <div class="kpi-sub">${s.solved || 0} solved · ${s.new || 0} new</div>
+        <div class="kpi-sub">${escapeHtml(masteredSub)}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Avg FSRS Stability</div>
@@ -1797,7 +2218,7 @@ class ScidDrillsApp {
       <div class="kpi-card">
         <div class="kpi-label">Due Today · Leeches</div>
         <div class="kpi-value warn">${s.due || 0} <span class="kpi-sep">/</span> ${st.leech_count || 0}</div>
-        <div class="kpi-sub">${st.total_lapses || 0} total lapses</div>
+        <div class="kpi-sub">${escapeHtml(dueSub)}</div>
       </div>
     `;
 
@@ -1819,24 +2240,26 @@ class ScidDrillsApp {
     }
     const actMeta = document.getElementById("stats-activity-meta");
     if (actMeta) {
-      actMeta.textContent = `${todayCnt} today · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+      const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
+        ? ` (${act.today_ex || 0} ex, ${act.today_op || 0} op)`
+        : "";
+      actMeta.textContent = `${todayCnt} today${todaySplit} · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
     }
     const weeks = act.weeks || [];
     const actSub = document.getElementById("stats-activity-sub");
     if (actSub && weeks.length) {
-      actSub.textContent = `Daily reviews over the last ${weeks.length} weeks`;
+      const scopeLabel = scope === "all" ? "Total daily reviews" : (scope === "openings" ? "Daily opening reviews" : "Daily exercise reviews");
+      actSub.textContent = `${scopeLabel} over the last ${weeks.length} weeks`;
     }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
       const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
       const spans = act.month_spans || [];
       let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
-      // Row 1: centered month labels spanning each month's majority-week columns
       html += `<span class="hm-corner" style="grid-row:1;grid-column:1;"></span>`;
       for (const sp of spans) {
         html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label || "")}</span>`;
       }
-      // Rows 2..8: Sun..Sat label + each week's square for that day of week
       for (let dow = 0; dow < 7; dow++) {
         html += `<span class="hm-dow-lbl" style="grid-row:${dow + 2};grid-column:1;">${dayLabels[dow]}</span>`;
         for (let w = 0; w < weeks.length; w++) {
@@ -1845,9 +2268,13 @@ class ScidDrillsApp {
             html += `<span class="hm-cell lv-0 future" style="grid-row:${dow + 2};grid-column:${w + 2};"></span>`;
             continue;
           }
-          const title = day.future
-            ? day.date
-            : `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}`;
+          let title = day.date;
+          if (!day.future) {
+            const split = (scope === "all" && day.count > 0)
+              ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op)`
+              : "";
+            title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
+          }
           const cls = [
             "hm-cell",
             `lv-${day.level || 0}`,
@@ -1861,34 +2288,87 @@ class ScidDrillsApp {
       hmEl.innerHTML = html;
     }
 
-    // 14-day forecast bar chart
+    // 14-day forecast bar chart (stacked ex/op in 'all' mode)
     const forecast = st.forecast || [];
     const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
     document.getElementById("stats-forecast-total").textContent = `${total14} scheduled in 14d`;
+    const legendEl = document.getElementById("stats-forecast-legend");
+    if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
+
     const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
     const chartEl = document.getElementById("stats-forecast-chart");
     chartEl.innerHTML = forecast.map((d) => {
-      const pct = d.count > 0 ? Math.max(8, Math.round((d.count / maxCnt) * 100)) : 2;
-      const cls = d.day_offset === 0 ? "today" : (d.count > 0 ? "has-due" : "empty");
-      return `<div class="forecast-col" title="${escapeHtml(d.date)}: ${d.count} review${d.count === 1 ? "" : "s"}">
-        <span class="forecast-val ${d.count > 0 ? "" : "zero"}">${d.count > 0 ? d.count : ""}</span>
-        <div class="forecast-bar-wrap">
-          <div class="forecast-bar ${cls}" style="height:${pct}%"></div>
-        </div>
+      const cnt = d.count || 0;
+      const pct = cnt > 0 ? Math.max(8, Math.round((cnt / maxCnt) * 100)) : 2;
+      let barHtml;
+      if (cnt <= 0) {
+        barHtml = `<div class="forecast-bar empty" style="height:2%"></div>`;
+      } else if (scope === "all" && d.ex_count > 0 && d.op_count > 0) {
+        const opFrac = Math.round((d.op_count / cnt) * 100);
+        const exFrac = 100 - opFrac;
+        barHtml = `<div class="forecast-bar-stack" style="height:${pct}%">
+          <div class="forecast-seg op" style="height:${opFrac}%"></div>
+          <div class="forecast-seg ${d.day_offset === 0 ? "today" : "ex"}" style="height:${exFrac}%"></div>
+        </div>`;
+      } else {
+        const cls = d.day_offset === 0
+          ? "today"
+          : (scope === "openings" || (scope === "all" && d.op_count > 0 && !d.ex_count))
+            ? "has-op"
+            : "has-due";
+        barHtml = `<div class="forecast-bar ${cls}" style="height:${pct}%"></div>`;
+      }
+      const tip = scope === "all" && cnt > 0
+        ? `${d.date}: ${cnt} (${d.ex_count || 0} exercises, ${d.op_count || 0} openings)`
+        : `${d.date}: ${cnt} review${cnt === 1 ? "" : "s"}`;
+      return `<div class="forecast-col" title="${escapeHtml(tip)}">
+        <span class="forecast-val ${cnt > 0 ? "" : "zero"}">${cnt > 0 ? cnt : ""}</span>
+        <div class="forecast-bar-wrap">${barHtml}</div>
         <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(d.label)}</span>
       </div>`;
     }).join("");
 
-    // Per-book breakdown
-    const booksBody = document.getElementById("stats-books-body");
-    const books = st.books || [];
-    if (!books.length) {
-      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No selected books yet.</td></tr>`;
+    // Breakdown table (Books + Repertoires | Books | Opening Chapters)
+    const bdTitle = document.getElementById("stats-breakdown-title");
+    const bdSub = document.getElementById("stats-breakdown-sub");
+    const bdCol = document.getElementById("stats-breakdown-col");
+    if (scope === "openings") {
+      bdTitle.textContent = "Progress by Chapter";
+      bdSub.textContent = "Click any chapter to drill its repertoire lines";
+      bdCol.textContent = "Chapter";
+    } else if (scope === "exercises") {
+      bdTitle.textContent = "Progress by Book";
+      bdSub.textContent = "Click any book to jump into its drills";
+      bdCol.textContent = "Book";
     } else {
-      booksBody.innerHTML = books.map((b) => {
+      bdTitle.textContent = "Progress by Book & Repertoire";
+      bdSub.textContent = "Click any book or repertoire to jump straight in";
+      bdCol.textContent = "Source";
+    }
+
+    const booksBody = document.getElementById("stats-books-body");
+    const rows = st.breakdown || st.books || [];
+    if (!rows.length) {
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No synced sources yet.</td></tr>`;
+    } else {
+      booksBody.innerHTML = rows.map((b, idx) => {
         const acc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
-        return `<tr class="clickable-row" data-stats-book="${escapeHtml(b.db_label)}">
-          <td title="${escapeHtml(b.db_label)}"><strong>${escapeHtml(b.db_label)}</strong></td>
+        let labelHtml;
+        let tip;
+        if (b.kind === "opening_chapter") {
+          const sCls = b.side === "White" ? "white" : "black";
+          labelHtml = `<span class="kind-tag ${sCls}">${b.side[0]}</span><strong>${escapeHtml(b.chapter)}</strong>`;
+          tip = `${b.db_label} / ${b.chapter}`;
+        } else if (scope === "all") {
+          const tag = b.kind === "repertoire" ? `<span class="kind-tag op">OP</span>` : `<span class="kind-tag ex">EX</span>`;
+          labelHtml = `${tag}<strong>${escapeHtml(b.db_label)}</strong>`;
+          tip = b.db_label;
+        } else {
+          labelHtml = `<strong>${escapeHtml(b.db_label)}</strong>`;
+          tip = b.db_label;
+        }
+        return `<tr class="clickable-row" data-bd-idx="${idx}">
+          <td title="${escapeHtml(tip)}">${labelHtml}</td>
           <td class="num">${b.tried}/${b.total}</td>
           <td class="num good">${b.mastered}</td>
           <td class="num ${b.due > 0 ? "warn" : ""}">${b.due}</td>
@@ -1896,15 +2376,36 @@ class ScidDrillsApp {
           <td class="num">${escapeHtml(b.avg_stability_text || "—")}</td>
         </tr>`;
       }).join("");
-      booksBody.querySelectorAll("[data-stats-book]").forEach((tr) => {
+      booksBody.querySelectorAll("[data-bd-idx]").forEach((tr) => {
         tr.addEventListener("click", () => {
-          document.getElementById("filter-db").value = tr.dataset.statsBook;
-          this.refreshChapterOptions();
-          document.getElementById("filter-chapter").value = "__all__";
-          document.getElementById("filter-status").value = "all";
-          this._persistFilters();
-          this.rebuildQueueAndSelect(false);
-          this.showPage("drills");
+          const b = rows[parseInt(tr.dataset.bdIdx, 10)];
+          if (!b) return;
+          if (b.kind === "opening_chapter") {
+            this.showPage("openings", true);
+            document.getElementById("filter-db").value = b.side;
+            this.refreshChapterOptions();
+            document.getElementById("filter-chapter").value = b.chapter;
+            document.getElementById("filter-status").value = "all";
+            this._persistFilters();
+            this.rebuildQueueAndSelect(false);
+          } else if (b.kind === "repertoire") {
+            this.showPage("openings", true);
+            const sideGuess = /black/i.test(b.db_name) ? "Black" : (/white/i.test(b.db_name) ? "White" : "__all__");
+            document.getElementById("filter-db").value = sideGuess;
+            this.refreshChapterOptions();
+            document.getElementById("filter-chapter").value = "__all__";
+            document.getElementById("filter-status").value = "all";
+            this._persistFilters();
+            this.rebuildQueueAndSelect(false);
+          } else {
+            this.showPage("drills", true);
+            document.getElementById("filter-db").value = b.db_label;
+            this.refreshChapterOptions();
+            document.getElementById("filter-chapter").value = "__all__";
+            document.getElementById("filter-status").value = "all";
+            this._persistFilters();
+            this.rebuildQueueAndSelect(false);
+          }
         });
       });
     }
@@ -1915,22 +2416,30 @@ class ScidDrillsApp {
     if (!hardest.length) {
       hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
     } else {
-      hardBody.innerHTML = hardest.map((ex) => {
-        const dTxt = ex.difficulty !== null && ex.difficulty !== undefined ? ex.difficulty.toFixed(1) : "—";
-        const sub = [ex.event, ex.ref].filter(Boolean).join(" · ");
-        return `<tr class="clickable-row" data-stats-ex="${escapeHtml(ex.id)}">
-          <td title="${escapeHtml(ex.db_label + " / " + sub)}"><strong>${escapeHtml(ex.db_label)}</strong> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
-          <td class="num ${ex.lapses > 0 ? "bad" : ""}">${ex.lapses}</td>
+      hardBody.innerHTML = hardest.map((item, idx) => {
+        const dTxt = item.difficulty !== null && item.difficulty !== undefined ? item.difficulty.toFixed(1) : "—";
+        const isOp = item.kind === "opening";
+        const sub = [item.event, item.ref].filter(Boolean).join(" · ");
+        const tag = scope === "all"
+          ? `<span class="kind-tag ${isOp ? "op" : "ex"}">${isOp ? "OP" : "EX"}</span>`
+          : "";
+        return `<tr class="clickable-row" data-hard-idx="${idx}">
+          <td title="${escapeHtml(item.db_label + " / " + sub)}">${tag}<strong>${escapeHtml(item.db_label)}</strong> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
+          <td class="num ${item.lapses > 0 ? "bad" : ""}">${item.lapses}</td>
           <td class="num">${dTxt}</td>
-          <td class="num">${escapeHtml(ex.stability_text || "—")}</td>
-          <td class="num">${escapeHtml(ex.due_text || "—")}</td>
+          <td class="num">${escapeHtml(item.stability_text || "—")}</td>
+          <td class="num">${escapeHtml(item.due_text || "—")}</td>
         </tr>`;
       }).join("");
-      hardBody.querySelectorAll("[data-stats-ex]").forEach((tr) => {
+      hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
         tr.addEventListener("click", () => {
-          const targetId = tr.dataset.statsEx;
-          const row = (this.state?.exercises || []).find((e) => e.id === targetId);
+          const item = hardest[parseInt(tr.dataset.hardIdx, 10)];
+          if (!item) return;
+          const isOp = item.kind === "opening";
+          const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+          const row = sourceArr.find((e) => e.id === item.id);
           if (!row) return;
+          this.showPage(isOp ? "openings" : "drills", true);
           document.getElementById("filter-db").value = "__all__";
           this.refreshChapterOptions();
           document.getElementById("filter-chapter").value = "__all__";
@@ -1939,7 +2448,6 @@ class ScidDrillsApp {
           this.filtered = this._computeFilteredQueue();
           this.renderSummary();
           this.renderQueueTable();
-          this.showPage("drills");
           this.loadExercise(row);
         });
       });
@@ -2069,9 +2577,13 @@ class ScidDrillsApp {
     this.setSettingsTab(initialTab);
     document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
+    const repInp = document.getElementById("set-rep-dir");
+    if (repInp) repInp.value = cfg.repertoire_dir || "";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     document.getElementById("set-unmarked-sideline").value = cfg.unmarked_sideline_mode || "retry";
+    const opStartSel = document.getElementById("set-opening-start");
+    if (opStartSel) opStartSel.value = cfg.opening_start_mode || "branch";
     const bTheme = cfg.board_theme || "encroissant";
     document.getElementById("set-board-theme").value = bTheme;
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
@@ -2139,9 +2651,11 @@ class ScidDrillsApp {
     const payload = {
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
+      repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       unmarked_sideline_mode: document.getElementById("set-unmarked-sideline").value || "retry",
+      opening_start_mode: document.getElementById("set-opening-start")?.value || "branch",
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
@@ -2157,6 +2671,7 @@ class ScidDrillsApp {
     const needsSync = (
       payload.scid_dir !== (prev.scid_dir || "") ||
       payload.exercises_dir !== (prev.exercises_dir || "") ||
+      payload.repertoire_dir !== (prev.repertoire_dir || "") ||
       payload.marker_pattern !== (prev.marker_pattern || DEFAULT_MARKER_PATTERN) ||
       payload.auto_import_new_dbs !== (prev.auto_import_new_dbs !== false)
     );

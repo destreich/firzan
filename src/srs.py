@@ -186,9 +186,11 @@ class Progress:
         enable_fuzz=DEFAULT_ENABLE_FUZZ,
         weights=DEFAULT_FSRS_WEIGHTS,
         log_path=None,
+        kind="exercise",
     ):
         self.path = path or common.PROGRESS_PATH
         self.log_path = log_path or os.path.join(os.path.dirname(os.path.abspath(self.path)), "review_log.jsonl")
+        self.kind = kind
         self.retention = _clamp(float(retention), 0.70, 0.98)
         self.max_interval = max(30, int(max_interval))
         self.relearn_minutes = max(1, int(relearn_minutes))
@@ -313,6 +315,7 @@ class Progress:
         self._append_review_log({
             "ts": round(now, 3),
             "day": _day(now),
+            "kind": self.kind,
             "id": ex_id,
             "rating": rating,
             "passed": bool(passed),
@@ -538,30 +541,98 @@ class Progress:
             })
         return rows
 
+    def chapter_stats(self, lines, now=None):
+        """Return per-chapter mastery, accuracy, and average FSRS metrics for OpeningLines."""
+        now = time.time() if now is None else now
+        by_key = {}
+        order = []
+        for ln in lines:
+            key = (ln.side, ln.chapter)
+            if key not in by_key:
+                by_key[key] = {"side": ln.side, "chapter": ln.chapter, "db_name": ln.db_name, "db_label": ln.db_label, "items": []}
+                order.append(key)
+            by_key[key]["items"].append(ln)
+
+        rows = []
+        for key in order:
+            meta = by_key[key]
+            items = meta["items"]
+            tried = solved = mastered = due = new_cnt = attempts = passed = lapses = 0
+            stabs = []
+            diffs = []
+            for ln in items:
+                st = self.state(ln.id, now)
+                if st == "due":
+                    due += 1
+                elif st == "new":
+                    new_cnt += 1
+                status = self.status(ln.id)
+                if status:
+                    tried += 1
+                    if status == "solved":
+                        solved += 1
+                    if self.is_mastered(ln.id):
+                        mastered += 1
+                    s = self.stability(ln.id)
+                    d = self.difficulty(ln.id)
+                    if s is not None:
+                        stabs.append(s)
+                    if d is not None:
+                        diffs.append(d)
+                attempts += self.attempts(ln.id)
+                passed += self.solved_count(ln.id)
+                lapses += self.lapses(ln.id)
+            rows.append({
+                "kind": "opening_chapter",
+                "side": meta["side"],
+                "chapter": meta["chapter"],
+                "db_name": meta["db_name"],
+                "db_label": meta["db_label"],
+                "total": len(items),
+                "tried": tried,
+                "solved": solved,
+                "mastered": mastered,
+                "due": due,
+                "new": new_cnt,
+                "attempts": attempts,
+                "passed": passed,
+                "lapses": lapses,
+                "accuracy": round(100.0 * passed / attempts, 1) if attempts > 0 else None,
+                "avg_stability": round(sum(stabs) / len(stabs), 1) if stabs else None,
+                "avg_stability_text": format_stability(sum(stabs) / len(stabs)) if stabs else "—",
+                "avg_difficulty": round(sum(diffs) / len(diffs), 1) if diffs else None,
+            })
+        return rows
+
     def _backup_dir(self):
         return os.path.join(os.path.dirname(os.path.abspath(self.path)), "backups")
+
+    def _backup_prefix(self):
+        stem = os.path.splitext(os.path.basename(self.path))[0]
+        return f"{stem}_"
 
     def backup_files(self):
         bdir = self._backup_dir()
         if not os.path.isdir(bdir):
             return []
+        prefix = self._backup_prefix()
         files = [
             os.path.join(bdir, f)
             for f in os.listdir(bdir)
-            if f.startswith("drill_progress_") and f.endswith(".json")
+            if f.startswith(prefix) and f.endswith(".json")
         ]
         files.sort()
         return files
 
     def _maybe_backup(self, now=None):
-        """Maintain rolling daily snapshots of drill_progress.json (up to MAX_DAILY_BACKUPS)."""
+        """Maintain rolling daily snapshots of this progress file (up to MAX_DAILY_BACKUPS)."""
         if not self.data:
             return
         try:
             today = _day(time.time() if now is None else now)
             bdir = self._backup_dir()
             os.makedirs(bdir, exist_ok=True)
-            target = os.path.join(bdir, f"drill_progress_{today}.json")
+            target = os.path.join(bdir, f"{self._backup_prefix()}{today}.json")
             if not os.path.exists(target):
                 common.atomic_write_json(target, self.data)
             files = self.backup_files()
@@ -629,8 +700,12 @@ class Progress:
             return []
         return events
 
-    def activity_calendar(self, weeks=18, now=None):
-        """Build study streak metrics and a Sunday-to-Saturday activity heatmap grid."""
+    def activity_calendar(self, weeks=18, now=None, kind=None, extra_progress=None):
+        """Build study streak metrics and a Sunday-to-Saturday activity heatmap grid.
+
+        kind: None (all), 'exercise', or 'opening'.
+        extra_progress: optional list of other Progress stores to merge legacy pre-log dates from.
+        """
         import datetime
 
         now = time.time() if now is None else now
@@ -638,25 +713,43 @@ class Progress:
         today_str = today_dt.isoformat()
 
         counts_by_day = {}
+        ex_by_day = {}
+        op_by_day = {}
         logged_pairs = set()
+
         for ev in self.read_review_log():
+            ev_kind = ev.get("kind") or "exercise"
+            if kind is not None and ev_kind != kind:
+                continue
             d_str = ev.get("day") or (_day(ev["ts"]) if ev.get("ts") else None)
             if not d_str:
                 continue
             counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
+            if ev_kind == "opening":
+                op_by_day[d_str] = op_by_day.get(d_str, 0) + 1
+            else:
+                ex_by_day[d_str] = ex_by_day.get(d_str, 0) + 1
             if ev.get("id"):
                 logged_pairs.add((d_str, ev["id"]))
 
-        # Merge pre-log legacy reviews from drill_progress.json without double-counting
-        for ex_id, entry in self.data.items():
-            if not isinstance(entry, dict) or not entry.get("attempts"):
+        # Merge pre-log legacy reviews without double-counting
+        stores = [self] + list(extra_progress or ())
+        for store in stores:
+            if kind is not None and store.kind != kind:
                 continue
-            seen_ts = entry.get("seen")
-            if not seen_ts:
-                continue
-            d_str = _day(seen_ts)
-            if (d_str, ex_id) not in logged_pairs:
-                counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
+            for ex_id, entry in store.data.items():
+                if not isinstance(entry, dict) or not entry.get("attempts"):
+                    continue
+                seen_ts = entry.get("seen")
+                if not seen_ts:
+                    continue
+                d_str = _day(seen_ts)
+                if (d_str, ex_id) not in logged_pairs:
+                    counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
+                    if store.kind == "opening":
+                        op_by_day[d_str] = op_by_day.get(d_str, 0) + 1
+                    else:
+                        ex_by_day[d_str] = ex_by_day.get(d_str, 0) + 1
 
         # Compute current streak (active today, or yesterday if today not yet started) & longest streak
         active_dates = sorted(
@@ -686,7 +779,6 @@ class Progress:
             cursor -= datetime.timedelta(days=1)
 
         # Build Sunday-aligned grid of `weeks` columns (Sun=0 .. Sat=6)
-        # Python weekday(): Mon=0 .. Sun=6 -> sun_idx = (weekday + 1) % 7
         today_sun_idx = (today_dt.weekday() + 1) % 7
         end_sat = today_dt + datetime.timedelta(days=(6 - today_sun_idx))
         start_sun = end_sat - datetime.timedelta(days=weeks * 7 - 1)
@@ -726,6 +818,8 @@ class Progress:
                 days.append({
                     "date": d_str,
                     "count": cnt,
+                    "ex_count": 0 if future else ex_by_day.get(d_str, 0),
+                    "op_count": 0 if future else op_by_day.get(d_str, 0),
                     "level": 0 if future else _level(cnt),
                     "today": d_str == today_str,
                     "future": future,
@@ -739,6 +833,8 @@ class Progress:
             "longest_streak": longest_streak,
             "studied_today": studied_today,
             "today_count": counts_by_day.get(today_str, 0),
+            "today_ex": ex_by_day.get(today_str, 0),
+            "today_op": op_by_day.get(today_str, 0),
             "active_days": len(active_dates),
             "total_reviews": sum(counts_by_day.values()),
             "weeks": cols,

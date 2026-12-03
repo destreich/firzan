@@ -233,6 +233,64 @@ class TestFSRS(unittest.TestCase):
         self.assertFalse(cal2["studied_today"])
         self.assertEqual(cal2["today_count"], 0)
 
+    def test_shared_review_log_scoped_activity_and_chapter_stats(self):
+        import repertoire
+
+        shared_log = os.path.join(self.tmp.name, "shared_review_log.jsonl")
+        ex_prog = srs.Progress(
+            os.path.join(self.tmp.name, "ex_prog.json"),
+            enable_fuzz=False,
+            log_path=shared_log,
+            kind="exercise",
+        )
+        op_prog = srs.Progress(
+            os.path.join(self.tmp.name, "op_prog.json"),
+            enable_fuzz=False,
+            log_path=shared_log,
+            kind="opening",
+        )
+
+        pgn = """
+[Event "W1 Ruy"]
+[Site "Rep_White"]
+[Result "*"]
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... Nf6 4. d3) 4. Ba4 *
+"""
+        lines, _ = repertoire.load_repertoire_pgn_text(pgn, db_name="White_Repertoire")
+        t_day2 = 1_700_200_000.0
+        t_day1 = t_day2 - srs.DAY
+
+        # Day 1: exercise only; Day 2: opening only -> combined streak is 2!
+        ex_prog.record("ex_a", solved=True, now=t_day1)
+        op_prog.record(lines[0].id, solved=True, now=t_day2)
+        op_prog.record(lines[1].id, solved=False, now=t_day2 + 10)
+
+        cal_all = ex_prog.activity_calendar(weeks=4, now=t_day2, kind=None, extra_progress=[op_prog])
+        cal_ex = ex_prog.activity_calendar(weeks=4, now=t_day2, kind="exercise")
+        cal_op = op_prog.activity_calendar(weeks=4, now=t_day2, kind="opening")
+
+        self.assertEqual(cal_all["current_streak"], 2)
+        self.assertEqual(cal_all["today_count"], 2)
+        self.assertEqual(cal_ex["today_count"], 0)
+        self.assertEqual(cal_ex["current_streak"], 1)
+        self.assertEqual(cal_op["today_count"], 2)
+        self.assertEqual(cal_op["current_streak"], 1)
+
+        # Verify today's cell in combined calendar carries ex_count / op_count split
+        today_cell = next(c for w in cal_all["weeks"] for c in w["days"] if c["today"])
+        self.assertEqual(today_cell["ex_count"], 0)
+        self.assertEqual(today_cell["op_count"], 2)
+
+        # Per-chapter stats groups both lines under W1 Ruy
+        cstats = op_prog.chapter_stats(lines, now=t_day2 + 20)
+        self.assertEqual(len(cstats), 1)
+        self.assertEqual(cstats[0]["chapter"], "W1 Ruy")
+        self.assertEqual(cstats[0]["side"], "White")
+        self.assertEqual(cstats[0]["total"], 2)
+        self.assertEqual(cstats[0]["attempts"], 2)
+        self.assertEqual(cstats[0]["passed"], 1)
+        self.assertEqual(cstats[0]["lapses"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

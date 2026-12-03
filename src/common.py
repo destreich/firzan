@@ -6,12 +6,17 @@ SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SRC_DIR)
 DATA_DIR = os.path.join(PROJECT_DIR, "data")
 PGN_CACHE_DIR = os.path.join(DATA_DIR, "pgn_cache")
+REPERTOIRE_CACHE_DIR = os.path.join(DATA_DIR, "repertoire_cache")
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 PROGRESS_PATH = os.path.join(DATA_DIR, "drill_progress.json")
+REPERTOIRE_PROGRESS_PATH = os.path.join(DATA_DIR, "repertoire_progress.json")
+REVIEW_LOG_PATH = os.path.join(DATA_DIR, "review_log.jsonl")
 SYNC_STATE_PATH = os.path.join(DATA_DIR, "sync_state.json")
+REPERTOIRE_SYNC_STATE_PATH = os.path.join(DATA_DIR, "repertoire_sync_state.json")
 
 DEFAULT_SCID_DIR = r"C:\Program Files\SCID 5.2"
 DEFAULT_EXERCISES_DIR = r"C:\Users\Devon\SCID_Data\exercises"
+DEFAULT_REPERTOIRE_DIR = r"C:\Users\Devon\SCID_Data\repertoire"
 
 NAG_SYMBOLS = {
     1: "!",

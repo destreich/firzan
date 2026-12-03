@@ -1,0 +1,339 @@
+"""Parse SCID opening repertoire PGNs into line-based FSRS drillable OpeningLine objects.
+
+Designed for branching opening repertoire games (such as White_Repertoire.si5 and
+Black_Repertoire.si5):
+- Auto-detects repertoire side ("White" or "Black") from Site/player headers or filename.
+- Expands every opponent variation into its own root-to-leaf OpeningLine.
+- Treats annotated error moves (?, ??, ?!) on the player's turn as trap sidelines rather
+  than lines to memorize — attaching them to the MoveNode tree so the trainer warns with
+  your SCID trap note if you fall for them during a drill, and lets you inspect the
+  refutation post-solve.
+- Computes each line's exact divergence ply (`branch_ply`) so "From branch" mode can
+  skip redundant shared intro moves and start cleanly where the line diverges.
+"""
+from dataclasses import dataclass
+import hashlib
+import io
+import os
+from typing import Optional
+
+import chess
+import chess.pgn
+
+import common
+import exercises as ex_mod
+
+TRAP_NAGS = {2, 4, 6}  # ?, ??, ?!
+
+
+@dataclass
+class OpeningLine:
+    """One root-to-leaf line extracted from an opening repertoire chapter."""
+    id: str
+    db_name: str
+    db_label: str
+    game_index: int
+    order_index: int
+    chapter: str                  # Game Event header, e.g. "W4 Berlin 3...Nf6 4.d3"
+    ref: str                      # Distinguishing branch move label, e.g. "4...Ne7" or "main"
+    side: str                     # "White" or "Black"
+    fen: str                      # Root FEN (usually standard startpos)
+    leaf_fen4: str
+    intro_comment: str            # Chapter root comment (strategic overview)
+    leaf_comment: str             # Leaf plan comment (revealed after completing line)
+    branch_ply: int               # Ply index to start from in "From branch" mode
+    root: ex_mod.MoveNode         # Mainline path + player trap sidelines attached for refutation viewing
+    mainline_plies: int
+    player_moves_full: int        # Total player moves from move 1
+    player_moves_branch: int      # Player moves from branch_ply to leaf
+    is_new: bool = False
+
+    def mainline_nodes(self):
+        nodes = []
+        cur = self.root.mainline_child
+        while cur is not None:
+            nodes.append(cur)
+            cur = cur.mainline_child
+        return nodes
+
+    def mainline_san(self):
+        nodes = self.mainline_nodes()
+        parts = []
+        for i, node in enumerate(nodes):
+            b = chess.Board(node.parent.fen)
+            nag_str = common.format_nags(node.nags)
+            if b.turn == chess.WHITE:
+                parts.append(f"{b.fullmove_number}.")
+            elif i == 0:
+                parts.append(f"{b.fullmove_number}...")
+            parts.append(f"{node.san}{nag_str}")
+        return " ".join(parts)
+
+    def to_pgn(self):
+        game = chess.pgn.Game()
+        game.headers["Event"] = self.chapter or self.db_label
+        game.headers["Site"] = f"Rep_{self.side}"
+        game.headers["White"] = "Repertoire" if self.side == "White" else "Opponent"
+        game.headers["Black"] = "Repertoire" if self.side == "Black" else "Opponent"
+        game.headers["Result"] = "*"
+        start_board = chess.Board(self.fen)
+        if start_board.fen() != chess.STARTING_FEN:
+            game.setup(start_board)
+        if self.intro_comment:
+            game.comment = self.intro_comment
+
+        def _attach(pgn_parent, move_node):
+            for child in move_node.children:
+                child_pgn = pgn_parent.add_variation(
+                    chess.Move.from_uci(child.uci),
+                    comment=child.comment,
+                    nags=set(child.nags),
+                )
+                _attach(child_pgn, child)
+
+        _attach(game, self.root)
+        exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
+        return game.accept(exporter)
+
+
+def detect_repertoire_side(game, db_name=""):
+    """Determine whether a repertoire game is played as White or Black."""
+    site = (game.headers.get("Site") or "").strip().lower()
+    if "black" in site:
+        return "Black"
+    if "white" in site:
+        return "White"
+
+    white_h = (game.headers.get("White") or "").strip().lower()
+    black_h = (game.headers.get("Black") or "").strip().lower()
+    if black_h == "opponent" and white_h and white_h != "opponent":
+        return "White"
+    if white_h == "opponent" and black_h and black_h != "opponent":
+        return "Black"
+
+    name_l = (db_name or "").lower()
+    if "black" in name_l and "white" not in name_l:
+        return "Black"
+    if "white" in name_l and "black" not in name_l:
+        return "White"
+    return "White"
+
+
+def _is_player_trap(pgn_node, board, rep_color):
+    """True if pgn_node is a mistake/trap move (?, ??, ?!) on the repertoire player's turn."""
+    if board.turn != rep_color:
+        return False
+    return bool(set(pgn_node.nags) & TRAP_NAGS)
+
+
+def _format_move_short(board, move):
+    num = board.fullmove_number
+    san = board.san(move)
+    return f"{num}.{san}" if board.turn == chess.WHITE else f"{num}...{san}"
+
+
+def _build_trap_subtree(pgn_node, parent_move_node, board):
+    """Attach a trap sideline and its refutation moves as non-mainline MoveNodes."""
+    move = pgn_node.move
+    if move is None or move not in board.legal_moves:
+        return None
+    san = board.san(move)
+    next_board = board.copy(stack=False)
+    next_board.push(move)
+    node = ex_mod.MoveNode(
+        uci=move.uci(),
+        san=san,
+        fen=next_board.fen(),
+        comment=ex_mod._unwrap_comment(pgn_node.comment),
+        nags=tuple(sorted(pgn_node.nags)),
+        parent=parent_move_node,
+        ply_from_start=parent_move_node.ply_from_start + 1,
+        is_mainline=False,
+    )
+    parent_move_node.children.append(node)
+    for child in pgn_node.variations:
+        _build_trap_subtree(child, node, next_board)
+    return node
+
+
+def make_line_id(db_name, leaf_fen4, occurrence=1):
+    digest = hashlib.sha1(f"rep|{db_name}|{leaf_fen4}".encode("utf-8")).hexdigest()[:12]
+    base = f"rep:{db_name}:{digest}"
+    return base if occurrence <= 1 else f"{base}#{occurrence}"
+
+
+def _playable_children(pgn_node, board, rep_color):
+    """Split a PGN node's variations into (playable_children, trap_children)."""
+    playable = []
+    traps = []
+    for idx, child in enumerate(pgn_node.variations):
+        if child.move is None or child.move not in board.legal_moves:
+            continue
+        # Only treat non-primary player error moves as traps (never drop a sole mainline move)
+        if idx > 0 and _is_player_trap(child, board, rep_color):
+            traps.append(child)
+        else:
+            playable.append(child)
+    return playable, traps
+
+
+def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_fens=None):
+    """Extract all root-to-leaf OpeningLine objects from one SCID repertoire game."""
+    seen_fens = seen_fens if seen_fens is not None else {}
+    side = detect_repertoire_side(game, db_name=db_name)
+    rep_color = chess.WHITE if side == "White" else chess.BLACK
+    chapter = ex_mod._clean_header(game.headers.get("Event")) or f"Chapter {game_index}"
+    db_label = common.pretty_db_name(db_name)
+    intro_comment = ex_mod._unwrap_comment(game.comment)
+    start_board = game.board()
+
+    # Collect every playable root-to-leaf path:
+    # path elements: (pgn_node, parent_board, traps_at_parent, was_branch_choice, branch_label)
+    raw_lines = []
+
+    def _walk(pgn_node, board, path, last_branch_ply, branch_labels):
+        playable, traps = _playable_children(pgn_node, board, rep_color)
+        if not playable:
+            if path:
+                raw_lines.append((list(path), last_branch_ply, list(branch_labels)))
+            return
+
+        is_branch = len(playable) > 1
+        for child in playable:
+            next_board = board.copy(stack=False)
+            next_board.push(child.move)
+            ply = len(path) + 1
+            new_last_branch = last_branch_ply
+            new_labels = branch_labels
+            if is_branch:
+                lbl = _format_move_short(board, child.move)
+                new_labels = branch_labels + [lbl]
+                # If branch is on opponent's move, start player right AFTER opponent's move (at `ply`).
+                # If branch is on player's move, start right BEFORE player's move (at `ply - 1`).
+                new_last_branch = ply if board.turn != rep_color else (ply - 1)
+            path.append((child, board.copy(stack=False), traps))
+            _walk(child, next_board, path, new_last_branch, new_labels)
+            path.pop()
+
+    _walk(game, start_board.copy(stack=False), [], 0, [])
+
+    out = []
+    order_idx = start_order_index
+    for line_idx, (path, raw_branch_ply, branch_labels) in enumerate(raw_lines):
+        # Build lightweight MoveNode chain with any trap sidelines attached at their exact parent
+        root = ex_mod.MoveNode(
+            uci="",
+            san="",
+            fen=start_board.fen(),
+            comment=intro_comment,
+            nags=(),
+            ply_from_start=0,
+            is_mainline=True,
+        )
+        cur_node = root
+        player_plies = []
+        for ply_i, (pgn_child, parent_board, traps_at_parent) in enumerate(path, start=1):
+            move = pgn_child.move
+            san = parent_board.san(move)
+            next_board = parent_board.copy(stack=False)
+            next_board.push(move)
+            if parent_board.turn == rep_color:
+                player_plies.append(ply_i)
+            child_node = ex_mod.MoveNode(
+                uci=move.uci(),
+                san=san,
+                fen=next_board.fen(),
+                comment=ex_mod._unwrap_comment(pgn_child.comment),
+                nags=tuple(sorted(pgn_child.nags)),
+                parent=cur_node,
+                ply_from_start=ply_i,
+                is_mainline=True,
+            )
+            cur_node.children.append(child_node)
+            for trap_pgn in traps_at_parent:
+                _build_trap_subtree(trap_pgn, cur_node, parent_board)
+            cur_node = child_node
+
+        if not player_plies:
+            continue
+
+        # Ensure branch_ply always leaves at least 1 player move to play, and lands on player's turn
+        branch_ply = max(0, min(raw_branch_ply, len(path) - 1))
+        if not any(p > branch_ply for p in player_plies):
+            branch_ply = max(0, player_plies[-1] - 1)
+        # Align branch_ply so it is the player's turn (or 0 if White starts at move 1)
+        # For White: player moves at plies 1, 3, 5... -> turn is White at even ply (0, 2, 4...)
+        # For Black: player moves at plies 2, 4, 6... -> turn is Black at odd ply (1, 3, 5...)
+        if branch_ply > 0:
+            want_parity = 0 if rep_color == chess.WHITE else 1
+            if (branch_ply % 2) != want_parity:
+                branch_ply = max(0, branch_ply - 1)
+                if branch_ply == 0 and rep_color == chess.BLACK and len(path) >= 2:
+                    branch_ply = 1
+
+        moves_from_branch = sum(1 for p in player_plies if p > branch_ply)
+        leaf_fen4 = ex_mod.fen4_key(cur_node.fen)
+        occ = seen_fens.get(leaf_fen4, 0) + 1
+        seen_fens[leaf_fen4] = occ
+        line_id = make_line_id(db_name, leaf_fen4, occurrence=occ)
+
+        if branch_labels:
+            # Show the last 2 branch moves if deeply nested so labels stay crisp
+            ref = " / ".join(branch_labels[-2:])
+        else:
+            ref = "main" if line_idx == 0 else f"line {line_idx + 1}"
+
+        out.append(OpeningLine(
+            id=line_id,
+            db_name=db_name,
+            db_label=db_label,
+            game_index=game_index,
+            order_index=order_idx,
+            chapter=chapter,
+            ref=ref,
+            side=side,
+            fen=start_board.fen(),
+            leaf_fen4=leaf_fen4,
+            intro_comment=intro_comment,
+            leaf_comment=cur_node.comment,
+            branch_ply=branch_ply,
+            root=root,
+            mainline_plies=len(path),
+            player_moves_full=len(player_plies),
+            player_moves_branch=moves_from_branch,
+        ))
+        order_idx += 1
+
+    return out
+
+
+def load_repertoire_pgn_text(pgn_text, db_name):
+    """Parse all OpeningLine items from a repertoire PGN string."""
+    stream = io.StringIO(pgn_text)
+    lines = []
+    seen_fens = {}
+    game_index = 0
+    while True:
+        game = chess.pgn.read_game(stream)
+        if game is None:
+            break
+        game_index += 1
+        lines.extend(
+            parse_game_repertoire(
+                game,
+                db_name=db_name,
+                game_index=game_index,
+                start_order_index=len(lines),
+                seen_fens=seen_fens,
+            )
+        )
+    return lines, game_index
+
+
+def load_repertoire_pgn_file(pgn_path, db_name=None):
+    """Parse all OpeningLine items from a repertoire PGN file on disk."""
+    if db_name is None:
+        db_name = os.path.splitext(os.path.basename(pgn_path))[0]
+    with open(pgn_path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    return load_repertoire_pgn_text(text, db_name=db_name)

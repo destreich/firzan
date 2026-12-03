@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
 
 import chess
@@ -124,12 +124,30 @@ class AppState:
         sync_state_path=None,
         cache_dir=None,
         dialog_provider=None,
+        rep_progress_path=None,
+        rep_sync_state_path=None,
+        rep_cache_dir=None,
+        review_log_path=None,
     ):
         self.settings_path = settings_path or common.SETTINGS_PATH
         self.progress_path = progress_path or common.PROGRESS_PATH
         self.sync_state_path = sync_state_path or common.SYNC_STATE_PATH
         self.cache_dir = cache_dir or common.PGN_CACHE_DIR
         self.dialog_provider = dialog_provider
+
+        base_data_dir = os.path.dirname(os.path.abspath(self.progress_path))
+        self.rep_progress_path = rep_progress_path or (
+            common.REPERTOIRE_PROGRESS_PATH if progress_path is None else os.path.join(base_data_dir, "repertoire_progress.json")
+        )
+        self.rep_sync_state_path = rep_sync_state_path or (
+            common.REPERTOIRE_SYNC_STATE_PATH if sync_state_path is None else os.path.join(base_data_dir, "repertoire_sync_state.json")
+        )
+        self.rep_cache_dir = rep_cache_dir or (
+            common.REPERTOIRE_CACHE_DIR if cache_dir is None else os.path.join(base_data_dir, "repertoire_cache")
+        )
+        self.review_log_path = review_log_path or (
+            common.REVIEW_LOG_PATH if progress_path is None else os.path.join(base_data_dir, "review_log.jsonl")
+        )
 
         self.lock = threading.RLock()
         self.cfg = settings_mod.load(self.settings_path)
@@ -139,6 +157,17 @@ class AppState:
             max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
             relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
             enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
+            log_path=self.review_log_path,
+            kind="exercise",
+        )
+        self.rep_progress = srs.Progress(
+            self.rep_progress_path,
+            retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
+            max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
+            relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
+            enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
+            log_path=self.review_log_path,
+            kind="opening",
         )
 
         self.discovered_dbs = []
@@ -150,6 +179,13 @@ class AppState:
         self.syncing = False
         self._pending_new_dbs = []
         self._last_record_undo = None
+
+        self.discovered_repertoires = []
+        self.repertoire_stats = {}
+        self.openings = []
+        self.openings_by_id = {}
+        self.last_rep_sync_summary = None
+        self._last_opening_undo = None
 
         self.refresh_discovered_dbs()
 
@@ -191,6 +227,9 @@ class AppState:
                 for n in added:
                     if n not in self._pending_new_dbs:
                         self._pending_new_dbs.append(n)
+            self.discovered_repertoires = scid_sync.discover_databases(
+                self.cfg.get("repertoire_dir"),
+            )
             return list(self.discovered_dbs)
 
     def selected_databases(self):
@@ -208,6 +247,7 @@ class AppState:
             new_dbs = list(self._pending_new_dbs)
             self._pending_new_dbs.clear()
             selected = self.selected_databases()
+            repertoires = list(self.discovered_repertoires)
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
 
@@ -230,11 +270,33 @@ class AppState:
                     marker_pattern=marker_pattern,
                     force=force,
                 )
+
+            if not repertoires:
+                rep_res = {
+                    "lines": [],
+                    "db_stats": {},
+                    "exported_dbs": [],
+                    "new_line_ids": [],
+                    "errors": [],
+                }
+            else:
+                rep_res = scid_sync.sync_repertoires(
+                    repertoires,
+                    scid_dir=scid_dir,
+                    cache_dir=self.rep_cache_dir,
+                    sync_state_path=self.rep_sync_state_path,
+                    force=force,
+                )
+
             with self.lock:
                 self.exercises = res["exercises"]
                 self.exercises_by_id = {e.id: e for e in self.exercises}
                 self.db_stats = res["db_stats"]
-                self.sync_errors = [{"db": n, "error": err} for n, err in res["errors"]]
+                self.openings = rep_res["lines"]
+                self.openings_by_id = {ln.id: ln for ln in self.openings}
+                self.repertoire_stats = rep_res["db_stats"]
+                all_errs = list(res["errors"]) + list(rep_res["errors"])
+                self.sync_errors = [{"db": n, "error": err} for n, err in all_errs]
                 # Mark exercises inside brand-new auto-imported DBs as newly added too
                 new_db_set = set(new_dbs)
                 new_db_ex_ids = []
@@ -244,14 +306,23 @@ class AppState:
                             ex.is_new = True
                             new_db_ex_ids.append(ex.id)
                 all_new_ids = list(dict.fromkeys(res["new_exercise_ids"] + new_db_ex_ids))
+                self.last_rep_sync_summary = {
+                    "timestamp": time.time(),
+                    "repertoire_count": len(rep_res["db_stats"]),
+                    "line_count": len(self.openings),
+                    "exported_dbs": rep_res["exported_dbs"],
+                    "new_count": len(rep_res["new_line_ids"]),
+                }
                 self.last_sync_summary = {
                     "timestamp": time.time(),
                     "db_count": len(res["db_stats"]),
                     "exercise_count": len(self.exercises),
-                    "exported_dbs": res["exported_dbs"],
+                    "opening_count": len(self.openings),
+                    "exported_dbs": res["exported_dbs"] + rep_res["exported_dbs"],
                     "initial_dbs": res["initial_dbs"],
                     "new_dbs": new_dbs,
                     "new_count": len(all_new_ids),
+                    "new_opening_count": len(rep_res["new_line_ids"]),
                     "new_ids": all_new_ids,
                     "errors": self.sync_errors,
                 }
@@ -268,6 +339,7 @@ class AppState:
         retr = self.progress.current_retrievability(ex.id, now)
         return {
             "id": ex.id,
+            "kind": "exercise",
             "db_name": ex.db_name,
             "db_label": ex.db_label,
             "game_index": ex.game_index,
@@ -299,6 +371,46 @@ class AppState:
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
             "attempts": self.progress.attempts(ex.id),
             "solved_count": self.progress.solved_count(ex.id),
+        }
+
+    def _serialize_opening_row(self, ln, now):
+        st = self.rep_progress.state(ln.id, now)
+        due_ts = self.rep_progress.due(ln.id)
+        stab = self.rep_progress.stability(ln.id)
+        diff = self.rep_progress.difficulty(ln.id)
+        retr = self.rep_progress.current_retrievability(ln.id, now)
+        return {
+            "id": ln.id,
+            "kind": "opening",
+            "db_name": ln.db_name,
+            "db_label": ln.db_label,
+            "game_index": ln.game_index,
+            "order_index": ln.order_index,
+            "chapter": ln.chapter,
+            "event": ln.chapter,
+            "ref": ln.ref,
+            "side": ln.side,
+            "fen": ln.fen,
+            "intro_comment": ln.intro_comment,
+            "leaf_comment": ln.leaf_comment,
+            "branch_ply": ln.branch_ply,
+            "player_moves_full": ln.player_moves_full,
+            "player_moves_branch": ln.player_moves_branch,
+            "mainline_plies": ln.mainline_plies,
+            "is_new": ln.is_new,
+            "state": st,
+            "status": self.rep_progress.status(ln.id),
+            "stability": round(stab, 2) if stab is not None else None,
+            "stability_text": srs.format_stability(stab),
+            "difficulty": round(diff, 2) if diff is not None else None,
+            "retrievability": round(retr, 3) if retr is not None else None,
+            "lapses": self.rep_progress.lapses(ln.id),
+            "leech": self.rep_progress.is_leech(ln.id),
+            "mastered": self.rep_progress.is_mastered(ln.id),
+            "due": due_ts,
+            "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
+            "attempts": self.rep_progress.attempts(ln.id),
+            "solved_count": self.rep_progress.solved_count(ln.id),
         }
 
     def get_state_payload(self):
@@ -340,12 +452,19 @@ class AppState:
             summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
             summary["new_today"] = self.progress.new_today(now)
 
+            op_summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            op_summary["next_due_text"] = srs.format_due(op_summary["next_due"], now) if op_summary["next_due"] else ""
+            op_summary["new_today"] = self.rep_progress.new_today(now)
+
             return {
                 "settings": dict(self.cfg),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
                 "summary": summary,
+                "openings": [self._serialize_opening_row(ln, now) for ln in self.openings],
+                "opening_summary": op_summary,
+                "repertoires": list(self.repertoire_stats.values()),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
                 "fsrs_defaults": {
@@ -414,42 +533,189 @@ class AppState:
                 "restored": True,
             }
 
-    def get_stats_payload(self):
+    def get_opening_detail(self, line_id):
+        with self.lock:
+            ln = self.openings_by_id.get(line_id)
+            if ln is None:
+                return None
+            now = time.time()
+            row = self._serialize_opening_row(ln, now)
+            row["tree"] = serialize_tree(ln.root)
+            row["pgn"] = ln.to_pgn()
+            row["mainline_san"] = ln.mainline_san()
+            return row
+
+    def record_opening_result(self, line_id, solved, hinted=False):
+        with self.lock:
+            if line_id not in self.openings_by_id:
+                return None
+            now = time.time()
+            prior_snap = self.rep_progress.snapshot(line_id)
+            stab, diff, due = self.rep_progress.record(line_id, solved=bool(solved), hinted=bool(hinted), now=now)
+            self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap}
+            ln = self.openings_by_id[line_id]
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.rep_progress.new_today(now)
+            return {
+                "opening": self._serialize_opening_row(ln, now),
+                "stability": round(stab, 2),
+                "difficulty": round(diff, 2),
+                "due": due,
+                "due_text": srs.format_due(due, now),
+                "summary": summary,
+            }
+
+    def undo_last_opening_record(self, line_id):
+        with self.lock:
+            if line_id not in self.openings_by_id:
+                return None
+            if not self._last_opening_undo or self._last_opening_undo.get("line_id") != line_id:
+                return None
+            snap = self._last_opening_undo["snapshot"]
+            self._last_opening_undo = None
+            self.rep_progress.restore(line_id, snap)
+            self.rep_progress.undo_last_log(line_id)
+            now = time.time()
+            ln = self.openings_by_id[line_id]
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.rep_progress.new_today(now)
+            return {
+                "opening": self._serialize_opening_row(ln, now),
+                "summary": summary,
+                "restored": True,
+            }
+
+    def opening_action(self, line_id, action):
+        with self.lock:
+            if line_id not in self.openings_by_id:
+                return None
+            if action == "retire":
+                self.rep_progress.retire(line_id)
+            elif action == "unretire":
+                self.rep_progress.unretire(line_id)
+            elif action == "reset":
+                self.rep_progress.reset(line_id)
+            else:
+                raise ValueError(f"Unknown action: {action}")
+            return self.get_state_payload()
+
+    def get_stats_payload(self, scope="all"):
+        scope = scope if scope in ("all", "exercises", "openings") else "all"
         with self.lock:
             now = time.time()
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
-            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
-            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
-            summary["new_today"] = self.progress.new_today(now)
 
-            forecast = self.progress.forecast(self.exercises, days=14, now=now)
-            books = self.progress.book_stats(self.exercises, now=now)
+            ex_summ = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            op_summ = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
 
-            total_attempts = sum(b["attempts"] for b in books)
-            total_passed = sum(b["passed"] for b in books)
-            total_lapses = sum(b["lapses"] for b in books)
-            stabs = [self.progress.stability(e.id) for e in self.exercises if self.progress.stability(e.id) is not None]
-            diffs = [self.progress.difficulty(e.id) for e in self.exercises if self.progress.difficulty(e.id) is not None]
+            ex_fc = self.progress.forecast(self.exercises, days=14, now=now)
+            op_fc = self.rep_progress.forecast(self.openings, days=14, now=now)
+
+            ex_books = self.progress.book_stats(self.exercises, now=now)
+            for b in ex_books:
+                b["kind"] = "book"
+            op_books = self.rep_progress.book_stats(self.openings, now=now)
+            for b in op_books:
+                b["kind"] = "repertoire"
+            op_chapters = self.rep_progress.chapter_stats(self.openings, now=now)
+
+            if scope == "exercises":
+                summary = dict(ex_summ)
+                forecast = [
+                    {**d, "ex_count": d["count"], "op_count": 0}
+                    for d in ex_fc
+                ]
+                breakdown = ex_books
+                activity = self.progress.activity_calendar(weeks=26, now=now, kind="exercise")
+                item_pairs = [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
+                backup_count = len(self.progress.backup_files())
+            elif scope == "openings":
+                summary = dict(op_summ)
+                forecast = [
+                    {**d, "ex_count": 0, "op_count": d["count"]}
+                    for d in op_fc
+                ]
+                breakdown = op_chapters
+                activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
+                item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
+                backup_count = len(self.rep_progress.backup_files())
+            else:
+                next_candidates = [x for x in (ex_summ["next_due"], op_summ["next_due"]) if x is not None]
+                summary = {
+                    "total": ex_summ["total"] + op_summ["total"],
+                    "tried": ex_summ["tried"] + op_summ["tried"],
+                    "solved": ex_summ["solved"] + op_summ["solved"],
+                    "due": ex_summ["due"] + op_summ["due"],
+                    "new": ex_summ["new"] + op_summ["new"],
+                    "later": ex_summ["later"] + op_summ["later"],
+                    "retired": ex_summ["retired"] + op_summ["retired"],
+                    "mastered": ex_summ["mastered"] + op_summ["mastered"],
+                    "next_due": min(next_candidates) if next_candidates else None,
+                    "ex_total": ex_summ["total"],
+                    "op_total": op_summ["total"],
+                    "ex_tried": ex_summ["tried"],
+                    "op_tried": op_summ["tried"],
+                    "ex_mastered": ex_summ["mastered"],
+                    "op_mastered": op_summ["mastered"],
+                    "ex_due": ex_summ["due"],
+                    "op_due": op_summ["due"],
+                }
+                forecast = []
+                for d_ex, d_op in zip(ex_fc, op_fc):
+                    forecast.append({
+                        "day_offset": d_ex["day_offset"],
+                        "date": d_ex["date"],
+                        "label": d_ex["label"],
+                        "count": d_ex["count"] + d_op["count"],
+                        "ex_count": d_ex["count"],
+                        "op_count": d_op["count"],
+                    })
+                breakdown = ex_books + op_books
+                activity = self.progress.activity_calendar(
+                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress]
+                )
+                item_pairs = (
+                    [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
+                    + [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
+                )
+                backup_count = len(self.progress.backup_files()) + len(self.rep_progress.backup_files())
+
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary.get("next_due") else ""
+
+            total_attempts = sum(p.attempts(obj.id) for obj, p, _ in item_pairs)
+            total_passed = sum(p.solved_count(obj.id) for obj, p, _ in item_pairs)
+            total_lapses = sum(p.lapses(obj.id) for obj, p, _ in item_pairs)
+            stabs = [p.stability(obj.id) for obj, p, _ in item_pairs if p.stability(obj.id) is not None]
+            diffs = [p.difficulty(obj.id) for obj, p, _ in item_pairs if p.difficulty(obj.id) is not None]
             avg_stab = (sum(stabs) / len(stabs)) if stabs else None
             avg_diff = (sum(diffs) / len(diffs)) if diffs else None
 
-            tried_exs = [e for e in self.exercises if self.progress.status(e.id) and self.progress.state(e.id, now) != "retired"]
+            tried_pairs = [
+                (obj, p, ser) for obj, p, ser in item_pairs
+                if p.status(obj.id) and p.state(obj.id, now) != "retired"
+            ]
             hardest_sorted = sorted(
-                tried_exs,
-                key=lambda e: (
-                    -self.progress.lapses(e.id),
-                    -(self.progress.difficulty(e.id) or 0.0),
-                    self.progress.stability(e.id) if self.progress.stability(e.id) is not None else 1e9,
+                tried_pairs,
+                key=lambda tup: (
+                    -tup[1].lapses(tup[0].id),
+                    -(tup[1].difficulty(tup[0].id) or 0.0),
+                    tup[1].stability(tup[0].id) if tup[1].stability(tup[0].id) is not None else 1e9,
                 ),
             )[:12]
-            leech_count = sum(1 for e in tried_exs if self.progress.is_leech(e.id))
+            leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
 
             return {
+                "scope": scope,
                 "summary": summary,
                 "forecast": forecast,
-                "activity": self.progress.activity_calendar(weeks=26, now=now),
-                "books": books,
-                "hardest": [self._serialize_exercise_row(e, now) for e in hardest_sorted],
+                "activity": activity,
+                "breakdown": breakdown,
+                "books": ex_books,
+                "hardest": [ser(obj, now) for obj, _, ser in hardest_sorted],
                 "total_attempts": total_attempts,
                 "total_passed": total_passed,
                 "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,
@@ -458,7 +724,7 @@ class AppState:
                 "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
                 "total_lapses": total_lapses,
                 "leech_count": leech_count,
-                "backup_count": len(self.progress.backup_files()),
+                "backup_count": backup_count,
             }
 
     def open_external_url(self, url):
@@ -525,12 +791,14 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
+                "scid_dir", "exercises_dir", "repertoire_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
-                "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode",
+                "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode", "opening_start_mode",
                 "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
+                "opening_filter_side", "opening_filter_chapter", "opening_filter_status",
+                "opening_filter_order", "opening_filter_hide_retired",
             ):
                 if key not in payload:
                     continue
@@ -567,6 +835,7 @@ class AppState:
                 elif key in (
                     "fsrs_enable_fuzz", "auto_play_reply", "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
+                    "opening_filter_hide_retired",
                 ):
                     val = bool(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
@@ -577,22 +846,28 @@ class AppState:
                     continue
                 elif key == "unmarked_sideline_mode" and val not in ("retry", "miss"):
                     continue
-                elif key in ("filter_db", "filter_chapter", "filter_status", "filter_order"):
+                elif key == "opening_start_mode" and val not in ("branch", "start"):
+                    continue
+                elif key in (
+                    "filter_db", "filter_chapter", "filter_status", "filter_order",
+                    "opening_filter_side", "opening_filter_chapter", "opening_filter_status", "opening_filter_order",
+                ):
                     val = str(val).strip() or "__all__"
-                elif key in ("scid_dir", "exercises_dir", "marker_pattern"):
+                elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern"):
                     val = str(val).strip()
                     if key == "marker_pattern" and not val:
                         val = settings_mod.DEFAULT_MARKER_PATTERN
-                if val != old and key in ("scid_dir", "exercises_dir", "marker_pattern", "auto_import_new_dbs"):
+                if val != old and key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern", "auto_import_new_dbs"):
                     resync = True
                 self.cfg[key] = val
 
-            self.progress.configure(
-                retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
-                max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
-                relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
-                enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
-            )
+            for prog in (self.progress, self.rep_progress):
+                prog.configure(
+                    retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
+                    max_interval=self.cfg.get("fsrs_max_interval", srs.DEFAULT_MAX_INTERVAL),
+                    relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
+                    enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
+                )
             self.save_cfg()
             if resync:
                 self.refresh_discovered_dbs()
@@ -710,7 +985,9 @@ def make_handler(app_state, api_token):
                 return
 
             if path == "/api/stats":
-                self._send_json(app_state.get_stats_payload())
+                qs = parse_qs(parsed.query)
+                scope = (qs.get("scope") or ["all"])[0]
+                self._send_json(app_state.get_stats_payload(scope=scope))
                 return
 
             if path.startswith("/api/exercise/"):
@@ -718,6 +995,15 @@ def make_handler(app_state, api_token):
                 detail = app_state.get_exercise_detail(ex_id)
                 if detail is None:
                     self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_json(detail)
+                return
+
+            if path.startswith("/api/opening/"):
+                line_id = unquote(path[len("/api/opening/"):])
+                detail = app_state.get_opening_detail(line_id)
+                if detail is None:
+                    self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
                 else:
                     self._send_json(detail)
                 return
@@ -785,6 +1071,34 @@ def make_handler(app_state, api_token):
                     res = app_state.exercise_action(body.get("exercise_id"), body.get("action"))
                     if res is None:
                         self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/opening/record":
+                    res = app_state.record_opening_result(
+                        body.get("line_id"),
+                        solved=bool(body.get("solved", False)),
+                        hinted=bool(body.get("hinted", False)),
+                    )
+                    if res is None:
+                        self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/opening/record/undo":
+                    res = app_state.undo_last_opening_record(body.get("line_id"))
+                    if res is None:
+                        self._send_json({"error": "Nothing to undo for this opening line"}, HTTPStatus.CONFLICT)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/opening/action":
+                    res = app_state.opening_action(body.get("line_id"), body.get("action"))
+                    if res is None:
+                        self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
                     else:
                         self._send_json(res)
                     return

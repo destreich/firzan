@@ -255,6 +255,82 @@ class TestServerAPI(unittest.TestCase):
         ex_reset = next(e for e in st3["exercises"] if e["id"] == ex_row["id"])
         self.assertEqual(ex_reset["state"], "new")
 
+    def test_openings_api_and_scoped_stats(self):
+        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_REPERTOIRE_DIR):
+            self.skipTest("SCID 5.2 or repertoire directory not present on this machine")
+
+        st = self._post_json("/api/sync", {"force": False}, token=self.srv.api_token)
+        self.assertGreater(len(st["openings"]), 50)
+        self.assertIn("opening_summary", st)
+        self.assertIn("repertoires", st)
+
+        # Settings: opening_start_mode persists
+        st_mode = self._post_json("/api/settings", {"opening_start_mode": "start"}, token=self.srv.api_token)
+        self.assertEqual(st_mode["settings"]["opening_start_mode"], "start")
+        st_mode2 = self._post_json("/api/settings", {"opening_start_mode": "branch"}, token=self.srv.api_token)
+        self.assertEqual(st_mode2["settings"]["opening_start_mode"], "branch")
+
+        op_row = st["openings"][0]
+        detail = self._get_json(f"/api/opening/{op_row['id']}")
+        self.assertEqual(detail["id"], op_row["id"])
+        self.assertIn("tree", detail)
+        self.assertIn("branch_ply", detail)
+
+        # Record opening solve + undo + re-record
+        rec = self._post_json(
+            "/api/opening/record",
+            {"line_id": op_row["id"], "solved": True, "hinted": False},
+            token=self.srv.api_token,
+        )
+        self.assertEqual(rec["opening"]["status"], "solved")
+        self.assertEqual(rec["summary"]["solved"], 1)
+
+        undone = self._post_json(
+            "/api/opening/record/undo",
+            {"line_id": op_row["id"]},
+            token=self.srv.api_token,
+        )
+        self.assertTrue(undone["restored"])
+        self.assertIsNone(undone["opening"]["status"])
+
+        self._post_json(
+            "/api/opening/record",
+            {"line_id": op_row["id"], "solved": True, "hinted": False},
+            token=self.srv.api_token,
+        )
+
+        # Scoped stats: all vs exercises vs openings
+        stats_all = self._get_json("/api/stats?scope=all")
+        stats_ex = self._get_json("/api/stats?scope=exercises")
+        stats_op = self._get_json("/api/stats?scope=openings")
+
+        self.assertEqual(stats_all["scope"], "all")
+        self.assertEqual(stats_all["total_attempts"], 1)
+        self.assertEqual(stats_ex["total_attempts"], 0)
+        self.assertEqual(stats_op["total_attempts"], 1)
+        self.assertGreater(len(stats_op["breakdown"]), 0)
+        self.assertEqual(stats_op["breakdown"][0]["kind"], "opening_chapter")
+        self.assertEqual(len(stats_all["forecast"]), 14)
+        self.assertIn("ex_count", stats_all["forecast"][0])
+        self.assertIn("op_count", stats_all["forecast"][0])
+
+        # Retire & reset opening line
+        st_ret = self._post_json(
+            "/api/opening/action",
+            {"line_id": op_row["id"], "action": "retire"},
+            token=self.srv.api_token,
+        )
+        op_after = next(o for o in st_ret["openings"] if o["id"] == op_row["id"])
+        self.assertEqual(op_after["state"], "retired")
+
+        st_rst = self._post_json(
+            "/api/opening/action",
+            {"line_id": op_row["id"], "action": "reset"},
+            token=self.srv.api_token,
+        )
+        op_rst = next(o for o in st_rst["openings"] if o["id"] == op_row["id"])
+        self.assertEqual(op_rst["state"], "new")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,11 @@
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
         </button>
+        <button class="nav-item" data-page="openings" id="nav-openings" title="Opening Repertoire Trainer">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span class="nav-label">Openings</span>
+          <span class="nav-badge hidden" id="badge-openings-due">0</span>
+        </button>
         <button class="nav-item" data-page="stats" id="nav-stats" title="Study Stats &amp; FSRS Forecast">
           <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span class="nav-label">Stats</span>
@@ -86,7 +91,7 @@
       <section class="page active" id="page-drills">
         <header class="topbar">
           <div class="topbar-left">
-            <h1 class="page-title">Exercise Drills</h1>
+            <h1 class="page-title" id="drills-page-title">Exercise Drills</h1>
             <span class="meta-summary" id="drill-summary-text"></span>
           </div>
           <div class="topbar-right">
@@ -103,7 +108,7 @@
         <!-- Filter Strip -->
         <div class="filter-bar">
           <div class="filter-group">
-            <label for="filter-db">Book</label>
+            <label for="filter-db" id="filter-db-label">Book</label>
             <select id="filter-db"></select>
           </div>
           <div class="filter-group">
@@ -213,6 +218,10 @@
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
                 <div class="spacer"></div>
+                <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Toggle between starting at the branch divergence point or from move 1">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+                  <span>From branch</span>
+                </button>
                 <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
                   <span>Auto</span>
@@ -263,10 +272,10 @@
               <div class="var-tree" id="var-tree"></div>
             </div>
 
-            <!-- Exercise Queue -->
+            <!-- Exercise / Repertoire Queue -->
             <div class="card queue-card">
               <div class="queue-head">
-                <span>Exercise Queue</span>
+                <span id="queue-title">Exercise Queue</span>
                 <span class="queue-count" id="queue-count">0</span>
               </div>
               <div class="queue-table-wrap">
@@ -275,9 +284,9 @@
                     <tr>
                       <th class="col-res">Res</th>
                       <th class="col-due">Due</th>
-                      <th class="col-book">Book</th>
+                      <th class="col-book" id="th-book">Book</th>
                       <th class="col-ch">Chapter</th>
-                      <th class="col-ref">#</th>
+                      <th class="col-ref" id="th-ref">#</th>
                       <th class="col-side">Side</th>
                       <th class="col-moves">Moves</th>
                       <th class="col-menu"></th>
@@ -296,6 +305,11 @@
         <header class="topbar">
           <div class="topbar-left">
             <h1 class="page-title">Study Stats</h1>
+            <div class="scope-switcher" role="group" aria-label="Stats scope">
+              <button class="scope-btn active" data-stats-scope="all">All</button>
+              <button class="scope-btn" data-stats-scope="exercises">Exercises</button>
+              <button class="scope-btn" data-stats-scope="openings">Openings</button>
+            </div>
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
           <div class="topbar-right">
@@ -343,28 +357,34 @@
               <div class="stats-card-head">
                 <div>
                   <div class="stats-card-title">14-Day Review Forecast</div>
-                  <div class="stats-card-sub">Scheduled FSRS reviews due by day</div>
+                  <div class="stats-card-sub" id="stats-forecast-sub">Scheduled FSRS reviews due by day</div>
                 </div>
-                <span class="stats-card-badge" id="stats-forecast-total"></span>
+                <div class="forecast-head-right">
+                  <span class="forecast-legend hidden" id="stats-forecast-legend">
+                    <span class="fl-item"><span class="fl-dot ex"></span>Exercises</span>
+                    <span class="fl-item"><span class="fl-dot op"></span>Openings</span>
+                  </span>
+                  <span class="stats-card-badge" id="stats-forecast-total"></span>
+                </div>
               </div>
               <div class="forecast-chart" id="stats-forecast-chart"></div>
             </div>
           </div>
 
-          <!-- Per-Book Progress & Hardest Exercises -->
+          <!-- Per-Book / Chapter Progress & Hardest Items -->
           <div class="stats-two-col">
             <div class="card stats-card">
               <div class="stats-card-head">
                 <div>
-                  <div class="stats-card-title">Progress by Book</div>
-                  <div class="stats-card-sub">Click any book to jump into its drills</div>
+                  <div class="stats-card-title" id="stats-breakdown-title">Progress by Book &amp; Repertoire</div>
+                  <div class="stats-card-sub" id="stats-breakdown-sub">Click any row to jump directly into its drills</div>
                 </div>
               </div>
               <div class="stats-table-wrap">
                 <table class="stats-table">
                   <thead>
                     <tr>
-                      <th>Book</th>
+                      <th id="stats-breakdown-col">Source</th>
                       <th class="num">Done</th>
                       <th class="num">Mastered</th>
                       <th class="num">Due</th>
@@ -483,14 +503,23 @@
                 <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
               </div>
             </div>
-            <div class="form-row">
-              <label for="set-unmarked-sideline">Unmarked book sidelines (no ! / ? annotation)</label>
-              <select id="set-unmarked-sideline">
-                <option value="retry">Retry without penalty (default)</option>
-                <option value="miss">Count as miss (FSRS lapse)</option>
-              </select>
-              <div class="field-hint">Good sidelines (! / !! / !?) always allow free retry; mistake sidelines (? / ?? / ?!) always count as a miss.</div>
+            <div class="form-row two-col">
+              <div>
+                <label for="set-unmarked-sideline">Unmarked sidelines (Drills)</label>
+                <select id="set-unmarked-sideline">
+                  <option value="retry">Retry without penalty (default)</option>
+                  <option value="miss">Count as miss (FSRS lapse)</option>
+                </select>
+              </div>
+              <div>
+                <label for="set-opening-start">Opening start point (Openings)</label>
+                <select id="set-opening-start">
+                  <option value="branch">From branch (default)</option>
+                  <option value="start">From move 1</option>
+                </select>
+              </div>
             </div>
+            <div class="field-hint">In Drills, good sidelines (! / !! / !?) allow free retry; mistake sidelines (? / ?? / ?!) count as a miss. In Openings, every player move in the line is graded.</div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-reply">
               <span>Auto-play opponent replies after delay (off = manual advance)</span>
@@ -591,6 +620,14 @@
               <div class="input-with-btn">
                 <input type="text" id="set-ex-dir" placeholder="C:\Users\Devon\SCID_Data\exercises">
                 <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-rep-dir" placeholder="C:\Users\Devon\SCID_Data\repertoire">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-rep">Browse…</button>
               </div>
             </div>
           </div>
