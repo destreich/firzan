@@ -253,6 +253,20 @@ class ChessBoardWidget {
         this._squareEls[sqName] = div;
       }
     }
+    this._renderOuterCoords();
+  }
+
+  _renderOuterCoords() {
+    const ranksEl = document.getElementById("outer-ranks");
+    const filesEl = document.getElementById("outer-files");
+    if (ranksEl) {
+      const ranks = this.flipped ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
+      ranksEl.innerHTML = ranks.map((r) => `<span>${r}</span>`).join("");
+    }
+    if (filesEl) {
+      const files = this.flipped ? [...FILES].reverse() : [...FILES];
+      filesEl.innerHTML = files.map((f) => `<span>${f}</span>`).join("");
+    }
   }
 
   _sqToColRow(sq) {

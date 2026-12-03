@@ -11,6 +11,20 @@
 const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
 const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
 
+const ICONS = {
+  soundOn: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  soundOff: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  autoReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>`,
+  manualReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>`,
+};
+
+const BOARD_PALETTES = {
+  encroissant: ["#eaebef", "#868f98"],
+  winter: ["#aabec7", "#646f82"],
+  science: ["#fcf6d8", "#8ea27c"],
+  classic: ["#e7decb", "#7a98a8"],
+};
+
 async function apiGet(path) {
   const res = await fetch(path, { cache: "no-store" });
   const data = await res.json();
@@ -125,7 +139,8 @@ class ScidDrillsApp {
     const stacked = window.innerWidth <= 900;
     const footer = document.querySelector(".board-footer");
     const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
-    const framePad = 16;
+    const outerExtra = document.documentElement.dataset.coords === "outside" ? 22 : 0;
+    const framePad = 14 + outerExtra;
 
     let raw;
     if (stacked) {
@@ -170,15 +185,9 @@ class ScidDrillsApp {
       btn.addEventListener("click", () => this.showPage(btn.dataset.page));
     });
 
-    // Theme pills & compact sidebar theme cycle button
+    // Theme pills
     document.querySelectorAll(".theme-pill").forEach((pill) => {
       pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
-    });
-    document.getElementById("btn-cycle-theme")?.addEventListener("click", () => {
-      const order = ["slate", "solarized", "light"];
-      const cur = document.documentElement.dataset.theme || "slate";
-      const nxt = order[(order.indexOf(cur) + 1) % order.length];
-      this.setTheme(nxt);
     });
 
     // Shortcuts '?' button (shown on narrower screens)
@@ -265,6 +274,9 @@ class ScidDrillsApp {
     });
     document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
     document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
+    document.getElementById("set-board-theme").addEventListener("change", (e) => {
+      this._renderBoardSwatch(e.target.value);
+    });
     document.getElementById("settings-modal").addEventListener("click", (e) => {
       if (e.target.id === "settings-modal") this.closeSettings();
     });
@@ -393,7 +405,7 @@ class ScidDrillsApp {
 
   _updateSoundButton() {
     const btn = document.getElementById("btn-toggle-sound");
-    btn.textContent = this.sound.enabled ? "🔊" : "🔇";
+    btn.innerHTML = this.sound.enabled ? ICONS.soundOn : ICONS.soundOff;
     btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
   }
 
@@ -405,12 +417,14 @@ class ScidDrillsApp {
     const btn = document.getElementById("btn-reply-mode");
     if (!btn) return;
     const auto = this._isAutoReply();
-    btn.textContent = auto ? "⏩ Auto" : "⏯ Manual";
+    btn.innerHTML = auto
+      ? `${ICONS.autoReply}<span>Auto</span>`
+      : `${ICONS.manualReply}<span>Manual</span>`;
     btn.classList.toggle("manual", !auto);
     const delay = this.state?.settings?.opponent_delay_ms ?? 800;
     btn.title = auto
       ? `Opponent replies automatically after ${delay} ms (click to switch to Manual)`
-      : "Manual mode: press Space / Enter or click Reply ▶ to play opponent's move (click to switch to Auto)";
+      : "Manual mode: press Space / Enter or click Reply to play opponent's move (click to switch to Auto)";
   }
 
   async toggleReplyMode() {
@@ -483,10 +497,11 @@ class ScidDrillsApp {
     this.state = st;
     const cfg = st.settings;
 
-    // Theme, board palette, UI scale, reply mode & sound
+    // Theme, board palette, coordinates, UI scale, reply mode & sound
     const theme = cfg.theme || "slate";
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.board = cfg.board_theme || "encroissant";
+    document.documentElement.dataset.coords = cfg.board_coords || "inside";
     document.querySelectorAll(".theme-pill").forEach((p) => {
       p.classList.toggle("active", p.dataset.themeChoice === theme);
     });
@@ -697,7 +712,7 @@ class ScidDrillsApp {
       if (ex.state === "due") dueCls = "now";
       else if (ex.state === "new") {
         dueCls = "new";
-        dueTxt = ex.is_new ? "NEW ★" : "new";
+        dueTxt = ex.is_new ? "NEW" : "new";
       } else if (ex.state === "retired") {
         dueCls = "retired";
       }
@@ -833,10 +848,10 @@ class ScidDrillsApp {
 
     // Breadcrumb + Side pill
     const crumb = document.getElementById("coach-breadcrumb");
-    crumb.innerHTML = (d.is_new ? `<span class="new-chip">★ NEW</span>` : "") +
+    crumb.innerHTML = (d.is_new ? `<span class="new-chip">NEW</span>` : "") +
       `<span>${escapeHtml(d.db_label)}</span>` +
-      (d.event ? `<span>·</span><span>${escapeHtml(d.event)}</span>` : "") +
-      `<span>·</span><span>${escapeHtml(d.ref)}</span>`;
+      (d.event ? `<span>/</span><span>${escapeHtml(d.event)}</span>` : "") +
+      `<span>/</span><span>${escapeHtml(d.ref)}</span>`;
 
     const sidePill = document.getElementById("side-pill");
     sidePill.classList.remove("hidden");
@@ -1234,13 +1249,13 @@ class ScidDrillsApp {
 
     const renderMoveSpan = (node, forceNum, isMain) => {
       const parent = node._parent;
-      let prefix = "";
-      if (parent.turn === "w") prefix = `${parent.fullmove}. `;
-      else if (forceNum) prefix = `${parent.fullmove}… `;
+      let numHtml = "";
+      if (parent.turn === "w") numHtml = `<span class="mv-num">${parent.fullmove}.</span>`;
+      else if (forceNum) numHtml = `<span class="mv-num">${parent.fullmove}…</span>`;
       const nag = node.nag_text ? ` ${node.nag_text}` : "";
       const badge = window.resolveNagBadge(node.nags);
       const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
-      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}" data-nid="${node.nid}">${escapeHtml(prefix + node.san + nag)}</span>`;
+      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}" data-nid="${node.nid}">${numHtml}${escapeHtml(node.san + nag)}</span>`;
       if (node.comment) {
         html += `<span class="mv-comment">${escapeHtml(node.comment)}</span>`;
       }
@@ -1476,6 +1491,20 @@ class ScidDrillsApp {
     }
   }
 
+  _renderBoardSwatch(boardTheme) {
+    const el = document.getElementById("board-swatch-preview");
+    if (!el) return;
+    const [light, dark] = BOARD_PALETTES[boardTheme] || BOARD_PALETTES.encroissant;
+    let html = "";
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const color = (r + c) % 2 === 0 ? light : dark;
+        html += `<span style="background:${color}"></span>`;
+      }
+    }
+    el.innerHTML = html;
+  }
+
   // ------------------------------------------------------------- settings modal
   openSettings() {
     const cfg = this.state?.settings || {};
@@ -1483,7 +1512,10 @@ class ScidDrillsApp {
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
-    document.getElementById("set-board-theme").value = cfg.board_theme || "encroissant";
+    const bTheme = cfg.board_theme || "encroissant";
+    document.getElementById("set-board-theme").value = bTheme;
+    document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
+    this._renderBoardSwatch(bTheme);
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
     document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
@@ -1543,6 +1575,7 @@ class ScidDrillsApp {
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
+      board_coords: document.getElementById("set-board-coords").value || "inside",
       auto_play_reply: document.getElementById("set-auto-reply").checked,
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,

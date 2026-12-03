@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="slate" data-board="encroissant">
+<html lang="en" data-theme="slate" data-board="encroissant" data-coords="inside">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,22 +12,26 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand" title="SCID Drills">
-        <div class="brand-icon" aria-hidden="true">♞</div>
+        <div class="brand-icon" aria-hidden="true">
+          <svg class="icon-brand" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M18.6 19.5H5.4a.9.9 0 0 0-.9.9v.7c0 .5.4.9.9.9h13.2c.5 0 .9-.4.9-.9v-.7a.9.9 0 0 0-.9-.9zM16.9 17.7c.2-3.5-1.1-6.2-2.6-8.3.9-.3 2.1-.6 3.1-.1.5.2 1.1-.1 1.2-.7.3-1.4-.5-3-1.7-3.8-.6-.4-1.2-.7-1.9-.9l-.7-1.6c-.2-.5-.9-.6-1.3-.2l-1.3 1.4c-1.8.2-3.6 1.2-4.8 2.9-.8 1.1-1.3 2.5-1.5 3.8-.1.5.3 1 .8 1.1l2.5.4c.5.1 1-.1 1.3-.5l1.3-1.7c.4.8.7 1.7.7 2.8 0 1.9-1.1 3.6-2.9 5.4h7.8z"/>
+          </svg>
+        </div>
         <div class="brand-text">
           <div class="brand-name">SCID Drills</div>
-          <div class="brand-sub">Read-only book trainer</div>
+          <div class="brand-sub">Book exercise trainer</div>
         </div>
       </div>
 
-      <div class="nav-section">PRACTICE</div>
+      <div class="nav-section">WORKSPACE</div>
       <nav class="nav-list">
         <button class="nav-item active" data-page="drills" id="nav-drills" title="Exercise Drills">
-          <span class="nav-icon">✦</span>
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
         </button>
         <button class="nav-item" data-page="databases" id="nav-databases" title="SCID Databases">
-          <span class="nav-icon">◫</span>
+          <svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
           <span class="nav-label">Databases</span>
           <span class="nav-badge muted hidden" id="badge-dbs">0</span>
         </button>
@@ -37,33 +41,31 @@
 
       <div class="sidebar-footer">
         <button class="btn btn-primary btn-full" id="btn-sync-side" title="Scan selected SCID databases for new or updated exercises (read-only)">
-          <span class="sync-icon" id="sync-icon-side">↻</span>
+          <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           <span class="sync-label" id="sync-label-side">Sync SCID now</span>
         </button>
 
         <div class="sidebar-row">
-          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths, scale &amp; options">
-            <span>⚙</span><span class="btn-label"> Settings</span>
+          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths, board style, scale &amp; options">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="btn-label">Settings</span>
           </button>
-          <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds">
-            🔊
+          <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds" aria-label="Toggle board sounds">
+            <svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           </button>
         </div>
 
-        <div class="theme-switcher" role="group" aria-label="Theme">
+        <div class="theme-switcher" role="group" aria-label="App theme">
           <button class="theme-pill" data-theme-choice="slate">Slate</button>
           <button class="theme-pill" data-theme-choice="solarized">Solarized</button>
           <button class="theme-pill" data-theme-choice="light">Light</button>
         </div>
-        <button class="btn btn-ghost btn-icon theme-cycle-btn" id="btn-cycle-theme" title="Cycle theme (Slate / Solarized / Light)">
-          ◐
-        </button>
       </div>
     </aside>
 
     <!-- Main Workspace -->
     <main class="main-area">
-      <!-- Toast / Sync Banner -->
+      <!-- Toast Stack -->
       <div class="toast-stack" id="toast-stack"></div>
 
       <!-- DRILLS PAGE -->
@@ -78,13 +80,13 @@
               <span id="today-text">Loading…</span>
             </div>
             <label class="cap-control" title="Suggested daily cap of new exercises">
-              <span>New/day</span>
+              <span>New / day</span>
               <input type="number" id="input-new-cap" min="0" max="200" value="15">
             </label>
           </div>
         </header>
 
-        <!-- Filters -->
+        <!-- Filter Strip -->
         <div class="filter-bar">
           <div class="filter-group">
             <label for="filter-db">Book</label>
@@ -120,15 +122,27 @@
             <input type="checkbox" id="filter-hide-retired" checked>
             <span>Hide retired</span>
           </label>
-          <div class="shortcuts-hint">H hint · R restart · S answer · Space next · F flip · Ctrl+/− zoom</div>
-          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="H hint · R restart · S answer · Space next · F flip · ←/→ step · Right-click arrows · Ctrl+/−/0 zoom">?</button>
+          <div class="shortcuts-hint">
+            <kbd>H</kbd> Hint
+            <kbd>R</kbd> Restart
+            <kbd>S</kbd> Answer
+            <kbd>Space</kbd> Next
+            <kbd>F</kbd> Flip
+            <kbd>Ctrl ±</kbd> Zoom
+          </div>
+          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="Keyboard shortcuts">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </button>
         </div>
 
         <!-- Split Workspace: Board Left, Coach + Variations + Queue Right -->
         <div class="drill-grid">
           <div class="board-column">
-            <div class="board-frame">
+            <div class="board-frame" id="board-frame">
+              <div class="outer-ranks" id="outer-ranks" aria-hidden="true"></div>
               <div class="chess-board" id="chess-board" aria-label="Chess board"></div>
+              <div class="outer-corner" aria-hidden="true"></div>
+              <div class="outer-files" id="outer-files" aria-hidden="true"></div>
             </div>
             <div class="board-footer">
               <div class="move-dots" id="move-dots" title="Variation progress"></div>
@@ -158,14 +172,35 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-secondary" id="btn-hint" title="Highlight piece to move (H)">💡 Hint</button>
-                <button class="btn btn-secondary" id="btn-restart" title="Restart exercise from move 1 (R)">↺ Restart</button>
-                <button class="btn btn-secondary" id="btn-answer" title="Reveal book solution, sidelines & comments (S)">👁 Show answer</button>
-                <button class="btn btn-primary hidden" id="btn-reply" title="Play opponent's mainline reply (Space / Enter / →)">Reply ▶</button>
-                <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">Next ▶</button>
+                <button class="btn btn-secondary" id="btn-hint" title="Highlight piece to move (H)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
+                  <span>Hint</span>
+                </button>
+                <button class="btn btn-secondary" id="btn-restart" title="Restart exercise from move 1 (R)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                  <span>Restart</span>
+                </button>
+                <button class="btn btn-secondary" id="btn-answer" title="Reveal book solution, sidelines &amp; comments (S)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <span>Show answer</span>
+                </button>
+                <button class="btn btn-primary hidden" id="btn-reply" title="Play opponent's mainline reply (Space / Enter / →)">
+                  <span>Reply</span>
+                  <svg class="icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">
+                  <span>Next</span>
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
                 <div class="spacer"></div>
-                <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">⏩ Auto</button>
-                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">⇅ Flip</button>
+                <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
+                  <span>Auto</span>
+                </button>
+                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+                  <span>Flip</span>
+                </button>
               </div>
             </div>
 
@@ -177,13 +212,27 @@
                   <span class="var-pos" id="var-pos-label">Start position</span>
                 </div>
                 <div class="var-controls">
-                  <button class="btn btn-ghost btn-xs" id="btn-copy-fen" title="Copy starting FEN">FEN</button>
-                  <button class="btn btn-ghost btn-xs" id="btn-copy-pgn" title="Copy exercise PGN">PGN</button>
+                  <button class="btn btn-ghost btn-xs" id="btn-copy-fen" title="Copy current position FEN">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>FEN</span>
+                  </button>
+                  <button class="btn btn-ghost btn-xs" id="btn-copy-pgn" title="Copy exercise PGN">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>PGN</span>
+                  </button>
                   <span class="var-divider"></span>
-                  <button class="btn btn-secondary btn-xs" id="btn-var-start" title="Start (Home)">⏮</button>
-                  <button class="btn btn-secondary btn-xs" id="btn-var-back" title="Back (←)">◀</button>
-                  <button class="btn btn-secondary btn-xs" id="btn-var-fwd" title="Forward (→)">▶</button>
-                  <button class="btn btn-secondary btn-xs" id="btn-var-end" title="End (End)">⏭</button>
+                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-start" title="Start (Home)" aria-label="Start">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg>
+                  </button>
+                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-back" title="Back (←)" aria-label="Back">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg>
+                  </button>
+                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-fwd" title="Forward (→)" aria-label="Forward">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg>
+                  </button>
+                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-end" title="End (End)" aria-label="End">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg>
+                  </button>
                 </div>
               </div>
               <div class="var-tree" id="var-tree"></div>
@@ -225,14 +274,23 @@
             <span class="meta-summary" id="db-paths-summary"></span>
           </div>
           <div class="topbar-right">
-            <button class="btn btn-ghost btn-sm" id="btn-open-cache">📂 Open PGN cache</button>
-            <button class="btn btn-secondary btn-sm" id="btn-force-sync">↻ Force re-export all</button>
-            <button class="btn btn-primary btn-sm" id="btn-sync-dbs">↻ Sync selected now</button>
+            <button class="btn btn-ghost btn-sm" id="btn-open-cache">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Open PGN cache</span>
+            </button>
+            <button class="btn btn-secondary btn-sm" id="btn-force-sync">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Force re-export all</span>
+            </button>
+            <button class="btn btn-primary btn-sm" id="btn-sync-dbs">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Sync selected now</span>
+            </button>
           </div>
         </header>
 
         <div class="readonly-banner">
-          <span class="ro-icon">🔒</span>
+          <svg class="icon ro-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
           <div>
             <strong>Strictly read-only access:</strong> Selected <code>.si5 / .sg5 / .sn5</code> files are copied into an isolated temporary folder before SCID exports them to cached PGNs. Your original SCID databases are never modified or locked.
           </div>
@@ -241,7 +299,10 @@
         <div class="db-toolbar">
           <button class="btn btn-secondary btn-sm" id="btn-db-select-all">Select all</button>
           <button class="btn btn-secondary btn-sm" id="btn-db-select-none">Select none</button>
-          <button class="btn btn-secondary btn-sm" id="btn-db-add-ext">+ Add external .si5…</button>
+          <button class="btn btn-secondary btn-sm" id="btn-db-add-ext">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Add external .si5…</span>
+          </button>
         </div>
 
         <div class="db-cards-grid" id="db-cards-grid"></div>
@@ -257,7 +318,9 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-head">
         <h2 id="settings-title">Settings</h2>
-        <button class="btn btn-ghost btn-xs" id="btn-close-settings">✕</button>
+        <button class="btn btn-ghost btn-xs" id="btn-close-settings" aria-label="Close">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <div class="form-row">
@@ -287,7 +350,7 @@
             <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
           </div>
           <div>
-            <label for="set-ui-scale">UI Scale (Ctrl +/−)</label>
+            <label for="set-ui-scale">UI Scale (Ctrl ±)</label>
             <select id="set-ui-scale">
               <option value="0.85">85% (Compact)</option>
               <option value="0.95">95%</option>
@@ -299,20 +362,25 @@
           </div>
         </div>
 
-        <div class="form-row two-col">
-          <div>
-            <label for="set-board-theme">Board color style</label>
+        <div class="form-row board-theme-row">
+          <div class="board-theme-select-col">
+            <label for="set-board-theme">Board colors</label>
             <select id="set-board-theme">
-              <option value="encroissant">En Croissant Gray</option>
-              <option value="classic">Classic Slate-Cream</option>
+              <option value="encroissant">Silver &amp; Slate</option>
+              <option value="winter">Ice &amp; Steel Blue</option>
+              <option value="science">Ivory &amp; Sage Green</option>
+              <option value="classic">Cream &amp; Teal</option>
             </select>
           </div>
-          <div style="justify-content:flex-end;">
-            <label class="checkbox-row" style="padding-bottom:0.25rem;">
-              <input type="checkbox" id="set-auto-reply">
-              <span>Auto-play opponent replies</span>
-            </label>
+          <div class="board-theme-select-col">
+            <label for="set-board-coords">Coordinates</label>
+            <select id="set-board-coords">
+              <option value="inside">Inside squares</option>
+              <option value="outside">Outside border</option>
+              <option value="hidden">Hidden</option>
+            </select>
           </div>
+          <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
         </div>
 
         <div class="form-row">
@@ -323,14 +391,20 @@
           </div>
         </div>
 
-        <label class="checkbox-row">
-          <input type="checkbox" id="set-auto-sync">
-          <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="set-auto-import">
-          <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
-        </label>
+        <div class="settings-checks">
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-auto-reply">
+            <span>Auto-play opponent replies after delay (off = manual advance)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-auto-sync">
+            <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-auto-import">
+            <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
+          </label>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>

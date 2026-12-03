@@ -399,7 +399,7 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "theme", "board_theme", "ui_scale", "new_per_day",
+                "scid_dir", "exercises_dir", "theme", "board_theme", "board_coords", "ui_scale", "new_per_day",
                 "opponent_delay_ms", "auto_play_reply", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
@@ -425,7 +425,9 @@ class AppState:
                     val = bool(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
                     continue
-                elif key == "board_theme" and val not in ("encroissant", "classic"):
+                elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
+                    continue
+                elif key == "board_coords" and val not in ("inside", "outside", "hidden"):
                     continue
                 elif key in ("filter_db", "filter_chapter", "filter_status", "filter_order"):
                     val = str(val).strip() or "__all__"
