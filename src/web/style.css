@@ -1641,13 +1641,14 @@ select:focus, input:focus {
 }
 
 .hm-month-lbl {
-  font-size: 0.64rem;
+  font-size: 0.66rem;
   font-weight: 600;
   color: var(--text-muted);
   line-height: 1;
   white-space: nowrap;
   overflow: visible;
-  justify-self: start;
+  justify-self: center;
+  text-align: center;
   align-self: end;
   padding-bottom: 0.08rem;
 }
@@ -1671,15 +1672,15 @@ select:focus, input:focus {
   border: 1px solid transparent;
 }
 .hm-cell.lv-0 { background: var(--surface-hi); border-color: var(--border-subtle); }
-.hm-cell.lv-1 { background: #27496d; }
-.hm-cell.lv-2 { background: #3b82f6; }
-.hm-cell.lv-3 { background: #18b0a8; }
+.hm-cell.lv-1 { background: #1e3246; }
+.hm-cell.lv-2 { background: #264f70; }
+.hm-cell.lv-3 { background: #1f7a7a; }
 .hm-cell.lv-4 { background: #34d399; }
 [data-theme="light"] .hm-cell.lv-0 { background: #eae6dc; border-color: #d8d2c4; }
-[data-theme="light"] .hm-cell.lv-1 { background: #bfdbfe; }
-[data-theme="light"] .hm-cell.lv-2 { background: #60a5fa; }
+[data-theme="light"] .hm-cell.lv-1 { background: #dbeafe; }
+[data-theme="light"] .hm-cell.lv-2 { background: #93c5fd; }
 [data-theme="light"] .hm-cell.lv-3 { background: #2dd4bf; }
-[data-theme="light"] .hm-cell.lv-4 { background: #10b981; }
+[data-theme="light"] .hm-cell.lv-4 { background: #059669; }
 .hm-cell.future { opacity: 0.28; }
 .hm-cell.today { outline: 1.5px solid var(--text-strong); outline-offset: 1px; }
 

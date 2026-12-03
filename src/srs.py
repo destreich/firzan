@@ -703,17 +703,20 @@ class Progress:
             return 4
 
         cols = []
-        last_month = None
+        month_spans = []
         for w_idx in range(weeks):
             col_start = start_sun + datetime.timedelta(days=w_idx * 7)
-            month_lbl = ""
-            # Label column when a new month begins on or during this week
-            for off in range(7):
-                d_check = col_start + datetime.timedelta(days=off)
-                if d_check <= today_dt and d_check.month != last_month and (w_idx == 0 or d_check.day <= 7):
-                    month_lbl = d_check.strftime("%b")
-                    last_month = d_check.month
-                    break
+            wed = col_start + datetime.timedelta(days=3)
+            wed_key = (wed.year, wed.month)
+            if not month_spans or month_spans[-1]["_key"] != wed_key:
+                month_spans.append({
+                    "_key": wed_key,
+                    "label": wed.strftime("%b"),
+                    "start": w_idx,
+                    "end": w_idx,
+                })
+            else:
+                month_spans[-1]["end"] = w_idx
             days = []
             for dow in range(7):
                 d = col_start + datetime.timedelta(days=dow)
@@ -727,7 +730,9 @@ class Progress:
                     "today": d_str == today_str,
                     "future": future,
                 })
-            cols.append({"month": month_lbl, "days": days})
+            cols.append({"month": wed.strftime("%b") if month_spans[-1]["start"] == w_idx else "", "days": days})
+
+        spans_out = [{"label": sp["label"], "start": sp["start"], "end": sp["end"]} for sp in month_spans]
 
         return {
             "current_streak": current_streak,
@@ -737,6 +742,7 @@ class Progress:
             "active_days": len(active_dates),
             "total_reviews": sum(counts_by_day.values()),
             "weeks": cols,
+            "month_spans": spans_out,
         }
 
 

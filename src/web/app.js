@@ -1816,19 +1816,20 @@ class ScidDrillsApp {
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
       const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const spans = act.month_spans || [];
       let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
-      // Row 0: corner spacer + month labels
-      html += `<span class="hm-corner"></span>`;
-      for (const wk of weeks) {
-        html += `<span class="hm-month-lbl">${escapeHtml(wk.month || "")}</span>`;
+      // Row 1: centered month labels spanning each month's majority-week columns
+      html += `<span class="hm-corner" style="grid-row:1;grid-column:1;"></span>`;
+      for (const sp of spans) {
+        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label || "")}</span>`;
       }
-      // Rows 1..7: Sun..Sat label + each week's square for that day of week
+      // Rows 2..8: Sun..Sat label + each week's square for that day of week
       for (let dow = 0; dow < 7; dow++) {
-        html += `<span class="hm-dow-lbl">${dayLabels[dow]}</span>`;
-        for (const wk of weeks) {
-          const day = (wk.days || [])[dow];
+        html += `<span class="hm-dow-lbl" style="grid-row:${dow + 2};grid-column:1;">${dayLabels[dow]}</span>`;
+        for (let w = 0; w < weeks.length; w++) {
+          const day = (weeks[w].days || [])[dow];
           if (!day) {
-            html += `<span class="hm-cell lv-0 future"></span>`;
+            html += `<span class="hm-cell lv-0 future" style="grid-row:${dow + 2};grid-column:${w + 2};"></span>`;
             continue;
           }
           const title = day.future
@@ -1840,7 +1841,7 @@ class ScidDrillsApp {
             day.today ? "today" : "",
             day.future ? "future" : "",
           ].filter(Boolean).join(" ");
-          html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
+          html += `<span class="${cls}" style="grid-row:${dow + 2};grid-column:${w + 2};" title="${escapeHtml(title)}"></span>`;
         }
       }
       html += `</div>`;
