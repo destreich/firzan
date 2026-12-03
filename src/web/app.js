@@ -493,7 +493,7 @@ class ScidDrillsApp {
     const icon = document.getElementById("sync-icon-side");
     const label = document.getElementById("sync-label-side");
     icon.classList.toggle("spinning", busy);
-    label.textContent = busy ? "Syncing SCID…" : "Sync SCID now";
+    label.textContent = busy ? "Syncing…" : "Sync SCID";
     for (const id of ["btn-sync-side", "btn-sync-dbs", "btn-force-sync"]) {
       document.getElementById(id).disabled = busy;
     }

@@ -133,11 +133,11 @@ def main(argv=None):
             use_webview = False
 
     if use_webview:
-        bg = "#111318"
+        bg = "#111112"
         if state.cfg.get("theme") == "solarized":
             bg = "#00252f"
         elif state.cfg.get("theme") == "light":
-            bg = "#f3f1eb"
+            bg = "#f5f5f4"
 
         window = webview.create_window(
             "SCID Drills",
