@@ -1133,6 +1133,7 @@ class ScidDrillsApp {
     this.openingMissed = false;
     this.canUndoSlip = false;
     this.freePlayStack = [];
+    this._lastMoveComment = "";
 
     document.getElementById("variation-card").classList.add("hidden");
 
@@ -1171,10 +1172,14 @@ class ScidDrillsApp {
     if (startPly > 0 && this.currentNode.uci) {
       const animateFrom = { from: this.currentNode.uci.slice(0, 2), to: this.currentNode.uci.slice(2, 4) };
       this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom, clearDrawings: true });
+      const oppNote = (this.currentNode.comment || "").trim();
+      const startSub = oppNote
+        ? `${oppNote} (${totalMoves} ${mvWord} · full line grades FSRS)`
+        : `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`;
       this.setFeedback(
         "neutral",
         `Opponent played ${this.currentNode.move_label}.`,
-        `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`
+        startSub
       );
     } else {
       this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
@@ -1607,13 +1612,16 @@ class ScidDrillsApp {
     if (uci === expected.uci) {
       this.canUndoSlip = false;
       this.currentNode = expected;
+      const moveNote = (expected.comment || "").trim();
+      this._lastMoveComment = moveNote ? `${expected.move_label} — ${moveNote}` : "";
       if (!getMainlineChild(this.currentNode)) {
         await this._finishOpeningLine(from, to);
       } else {
         this._playMoveSound(expected.san, expected);
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
         this._updateBoardFooter();
-        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`);
+        const notePrefix = moveNote ? `${moveNote} · ` : "";
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`, notePrefix);
       }
       return;
     }
@@ -1721,10 +1729,16 @@ class ScidDrillsApp {
       const total = fromBranch ? this.currentDetail.player_moves_branch : this.currentDetail.player_moves_full;
       const relPly = Math.max(0, this.currentNode.ply - this.openingStartPly);
       const nextNum = Math.floor(relPly / 2) + 1;
+      const oppNote = (opp.comment || "").trim();
+      const contextNote = oppNote || this._lastMoveComment || "";
+      this._lastMoveComment = "";
+      const sub = contextNote
+        ? `${contextNote} · Move ${nextNum} of ${total}.`
+        : `Find your next repertoire move (${nextNum} of ${total}).`;
       this.setFeedback(
         "neutral",
         `Opponent played ${opp.move_label}.`,
-        `Find your next repertoire move (${nextNum} of ${total}).`
+        sub
       );
     } else {
       const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
