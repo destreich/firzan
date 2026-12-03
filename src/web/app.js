@@ -16,6 +16,8 @@ const ICONS = {
   soundOff: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
   autoReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>`,
   manualReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>`,
+  resGood: `<svg class="icon-res res-good" viewBox="0 0 16 16" aria-label="Solved"><polyline points="3.2 8.4 6.5 11.6 12.8 4.8"/></svg>`,
+  resBad: `<svg class="icon-res res-bad" viewBox="0 0 16 16" aria-label="Missed"><line x1="4.2" y1="4.2" x2="11.8" y2="11.8"/><line x1="11.8" y1="4.2" x2="4.2" y2="11.8"/></svg>`,
 };
 
 const BOARD_PALETTES = {
@@ -764,18 +766,20 @@ class ScidDrillsApp {
 
     tbody.innerHTML = this.filtered.map((ex) => {
       const resHtml = ex.status === "solved"
-        ? `<span class="res-good">✓</span>`
+        ? ICONS.resGood
         : ex.status === "failed"
-          ? `<span class="res-bad">✗</span>`
+          ? ICONS.resBad
           : "";
       let dueCls = "later";
       let dueTxt = ex.due_text;
       if (ex.state === "due") dueCls = "now";
       else if (ex.state === "new") {
-        dueCls = "new";
+        dueCls = ex.is_new ? "new added" : "new";
         dueTxt = ex.is_new ? "NEW" : "new";
       } else if (ex.state === "retired") {
         dueCls = "retired";
+      } else if (ex.mastered) {
+        dueCls = "mastered";
       }
       const refMatch = String(ex.ref || "").match(/^(.+?)\s+(\(.+\))$/);
       const refHtml = refMatch

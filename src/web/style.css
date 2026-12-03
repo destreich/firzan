@@ -11,28 +11,31 @@
   --radius-sm: 3px;
   --radius: 4px;
   --radius-lg: 6px;
-  --bg: #111112;
-  --sidebar: #0c0c0d;
-  --surface: #161618;
-  --surface-hi: #1d1d20;
-  --surface-hover: #252529;
-  --field: #111112;
-  --border: rgba(255, 255, 255, 0.095);
-  --border-subtle: rgba(255, 255, 255, 0.055);
-  --text: #cfcfd5;
+  --bg: #111113;
+  --sidebar: #0c0c0e;
+  --surface: #18181b;
+  --surface-hi: #212126;
+  --surface-hover: #2a2a31;
+  --field: #111113;
+  --border: rgba(255, 255, 255, 0.105);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --text: #d4d4dc;
   --text-strong: #f4f4f6;
-  --text-muted: #7c7c86;
-  --accent: #f4f4f6;
-  --accent-fg: #111112;
-  --accent-hover: #dcdce2;
-  --accent-soft: rgba(255, 255, 255, 0.065);
-  --accent-text: #e4e4ea;
-  --good: #52c98e;
-  --good-bg: rgba(82, 201, 142, 0.09);
+  --text-muted: #9393a0;
+  --accent: #38b2a6;
+  --accent-fg: #0a1413;
+  --accent-hover: #47c5b8;
+  --accent-soft: rgba(56, 178, 166, 0.11);
+  --accent-border: rgba(56, 178, 166, 0.42);
+  --accent-text: #5dd4c8;
+  --due-new: #6bb4cc;
+  --due-mastered: #56cc91;
+  --good: #56cc91;
+  --good-bg: rgba(86, 204, 145, 0.1);
   --bad: #e56b6f;
-  --bad-bg: rgba(229, 107, 111, 0.09);
-  --warn: #e0a94f;
-  --warn-bg: rgba(224, 169, 79, 0.1);
+  --bad-bg: rgba(229, 107, 111, 0.1);
+  --warn: #e6a74c;
+  --warn-bg: rgba(230, 167, 76, 0.11);
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   --sq-light: #e7decb;
   --sq-dark: #7a98a8;
@@ -40,28 +43,31 @@
   --sq-last-dark: #a6b76c;
   --sq-sel-light: #9fd7c8;
   --sq-sel-dark: #69b1a0;
-  --sq-hint: rgba(224, 169, 79, 0.52);
+  --sq-hint: rgba(230, 167, 76, 0.52);
 }
 
 [data-theme="solarized"] {
   --bg: #00252f;
   --sidebar: #001c24;
-  --surface: #052f3a;
-  --surface-hi: #0a3b48;
-  --surface-hover: #104958;
+  --surface: #06313d;
+  --surface-hi: #0b3f4d;
+  --surface-hover: #114e5f;
   --field: #022029;
-  --border: rgba(183, 212, 214, 0.14);
-  --border-subtle: rgba(183, 212, 214, 0.08);
-  --text: #b7c8c8;
+  --border: rgba(183, 212, 214, 0.15);
+  --border-subtle: rgba(183, 212, 214, 0.085);
+  --text: #bfd0d0;
   --text-strong: #fdf6e3;
-  --text-muted: #7d989c;
-  --accent: #eee8d5;
-  --accent-fg: #00252f;
-  --accent-hover: #dcd5be;
-  --accent-soft: rgba(238, 232, 213, 0.085);
-  --accent-text: #fdf6e3;
+  --text-muted: #86a3a7;
+  --accent: #2aa198;
+  --accent-fg: #00222b;
+  --accent-hover: #35b5ab;
+  --accent-soft: rgba(42, 161, 152, 0.14);
+  --accent-border: rgba(42, 161, 152, 0.45);
+  --accent-text: #56cfc6;
+  --due-new: #64b5d6;
+  --due-mastered: #9fd25a;
   --good: #9fd25a;
-  --good-bg: rgba(159, 210, 90, 0.11);
+  --good-bg: rgba(159, 210, 90, 0.12);
   --bad: #ee796c;
   --bad-bg: rgba(238, 121, 108, 0.12);
   --warn: #e6b843;
@@ -78,27 +84,30 @@
 
 [data-theme="light"] {
   --bg: #f5f5f4;
-  --sidebar: #ededeb;
+  --sidebar: #ecece9;
   --surface: #ffffff;
-  --surface-hi: #f5f5f4;
-  --surface-hover: #e7e7e4;
+  --surface-hi: #f4f4f2;
+  --surface-hover: #e7e7e3;
   --field: #fafaf9;
-  --border: rgba(0, 0, 0, 0.11);
-  --border-subtle: rgba(0, 0, 0, 0.06);
-  --text: #37373b;
+  --border: rgba(0, 0, 0, 0.115);
+  --border-subtle: rgba(0, 0, 0, 0.065);
+  --text: #35353a;
   --text-strong: #111113;
-  --text-muted: #71717a;
-  --accent: #18181b;
-  --accent-fg: #fafafa;
-  --accent-hover: #303036;
-  --accent-soft: rgba(0, 0, 0, 0.055);
-  --accent-text: #18181b;
+  --text-muted: #6e6e78;
+  --accent: #1d7a74;
+  --accent-fg: #ffffff;
+  --accent-hover: #176661;
+  --accent-soft: rgba(29, 122, 116, 0.095);
+  --accent-border: rgba(29, 122, 116, 0.36);
+  --accent-text: #166560;
+  --due-new: #257794;
+  --due-mastered: #15803d;
   --good: #15803d;
-  --good-bg: rgba(21, 128, 61, 0.08);
+  --good-bg: rgba(21, 128, 61, 0.09);
   --bad: #c92a2a;
-  --bad-bg: rgba(201, 42, 42, 0.08);
+  --bad-bg: rgba(201, 42, 42, 0.09);
   --warn: #b45309;
-  --warn-bg: rgba(180, 83, 9, 0.09);
+  --warn-bg: rgba(180, 83, 9, 0.1);
   --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   --sq-light: #f0e8d6;
   --sq-dark: #7d9ca8;
@@ -164,13 +173,17 @@
   box-sizing: border-box;
 }
 
-/* Fluid root typography: scales gracefully from 12px on compact windows up to 17.5px on big monitors,
+/* Fluid root typography: renormalized ~15% larger so 100% (Auto) reads cleanly on 1440p,
    multiplied by the user's persisted Ctrl+/Ctrl- zoom override (--ui-scale). */
 html {
-  font-size: calc(clamp(12px, 0.48vw + 7.2px, 17.5px) * var(--ui-scale, 1));
+  font-size: calc(clamp(13.5px, 0.55vw + 8.3px, 20px) * var(--ui-scale, 1));
   margin: 0;
   padding: 0;
   height: 100%;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 body {
@@ -252,11 +265,11 @@ body {
   height: 1.95rem;
   flex-shrink: 0;
   border-radius: var(--radius);
-  background: var(--surface-hi);
-  color: var(--text-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
   display: grid;
   place-items: center;
-  border: 1px solid var(--border);
+  border: 1px solid var(--accent-border);
 }
 
 .icon-brand { width: 1.15rem; height: 1.15rem; display: block; }
@@ -299,10 +312,10 @@ body {
 }
 
 .nav-item.active {
-  background: var(--surface-hi);
+  background: var(--accent-soft);
   color: var(--text-strong);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--text-strong);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .nav-badge {
@@ -534,7 +547,7 @@ select:focus, input:focus {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--text-muted);
+  background: var(--accent);
   flex-shrink: 0;
 }
 .today-pill.done {
@@ -752,7 +765,7 @@ select:focus, input:focus {
 }
 
 .move-dot.done { background: var(--good); }
-.move-dot.current { background: var(--text-strong); }
+.move-dot.current { background: var(--accent); }
 
 .move-dot-label {
   font-family: var(--mono);
@@ -1029,7 +1042,7 @@ select:focus, input:focus {
 .side-swatch.black { background: #18181b; border-color: #71717a; }
 
 .coach-title {
-  font-size: 1.05rem;
+  font-size: 1.14rem;
   font-weight: 700;
   color: var(--text-strong);
   letter-spacing: -0.02em;
@@ -1323,8 +1336,8 @@ select:focus, input:focus {
 
 .queue-table tbody tr:hover { background: var(--surface-hi); }
 .queue-table tbody tr.active {
-  background: var(--surface-hi);
-  box-shadow: inset 2px 0 0 var(--text-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .queue-table tbody tr.active td { color: var(--text-strong); font-weight: 600; }
 
@@ -1334,22 +1347,35 @@ select:focus, input:focus {
 .col-moves { width: 3.4rem; text-align: right !important; }
 .col-menu { width: 2rem; text-align: center !important; }
 
-.res-good { color: var(--good); font-weight: 700; }
-.res-bad { color: var(--bad); font-weight: 700; }
+.icon-res {
+  width: 0.88rem;
+  height: 0.88rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  margin: 0 auto;
+}
+.res-good { color: var(--good); }
+.res-bad { color: var(--bad); }
 .ref-parent { color: var(--text-muted); font-size: 0.76rem; font-weight: 400; }
 
 .due-tag {
   font-family: var(--mono);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 500;
   padding: 0;
   border-radius: 0;
   background: transparent;
 }
 .due-tag.now { color: var(--warn); font-weight: 700; }
-.due-tag.new { color: var(--text-muted); }
-.due-tag.later { color: var(--text-muted); }
-.due-tag.retired { color: var(--text-muted); font-style: italic; opacity: 0.65; }
+.due-tag.new { color: var(--due-new); font-weight: 500; }
+.due-tag.new.added { color: var(--accent-text); font-weight: 700; }
+.due-tag.later { color: var(--text); }
+.due-tag.mastered { color: var(--due-mastered); font-weight: 600; }
+.due-tag.retired { color: var(--text-muted); font-style: italic; opacity: 0.6; }
 
 .row-menu-btn {
   background: transparent;
@@ -1424,7 +1450,7 @@ select:focus, input:focus {
 
 .db-card.selected {
   border-color: var(--border);
-  box-shadow: inset 2px 0 0 var(--text-strong);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .db-card.unselected { opacity: 0.55; }
 
@@ -1785,7 +1811,7 @@ select:focus, input:focus {
   transition: height 180ms ease, opacity 120ms ease;
 }
 .forecast-bar.today { background: var(--warn); }
-.forecast-bar.has-due { background: var(--text-strong); opacity: 0.78; }
+.forecast-bar.has-due { background: var(--accent); opacity: 0.88; }
 .forecast-bar.empty { background: var(--border); opacity: 0.45; }
 .forecast-col:hover .forecast-bar { opacity: 1; }
 
@@ -1938,7 +1964,7 @@ select:focus, input:focus {
 .modal-tab:hover { color: var(--text-strong); }
 .modal-tab.active {
   color: var(--text-strong);
-  border-bottom-color: var(--text-strong);
+  border-bottom-color: var(--accent);
 }
 
 .settings-panel {

@@ -15,6 +15,29 @@ import server
 ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "scid-drills.ico")
 
 
+def _default_window_size():
+    """Choose a comfortable logical window size scaled to the user's display work area."""
+    default_w, default_h = 1560, 1000
+    if sys.platform != "win32":
+        return default_w, default_h
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        # SPI_GETWORKAREA = 0x0030 (returns logical work area excluding taskbar before DPI switch)
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+            work_w = rect.right - rect.left
+            work_h = rect.bottom - rect.top
+            if work_w >= 800 and work_h >= 600:
+                w = min(1600, max(1080, int(work_w * 0.86)))
+                h = min(1020, max(700, int(work_h * 0.88)))
+                return w, h
+    except Exception:
+        pass
+    return default_w, default_h
+
+
 def _configure_windows_shell():
     """Set explicit AppUserModelID for taskbar icon grouping/pinning.
 
@@ -139,12 +162,13 @@ def main(argv=None):
         elif state.cfg.get("theme") == "light":
             bg = "#f5f5f4"
 
+        win_w, win_h = _default_window_size()
         window = webview.create_window(
             "SCID Drills",
             url,
-            width=1360,
-            height=890,
-            min_size=(760, 560),
+            width=win_w,
+            height=win_h,
+            min_size=(820, 600),
             background_color=bg,
         )
         dialog_provider.window = window
