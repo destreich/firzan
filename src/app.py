@@ -16,7 +16,14 @@ ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "scid-drills.ico")
 
 
 def _configure_windows_shell():
-    """Set explicit AppUserModelID (for taskbar icon grouping/pinning) and Per-Monitor DPI v2."""
+    """Set explicit AppUserModelID for taskbar icon grouping/pinning.
+
+    Note: Do NOT force SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) here.
+    pywebview's WinForms host already calls SetProcessDPIAware() itself; overriding
+    it to Per-Monitor v2 before WinForms initializes causes Edge WebView2's
+    DirectComposition surface to intermittently lose its swapchain and turn solid
+    black on maximize, alt-tab, or display wake.
+    """
     if sys.platform != "win32":
         return
     try:
@@ -24,16 +31,59 @@ def _configure_windows_shell():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SCIDDrills.Desktop")
     except Exception:
         pass
-    try:
-        import ctypes
-        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
-        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    except Exception:
+
+
+def _attach_webview2_recovery(window, url):
+    """Hook WebView2 ProcessFailed and window activation to recover from GPU/renderer drops."""
+    if sys.platform != "win32":
+        return
+    attached = [False]
+
+    def _on_loaded():
+        if attached[0]:
+            return
         try:
-            import ctypes
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            form = getattr(window, "native", None)
+            browser = getattr(form, "browser", None) if form is not None else None
+            wv = getattr(browser, "webview", None) if browser is not None else None
+            if form is None or wv is None:
+                return
+            from System import Action
+
+            def _wire():
+                if attached[0]:
+                    return
+                core = getattr(wv, "CoreWebView2", None)
+                if core is None:
+                    return
+                attached[0] = True
+
+                def _on_process_failed(_sender, args):
+                    try:
+                        kind = str(getattr(args, "ProcessFailedKind", ""))
+                        if "BrowserProcessExited" in kind:
+                            return
+                        wv.Reload()
+                    except Exception:
+                        try:
+                            core.Navigate(url)
+                        except Exception:
+                            pass
+
+                def _on_activated(_sender, _args):
+                    try:
+                        wv.Invalidate()
+                    except Exception:
+                        pass
+
+                core.ProcessFailed += _on_process_failed
+                form.Activated += _on_activated
+
+            wv.Invoke(Action(_wire))
         except Exception:
             pass
+
+    window.events.loaded += _on_loaded
 
 
 class _WebviewDialogProvider:
@@ -83,11 +133,11 @@ def main(argv=None):
             use_webview = False
 
     if use_webview:
-        bg = "#141821"
+        bg = "#111318"
         if state.cfg.get("theme") == "solarized":
             bg = "#00252f"
         elif state.cfg.get("theme") == "light":
-            bg = "#f7f5f0"
+            bg = "#f3f1eb"
 
         window = webview.create_window(
             "SCID Drills",
@@ -98,9 +148,17 @@ def main(argv=None):
             background_color=bg,
         )
         dialog_provider.window = window
+        _attach_webview2_recovery(window, url)
         icon_arg = ICON_PATH if os.path.isfile(ICON_PATH) else None
+        cache_dir = os.path.join(common.DATA_DIR, "webview_cache")
+        os.makedirs(cache_dir, exist_ok=True)
         try:
-            webview.start(gui="edgechromium" if sys.platform == "win32" else None, icon=icon_arg)
+            webview.start(
+                gui="edgechromium" if sys.platform == "win32" else None,
+                icon=icon_arg,
+                private_mode=False,
+                storage_path=cache_dir,
+            )
         finally:
             srv.stop()
     else:
