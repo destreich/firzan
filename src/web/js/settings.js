@@ -42,9 +42,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Rename" aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
           </td>
           <td class="num">${progHtml}</td>
-          <td class="num ${db.selected && db.due > 0 ? "warn" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
+          <td class="num ${db.selected && db.due > 0 ? "due-now" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
           <td class="num ${db.selected && db.new > 0 ? "due-new" : "is-dim"}">${db.selected && db.new > 0 ? db.new : "·"}</td>
-          <td class="num ${db.selected && db.mastered > 0 ? "good" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
+          <td class="num ${db.selected && db.mastered > 0 ? "mastered" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
           <td class="num is-muted" title="${escapeHtml(formatTimestamp(db.last_synced))}">${escapeHtml(formatRelativeTime(db.last_synced))}</td>
         </tr>`;
       }).join("");
@@ -97,9 +97,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               : ""}
           </td>
           <td class="num"><span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
-          <td class="num ${due > 0 ? "warn" : "is-dim"}">${due > 0 ? due : "·"}</td>
+          <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
           <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
-          <td class="num ${mastered > 0 ? "good" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
+          <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
           <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_synced))}">${escapeHtml(formatRelativeTime(r.last_synced))}</td>
         </tr>`;
       }).join("");

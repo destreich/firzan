@@ -346,7 +346,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       booksBody.innerHTML = rows.map((b, idx) => {
         const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
         const acc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-        const accCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+        const accCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
         const isRep = b.kind === "repertoire";
         const dot = scope === "all"
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
@@ -357,8 +357,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
           <td title="${escapeHtml(b.db_label)}">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span></td>
           <td class="num">${progHtml}<span class="${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></td>
-          <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
-          <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+          <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+          <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${accCls}">${acc}</td>
           <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
         </tr>`;
@@ -424,7 +424,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
           <td class="num ${diffCls}">${dTxt}</td>
           <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
-          <td class="num ${dueSoon ? "warn" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
+          <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
         </tr>`;
       }).join("");
       hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
@@ -550,7 +550,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const hasAccG = g.attempts > 0;
       const accNum = hasAccG ? Math.round((100 * g.passed) / g.attempts) : null;
       const acc = hasAccG ? `${accNum}%` : "·";
-      const accCls = !hasAccG ? "is-dim" : (accNum >= 80 ? "good" : (accNum < 50 ? "warn" : ""));
+      const accCls = !hasAccG ? "is-dim" : (accNum < 50 ? "warn" : "");
       const hasStabG = g.stabCnt > 0;
       const avgS = hasStabG ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "·";
       const pct = g.total > 0 ? Math.min(100, Math.round((g.tried / g.total) * 100)) : 0;
@@ -562,8 +562,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
             <span class="grp-chev">${chevSvg}</span>${sidePrefix}${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
           </td>
           <td class="num">${progHtml}<span class="${g.tried > 0 ? "val-strong" : "is-dim"}">${g.tried}/${g.total}</span></td>
-          <td class="num ${g.mastered > 0 ? "good" : "is-dim"}">${g.mastered > 0 ? g.mastered : "·"}</td>
-          <td class="num ${g.due > 0 ? "warn" : "is-dim"}">${g.due > 0 ? g.due : "·"}</td>
+          <td class="num ${g.mastered > 0 ? "mastered" : "is-dim"}">${g.mastered > 0 ? g.mastered : "·"}</td>
+          <td class="num ${g.due > 0 ? "due-now" : "is-dim"}">${g.due > 0 ? g.due : "·"}</td>
           <td class="num ${accCls}">${acc}</td>
           <td class="num ${hasStabG ? "" : "is-dim"}">${avgS}</td>
         </tr>
@@ -574,15 +574,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           chapterLookup.push(b);
           const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
           const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-          const bAccCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+          const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
           const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
           const untouched = !(b.tried > 0 || b.due > 0);
           htmlParts.push(`
             <tr class="clickable-row stats-ch-row ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
               <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
               <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
-              <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
-              <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+              <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+              <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
               <td class="num ${bAccCls}">${bAcc}</td>
               <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
             </tr>

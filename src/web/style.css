@@ -48,9 +48,9 @@
   --text-strong: #f4f4f6;
   --text-muted: #9393a0;
   /* Colour roles (each family has one job):
-     accent = things you can act on; info = new items and notes; series = exercises vs openings;
-     mat-* / diff-* = memory strength and difficulty; good / warn / bad = status, always with an
-     icon or words. Series, memory and difficulty use the heatmap's viridis steps; the accent is
+     accent = things you can act on, including items due now; info = new items and notes;
+     series = exercises vs openings; mat-* / diff-* = memory strength and difficulty (mastered counts
+     use --mat-mastered); good / warn / bad = status, always with an icon or words. Series, memory and difficulty use the heatmap's viridis steps; the accent is
      viridis blue lifted to stay readable on dark cards. Headline numbers stay in text colours. */
   --accent: #7aacf6;
   --accent-fg: #0d1624;
@@ -58,8 +58,8 @@
   --accent-soft: rgba(122, 172, 246, 0.12);
   --accent-border: rgba(122, 172, 246, 0.42);
   --accent-text: #9ac3ff;
+  --due-now: #9ac3ff;
   --due-new: #4fc8b8;
-  --due-mastered: #8ec669;
   --note-text: #4fc8b8;
   --note-border: rgba(79, 200, 184, 0.55);
   --series-ex: #22a486;
@@ -104,8 +104,8 @@
   --accent-soft: rgba(122, 172, 246, 0.14);
   --accent-border: rgba(122, 172, 246, 0.45);
   --accent-text: #9ac3ff;
+  --due-now: #9ac3ff;
   --due-new: #4fc8b8;
-  --due-mastered: #9fd25a;
   --note-text: #4fc8b8;
   --note-border: rgba(79, 200, 184, 0.55);
   --series-ex: #22a486;
@@ -150,8 +150,8 @@
   --accent-soft: rgba(63, 105, 167, 0.1);
   --accent-border: rgba(63, 105, 167, 0.36);
   --accent-text: #355b92;
+  --due-now: #355b92;
   --due-new: #057368;
-  --due-mastered: #416a28;
   --note-text: #057368;
   --note-border: rgba(5, 115, 104, 0.45);
   --series-ex: #066054;
@@ -388,8 +388,8 @@ body {
   font-weight: 600;
   padding: 0.05rem 0.34rem;
   border-radius: var(--radius-sm);
-  background: var(--warn-bg);
-  color: var(--warn);
+  background: var(--accent-soft);
+  color: var(--due-now);
 }
 
 .nav-badge.muted {
@@ -495,11 +495,11 @@ body {
 
 .btn-warn {
   background: var(--warn-bg);
-  border-color: rgba(224, 169, 79, 0.45);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   color: var(--warn);
 }
 .btn-warn:hover:not(:disabled) {
-  background: rgba(224, 169, 79, 0.18);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--text-strong);
 }
 
@@ -1494,6 +1494,7 @@ select:focus, input:focus {
 .queue-table td:nth-child(5) { color: var(--text); }
 .queue-table td.is-dim { color: var(--text-muted); opacity: 0.45; }
 .queue-table td.good { color: var(--good); font-weight: 600; }
+.queue-table td.mastered { color: var(--mat-mastered); font-weight: 600; }
 .queue-table td.bad { color: var(--bad); font-weight: 600; }
 
 .queue-table tbody tr:nth-child(even) {
@@ -1552,11 +1553,11 @@ select:focus, input:focus {
   border-radius: 0;
   background: transparent;
 }
-.due-tag.now { color: var(--warn); font-weight: 700; }
+.due-tag.now { color: var(--due-now); font-weight: 700; }
 .due-tag.new { color: var(--due-new); font-weight: 500; }
-.due-tag.new.added { color: var(--accent-text); font-weight: 700; }
+.due-tag.new.added { color: var(--due-new); font-weight: 700; }
 .due-tag.later { color: var(--text); }
-.due-tag.mastered { color: var(--due-mastered); font-weight: 600; }
+.due-tag.mastered { color: var(--mat-mastered); font-weight: 600; }
 .due-tag.retired { color: var(--text-muted); font-style: italic; opacity: 0.6; }
 
 .row-menu-btn {
@@ -1641,7 +1642,7 @@ select:focus, input:focus {
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 600;
-  color: var(--accent-text);
+  color: var(--due-new);
   margin-left: 0.5rem;
 }
 
@@ -1662,6 +1663,8 @@ select:focus, input:focus {
 }
 
 .stats-table td.due-new { color: var(--due-new); }
+.stats-table td.due-now { color: var(--due-now); font-weight: 600; }
+.stats-table td.mastered { color: var(--mat-mastered); font-weight: 600; }
 .stats-table td.is-muted { color: var(--text-muted); }
 
 .db-empty {
@@ -1880,7 +1883,7 @@ select:focus, input:focus {
   display: contents;
 }
 .diff-row.clickable > * { cursor: pointer; }
-.diff-row.clickable:hover .diff-lbl { color: var(--bad); }
+.diff-row.clickable:hover .diff-lbl { color: var(--accent-text); }
 
 .diff-val {
   color: var(--text-strong);

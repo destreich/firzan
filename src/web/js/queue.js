@@ -296,7 +296,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const recCls = att === 0 ? "is-dim" : (ex.leech ? "bad" : (sol === att && att >= 2 ? "good" : ""));
       const hasStab = ex.stability_text && ex.stability_text !== "—";
       const stabTxt = hasStab ? ex.stability_text : "·";
-      const stabCls = !hasStab ? "is-dim" : (ex.mastered ? "good" : "");
+      const stabCls = !hasStab ? "is-dim" : (ex.mastered ? "mastered" : "");
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
