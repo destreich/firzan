@@ -15,6 +15,7 @@ import json
 import math
 import os
 import random
+import statistics
 import time
 
 import common
@@ -136,6 +137,32 @@ def _apply_fuzz(interval_days, max_interval, rng=None):
     if hi <= lo:
         return round(interval_days)
     return r.randint(lo, hi)
+
+
+# Heatmap levels 1-4 scale to a typical study day, the median of the active days shown: under half
+# a typical day, half to typical, typical to double, and double or more. With fewer active days
+# than HEATMAP_MIN_SCALED_DAYS a median means little, so fixed thresholds are used instead.
+HEATMAP_FIXED_MINS = (1, 10, 25, 50)
+HEATMAP_MIN_SCALED_DAYS = 7
+
+
+def heatmap_level_mins(active_counts):
+    """The lowest review count for heatmap levels 1-4, from the counts of the active days shown."""
+    counts = [c for c in active_counts if c > 0]
+    if len(counts) < HEATMAP_MIN_SCALED_DAYS:
+        return HEATMAP_FIXED_MINS
+    typical = statistics.median(counts)
+    lv2 = max(2, math.ceil(typical / 2))
+    lv3 = max(lv2 + 1, math.ceil(typical))
+    lv4 = max(lv3 + 1, math.ceil(typical * 2))
+    return (1, lv2, lv3, lv4)
+
+
+def heatmap_level(count, level_mins):
+    """0 for no reviews, else the highest level (1-4) whose minimum the count reaches."""
+    if count <= 0:
+        return 0
+    return max(i + 1 for i, m in enumerate(level_mins) if count >= m)
 
 
 def format_due(due, now=None):
@@ -855,16 +882,17 @@ class Progress:
         end_sat = today_dt + datetime.timedelta(days=(6 - today_sun_idx))
         start_sun = end_sat - datetime.timedelta(days=weeks * 7 - 1)
 
+        # The calendar shows whole months back to the first of n_months ago; levels scale to the
+        # active days in that window
+        n_months = max(1, round(weeks / 4.33) + 1)
+        first_m = today_dt.year * 12 + (today_dt.month - 1) - (n_months - 1)
+        window_start = datetime.date(first_m // 12, first_m % 12 + 1, 1).isoformat()
+        window_counts = [c for d, c in counts_by_day.items() if c > 0 and window_start <= d <= today_str]
+        level_mins = heatmap_level_mins(window_counts)
+        level_scaled = len(window_counts) >= HEATMAP_MIN_SCALED_DAYS
+
         def _level(c):
-            if c <= 0:
-                return 0
-            if c <= 4:
-                return 1
-            if c <= 9:
-                return 2
-            if c <= 19:
-                return 3
-            return 4
+            return heatmap_level(c, level_mins)
 
         cols = []
         month_spans = []
@@ -902,7 +930,6 @@ class Progress:
 
         # Build Anki-style discrete calendar month blocks spanning the requested window
         import calendar
-        n_months = max(1, round(weeks / 4.33) + 1)
         cur_y, cur_m = today_dt.year, today_dt.month
         month_ym = []
         for offset in range(n_months - 1, -1, -1):
@@ -967,6 +994,9 @@ class Progress:
                 round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None
             ),
             "weeks": cols,
+            "level_mins": list(level_mins),
+            "level_scaled": level_scaled,
+            "typical_day": statistics.median(window_counts) if level_scaled else None,
             "month_spans": spans_out,
             "months": months_out,
         }

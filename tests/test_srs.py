@@ -202,6 +202,41 @@ class TestFSRS(unittest.TestCase):
         self.assertFalse(cal2["studied_today"])
         self.assertEqual(cal2["today_count"], 0)
 
+    def test_heatmap_levels_use_fixed_thresholds_until_seven_active_days(self):
+        self.assertEqual(srs.heatmap_level_mins([50, 29]), srs.HEATMAP_FIXED_MINS)
+        mins = srs.HEATMAP_FIXED_MINS  # 1, 10, 25, 50
+        self.assertEqual([srs.heatmap_level(c, mins) for c in (0, 1, 9, 10, 24, 25, 49, 50, 300)],
+                         [0, 1, 1, 2, 2, 3, 3, 4, 4])
+
+    def test_heatmap_levels_scale_to_the_median_active_day(self):
+        # Median 30: under 15 / 15-29 / 30-59 / 60+; zero days don't count towards the median
+        mins = srs.heatmap_level_mins([0, 0, 10, 20, 30, 30, 40, 50, 500])
+        self.assertEqual(mins, (1, 15, 30, 60))
+        self.assertEqual([srs.heatmap_level(c, mins) for c in (14, 15, 29, 30, 59, 60)], [1, 2, 2, 3, 3, 4])
+        # A tiny typical day still gives four distinct, increasing levels
+        self.assertEqual(srs.heatmap_level_mins([1] * 7), (1, 2, 3, 4))
+
+    def test_activity_calendar_scales_levels_once_there_is_enough_history(self):
+        t_last = 1_700_200_000.0
+        per_day = [2, 4, 6, 8, 10, 12, 14, 16]  # median 9 -> levels start at 1, 5, 9, 18
+        for i, n in enumerate(per_day):
+            t = t_last - (len(per_day) - 1 - i) * srs.DAY
+            for j in range(n):
+                self.prog.record(f"d{i}_{j}", solved=True, now=t + j)
+
+        cal = self.prog.activity_calendar(weeks=8, now=t_last + 100)
+        self.assertTrue(cal["level_scaled"])
+        self.assertEqual(cal["typical_day"], 9)
+        self.assertEqual(cal["level_mins"], [1, 5, 9, 18])
+        by_count = {c["count"]: c["level"] for w in cal["weeks"] for c in w["days"] if c["count"]}
+        self.assertEqual(by_count, {2: 1, 4: 1, 6: 2, 8: 2, 10: 3, 12: 3, 14: 3, 16: 3})
+
+        # Looking from the third day, only 3 active days are in view: fixed thresholds apply
+        early = self.prog.activity_calendar(weeks=8, now=t_last - 5 * srs.DAY + 100)
+        self.assertFalse(early["level_scaled"])
+        self.assertIsNone(early["typical_day"])
+        self.assertEqual(early["level_mins"], list(srs.HEATMAP_FIXED_MINS))
+
     def test_shared_review_log_scoped_activity_and_chapter_stats(self):
         import repertoire
 
