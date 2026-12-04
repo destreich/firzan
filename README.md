@@ -31,6 +31,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **When you reach the limit,** a *Daily new limit reached* panel shows how many new items are waiting. **Keep going** lifts the limit for the rest of the day in that mode.
 - **When nothing is left,** you see *All done for today* with the next due time. Items that aren't due yet are never served automatically, but you can click any row in the queue to practise ahead.
 - **Other orders** (book, newly added, hardest, random) and the targeted filters (failed, leeches, mastered, retired) browse the list as-is, without the limit.
+- **Search** the queue with the box above it (`/` or `Ctrl` `F`): every word you type has to match the book, chapter, number or line name, or the players. The list narrows as you type without changing the item on the board; `Enter` opens the first match, `Next` steps through the matches, and `Escape` clears the search.
 
 ### Stats page
 A 14-day review forecast, an activity heatmap with streaks, a memory-maturity funnel, difficulty bands, a per-book / per-chapter breakdown, and your hardest items and leeches. You can view exercises, openings, or both.
@@ -87,6 +88,7 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 | `S` | Show answer (main line, sidelines and comments) |
 | `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill |
 | `F` | Flip board |
+| `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears) |
 | `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation |
 | `↑` / `↓` | Switch sidelines |
 | Right-click / right-drag | Circles and arrows (`Shift` red, `Alt` blue, `Ctrl` amber) |

@@ -12,8 +12,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const statusVal = document.getElementById("filter-status").value;
     const orderVal = document.getElementById("filter-order").value;
     const hideRetired = document.getElementById("filter-hide-retired").checked;
+    const terms = this._searchTerms();
 
     const list = all.filter((ex) => {
+      if (terms.length && !this._matchesSearch(ex, terms)) return false;
       if (isOp) {
         if (dbVal !== "__all__" && ex.side !== dbVal) return false;
       } else {
@@ -84,6 +86,44 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return list;
   }
 
+  // ------------------------------------------------------------- search
+  // The words typed in the queue's search box, lower case; a row has to match every one
+  _searchTerms() {
+    const q = document.getElementById("queue-search")?.value || "";
+    return q.toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  _matchesSearch(ex, terms) {
+    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side].filter(Boolean).join(" ").toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  }
+
+  // Typing narrows the list but leaves the item on the board alone; click a row (or press Enter)
+  // to open one
+  onQueueSearch() {
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
+    this._updateActionButtons();
+  }
+
+  clearQueueSearch() {
+    const inp = document.getElementById("queue-search");
+    if (!inp.value) return false;
+    inp.value = "";
+    this.onQueueSearch();
+    return true;
+  }
+
+  // While searching, Next walks down the matches: the row after the current one, or the first
+  // match when the item on the board isn't one of them
+  _searchNextRow() {
+    if (!this.currentRow) return this.filtered[0] || null;
+    const inList = this.filtered.some((e) => e.id === this.currentRow.id);
+    return inList ? this._neighbour(1) : (this.filtered[0] || null);
+  }
+
   rebuildQueueAndSelect(keepCurrent = true) {
     this.filtered = this._computeFilteredQueue();
     this.renderSummary();
@@ -132,7 +172,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   _usesDailyQueue() {
     const order = document.getElementById("filter-order").value;
     const status = document.getElementById("filter-status").value;
-    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status);
+    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status) &&
+      this._searchTerms().length === 0;
   }
 
   _pickReviewItem(excludeId = null) {
@@ -310,6 +351,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
       </tr>`;
     }).join("");
+    const query = document.getElementById("queue-search")?.value.trim();
+    if (!this.filtered.length && query) {
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">No ${isOp ? "lines" : "exercises"} match ` +
+        `“${escapeHtml(query)}”. Press Escape to clear the search.</td></tr>`;
+    }
 
     tbody.querySelectorAll("tr").forEach((tr) => {
       const id = tr.dataset.id;

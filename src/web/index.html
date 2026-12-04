@@ -164,6 +164,7 @@
             <dt><kbd>S</kbd></dt><dd>Show answer</dd>
             <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item (learning a new line: play your move, then drill it)</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
+            <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through the variation (or scroll over the board)</dd>
             <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
             <dt>Right-drag</dt><dd>Arrows and circles (<kbd>Shift</kbd> red, <kbd>Alt</kbd> blue, <kbd>Ctrl</kbd> amber)</dd>
@@ -304,6 +305,9 @@
             <div class="card queue-card">
               <div class="queue-head">
                 <span id="queue-title">Exercise Queue</span>
+                <input type="search" class="queue-search" id="queue-search" placeholder="Search exercises"
+                  autocomplete="off" spellcheck="false" aria-label="Search the queue"
+                  title="Search by book, chapter, number or players (/ or Ctrl+F). Enter opens the first match, Escape clears.">
                 <span class="queue-count" id="queue-count">0</span>
               </div>
               <div class="queue-table-wrap">

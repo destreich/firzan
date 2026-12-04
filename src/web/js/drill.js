@@ -462,7 +462,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     ) && !this.awaitingReply;
     const order = document.getElementById("filter-order").value;
     let more;
-    if (order !== "review") more = this._neighbour(1) !== null;
+    if (this._searchTerms().length) more = this._searchNextRow() !== null;
+    else if (order !== "review") more = this._neighbour(1) !== null;
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
     else more = this.filtered.length > 1;
 
@@ -1057,7 +1058,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     await this._pendingSave;
     const order = document.getElementById("filter-order").value;
     let nxt;
-    if (order === "review") {
+    if (this._searchTerms().length) {
+      nxt = this._searchNextRow();
+    } else if (order === "review") {
       const curId = this.currentRow.id;
       this.filtered = this._computeFilteredQueue();
       this.renderQueueTable();

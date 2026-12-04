@@ -236,3 +236,33 @@ test("a move played while the next item loads is ignored, not saved under the ne
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
 });
+
+test("queue search narrows the list, Enter opens a match, Escape clears it", async ({ app: page }) => {
+  const onBoard = await currentId(page);
+  await expect(page.locator("#queue-count")).toHaveText("4");
+
+  // Typing narrows the list but leaves the item on the board alone
+  await page.keyboard.press("/");
+  await expect(page.locator("#queue-search")).toBeFocused();
+  await page.keyboard.type("QUEEN");
+  await expect(page.locator("#queue-count")).toHaveText("1");
+  await expect(page.locator("#queue-body tr")).toHaveCount(1);
+  await expect(page.locator("#queue-body tr").first()).toContainText("Queen and king");
+  expect(await currentId(page)).toBe(onBoard);
+  await expect(page.locator("#btn-next")).toBeEnabled();
+
+  // Enter opens the first match; it's the only one, so Next has nowhere to go
+  await page.keyboard.press("Enter");
+  await waitForNewDrill(page, onBoard);
+  await expect(page.locator("#queue-body tr.active")).toContainText("Queen and king");
+  await expect(page.locator("#btn-next")).toBeDisabled();
+
+  // Every word has to match
+  await page.fill("#queue-search", "queen rank");
+  await expect(page.locator("#queue-body")).toContainText("No exercises match");
+
+  // Escape clears the search and the whole list comes back
+  await page.locator("#queue-search").press("Escape");
+  await expect(page.locator("#queue-search")).toHaveValue("");
+  await expect(page.locator("#queue-count")).toHaveText("4");
+});

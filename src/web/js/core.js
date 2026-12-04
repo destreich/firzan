@@ -209,6 +209,23 @@ class ScidDrillsApp {
       this.rebuildQueueAndSelect();
     });
 
+    // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
+    const search = document.getElementById("queue-search");
+    search.addEventListener("input", () => this.onQueueSearch());
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.clearQueueSearch();
+        search.blur();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const first = this.filtered[0];
+        if (first && first.id !== this.currentRow?.id) this.loadExercise(first);
+        search.blur();
+      }
+    });
+
     // New/day cap (separate for exercises vs openings)
     const capInput = document.getElementById("input-new-cap");
     capInput.addEventListener("change", async () => {
@@ -328,6 +345,7 @@ class ScidDrillsApp {
         this.applyUiScale(1.0, true, true);
         return;
       }
+      if (e.key.toLowerCase() === "f" && this._focusQueueSearch()) e.preventDefault();
       return;
     }
 
@@ -341,6 +359,10 @@ class ScidDrillsApp {
     if (tag === "input" || tag === "select" || tag === "textarea") return;
 
     const k = e.key.toLowerCase();
+    if (e.key === "/" && this._focusQueueSearch()) {
+      e.preventDefault();
+      return;
+    }
     if (k === "escape") {
       this.board._cancelPromotion();
       this.hideContextMenu();
@@ -424,8 +446,19 @@ class ScidDrillsApp {
     } catch (_) {}
   }
 
+  // Focus the queue's search box (Drills and Openings pages, no dialog open)
+  _focusQueueSearch() {
+    if (this.activePage !== "drills" && this.activePage !== "openings") return false;
+    if (!document.getElementById("settings-modal").classList.contains("hidden")) return false;
+    const inp = document.getElementById("queue-search");
+    inp.focus();
+    inp.select();
+    return true;
+  }
+
   _syncModeChrome() {
     const isOp = this.isOpeningMode();
+    document.getElementById("queue-search").placeholder = isOp ? "Search lines" : "Search exercises";
     document.getElementById("drills-page-title").textContent = isOp ? "Opening Repertoire" : "Exercise Drills";
     document.getElementById("filter-db-label").textContent = isOp ? "Side" : "Book";
     document.getElementById("queue-title").textContent = isOp ? "Repertoire Lines" : "Exercise Queue";
@@ -477,6 +510,8 @@ class ScidDrillsApp {
       const modeChanged = nextMode !== this.trainerMode;
       this.trainerMode = nextMode;
       if (modeChanged) {
+        // A search belongs to the list it was typed in
+        document.getElementById("queue-search").value = "";
         this._syncModeChrome();
         if (!skipRebuild) this.rebuildQueueAndSelect(false);
       } else {
