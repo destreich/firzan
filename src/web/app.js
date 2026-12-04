@@ -2520,81 +2520,88 @@ class ScidDrillsApp {
 
     const accLabel = scope === "openings"
       ? "Line Accuracy"
-      : (scope === "all" ? "Overall Accuracy" : "First-Try Accuracy");
-    const accTxt = st.overall_accuracy !== null && st.overall_accuracy !== undefined
-      ? `${st.overall_accuracy.toFixed(0)}%`
-      : "—";
+      : (scope === "all" ? "Accuracy" : "First-Try Accuracy");
+    const hasAcc = st.overall_accuracy !== null && st.overall_accuracy !== undefined;
+    const accTxt = hasAcc ? `${st.overall_accuracy.toFixed(0)}%` : "—";
     const diffTxt = st.avg_difficulty !== null && st.avg_difficulty !== undefined
-      ? `Avg difficulty ${st.avg_difficulty.toFixed(1)}/10`
-      : "No reviews recorded yet";
+      ? `avg diff ${st.avg_difficulty.toFixed(1)} / 10`
+      : "no reviews yet";
+    const masteredCnt = s.mastered || 0;
     const masteredSub = scope === "all"
       ? `${s.ex_mastered || 0} ex · ${s.op_mastered || 0} lines`
       : `${s.solved || 0} solved · ${s.new || 0} new`;
-    const opDueCnt = s.op_due || 0;
-    const dueSub = scope === "all"
-      ? `${s.ex_due || 0} ex · ${opDueCnt} ${opDueCnt === 1 ? "line" : "lines"} due · ${st.total_lapses || 0} lapses`
-      : `${st.total_lapses || 0} total lapses`;
+    const dueCnt = s.due || 0;
+    const leechCnt = st.leech_count || 0;
+    const dueSub = `${st.total_lapses || 0} lapse${(st.total_lapses || 0) === 1 ? "" : "s"}`;
+    const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">${accLabel}</div>
-        <div class="kpi-value">${accTxt}</div>
+        <div class="kpi-value ${hasAcc ? "" : "is-dim"}">${accTxt}</div>
         <div class="kpi-sub">${st.total_passed || 0} / ${st.total_attempts || 0} attempts</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Mastered (21d+)</div>
-        <div class="kpi-value good">${s.mastered || 0}</div>
-        <div class="kpi-sub">${escapeHtml(masteredSub)}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Avg FSRS Stability</div>
-        <div class="kpi-value accent">${escapeHtml(st.avg_stability_text || "—")}</div>
+        <div class="kpi-label">Avg Stability</div>
+        <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
         <div class="kpi-sub">${escapeHtml(diffTxt)}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Due Today · Leeches</div>
-        <div class="kpi-value warn">${s.due || 0} <span class="kpi-sep">/</span> ${st.leech_count || 0}</div>
+        <div class="kpi-label">Mastered (21d+)</div>
+        <div class="kpi-value ${masteredCnt > 0 ? "good" : "is-dim"}">${masteredCnt}</div>
+        <div class="kpi-sub">${escapeHtml(masteredSub)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Due / Leeches</div>
+        <div class="kpi-value">
+          <span class="${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt}</span>
+          <span class="kpi-sep">/</span>
+          <span class="${leechCnt > 0 ? "bad" : "is-dim"}">${leechCnt}</span>
+        </div>
         <div class="kpi-sub">${escapeHtml(dueSub)}</div>
       </div>
     `;
 
-    // Study Activity Calendar & Streak
+    // Study Activity Calendar & Streak (18-week flush rail fit)
     const act = st.activity || {};
     const curStreak = act.current_streak || 0;
     const bestStreak = act.longest_streak || 0;
     const todayCnt = act.today_count || 0;
-    const activeDays = act.active_days || 0;
     const streakPills = document.getElementById("stats-streak-pills");
     if (streakPills) {
       streakPills.innerHTML = `
-        <span class="streak-pill ${curStreak > 0 ? "active" : ""}" title="${act.studied_today ? "Reviewed today — streak active!" : "Complete a drill today to extend your streak"}">
-          <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 2c.5 4-2.5 6.5-2.5 10a4.5 4.5 0 0 0 9 0c0-3-2-5.5-3.5-7.5-.2 1.8-1.2 2.8-2.2 3.2C13.5 5.6 13 3.5 12 2z"/></svg>
-          <span>${curStreak}d streak</span>
-        </span>
-        <span class="streak-pill muted" title="Longest consecutive study streak">Best ${bestStreak}d</span>
+        <span class="streak-text ${curStreak > 0 ? "active" : ""}" title="${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best ${bestStreak}d">${curStreak}d streak</span>
       `;
     }
     const actMeta = document.getElementById("stats-activity-meta");
     if (actMeta) {
       const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
-        ? ` (${act.today_ex || 0} ex, ${act.today_op || 0} op)`
+        ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op)`
         : "";
-      actMeta.textContent = `${todayCnt} today${todaySplit} · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+      actMeta.textContent = `${todayCnt} today${todaySplit} · best ${bestStreak}d`;
     }
-    const weeks = act.weeks || [];
-    const actSub = document.getElementById("stats-activity-sub");
-    if (actSub && weeks.length) {
-      const scopeLabel = scope === "all" ? "Total daily reviews" : (scope === "openings" ? "Daily opening reviews" : "Daily exercise reviews");
-      actSub.textContent = `${scopeLabel} over the last ${weeks.length} weeks`;
+    const allWeeks = act.weeks || [];
+    const railWeekLimit = 18;
+    const startOffset = Math.max(0, allWeeks.length - railWeekLimit);
+    const weeks = allWeeks.slice(startOffset);
+    const actTitle = document.getElementById("stats-activity-title");
+    if (actTitle && weeks.length) {
+      actTitle.textContent = `Activity · ${weeks.length}W`;
     }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
-      const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      const spans = act.month_spans || [];
+      const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
+      const spans = (act.month_spans || [])
+        .map((sp) => ({
+          label: sp.label || "",
+          start: Math.max(0, sp.start - startOffset),
+          end: Math.min(weeks.length - 1, sp.end - startOffset),
+        }))
+        .filter((sp) => sp.end >= sp.start && (sp.end - sp.start + 1) >= 2);
       let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
       html += `<span class="hm-corner" style="grid-row:1;grid-column:1;"></span>`;
       for (const sp of spans) {
-        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label || "")}</span>`;
+        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label)}</span>`;
       }
       for (let dow = 0; dow < 7; dow++) {
         html += `<span class="hm-dow-lbl" style="grid-row:${dow + 2};grid-column:1;">${dayLabels[dow]}</span>`;
@@ -2627,7 +2634,7 @@ class ScidDrillsApp {
     // 14-day forecast bar chart (stacked ex/op in 'all' mode)
     const forecast = st.forecast || [];
     const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
-    document.getElementById("stats-forecast-total").textContent = `${total14} scheduled in 14d`;
+    document.getElementById("stats-forecast-total").textContent = `${total14} due`;
     const legendEl = document.getElementById("stats-forecast-legend");
     if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
 
@@ -2638,7 +2645,7 @@ class ScidDrillsApp {
       const pct = cnt > 0 ? Math.max(8, Math.round((cnt / maxCnt) * 100)) : 2;
       let barHtml;
       if (cnt <= 0) {
-        barHtml = `<div class="forecast-bar empty" style="height:2%"></div>`;
+        barHtml = `<div class="forecast-bar empty"></div>`;
       } else if (scope === "all" && d.ex_count > 0 && d.op_count > 0) {
         const opFrac = Math.round((d.op_count / cnt) * 100);
         const exFrac = 100 - opFrac;
@@ -2654,34 +2661,35 @@ class ScidDrillsApp {
             : "has-due";
         barHtml = `<div class="forecast-bar ${cls}" style="height:${pct}%"></div>`;
       }
+      const shortLbl = String(d.label || "").split(" ")[0];
       const tip = scope === "all" && cnt > 0
         ? `${d.date}: ${cnt} (${d.ex_count || 0} exercises, ${d.op_count || 0} openings)`
         : `${d.date}: ${cnt} review${cnt === 1 ? "" : "s"}`;
       return `<div class="forecast-col" title="${escapeHtml(tip)}">
-        <span class="forecast-val ${cnt > 0 ? "" : "zero"}">${cnt > 0 ? cnt : ""}</span>
+        <span class="forecast-val ${cnt > 0 ? (d.day_offset === 0 ? "today" : "") : "zero"}">${cnt > 0 ? cnt : ""}</span>
         <div class="forecast-bar-wrap">${barHtml}</div>
-        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(d.label)}</span>
+        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(shortLbl)}</span>
       </div>`;
     }).join("");
 
     // Breakdown table (Books + Repertoires | Books | Opening Chapters)
     const bdTitle = document.getElementById("stats-breakdown-title");
-    const bdSub = document.getElementById("stats-breakdown-sub");
+    const bdMeta = document.getElementById("stats-breakdown-meta");
     const bdCol = document.getElementById("stats-breakdown-col");
     const bdControls = document.getElementById("stats-bd-controls");
     if (bdControls) bdControls.classList.toggle("hidden", scope !== "openings");
 
     if (scope === "openings") {
       bdTitle.textContent = "Progress by Chapter";
-      bdSub.textContent = "Grouped by opening family · click a group to expand, or a chapter to drill";
-      bdCol.textContent = "Family / Chapter";
+      if (bdMeta) bdMeta.textContent = "";
+      bdCol.textContent = "Chapter";
     } else if (scope === "exercises") {
-      bdTitle.textContent = "Progress by Book";
-      bdSub.textContent = "Click any book to jump into its drills";
+      bdTitle.textContent = "Books";
+      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${s.total || 0} started`;
       bdCol.textContent = "Book";
     } else {
-      bdTitle.textContent = "Progress by Book & Repertoire";
-      bdSub.textContent = "Click any book or repertoire to jump straight in";
+      bdTitle.textContent = "Books & Repertoires";
+      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${(s.ex_total || 0) + (s.op_total || 0)} started`;
       bdCol.textContent = "Source";
     }
 
@@ -2693,24 +2701,23 @@ class ScidDrillsApp {
       this._renderGroupedOpeningChapters(booksBody, rows);
     } else {
       booksBody.innerHTML = rows.map((b, idx) => {
-        const acc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
-        let labelHtml;
-        let tip;
-        if (scope === "all") {
-          const tag = b.kind === "repertoire" ? `<span class="kind-tag op">OP</span>` : `<span class="kind-tag ex">EX</span>`;
-          labelHtml = `${tag}<strong>${escapeHtml(b.db_label)}</strong>`;
-          tip = b.db_label;
-        } else {
-          labelHtml = `<strong>${escapeHtml(b.db_label)}</strong>`;
-          tip = b.db_label;
-        }
-        return `<tr class="clickable-row" data-bd-idx="${idx}">
-          <td title="${escapeHtml(tip)}">${labelHtml}</td>
-          <td class="num">${b.tried}/${b.total}</td>
-          <td class="num good">${b.mastered}</td>
-          <td class="num ${b.due > 0 ? "warn" : ""}">${b.due}</td>
-          <td class="num">${acc}</td>
-          <td class="num">${escapeHtml(b.avg_stability_text || "—")}</td>
+        const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+        const acc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+        const accCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+        const isRep = b.kind === "repertoire";
+        const dot = scope === "all"
+          ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
+          : "";
+        const pct = b.total > 0 ? Math.min(100, Math.round((b.tried / b.total) * 100)) : 0;
+        const progHtml = `<span class="prog-track"><span class="prog-fill ${isRep ? "op" : "ex"}" style="width:${pct}%"></span></span>`;
+        const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+        return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
+          <td title="${escapeHtml(b.db_label)}">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span></td>
+          <td class="num">${progHtml}<span class="${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></td>
+          <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+          <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+          <td class="num ${accCls}">${acc}</td>
+          <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
         </tr>`;
       }).join("");
       booksBody.querySelectorAll("[data-bd-idx]").forEach((tr) => {
@@ -2740,24 +2747,37 @@ class ScidDrillsApp {
     }
 
     // Hardest / Leeches
+    const hardMeta = document.getElementById("stats-hardest-meta");
+    if (hardMeta) {
+      hardMeta.textContent = leechCnt > 0
+        ? `${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · click row to drill`
+        : "click row to drill";
+    }
     const hardBody = document.getElementById("stats-hardest-body");
     const hardest = st.hardest || [];
     if (!hardest.length) {
       hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
     } else {
       hardBody.innerHTML = hardest.map((item, idx) => {
-        const dTxt = item.difficulty !== null && item.difficulty !== undefined ? item.difficulty.toFixed(1) : "—";
+        const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
+        const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
+        const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
         const isOp = item.kind === "opening";
         const sub = [item.event, item.ref].filter(Boolean).join(" · ");
-        const tag = scope === "all"
-          ? `<span class="kind-tag ${isOp ? "op" : "ex"}">${isOp ? "OP" : "EX"}</span>`
+        const dot = scope === "all"
+          ? `<span class="kind-dot ${isOp ? "op" : "ex"}" title="${isOp ? "Opening" : "Exercise"}"></span>`
           : "";
+        const laps = item.lapses || 0;
+        const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
+        const dueTxt = item.due_text || "·";
+        const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
+        const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
         return `<tr class="clickable-row" data-hard-idx="${idx}">
-          <td title="${escapeHtml(item.db_label + " / " + sub)}">${tag}<strong>${escapeHtml(item.db_label)}</strong> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
-          <td class="num ${item.lapses > 0 ? "bad" : ""}">${item.lapses}</td>
-          <td class="num">${dTxt}</td>
-          <td class="num">${escapeHtml(item.stability_text || "—")}</td>
-          <td class="num">${escapeHtml(item.due_text || "—")}</td>
+          <td title="${escapeHtml(item.db_label + " / " + sub)}">${dot}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
+          <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
+          <td class="num ${diffCls}">${dTxt}</td>
+          <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
+          <td class="num ${dueSoon ? "warn" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
         </tr>`;
       }).join("");
       hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
@@ -2880,35 +2900,44 @@ class ScidDrillsApp {
 
     for (const g of groups) {
       const open = this.statsChStartedOnly || this.statsExpandedGroups.has(g.key);
-      const sCls = g.side === "White" ? "white" : "black";
-      const acc = g.attempts > 0 ? `${Math.round((100 * g.passed) / g.attempts)}%` : "—";
-      const avgS = g.stabCnt > 0 ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "—";
+      const hasAccG = g.attempts > 0;
+      const accNum = hasAccG ? Math.round((100 * g.passed) / g.attempts) : null;
+      const acc = hasAccG ? `${accNum}%` : "·";
+      const accCls = !hasAccG ? "is-dim" : (accNum >= 80 ? "good" : (accNum < 50 ? "warn" : ""));
+      const hasStabG = g.stabCnt > 0;
+      const avgS = hasStabG ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "·";
+      const pct = g.total > 0 ? Math.min(100, Math.round((g.tried / g.total) * 100)) : 0;
+      const progHtml = `<span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span>`;
+      const sidePrefix = `<span class="grp-side">${g.side[0]} ·</span>`;
       htmlParts.push(`
         <tr class="stats-group-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(g.key)}">
           <td>
-            <span class="grp-chev">${chevSvg}</span><span class="kind-tag ${sCls}">${g.side[0]}</span>${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
+            <span class="grp-chev">${chevSvg}</span>${sidePrefix}${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
           </td>
-          <td class="num">${g.tried}/${g.total}</td>
-          <td class="num good">${g.mastered}</td>
-          <td class="num ${g.due > 0 ? "warn" : ""}">${g.due}</td>
-          <td class="num">${acc}</td>
-          <td class="num">${avgS}</td>
+          <td class="num">${progHtml}<span class="${g.tried > 0 ? "val-strong" : "is-dim"}">${g.tried}/${g.total}</span></td>
+          <td class="num ${g.mastered > 0 ? "good" : "is-dim"}">${g.mastered > 0 ? g.mastered : "·"}</td>
+          <td class="num ${g.due > 0 ? "warn" : "is-dim"}">${g.due > 0 ? g.due : "·"}</td>
+          <td class="num ${accCls}">${acc}</td>
+          <td class="num ${hasStabG ? "" : "is-dim"}">${avgS}</td>
         </tr>
       `);
       if (open) {
         for (const b of g.items) {
           const idx = chapterLookup.length;
           chapterLookup.push(b);
-          const bAcc = b.accuracy !== null && b.accuracy !== undefined ? `${b.accuracy.toFixed(0)}%` : "—";
+          const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+          const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+          const bAccCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+          const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
           const untouched = !(b.tried > 0 || b.due > 0);
           htmlParts.push(`
             <tr class="clickable-row stats-ch-row ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
               <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
-              <td class="num">${b.tried}/${b.total}</td>
-              <td class="num good">${b.mastered}</td>
-              <td class="num ${b.due > 0 ? "warn" : ""}">${b.due}</td>
-              <td class="num">${bAcc}</td>
-              <td class="num">${escapeHtml(b.avg_stability_text || "—")}</td>
+              <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
+              <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+              <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+              <td class="num ${bAccCls}">${bAcc}</td>
+              <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
             </tr>
           `);
         }

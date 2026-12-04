@@ -324,18 +324,88 @@
           </div>
         </header>
 
-        <div class="stats-scroll">
-          <!-- KPI Strip -->
-          <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
-
-          <!-- Study Activity & 14-Day FSRS Review Forecast -->
-          <div class="stats-two-col">
-            <div class="card stats-card">
-              <div class="stats-card-head">
-                <div>
-                  <div class="stats-card-title">Study Activity &amp; Streak</div>
-                  <div class="stats-card-sub" id="stats-activity-sub">Daily reviews over the last 20 weeks</div>
+        <div class="stats-workbench">
+          <!-- Left Primary Sheet (~65%): Actionable Sources/Chapters + Hardest/Leeches -->
+          <div class="stats-main-col">
+            <section class="stats-sheet-section">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title" id="stats-breakdown-title">Books &amp; Repertoires</span>
+                <div class="stats-sheet-head-right">
+                  <span class="stats-sheet-meta" id="stats-breakdown-meta"></span>
+                  <div class="stats-bd-controls hidden" id="stats-bd-controls">
+                    <div class="scope-switcher scope-sm" id="stats-ch-side" role="tablist" aria-label="Chapter side filter">
+                      <button class="scope-btn active" data-ch-side="all">All</button>
+                      <button class="scope-btn" data-ch-side="White">White</button>
+                      <button class="scope-btn" data-ch-side="Black">Black</button>
+                    </div>
+                    <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
+                    <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand all</button>
+                  </div>
                 </div>
+              </div>
+              <div class="stats-table-wrap stats-table-sources">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th id="stats-breakdown-col">Source</th>
+                      <th class="num">Done</th>
+                      <th class="num">Mast</th>
+                      <th class="num">Due</th>
+                      <th class="num">Acc</th>
+                      <th class="num">Avg S</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-books-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stats-sheet-section stats-sheet-hardest">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Hardest / Leeches</span>
+                <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
+              </div>
+              <div class="stats-table-wrap stats-table-hardest">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>Position</th>
+                      <th class="num">Laps</th>
+                      <th class="num">Diff</th>
+                      <th class="num">Stab</th>
+                      <th class="num">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-hardest-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Docked Telemetry Rail (~35%): Flat Canvas, Pure Hairline Rules -->
+          <aside class="stats-rail">
+            <!-- 2x2 Editorial Telemetry Figures -->
+            <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
+
+            <!-- 14-Day FSRS Review Forecast -->
+            <section class="stats-rail-section">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">14-Day Forecast</span>
+                <div class="forecast-head-right">
+                  <span class="forecast-legend hidden" id="stats-forecast-legend">
+                    <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
+                    <span class="fl-item"><span class="fl-dot op"></span>Op</span>
+                  </span>
+                  <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
+                </div>
+              </div>
+              <div class="forecast-chart" id="stats-forecast-chart"></div>
+            </section>
+
+            <!-- Study Activity Calendar (18 weeks — flush rail fit) -->
+            <section class="stats-rail-section stats-rail-activity">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title" id="stats-activity-title">Activity · 18W</span>
                 <div class="streak-pills" id="stats-streak-pills"></div>
               </div>
               <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
@@ -351,84 +421,8 @@
                   <span>More</span>
                 </div>
               </div>
-            </div>
-
-            <div class="card stats-card">
-              <div class="stats-card-head">
-                <div>
-                  <div class="stats-card-title">14-Day Review Forecast</div>
-                  <div class="stats-card-sub" id="stats-forecast-sub">Scheduled FSRS reviews due by day</div>
-                </div>
-                <div class="forecast-head-right">
-                  <span class="forecast-legend hidden" id="stats-forecast-legend">
-                    <span class="fl-item"><span class="fl-dot ex"></span>Exercises</span>
-                    <span class="fl-item"><span class="fl-dot op"></span>Openings</span>
-                  </span>
-                  <span class="stats-card-badge" id="stats-forecast-total"></span>
-                </div>
-              </div>
-              <div class="forecast-chart" id="stats-forecast-chart"></div>
-            </div>
-          </div>
-
-          <!-- Per-Book / Chapter Progress & Hardest Items -->
-          <div class="stats-two-col">
-            <div class="card stats-card">
-              <div class="stats-card-head">
-                <div>
-                  <div class="stats-card-title" id="stats-breakdown-title">Progress by Book &amp; Repertoire</div>
-                  <div class="stats-card-sub" id="stats-breakdown-sub">Click any row to jump directly into its drills</div>
-                </div>
-                <div class="stats-bd-controls hidden" id="stats-bd-controls">
-                  <div class="scope-switcher scope-sm" id="stats-ch-side" role="tablist" aria-label="Chapter side filter">
-                    <button class="scope-btn active" data-ch-side="all">All</button>
-                    <button class="scope-btn" data-ch-side="White">White</button>
-                    <button class="scope-btn" data-ch-side="Black">Black</button>
-                  </div>
-                  <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
-                  <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand all</button>
-                </div>
-              </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table">
-                  <thead>
-                    <tr>
-                      <th id="stats-breakdown-col">Source</th>
-                      <th class="num">Done</th>
-                      <th class="num">Mastered</th>
-                      <th class="num">Due</th>
-                      <th class="num">Accuracy</th>
-                      <th class="num">Avg S</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-books-body"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="card stats-card">
-              <div class="stats-card-head">
-                <div>
-                  <div class="stats-card-title">Hardest / Leeches</div>
-                  <div class="stats-card-sub">Highest FSRS difficulty &amp; lapses — click to open</div>
-                </div>
-              </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table">
-                  <thead>
-                    <tr>
-                      <th>Book / Position</th>
-                      <th class="num">Lapses</th>
-                      <th class="num">Diff</th>
-                      <th class="num">Stab</th>
-                      <th class="num">Due</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-hardest-body"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+            </section>
+          </aside>
         </div>
       </section>
 
