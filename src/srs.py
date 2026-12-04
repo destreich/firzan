@@ -716,6 +716,9 @@ class Progress:
         ex_by_day = {}
         op_by_day = {}
         logged_pairs = set()
+        recent_cutoff = (today_dt - datetime.timedelta(days=6)).isoformat()
+        recent_7d_logged = 0
+        recent_7d_passed = 0
 
         for ev in self.read_review_log():
             ev_kind = ev.get("kind") or "exercise"
@@ -729,6 +732,10 @@ class Progress:
                 op_by_day[d_str] = op_by_day.get(d_str, 0) + 1
             else:
                 ex_by_day[d_str] = ex_by_day.get(d_str, 0) + 1
+            if recent_cutoff <= d_str <= today_str:
+                recent_7d_logged += 1
+                if ev.get("passed"):
+                    recent_7d_passed += 1
             if ev.get("id"):
                 logged_pairs.add((d_str, ev["id"]))
 
@@ -828,6 +835,56 @@ class Progress:
 
         spans_out = [{"label": sp["label"], "start": sp["start"], "end": sp["end"]} for sp in month_spans]
 
+        # Build Anki-style discrete calendar month blocks spanning the requested window
+        import calendar
+        n_months = max(1, round(weeks / 4.33) + 1)
+        cur_y, cur_m = today_dt.year, today_dt.month
+        month_ym = []
+        for offset in range(n_months - 1, -1, -1):
+            total_m = cur_y * 12 + (cur_m - 1) - offset
+            month_ym.append((total_m // 12, (total_m % 12) + 1))
+
+        months_out = []
+        for y, m in month_ym:
+            _, num_days = calendar.monthrange(y, m)
+            first_dt = datetime.date(y, m, 1)
+            first_dow = (first_dt.weekday() + 1) % 7  # Sun=0 .. Sat=6
+            n_cols = (first_dow + num_days + 6) // 7
+            m_cols = []
+            for c_idx in range(n_cols):
+                col_days = []
+                for dow in range(7):
+                    day_num = c_idx * 7 + dow - first_dow + 1
+                    if day_num < 1 or day_num > num_days:
+                        col_days.append(None)
+                        continue
+                    d = datetime.date(y, m, day_num)
+                    d_str = d.isoformat()
+                    future = d > today_dt
+                    cnt = 0 if future else counts_by_day.get(d_str, 0)
+                    col_days.append({
+                        "date": d_str,
+                        "count": cnt,
+                        "ex_count": 0 if future else ex_by_day.get(d_str, 0),
+                        "op_count": 0 if future else op_by_day.get(d_str, 0),
+                        "level": 0 if future else _level(cnt),
+                        "today": d_str == today_str,
+                        "future": future,
+                    })
+                m_cols.append({"days": col_days})
+            months_out.append({
+                "key": f"{y:04d}-{m:02d}",
+                "label": first_dt.strftime("%b"),
+                "year": y,
+                "month": m,
+                "weeks": m_cols,
+            })
+
+        recent_7d_reviews = sum(
+            counts_by_day.get((today_dt - datetime.timedelta(days=i)).isoformat(), 0)
+            for i in range(7)
+        )
+
         return {
             "current_streak": current_streak,
             "longest_streak": longest_streak,
@@ -837,8 +894,14 @@ class Progress:
             "today_op": op_by_day.get(today_str, 0),
             "active_days": len(active_dates),
             "total_reviews": sum(counts_by_day.values()),
+            "recent_7d_reviews": recent_7d_reviews,
+            "avg_daily_7d": round(recent_7d_reviews / 7.0, 1),
+            "recent_7d_logged": recent_7d_logged,
+            "recent_7d_passed": recent_7d_passed,
+            "recent_7d_pass_rate": round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None,
             "weeks": cols,
             "month_spans": spans_out,
+            "months": months_out,
         }
 
 

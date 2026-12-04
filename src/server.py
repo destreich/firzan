@@ -635,7 +635,7 @@ class AppState:
                     for d in ex_fc
                 ]
                 breakdown = ex_books
-                activity = self.progress.activity_calendar(weeks=52, now=now, kind="exercise")
+                activity = self.progress.activity_calendar(weeks=26, now=now, kind="exercise")
                 item_pairs = [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
                 backup_count = len(self.progress.backup_files())
             elif scope == "openings":
@@ -645,7 +645,7 @@ class AppState:
                     for d in op_fc
                 ]
                 breakdown = op_chapters
-                activity = self.rep_progress.activity_calendar(weeks=52, now=now, kind="opening")
+                activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
                 item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
                 backup_count = len(self.rep_progress.backup_files())
             else:
@@ -681,7 +681,7 @@ class AppState:
                     })
                 breakdown = ex_books + op_books
                 activity = self.progress.activity_calendar(
-                    weeks=52, now=now, kind=None, extra_progress=[self.rep_progress]
+                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress]
                 )
                 item_pairs = (
                     [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
@@ -698,11 +698,28 @@ class AppState:
             diffs = [p.difficulty(obj.id) for obj, p, _ in item_pairs if p.difficulty(obj.id) is not None]
             avg_stab = (sum(stabs) / len(stabs)) if stabs else None
             avg_diff = (sum(diffs) / len(diffs)) if diffs else None
+            if stabs:
+                stabs_sorted = sorted(stabs)
+                mid = len(stabs_sorted) // 2
+                med_stab = stabs_sorted[mid] if len(stabs_sorted) % 2 == 1 else (stabs_sorted[mid - 1] + stabs_sorted[mid]) / 2.0
+            else:
+                med_stab = None
 
             tried_pairs = [
                 (obj, p, ser) for obj, p, ser in item_pairs
                 if p.status(obj.id) and p.state(obj.id, now) != "retired"
             ]
+            rets = [
+                r for obj, p, _ in tried_pairs
+                for r in (p.current_retrievability(obj.id, now),)
+                if r is not None
+            ]
+            avg_ret = round(100.0 * sum(rets) / len(rets), 1) if rets else None
+            target_ret = round(float(self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION)) * 100.0, 1)
+            next_7d_due = sum(d.get("count", 0) for d in forecast[:7])
+            total_items = summary.get("total") or 0
+            coverage_pct = round(100.0 * (summary.get("tried") or 0) / total_items, 1) if total_items > 0 else 0.0
+
             hardest_sorted = sorted(
                 tried_pairs,
                 key=lambda tup: (
@@ -724,9 +741,15 @@ class AppState:
                 "total_attempts": total_attempts,
                 "total_passed": total_passed,
                 "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,
+                "avg_retrievability": avg_ret,
+                "target_retention": target_ret,
+                "coverage_pct": coverage_pct,
                 "avg_stability": round(avg_stab, 1) if avg_stab is not None else None,
                 "avg_stability_text": srs.format_stability(avg_stab) if avg_stab is not None else "—",
+                "median_stability": round(med_stab, 1) if med_stab is not None else None,
+                "median_stability_text": srs.format_stability(med_stab) if med_stab is not None else "—",
                 "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
+                "next_7d_due": next_7d_due,
                 "total_lapses": total_lapses,
                 "leech_count": leech_count,
                 "backup_count": backup_count,

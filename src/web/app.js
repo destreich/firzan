@@ -2518,65 +2518,88 @@ class ScidDrillsApp {
       metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried`;
     }
 
-    const accLabel = scope === "openings"
-      ? "Line Accuracy"
-      : (scope === "all" ? "Overall Accuracy" : "First-Try Accuracy");
-    const hasAcc = st.overall_accuracy !== null && st.overall_accuracy !== undefined;
-    const accTxt = hasAcc ? `${st.overall_accuracy.toFixed(0)}%` : "—";
-    const diffTxt = st.avg_difficulty !== null && st.avg_difficulty !== undefined
-      ? `avg diff ${st.avg_difficulty.toFixed(1)} / 10`
-      : "no reviews yet";
-    const masteredCnt = s.mastered || 0;
-    const masteredSub = scope === "all"
-      ? `${s.ex_mastered || 0} ex · ${s.op_mastered || 0} lines`
-      : `${s.solved || 0} solved · ${s.new || 0} new`;
-    const dueCnt = s.due || 0;
-    const leechCnt = st.leech_count || 0;
-    const dueSub = `${dueCnt} due · ${st.total_lapses || 0} lapse${(st.total_lapses || 0) === 1 ? "" : "s"}`;
-    const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
-
     const act = st.activity || {};
     const curStreak = act.current_streak || 0;
     const bestStreak = act.longest_streak || 0;
     const todayCnt = act.today_count || 0;
     const activeDays = act.active_days || 0;
+    const avgDaily7d = act.avg_daily_7d != null ? act.avg_daily_7d : 0;
+    const avg7dTxt = avgDaily7d >= 10 ? `${Math.round(avgDaily7d)}/d` : `${avgDaily7d.toFixed(1)}/d`;
+
+    // 1. Retention (FSRS Estimated Recall + 7d pass rate)
+    const hasRet = st.avg_retrievability !== null && st.avg_retrievability !== undefined;
+    const retVal = hasRet ? st.avg_retrievability : null;
+    const targetRet = st.target_retention != null ? Math.round(st.target_retention) : 90;
+    const retTxt = hasRet ? `${Math.round(retVal)}%` : "—";
+    const retCls = !hasRet ? "is-dim" : (retVal >= targetRet - 2 ? "good" : (retVal < targetRet - 10 ? "warn" : ""));
+    const pass7d = act.recent_7d_pass_rate;
+    const accLife = st.overall_accuracy;
+    const retSub = pass7d !== null && pass7d !== undefined
+      ? `target ${targetRet}% · 7d pass ${Math.round(pass7d)}%`
+      : (accLife !== null && accLife !== undefined
+        ? `target ${targetRet}% · ${Math.round(accLife)}% pass`
+        : `target ${targetRet}% · no reviews yet`);
+    const retTip = hasRet
+      ? `Estimated FSRS recall across studied items right now · Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
+      : "Complete drills to measure FSRS recall retention";
+
+    // 2. Coverage (Started / Total + Mastered 21d+)
+    const totalCnt = s.total || 0;
+    const triedCnt = s.tried || 0;
+    const masteredCnt = s.mastered || 0;
+    const covPct = st.coverage_pct != null ? st.coverage_pct : (totalCnt > 0 ? (100 * triedCnt) / totalCnt : 0);
+    const covTxt = totalCnt > 0 ? `${Math.round(covPct)}%` : "—";
+    const covSub = `${triedCnt}/${totalCnt} · ${masteredCnt} mastered`;
+
+    // 3. Avg Stability (Mean + Median + Avg Difficulty)
+    const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
+    const medStabTxt = st.median_stability_text && st.median_stability_text !== "—" ? st.median_stability_text : "—";
+    const diffPart = st.avg_difficulty !== null && st.avg_difficulty !== undefined
+      ? `diff ${st.avg_difficulty.toFixed(1)}`
+      : "no reviews yet";
+    const stabSub = hasStab ? `median ${medStabTxt} · ${diffPart}` : diffPart;
+
+    // 4. Workload (Due Now + Next 7d + Leeches)
+    const dueCnt = s.due || 0;
+    const next7d = st.next_7d_due != null ? st.next_7d_due : 0;
+    const leechCnt = st.leech_count || 0;
+    const leechHtml = `<span class="${leechCnt > 0 ? "sub-bad" : ""}">${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}</span>`;
+
+    // 5. Momentum (Streak + Today + 7d Avg Pace)
+    const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
-      <div class="kpi-card">
-        <div class="kpi-label">${accLabel}</div>
-        <div class="kpi-value ${hasAcc ? "" : "is-dim"}">${accTxt}</div>
-        <div class="kpi-sub">${st.total_passed || 0} / ${st.total_attempts || 0} attempts</div>
+      <div class="kpi-card" title="${escapeHtml(retTip)}">
+        <div class="kpi-label">Est. Recall</div>
+        <div class="kpi-value ${retCls}">${retTxt}</div>
+        <div class="kpi-sub">${escapeHtml(retSub)}</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
+        <div class="kpi-label">Coverage</div>
+        <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
+        <div class="kpi-sub">${escapeHtml(covSub)}</div>
+      </div>
+      <div class="kpi-card" title="Average FSRS memory stability across studied items (days until recall drops to 90%)">
         <div class="kpi-label">Avg Stability</div>
         <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
-        <div class="kpi-sub">${escapeHtml(diffTxt)}</div>
+        <div class="kpi-sub">${escapeHtml(stabSub)}</div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Mastered (21d+)</div>
-        <div class="kpi-value ${masteredCnt > 0 ? "good" : "is-dim"}">${masteredCnt}</div>
-        <div class="kpi-sub">${escapeHtml(masteredSub)}</div>
+      <div class="kpi-card" title="${dueCnt} due now · ${next7d} scheduled in the next 7 days · ${st.total_lapses || 0} total lapses">
+        <div class="kpi-label">Workload</div>
+        <div class="kpi-value ${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt} <span class="kpi-unit">due</span></div>
+        <div class="kpi-sub">${next7d} next 7d · ${leechHtml}</div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Due / Leeches</div>
-        <div class="kpi-value">
-          <span class="${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt}</span>
-          <span class="kpi-sep">/</span>
-          <span class="${leechCnt > 0 ? "bad" : "is-dim"}">${leechCnt}</span>
-        </div>
-        <div class="kpi-sub">${escapeHtml(dueSub)}</div>
-      </div>
-      <div class="kpi-card" title="${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"}">
-        <div class="kpi-label">Streak</div>
+      <div class="kpi-card" title="${escapeHtml(momTip)}">
+        <div class="kpi-label">Momentum</div>
         <div class="kpi-value ${curStreak > 0 ? "good" : "is-dim"}">${curStreak}d</div>
-        <div class="kpi-sub">${todayCnt} today · best ${bestStreak}d</div>
+        <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}</div>
       </div>
     `;
 
-    // Study Activity Calendar (full 26-week horizon)
+    // Study Activity Calendar (Anki-style discrete calendar month blocks)
     const actMeta = document.getElementById("stats-activity-meta");
     if (actMeta) {
-      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"} · best ${bestStreak}d`;
     }
     const actFoot = document.getElementById("stats-activity-foot-meta");
     if (actFoot) {
@@ -2585,43 +2608,45 @@ class ScidDrillsApp {
         : "";
       actFoot.textContent = `${todayCnt} today${todaySplit}`;
     }
-    const weeks = act.weeks || [];
+    const months = act.months || [];
     const actTitle = document.getElementById("stats-activity-title");
-    if (actTitle && weeks.length) {
-      actTitle.textContent = `Activity · ${weeks.length} Weeks`;
+    if (actTitle && months.length) {
+      actTitle.textContent = `Activity · ${months.length} Months`;
     }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
       const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
-      const spans = (act.month_spans || []).filter((sp) => (sp.end - sp.start + 1) >= 2);
-      let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
-      html += `<span class="hm-corner" style="grid-row:1;grid-column:1;"></span>`;
-      for (const sp of spans) {
-        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label || "")}</span>`;
-      }
-      for (let dow = 0; dow < 7; dow++) {
-        html += `<span class="hm-dow-lbl" style="grid-row:${dow + 2};grid-column:1;">${dayLabels[dow]}</span>`;
-        for (let w = 0; w < weeks.length; w++) {
-          const day = (weeks[w].days || [])[dow];
-          if (!day) {
-            html += `<span class="hm-cell lv-0 future" style="grid-row:${dow + 2};grid-column:${w + 2};"></span>`;
-            continue;
+      let html = `<div class="hm-anki">`;
+      html += `<div class="hm-dow-col"><span class="hm-month-title">&nbsp;</span><div class="hm-dow-rows">${dayLabels.map((l) => `<span class="hm-dow-lbl">${l}</span>`).join("")}</div></div>`;
+      for (const m of months) {
+        const mWeeks = m.weeks || [];
+        html += `<div class="hm-month-group">`;
+        html += `<span class="hm-month-title">${escapeHtml(m.label || "")}</span>`;
+        html += `<div class="hm-month-grid" style="--m-cols:${mWeeks.length}">`;
+        for (let dow = 0; dow < 7; dow++) {
+          for (let w = 0; w < mWeeks.length; w++) {
+            const day = (mWeeks[w].days || [])[dow];
+            if (!day) {
+              html += `<span class="hm-spacer"></span>`;
+              continue;
+            }
+            let title = day.date;
+            if (!day.future) {
+              const split = (scope === "all" && day.count > 0)
+                ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op)`
+                : "";
+              title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
+            }
+            const cls = [
+              "hm-cell",
+              `lv-${day.level || 0}`,
+              day.today ? "today" : "",
+              day.future ? "future" : "",
+            ].filter(Boolean).join(" ");
+            html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
           }
-          let title = day.date;
-          if (!day.future) {
-            const split = (scope === "all" && day.count > 0)
-              ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op)`
-              : "";
-            title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
-          }
-          const cls = [
-            "hm-cell",
-            `lv-${day.level || 0}`,
-            day.today ? "today" : "",
-            day.future ? "future" : "",
-          ].filter(Boolean).join(" ");
-          html += `<span class="${cls}" style="grid-row:${dow + 2};grid-column:${w + 2};" title="${escapeHtml(title)}"></span>`;
         }
+        html += `</div></div>`;
       }
       html += `</div>`;
       hmEl.innerHTML = html;
