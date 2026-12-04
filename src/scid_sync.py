@@ -180,9 +180,10 @@ class SyncState:
     def get(self, db_name):
         return self.dbs.get(db_name)
 
-    def update(self, db_name, fingerprint, pgn_path, exercise_ids, game_count, now=None):
+    def update(self, db_name, fingerprint, pgn_path, exercise_ids, game_count, now=None, extra=None):
         now = time.time() if now is None else now
         self.dbs[db_name] = {
+            **(extra or {}),
             "fingerprint": fingerprint,
             "pgn_path": pgn_path,
             "last_synced": now,
@@ -322,6 +323,9 @@ def sync_repertoires(
     exported_dbs = []
     new_line_ids = []
     errors = []
+    # Per-database {"old": {line_id: path_key}, "new": {...}} so the caller can carry FSRS
+    # progress over to lines whose ID changed because the repertoire was edited in SCID.
+    line_history = {}
 
     for db in repertoire_dbs:
         name = db["name"]
@@ -359,8 +363,14 @@ def sync_repertoires(
         else:
             added_ids = []
 
+        cur_paths = {ln.id: rep_mod.line_path_key(ln) for ln in lines_list}
+        line_history[name] = {
+            "old": dict((prev or {}).get("line_paths") or {}),
+            "new": cur_paths,
+        }
+
         now_ts = time.time()
-        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
+        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts, extra={"line_paths": cur_paths})
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],
@@ -382,5 +392,6 @@ def sync_repertoires(
         "db_stats": db_stats,
         "exported_dbs": exported_dbs,
         "new_line_ids": new_line_ids,
+        "line_history": line_history,
         "errors": errors,
     }

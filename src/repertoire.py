@@ -336,3 +336,102 @@ def load_repertoire_pgn_file(pgn_path, db_name=None):
     with open(pgn_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
     return load_repertoire_pgn_text(text, db_name=db_name)
+
+
+# --------------------------------------------------------------------------- progress carry-over
+#
+# Line IDs hash the leaf position, so editing a repertoire in SCID (adding moves to the end of a
+# line, trimming it, or inserting an earlier line that ends in the same position) changes IDs and
+# would orphan FSRS progress. Each sync records every line's full move path; the planner below
+# matches lines that disappeared to lines that appeared so their progress can follow them.
+
+MIGRATION_RENUMBERED = "renumbered"  # identical moves, different ID (occurrence order shifted)
+MIGRATION_EXTENDED = "extended"      # new line continues the old one
+MIGRATION_SHORTENED = "shortened"    # new line is a trimmed version of the old one
+_KIND_RANK = {MIGRATION_RENUMBERED: 0, MIGRATION_EXTENDED: 1, MIGRATION_SHORTENED: 2}
+
+
+def line_path_key(line):
+    """Stable text key for a line's full mainline: '<root fen4>|<uci> <uci> ...'."""
+    moves = " ".join(node.uci for node in line.mainline_nodes())
+    return f"{ex_mod.fen4_key(line.fen)}|{moves}"
+
+
+def _split_path_key(key):
+    root, _, moves = str(key or "").partition("|")
+    return root, tuple(moves.split())
+
+
+def plan_line_migrations(old_paths, new_paths, has_progress, priority=None, new_order=None):
+    """Decide which studied lines' progress should move to which new line IDs.
+
+    old_paths / new_paths: {line_id: path_key} from the previous and current sync of ONE database.
+    has_progress(line_id): True if that ID currently holds FSRS progress.
+    priority: optional {old_id: number}; higher wins ties (e.g. review count).
+    new_order: optional {new_id: order_index}; lower wins ties (main branch before sidelines).
+
+    Returns a list of (old_id, new_id, kind). Guarantees:
+      - only old lines that have progress and whose ID no longer names the same moves move;
+      - only lines that are new or changed receive progress, and never one that keeps its own;
+      - each old line moves at most once and each new line receives at most once.
+    """
+    priority = priority or {}
+    new_order = new_order or {}
+    old_parsed = {lid: _split_path_key(p) for lid, p in (old_paths or {}).items()}
+    new_parsed = {lid: _split_path_key(p) for lid, p in (new_paths or {}).items()}
+
+    sources = [
+        lid for lid, path in old_parsed.items()
+        if has_progress(lid) and new_parsed.get(lid) != path
+    ]
+    source_set = set(sources)
+    targets = [lid for lid, path in new_parsed.items() if old_parsed.get(lid) != path]
+
+    pairs = []
+    for src in sources:
+        s_root, s_moves = old_parsed[src]
+        if not s_moves:
+            continue
+        for tgt in targets:
+            if tgt == src:
+                continue
+            t_root, t_moves = new_parsed[tgt]
+            if t_root != s_root or not t_moves:
+                continue
+            if t_moves == s_moves:
+                kind = MIGRATION_RENUMBERED
+            elif t_moves[:len(s_moves)] == s_moves:
+                kind = MIGRATION_EXTENDED
+            elif s_moves[:len(t_moves)] == t_moves:
+                kind = MIGRATION_SHORTENED
+            else:
+                continue
+            pairs.append((
+                abs(len(t_moves) - len(s_moves)),
+                _KIND_RANK[kind],
+                -float(priority.get(src, 0)),
+                new_order.get(tgt, float("inf")),
+                src,
+                tgt,
+                kind,
+            ))
+    pairs.sort()
+
+    moved_out = set()   # sources already assigned
+    filled = set()      # targets already assigned
+    plan = []
+    changed = True
+    # A target that still holds progress becomes available only once that progress has itself
+    # been assigned elsewhere (IDs can shift along a chain), so repeat until nothing changes.
+    while changed:
+        changed = False
+        for *_rank, src, tgt, kind in pairs:
+            if src in moved_out or tgt in filled:
+                continue
+            if has_progress(tgt) and not (tgt in source_set and tgt in moved_out):
+                continue
+            plan.append((src, tgt, kind))
+            moved_out.add(src)
+            filled.add(tgt)
+            changed = True
+    return plan

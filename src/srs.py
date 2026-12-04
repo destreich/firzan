@@ -407,6 +407,24 @@ class Progress:
             self.data[ex_id] = copy.deepcopy(snap)
         self.save()
 
+    def has_progress(self, ex_id):
+        """True if ex_id holds anything worth keeping (reviews or a retired flag)."""
+        entry = self.data.get(ex_id)
+        return bool(entry) and bool(entry.get("attempts") or entry.get("retired"))
+
+    def migrate(self, mapping):
+        """Move progress entries {old_id: new_id} in one step (safe for ID chains and swaps)."""
+        mapping = {o: n for o, n in (mapping or {}).items() if o in self.data and o != n}
+        if not mapping:
+            return 0
+        moving = {old: self.data.pop(old) for old in mapping}
+        for old, new in mapping.items():
+            entry = moving[old]
+            entry["migrated_from"] = old
+            self.data[new] = entry
+        self.save()
+        return len(mapping)
+
     def status(self, ex_id):
         """None (never tried), 'solved', or 'failed'."""
         return self.data.get(ex_id, {}).get("last")
@@ -803,7 +821,8 @@ class Progress:
                 if not seen_ts:
                     continue
                 d_str = _day(seen_ts)
-                if (d_str, ex_id) not in logged_pairs:
+                # A migrated entry's last review was logged under its previous ID
+                if (d_str, ex_id) not in logged_pairs and (d_str, entry.get("migrated_from")) not in logged_pairs:
                     counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
                     if store.kind == "opening":
                         op_by_day[d_str] = op_by_day.get(d_str, 0) + 1

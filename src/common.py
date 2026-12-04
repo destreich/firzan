@@ -11,6 +11,7 @@ SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 PROGRESS_PATH = os.path.join(DATA_DIR, "drill_progress.json")
 REPERTOIRE_PROGRESS_PATH = os.path.join(DATA_DIR, "repertoire_progress.json")
 REVIEW_LOG_PATH = os.path.join(DATA_DIR, "review_log.jsonl")
+REPERTOIRE_MIGRATION_LOG_PATH = os.path.join(DATA_DIR, "repertoire_migrations.jsonl")
 SYNC_STATE_PATH = os.path.join(DATA_DIR, "sync_state.json")
 REPERTOIRE_SYNC_STATE_PATH = os.path.join(DATA_DIR, "repertoire_sync_state.json")
 

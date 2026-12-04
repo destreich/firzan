@@ -153,5 +153,94 @@ class TestRepertoireParsing(unittest.TestCase):
             self.assertIn("Black", sides)
 
 
+START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
+
+
+def _key(moves, root=START):
+    return f"{root}|{moves}"
+
+
+class TestLineMigrationPlanner(unittest.TestCase):
+    """plan_line_migrations: progress follows lines whose IDs change after repertoire edits."""
+
+    def _plan(self, old, new, studied, **kw):
+        return repertoire.plan_line_migrations(old, new, has_progress=lambda lid: lid in studied, **kw)
+
+    def test_extended_line_inherits_progress(self):
+        old = {"a": _key("e2e4 e7e5 g1f3")}
+        new = {"b": _key("e2e4 e7e5 g1f3 b8c6 f1b5")}
+        self.assertEqual(self._plan(old, new, {"a"}), [("a", "b", "extended")])
+
+    def test_shortened_line_inherits_progress(self):
+        old = {"a": _key("e2e4 e7e5 g1f3 b8c6 f1b5")}
+        new = {"b": _key("e2e4 e7e5 g1f3")}
+        self.assertEqual(self._plan(old, new, {"a"}), [("a", "b", "shortened")])
+
+    def test_branching_extension_goes_to_main_branch_only(self):
+        old = {"a": _key("e2e4 e7e5 g1f3")}
+        new = {
+            "side": _key("e2e4 e7e5 g1f3 g8f6"),
+            "main": _key("e2e4 e7e5 g1f3 b8c6"),
+        }
+        plan = self._plan(old, new, {"a"}, new_order={"main": 0, "side": 1})
+        self.assertEqual(plan, [("a", "main", "extended")])
+
+    def test_closest_length_wins_over_order(self):
+        old = {"a": _key("e2e4 e7e5 g1f3")}
+        new = {
+            "far": _key("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"),
+            "near": _key("e2e4 e7e5 g1f3 b8c6"),
+        }
+        plan = self._plan(old, new, {"a"}, new_order={"far": 0, "near": 1})
+        self.assertEqual(plan, [("a", "near", "extended")])
+
+    def test_unstudied_and_unchanged_lines_do_not_move(self):
+        old = {"same": _key("d2d4 d7d5"), "unstudied": _key("e2e4 e7e5")}
+        new = {"same": _key("d2d4 d7d5"), "x": _key("e2e4 e7e5 g1f3")}
+        # "same" is studied but unchanged; "unstudied" changed but has no progress
+        self.assertEqual(self._plan(old, new, {"same"}), [])
+
+    def test_never_overwrites_a_line_with_its_own_progress(self):
+        old = {"a": _key("e2e4 e7e5")}
+        new = {"b": _key("e2e4 e7e5 g1f3")}
+        self.assertEqual(self._plan(old, new, {"a", "b"}), [])
+
+    def test_unrelated_lines_and_other_roots_do_not_match(self):
+        other_root = "8/8/8/8/8/8/8/K6k w - -"
+        old = {"a": _key("e2e4 e7e5")}
+        new = {"b": _key("d2d4 d7d5"), "c": _key("e2e4 e7e5 g1f3", root=other_root)}
+        self.assertEqual(self._plan(old, new, {"a"}), [])
+
+    def test_occurrence_renumbering_chain_keeps_each_lines_progress(self):
+        # A new line with the same leaf position is inserted first, shifting X -> X#2 -> X#3
+        old = {"X": _key("e2e4 e7e5 g1f3"), "X#2": _key("d2d4 d7d5 g1f3")}
+        new = {
+            "X": _key("c2c4 c7c5 g1f3"),
+            "X#2": _key("e2e4 e7e5 g1f3"),
+            "X#3": _key("d2d4 d7d5 g1f3"),
+        }
+        plan = sorted(self._plan(old, new, {"X", "X#2"}))
+        self.assertEqual(plan, [("X", "X#2", "renumbered"), ("X#2", "X#3", "renumbered")])
+
+    def test_each_target_receives_at_most_once(self):
+        # Two studied lines both trimmed back to the same shared stem
+        old = {"a": _key("e2e4 e7e5 g1f3 b8c6"), "b": _key("e2e4 e7e5 g1f3 g8f6 f3e5")}
+        new = {"stem": _key("e2e4 e7e5 g1f3")}
+        plan = self._plan(old, new, {"a", "b"}, priority={"a": 1, "b": 9})
+        self.assertEqual(plan, [("a", "stem", "shortened")])  # closest length first
+
+    def test_parsed_repertoire_extension_round_trip(self):
+        before, _ = repertoire.load_repertoire_pgn_text(WHITE_REP_PGN, db_name="white_rep")
+        extended_pgn = WHITE_REP_PGN.replace("5. c3 {Solid anti-Berlin setup.})", "5. c3 {Solid anti-Berlin setup.} O-O 6. O-O)")
+        after, _ = repertoire.load_repertoire_pgn_text(extended_pgn, db_name="white_rep")
+        old = {ln.id: repertoire.line_path_key(ln) for ln in before}
+        new = {ln.id: repertoire.line_path_key(ln) for ln in after}
+        berlin_old = next(ln.id for ln in before if "Nf6" in ln.ref)
+        berlin_new = next(ln.id for ln in after if "Nf6" in ln.ref)
+        self.assertNotEqual(berlin_old, berlin_new)
+        plan = self._plan(old, new, set(old), new_order={ln.id: ln.order_index for ln in after})
+        self.assertEqual(plan, [(berlin_old, berlin_new, "extended")])
+
+
 if __name__ == "__main__":
     unittest.main()

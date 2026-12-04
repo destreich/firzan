@@ -766,7 +766,7 @@ class ScidDrillsApp {
         if (sync.errors && sync.errors.length) {
           const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
           this.showToast(`Sync warning: ${msg}`, "bad", 7000);
-        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0) {
+        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0 || (sync.migrated_opening_count || 0) > 0) {
           const parts = [`Synced ${sync.db_count} databases`];
           if (sync.new_dbs && sync.new_dbs.length > 0) {
             parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
@@ -776,6 +776,10 @@ class ScidDrillsApp {
           }
           if ((sync.new_opening_count || 0) > 0) {
             parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
+          }
+          const migrated = sync.migrated_opening_count || 0;
+          if (migrated > 0) {
+            parts.push(`${migrated} edited opening line${migrated === 1 ? "" : "s"} kept ${migrated === 1 ? "its" : "their"} progress`);
           }
           this.showToast(parts.join(" · "), "good", 6000);
         } else if (!startup) {

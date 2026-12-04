@@ -440,5 +440,104 @@ class TestServerHardening(unittest.TestCase):
         self.assertIn("progress.json", warnings[0])
 
 
+OPENING_PGN_V1 = """
+[Event "W1 Ruy Lopez"]
+[Site "Rep_White"]
+[White "Devon"]
+[Black "Opponent"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... Nf6 4. d3 Bc5 5. c3) 4. Ba4 Nf6 5. O-O *
+"""
+
+# Same repertoire after editing in SCID: the Berlin sideline gained two more moves
+OPENING_PGN_V2 = OPENING_PGN_V1.replace("5. c3)", "5. c3 O-O 6. O-O)")
+
+
+class TestOpeningProgressCarryOver(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        rep_dir = os.path.join(self.tmp.name, "repertoire")
+        os.makedirs(rep_dir)
+        open(os.path.join(rep_dir, "white_rep.si5"), "wb").close()
+        self.rep_cache = os.path.join(self.tmp.name, "repertoire_cache")
+        os.makedirs(self.rep_cache)
+        settings_path = os.path.join(self.tmp.name, "settings.json")
+        with open(settings_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "exercises_dir": os.path.join(self.tmp.name, "no_exercises"),
+                "repertoire_dir": rep_dir,
+                "scid_dir": os.path.join(self.tmp.name, "no_scid"),  # export fails -> cached PGN used
+            }, f)
+        self.state = server.AppState(
+            settings_path=settings_path,
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write_cache(self, text):
+        with open(os.path.join(self.rep_cache, "white_rep.pgn"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def _berlin(self):
+        return next(ln for ln in self.state.openings if "Nf6" in ln.ref)
+
+    def test_studied_line_keeps_progress_after_being_extended(self):
+        self._write_cache(OPENING_PGN_V1)
+        self.state.run_sync()
+        old_id = self._berlin().id
+        main_id = next(ln.id for ln in self.state.openings if ln.id != old_id)
+        self.state.record_opening_result(old_id, solved=True)
+        self.state.record_opening_result(main_id, solved=False)
+        old_entry = self.state.rep_progress.snapshot(old_id)
+        main_entry = self.state.rep_progress.snapshot(main_id)
+
+        self._write_cache(OPENING_PGN_V2)
+        summary = self.state.run_sync()
+        new_line = self._berlin()
+        self.assertNotEqual(new_line.id, old_id)
+        self.assertEqual(summary["migrated_opening_count"], 1)
+        self.assertEqual(summary["new_opening_count"], 0)
+        self.assertFalse(new_line.is_new)
+
+        prog = self.state.rep_progress
+        self.assertIsNone(prog.snapshot(old_id))
+        moved = prog.snapshot(new_line.id)
+        self.assertEqual(moved["migrated_from"], old_id)
+        for k in ("attempts", "stability", "difficulty", "due", "seen"):
+            self.assertEqual(moved[k], old_entry[k])
+        self.assertEqual(prog.snapshot(main_id), main_entry)  # untouched line unchanged
+
+        with open(self.state.rep_migration_log_path, encoding="utf-8") as f:
+            logged = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual([(m["from"], m["to"], m["kind"]) for m in logged], [(old_id, new_line.id, "extended")])
+
+        # A further sync with no edits moves nothing
+        self.assertEqual(self.state.run_sync()["migrated_opening_count"], 0)
+
+    def test_first_sync_with_path_history_does_not_guess(self):
+        # Progress recorded under an ID before path history existed stays put
+        self._write_cache(OPENING_PGN_V1)
+        self.state.run_sync()
+        old_id = self._berlin().id
+        self.state.record_opening_result(old_id, solved=True)
+        state_path = self.state.rep_sync_state_path
+        with open(state_path, encoding="utf-8") as f:
+            data = json.load(f)
+        for db in data["dbs"].values():
+            db.pop("line_paths", None)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+        self._write_cache(OPENING_PGN_V2)
+        summary = self.state.run_sync()
+        self.assertEqual(summary["migrated_opening_count"], 0)
+        self.assertIsNotNone(self.state.rep_progress.snapshot(old_id))
+
+
 if __name__ == "__main__":
     unittest.main()

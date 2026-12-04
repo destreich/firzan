@@ -24,6 +24,7 @@ import chess
 import chess.svg
 
 import common
+import repertoire as rep_mod
 import scid_sync
 import settings as settings_mod
 import srs
@@ -151,6 +152,10 @@ class AppState:
         )
         self.review_log_path = review_log_path or (
             common.REVIEW_LOG_PATH if progress_path is None else os.path.join(base_data_dir, "review_log.jsonl")
+        )
+        self.rep_migration_log_path = (
+            common.REPERTOIRE_MIGRATION_LOG_PATH if progress_path is None
+            else os.path.join(base_data_dir, "repertoire_migrations.jsonl")
         )
 
         self.lock = threading.RLock()
@@ -300,6 +305,13 @@ class AppState:
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"])
+                try:
+                    migrations = self._carry_over_opening_progress(rep_res.get("line_history") or {})
+                except OSError as exc:
+                    migrations = []
+                    all_errs.append(("repertoire progress", f"Could not carry progress over to edited lines: {exc}"))
+                migrated_targets = {m["to"] for m in migrations}
+                new_line_ids = [lid for lid in rep_res["new_line_ids"] if lid not in migrated_targets]
                 self.sync_errors = [{"db": n, "error": err} for n, err in all_errs]
                 # Mark exercises inside brand-new auto-imported DBs as newly added too
                 new_db_set = set(new_dbs)
@@ -315,7 +327,8 @@ class AppState:
                     "repertoire_count": len(rep_res["db_stats"]),
                     "line_count": len(self.openings),
                     "exported_dbs": rep_res["exported_dbs"],
-                    "new_count": len(rep_res["new_line_ids"]),
+                    "new_count": len(new_line_ids),
+                    "migrated_count": len(migrations),
                 }
                 self.last_sync_summary = {
                     "timestamp": time.time(),
@@ -326,7 +339,8 @@ class AppState:
                     "initial_dbs": res["initial_dbs"],
                     "new_dbs": new_dbs,
                     "new_count": len(all_new_ids),
-                    "new_opening_count": len(rep_res["new_line_ids"]),
+                    "new_opening_count": len(new_line_ids),
+                    "migrated_opening_count": len(migrations),
                     "new_ids": all_new_ids,
                     "errors": self.sync_errors,
                 }
@@ -334,6 +348,60 @@ class AppState:
         finally:
             with self.lock:
                 self.syncing = False
+
+    def _carry_over_opening_progress(self, line_history):
+        """Move FSRS progress to opening lines whose IDs changed after a repertoire edit in SCID.
+
+        Called with the lock held, after self.openings / openings_by_id hold the fresh lines.
+        Returns the list of applied moves (also appended to repertoire_migrations.jsonl).
+        """
+        prog = self.rep_progress
+        moves = []
+        for db_name, hist in line_history.items():
+            old_paths = hist.get("old") or {}
+            new_paths = hist.get("new") or {}
+            if not old_paths:
+                continue  # first sync with path history: nothing to compare against yet
+            plan = rep_mod.plan_line_migrations(
+                old_paths,
+                new_paths,
+                has_progress=prog.has_progress,
+                priority={lid: prog.attempts(lid) for lid in old_paths},
+                new_order={
+                    lid: self.openings_by_id[lid].order_index
+                    for lid in new_paths if lid in self.openings_by_id
+                },
+            )
+            for old_id, new_id, kind in plan:
+                moves.append({
+                    "db": db_name,
+                    "from": old_id,
+                    "to": new_id,
+                    "kind": kind,
+                    "from_path": old_paths.get(old_id),
+                    "to_path": new_paths.get(new_id),
+                })
+        if not moves:
+            return []
+
+        prog.migrate({m["from"]: m["to"] for m in moves})
+        touched = {m["from"] for m in moves} | {m["to"] for m in moves}
+        for m in moves:
+            ln = self.openings_by_id.get(m["to"])
+            if ln is not None:
+                ln.is_new = False  # it's an edited line you've already studied, not a new one
+        if self._last_opening_undo and self._last_opening_undo.get("line_id") in touched:
+            self._last_opening_undo = None
+
+        ts = round(time.time(), 3)
+        try:
+            common.ensure_parent_dir(self.rep_migration_log_path)
+            with open(self.rep_migration_log_path, "a", encoding="utf-8") as f:
+                for m in moves:
+                    f.write(json.dumps({"ts": ts, **m}, separators=(",", ":")) + "\n")
+        except OSError:
+            pass
+        return moves
 
     def _serialize_exercise_row(self, ex, now):
         st = self.progress.state(ex.id, now)
