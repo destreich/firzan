@@ -76,7 +76,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const retVal = hasRet ? st.avg_retrievability : null;
     const targetRet = st.target_retention != null ? Math.round(st.target_retention) : 90;
     const retTxt = hasRet ? `${Math.round(retVal)}%` : "—";
-    const retCls = !hasRet ? "is-dim" : (retVal >= targetRet - 2 ? "good" : (retVal < targetRet - 10 ? "warn" : ""));
+    const retCls = hasRet ? "" : "is-dim";
     const pass7d = act.recent_7d_pass_rate;
     const accLife = st.overall_accuracy;
     const hasPass7d = pass7d !== null && pass7d !== undefined;
@@ -143,12 +143,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       </div>
       <div class="kpi-card" title="${dueCnt} due now · ${laterToday} more come due later today (the forecast's Today bar counts both) · ${next7d} scheduled in the next 7 days · ${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · ${st.total_lapses || 0} total lapses">
         <div class="kpi-label">Workload</div>
-        <div class="kpi-value ${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt} <span class="kpi-unit">due now</span></div>
+        <div class="kpi-value ${dueCnt > 0 ? "" : "is-dim"}">${dueCnt} <span class="kpi-unit">due now</span></div>
         <div class="kpi-sub">${workSub}</div>
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
         <div class="kpi-label">Momentum</div>
-        <div class="kpi-value ${curStreak > 0 ? "good" : "is-dim"}">${curStreak}d</div>
+        <div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>
         <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}</div>
       </div>
     `;
@@ -229,14 +229,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const exFrac = 100 - opFrac;
         barHtml = `<div class="forecast-bar-stack" style="height:${pct}%">
           <div class="forecast-seg op" style="height:${opFrac}%"></div>
-          <div class="forecast-seg ${d.day_offset === 0 ? "today" : "ex"}" style="height:${exFrac}%"></div>
+          <div class="forecast-seg ex" style="height:${exFrac}%"></div>
         </div>`;
       } else {
-        const cls = d.day_offset === 0
-          ? "today"
-          : (scope === "openings" || (scope === "all" && d.op_count > 0 && !d.ex_count))
-            ? "has-op"
-            : "has-due";
+        const cls = (scope === "openings" || (scope === "all" && d.op_count > 0 && !d.ex_count))
+          ? "has-op"
+          : "has-due";
         barHtml = `<div class="forecast-bar ${cls}" style="height:${pct}%"></div>`;
       }
       const shortLbl = String(d.label || "").split(" ")[0];

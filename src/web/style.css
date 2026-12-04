@@ -49,9 +49,9 @@
   --text-muted: #9393a0;
   /* Colour roles (each family has one job):
      accent = things you can act on; info = new items and notes; series = exercises vs openings;
-     mat-* = memory strength (the heatmap's viridis ramp); good / warn / bad = status, always with
-     an icon or words. Accent, info and openings are the blue, teal and purple parts of viridis,
-     lifted to stay readable on dark cards. */
+     mat-* / diff-* = memory strength and difficulty; good / warn / bad = status, always with an
+     icon or words. Series, memory and difficulty use the heatmap's viridis steps; the accent is
+     viridis blue lifted to stay readable on dark cards. Headline numbers stay in text colours. */
   --accent: #7aacf6;
   --accent-fg: #0d1624;
   --accent-hover: #90bcfe;
@@ -62,12 +62,14 @@
   --due-mastered: #8ec669;
   --note-text: #4fc8b8;
   --note-border: rgba(79, 200, 184, 0.55);
-  --series-ex: #4fc8b8;
-  --series-op: #b191ea;
+  --series-ex: #76cf55;
+  --series-op: #2c748e;
   --mat-learning: #2c748e;
   --mat-young: #76cf55;
   --mat-mastered: #fde725;
-  --diff-medium: #9393a0;
+  --diff-easy: #76cf55;
+  --diff-medium: #22a486;
+  --diff-hard: #2c748e;
   --good: #8ec669;
   --good-bg: rgba(142, 198, 105, 0.11);
   --bad: #e56b6f;
@@ -106,12 +108,14 @@
   --due-mastered: #9fd25a;
   --note-text: #4fc8b8;
   --note-border: rgba(79, 200, 184, 0.55);
-  --series-ex: #4fc8b8;
-  --series-op: #b191ea;
-  --mat-learning: #2c748e;
+  --series-ex: #76cf55;
+  --series-op: #26828e;
+  --mat-learning: #26828e;
   --mat-young: #76cf55;
   --mat-mastered: #fde725;
-  --diff-medium: #86a3a7;
+  --diff-easy: #76cf55;
+  --diff-medium: #22a486;
+  --diff-hard: #26828e;
   --good: #9fd25a;
   --good-bg: rgba(159, 210, 90, 0.12);
   --bad: #ee796c;
@@ -150,12 +154,14 @@
   --due-mastered: #416a28;
   --note-text: #057368;
   --note-border: rgba(5, 115, 104, 0.45);
-  --series-ex: #057368;
-  --series-op: #7347af;
+  --series-ex: #228c5a;
+  --series-op: #2c748e;
   --mat-learning: #6cc093;
   --mat-young: #2fa36f;
   --mat-mastered: #0b5e37;
-  --diff-medium: #6e6e78;
+  --diff-easy: #228c5a;
+  --diff-medium: #1f8a8a;
+  --diff-hard: #31688e;
   --good: #416a28;
   --good-bg: rgba(65, 106, 40, 0.09);
   --bad: #c92a2a;
@@ -1877,6 +1883,7 @@ select:focus, input:focus {
 .diff-row.clickable:hover .diff-lbl { color: var(--bad); }
 
 .diff-val {
+  color: var(--text-strong);
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 600;
@@ -1884,9 +1891,6 @@ select:focus, input:focus {
   min-width: 1.6rem;
   font-variant-numeric: tabular-nums;
 }
-.diff-val.easy { color: var(--good); }
-.diff-val.medium { color: var(--diff-medium); }
-.diff-val.hard { color: var(--warn); }
 .diff-val.leech { color: var(--bad); font-weight: 700; }
 .diff-val.is-dim { color: var(--text-muted); opacity: 0.45; }
 
@@ -1902,10 +1906,10 @@ select:focus, input:focus {
   border-radius: 2px;
   transition: width 180ms ease;
 }
-.diff-bar.easy { background: var(--good); opacity: 0.9; }
-.diff-bar.medium { background: var(--diff-medium); opacity: 0.88; }
-.diff-bar.hard { background: var(--warn); opacity: 0.9; }
-.diff-bar.leech { background: var(--bad); opacity: 0.92; }
+.diff-bar.easy { background: var(--diff-easy); }
+.diff-bar.medium { background: var(--diff-medium); }
+.diff-bar.hard { background: var(--diff-hard); }
+.diff-bar.leech { background: var(--bad); }
 
 .diff-lbl {
   font-family: var(--mono);
@@ -2176,7 +2180,7 @@ select:focus, input:focus {
   line-height: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
-.forecast-val.today { color: var(--warn); font-weight: 700; }
+.forecast-val.today { color: var(--text-strong); font-weight: 700; }
 .forecast-val.zero { opacity: 0; }
 
 .forecast-bar-wrap {
@@ -2194,7 +2198,6 @@ select:focus, input:focus {
   border-radius: 1.5px 1.5px 0 0;
   transition: height 180ms ease, opacity 120ms ease;
 }
-.forecast-bar.today { background: var(--warn); }
 .forecast-bar.has-due { background: var(--series-ex); opacity: 0.92; }
 .forecast-bar.has-op { background: var(--series-op); opacity: 0.88; }
 .forecast-bar.empty { width: min(74%, 1.35rem); height: 1px !important; background: var(--border); opacity: 0.65; border-radius: 0; }
@@ -2213,7 +2216,6 @@ select:focus, input:focus {
 .forecast-seg { width: 100%; }
 .forecast-seg.ex { background: var(--series-ex); opacity: 0.92; }
 .forecast-seg.op { background: var(--series-op); opacity: 0.88; }
-.forecast-seg.today { background: var(--warn); }
 
 .forecast-head-right {
   display: inline-flex;
@@ -2309,7 +2311,7 @@ select:focus, input:focus {
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.forecast-lbl.today { color: var(--warn); opacity: 1; font-weight: 700; }
+.forecast-lbl.today { color: var(--text-strong); opacity: 1; font-weight: 700; }
 .kpi-sub .sub-warn { color: var(--warn); }
 
 /* Rename pencil appears on row hover (and stays reachable by keyboard) */
