@@ -1744,7 +1744,7 @@ select:focus, input:focus {
   gap: 0.24rem;
   align-items: end;
   flex: 1;
-  min-height: 7.4rem;
+  min-height: 9.2rem;
   padding: 0.2rem 0 0;
   background: transparent;
   border: none;
@@ -1761,11 +1761,11 @@ select:focus, input:focus {
 }
 
 .hm-anki {
-  --hm-cell: 12px;
-  --hm-gap: 3px;
+  --hm-cell: 15px;
+  --hm-gap: 4px;
   display: inline-flex;
   align-items: flex-end;
-  gap: 11px;
+  gap: 14px;
   width: max-content;
 }
 
@@ -1773,7 +1773,7 @@ select:focus, input:focus {
 .hm-month-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .hm-dow-col {
@@ -1788,7 +1788,7 @@ select:focus, input:focus {
 }
 
 .hm-month-title {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   opacity: 0.85;
@@ -1812,13 +1812,13 @@ select:focus, input:focus {
 }
 
 .hm-dow-lbl {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
   opacity: 0.78;
   line-height: var(--hm-cell);
   text-align: right;
-  padding-right: 4px;
+  padding-right: 5px;
   white-space: nowrap;
   user-select: none;
 }
@@ -1826,7 +1826,7 @@ select:focus, input:focus {
 .hm-cell {
   width: var(--hm-cell);
   height: var(--hm-cell);
-  border-radius: 2px;
+  border-radius: 3px;
   display: block;
   border: 1px solid transparent;
 }
@@ -1871,7 +1871,8 @@ select:focus, input:focus {
   font-family: inherit;
 }
 .heatmap-legend .hm-cell {
-  --hm-cell: 10px;
+  --hm-cell: 12px;
+  border-radius: 2px;
 }
 
 .forecast-col {
