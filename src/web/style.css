@@ -1157,6 +1157,14 @@ select:focus, input:focus {
   padding-top: 0.15rem;
 }
 
+.action-divider {
+  width: 1px;
+  height: 1.15rem;
+  background: var(--border);
+  margin: 0 0.28rem;
+  flex-shrink: 0;
+}
+
 /* ==========================================================================
    Variation & Comments Explorer (Docked Section)
    ========================================================================== */
@@ -1363,8 +1371,6 @@ select:focus, input:focus {
 }
 
 .queue-table.hide-book .col-book { display: none; }
-.queue-table.hide-ch .col-ch { display: none; }
-.queue-table.hide-side .col-side { display: none; }
 
 .queue-table th {
   position: sticky;
@@ -1393,12 +1399,17 @@ select:focus, input:focus {
 .queue-table td:nth-child(4) { color: var(--text-strong); }
 .queue-table td:nth-child(5),
 .queue-table td:nth-child(6),
-.queue-table td:nth-child(7) {
+.queue-table td:nth-child(7),
+.queue-table td.col-rec,
+.queue-table td.col-stab {
   font-family: var(--mono);
   font-size: 0.78rem;
   color: var(--text-muted);
 }
 .queue-table td:nth-child(5) { color: var(--text); }
+.queue-table td.is-dim { color: var(--text-muted); opacity: 0.45; }
+.queue-table td.good { color: var(--good); font-weight: 600; }
+.queue-table td.bad { color: var(--bad); font-weight: 600; }
 
 .queue-table tbody tr:nth-child(even) {
   background: transparent;
@@ -1418,12 +1429,14 @@ select:focus, input:focus {
 
 .col-res { width: 2.1rem; text-align: center !important; }
 .col-due { width: 4.3rem; text-align: right !important; }
-.col-book { width: 7.4rem; }
-.col-ch { width: auto; }
-.col-ref { width: 9.2rem; }
-.queue-table.hide-ch .col-ref { width: auto; }
+.col-book { width: 8.5rem; }
+.col-ch { width: 34%; }
+.queue-table.hide-book .col-ch { width: 38%; }
+.col-ref { width: auto; }
 .col-side { width: 2.5rem; text-align: center !important; }
 .col-moves { width: 3.3rem; text-align: right !important; }
+.col-rec { width: 3.6rem; text-align: right !important; }
+.col-stab { width: 3.9rem; text-align: right !important; }
 .col-menu { width: 1.9rem; text-align: center !important; }
 
 .icon-res {
@@ -2642,21 +2655,37 @@ select:focus, input:focus {
   }
 }
 
-/* Windowed ergonomics: single-line filter & action bars + tighter column spacing */
+/* Windowed ergonomics: single-line filter & action bars + auto-hide extra/filtered queue columns */
 @media (max-width: 1680px) {
   .shortcuts-hint { display: none; }
   .shortcuts-btn { display: inline-flex; }
+  .queue-table .col-rec,
+  .queue-table .col-stab { display: none; }
+  .queue-table.hide-book-filtered .col-book { display: none; }
+  .queue-table.hide-ch-filtered .col-ch { display: none; }
+  .queue-table.hide-side-filtered .col-side { display: none; }
+  .queue-table .col-ch,
+  .queue-table.hide-book .col-ch { width: auto; }
+  .queue-table .col-ref { width: 8.6rem; }
+  .queue-table.hide-ch-filtered .col-ref { width: auto; }
   .action-row {
-    gap: 0.3rem;
-    flex-wrap: nowrap;
+    gap: 0.28rem;
+    flex-wrap: wrap;
   }
   .action-row .btn {
-    padding: 0.34rem 0.56rem;
-    font-size: 0.78rem;
+    padding: 0.3rem 0.48rem;
+    gap: 0.26rem;
+    font-size: 0.76rem;
   }
   .action-row .btn-sm {
-    padding: 0.28rem 0.46rem;
-    font-size: 0.74rem;
+    padding: 0.26rem 0.4rem;
+    font-size: 0.72rem;
+  }
+  .action-divider {
+    margin: 0 0.14rem;
+  }
+  #btn-flip span {
+    display: none;
   }
   .stats-tables-grid {
     gap: 1.35rem;
@@ -2677,7 +2706,7 @@ select:focus, input:focus {
   }
   .queue-table .col-book { width: 6.2rem; }
   .queue-table .col-ref { width: 7.8rem; }
-  .queue-table.hide-ch .col-ref { width: auto; }
+  .queue-table.hide-ch-filtered .col-ref { width: auto; }
 }
 
 /* Compact icon-rail sidebar on medium/narrow windows (reclaims ~160px!) */

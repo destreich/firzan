@@ -1036,12 +1036,15 @@ class ScidDrillsApp {
     const dbVal = document.getElementById("filter-db")?.value || "__all__";
     const chVal = document.getElementById("filter-chapter")?.value || "__all__";
 
-    // Context-aware column visibility: drop redundant columns so LINE / MOVES never clip
+    // Context-aware column visibility:
+    // - Always drop redundant REPERTOIRE column on Openings (SIDE shows W/B)
+    // - Hide filtered BOOK / CHAPTER / SIDE only on compact windowed widths (<= 1680px via CSS)
     const qTable = document.getElementById("queue-table");
     if (qTable) {
-      qTable.classList.toggle("hide-book", isOp || dbVal !== "__all__");
-      qTable.classList.toggle("hide-ch", chVal !== "__all__");
-      qTable.classList.toggle("hide-side", isOp && dbVal !== "__all__");
+      qTable.classList.toggle("hide-book", isOp);
+      qTable.classList.toggle("hide-book-filtered", !isOp && dbVal !== "__all__");
+      qTable.classList.toggle("hide-ch-filtered", chVal !== "__all__");
+      qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
     }
 
     tbody.innerHTML = this.filtered.map((ex) => {
@@ -1068,6 +1071,13 @@ class ScidDrillsApp {
       const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
         : ex.solver_moves;
+      const att = ex.attempts || 0;
+      const sol = ex.solved_count || 0;
+      const recTxt = att > 0 ? `${sol}/${att}` : "·";
+      const recCls = att === 0 ? "is-dim" : (ex.leech ? "bad" : (sol === att && att >= 2 ? "good" : ""));
+      const hasStab = ex.stability_text && ex.stability_text !== "—";
+      const stabTxt = hasStab ? ex.stability_text : "·";
+      const stabCls = !hasStab ? "is-dim" : (ex.mastered ? "good" : "");
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
@@ -1076,6 +1086,8 @@ class ScidDrillsApp {
         <td class="col-ref" title="${escapeHtml(ex.ref)}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
+        <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts` : "Not attempted yet"}">${recTxt}</td>
+        <td class="col-stab ${stabCls}" title="${hasStab ? `FSRS stability: ${ex.stability_text}` : "No stability yet"}">${escapeHtml(stabTxt)}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
       </tr>`;
     }).join("");
