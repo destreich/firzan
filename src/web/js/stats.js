@@ -163,10 +163,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
         ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op)`
         : "";
-      const typical = act.level_scaled ? ` · typical day ${Math.round(act.typical_day)}` : "";
-      actFoot.textContent = `${todayCnt} today${todaySplit}${typical}`;
+      actFoot.textContent = `${todayCnt} today${todaySplit}`;
     }
-    // Legend: hovering a square shows its range of reviews, and the legend says what sets the scale
+    // Legend: hovering a square shows its range of reviews per day
     const legend = document.getElementById("stats-heatmap-legend");
     if (legend) {
       const mins = act.level_mins || [1, 10, 25, 50];
@@ -177,9 +176,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       legend.querySelectorAll(".hm-cell").forEach((cell, i) => {
         cell.title = i === 0 ? "No reviews" : range(mins[i - 1], i < mins.length ? mins[i] - 1 : null);
       });
-      legend.title = act.level_scaled
-        ? `Scaled to your typical day (${Math.round(act.typical_day)} reviews, the median of the active days shown)`
-        : "Fixed scale until there are 7 active days to scale to";
+      legend.title = "Reviews per day (a fixed scale, so views can be compared)";
     }
     const months = act.months || [];
     const actTitle = document.getElementById("stats-activity-title");
