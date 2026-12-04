@@ -1360,6 +1360,7 @@ select:focus, input:focus {
 .queue-table-wrap {
   flex: 1;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .queue-table {
@@ -1437,7 +1438,12 @@ select:focus, input:focus {
 .col-moves { width: 3.3rem; text-align: right !important; }
 .col-rec { width: 3.6rem; text-align: right !important; }
 .col-stab { width: 3.9rem; text-align: right !important; }
-.col-menu { width: 1.9rem; text-align: center !important; }
+.col-menu { width: 2.8rem; text-align: center !important; }
+.queue-table th.col-menu,
+.queue-table td.col-menu {
+  padding-left: 0.25rem;
+  padding-right: 0.75rem;
+}
 
 .icon-res {
   width: 0.88rem;
