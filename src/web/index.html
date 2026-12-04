@@ -324,12 +324,52 @@
           </div>
         </header>
 
-        <div class="stats-workbench">
-          <!-- Left Primary Sheet (~65%): Actionable Sources/Chapters + Hardest/Leeches -->
-          <div class="stats-main-col">
+        <div class="stats-sheet">
+          <!-- 1. Pure Typographic Telemetry Row (5 columns, bottom hairline rule) -->
+          <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
+
+          <!-- 2. Flat Inline Analytics Ribbon (26-week Activity + 14-Day Forecast) -->
+          <div class="stats-ribbon">
+            <section class="stats-ribbon-activity">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title" id="stats-activity-title">Activity · 26 Weeks</span>
+                <span class="stats-sheet-meta" id="stats-activity-meta"></span>
+              </div>
+              <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
+              <div class="heatmap-foot">
+                <span class="heatmap-meta" id="stats-activity-foot-meta"></span>
+                <div class="heatmap-legend" aria-hidden="true">
+                  <span>Less</span>
+                  <span class="hm-cell lv-0"></span>
+                  <span class="hm-cell lv-1"></span>
+                  <span class="hm-cell lv-2"></span>
+                  <span class="hm-cell lv-3"></span>
+                  <span class="hm-cell lv-4"></span>
+                  <span>More</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="stats-ribbon-forecast">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">14-Day FSRS Forecast</span>
+                <div class="forecast-head-right">
+                  <span class="forecast-legend hidden" id="stats-forecast-legend">
+                    <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
+                    <span class="fl-item"><span class="fl-dot op"></span>Op</span>
+                  </span>
+                  <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
+                </div>
+              </div>
+              <div class="forecast-chart" id="stats-forecast-chart"></div>
+            </section>
+          </div>
+
+          <!-- 3. Side-by-Side Open Editorial Tables (No boxes, pure horizontal rules) -->
+          <div class="stats-tables-grid">
             <section class="stats-sheet-section">
               <div class="stats-sheet-head">
-                <span class="stats-sheet-title" id="stats-breakdown-title">Books &amp; Repertoires</span>
+                <span class="stats-sheet-title" id="stats-breakdown-title">Progress by Source</span>
                 <div class="stats-sheet-head-right">
                   <span class="stats-sheet-meta" id="stats-breakdown-meta"></span>
                   <div class="stats-bd-controls hidden" id="stats-bd-controls">
@@ -343,11 +383,11 @@
                   </div>
                 </div>
               </div>
-              <div class="stats-table-wrap stats-table-sources">
+              <div class="stats-table-wrap">
                 <table class="stats-table">
                   <thead>
                     <tr>
-                      <th id="stats-breakdown-col">Source</th>
+                      <th id="stats-breakdown-col">Name</th>
                       <th class="num">Done</th>
                       <th class="num">Mast</th>
                       <th class="num">Due</th>
@@ -360,12 +400,12 @@
               </div>
             </section>
 
-            <section class="stats-sheet-section stats-sheet-hardest">
+            <section class="stats-sheet-section">
               <div class="stats-sheet-head">
                 <span class="stats-sheet-title">Hardest / Leeches</span>
                 <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
               </div>
-              <div class="stats-table-wrap stats-table-hardest">
+              <div class="stats-table-wrap">
                 <table class="stats-table">
                   <thead>
                     <tr>
@@ -381,48 +421,6 @@
               </div>
             </section>
           </div>
-
-          <!-- Right Docked Telemetry Rail (~35%): Flat Canvas, Pure Hairline Rules -->
-          <aside class="stats-rail">
-            <!-- 2x2 Editorial Telemetry Figures -->
-            <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
-
-            <!-- 14-Day FSRS Review Forecast -->
-            <section class="stats-rail-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">14-Day Forecast</span>
-                <div class="forecast-head-right">
-                  <span class="forecast-legend hidden" id="stats-forecast-legend">
-                    <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
-                    <span class="fl-item"><span class="fl-dot op"></span>Op</span>
-                  </span>
-                  <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
-                </div>
-              </div>
-              <div class="forecast-chart" id="stats-forecast-chart"></div>
-            </section>
-
-            <!-- Study Activity Calendar (18 weeks — flush rail fit) -->
-            <section class="stats-rail-section stats-rail-activity">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title" id="stats-activity-title">Activity · 18W</span>
-                <div class="streak-pills" id="stats-streak-pills"></div>
-              </div>
-              <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
-              <div class="heatmap-foot">
-                <span class="heatmap-meta" id="stats-activity-meta"></span>
-                <div class="heatmap-legend" aria-hidden="true">
-                  <span>Less</span>
-                  <span class="hm-cell lv-0"></span>
-                  <span class="hm-cell lv-1"></span>
-                  <span class="hm-cell lv-2"></span>
-                  <span class="hm-cell lv-3"></span>
-                  <span class="hm-cell lv-4"></span>
-                  <span>More</span>
-                </div>
-              </div>
-            </section>
-          </aside>
         </div>
       </section>
 
@@ -449,23 +447,23 @@
           </div>
         </header>
 
-        <div class="readonly-banner">
-          <svg class="icon ro-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          <div>
-            <strong>Strictly read-only access:</strong> Selected <code>.si5 / .sg5 / .sn5</code> files are copied into an isolated temporary folder before SCID exports them to cached PGNs. Your original SCID databases are never modified or locked.
-          </div>
-        </div>
-
         <div class="db-toolbar">
-          <button class="btn btn-secondary btn-sm" id="btn-db-select-all">Select all</button>
-          <button class="btn btn-secondary btn-sm" id="btn-db-select-none">Select none</button>
-          <button class="btn btn-secondary btn-sm" id="btn-db-add-ext">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>Add external .si5…</span>
-          </button>
+          <div class="db-toolbar-left">
+            <button class="btn btn-ghost btn-xs" id="btn-db-select-all">Select all</button>
+            <button class="btn btn-ghost btn-xs" id="btn-db-select-none">Select none</button>
+            <span class="var-divider"></span>
+            <button class="btn btn-secondary btn-xs" id="btn-db-add-ext">
+              <svg class="icon icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Add external .si5…</span>
+            </button>
+          </div>
+          <span class="db-readonly-note" title="Selected .si5 / .sg5 / .sn5 files are copied into an isolated temporary folder before SCID exports them to cached PGNs. Your original SCID databases are never modified or locked.">
+            <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Read-only sync · originals never modified</span>
+          </span>
         </div>
 
-        <div class="db-cards-grid" id="db-cards-grid"></div>
+        <div class="db-sheet" id="db-cards-grid"></div>
       </section>
     </main>
   </div>

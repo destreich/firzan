@@ -2520,7 +2520,7 @@ class ScidDrillsApp {
 
     const accLabel = scope === "openings"
       ? "Line Accuracy"
-      : (scope === "all" ? "Accuracy" : "First-Try Accuracy");
+      : (scope === "all" ? "Overall Accuracy" : "First-Try Accuracy");
     const hasAcc = st.overall_accuracy !== null && st.overall_accuracy !== undefined;
     const accTxt = hasAcc ? `${st.overall_accuracy.toFixed(0)}%` : "—";
     const diffTxt = st.avg_difficulty !== null && st.avg_difficulty !== undefined
@@ -2532,8 +2532,14 @@ class ScidDrillsApp {
       : `${s.solved || 0} solved · ${s.new || 0} new`;
     const dueCnt = s.due || 0;
     const leechCnt = st.leech_count || 0;
-    const dueSub = `${st.total_lapses || 0} lapse${(st.total_lapses || 0) === 1 ? "" : "s"}`;
+    const dueSub = `${dueCnt} due · ${st.total_lapses || 0} lapse${(st.total_lapses || 0) === 1 ? "" : "s"}`;
     const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
+
+    const act = st.activity || {};
+    const curStreak = act.current_streak || 0;
+    const bestStreak = act.longest_streak || 0;
+    const todayCnt = act.today_count || 0;
+    const activeDays = act.active_days || 0;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card">
@@ -2560,48 +2566,38 @@ class ScidDrillsApp {
         </div>
         <div class="kpi-sub">${escapeHtml(dueSub)}</div>
       </div>
+      <div class="kpi-card" title="${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"}">
+        <div class="kpi-label">Streak</div>
+        <div class="kpi-value ${curStreak > 0 ? "good" : "is-dim"}">${curStreak}d</div>
+        <div class="kpi-sub">${todayCnt} today · best ${bestStreak}d</div>
+      </div>
     `;
 
-    // Study Activity Calendar & Streak (18-week flush rail fit)
-    const act = st.activity || {};
-    const curStreak = act.current_streak || 0;
-    const bestStreak = act.longest_streak || 0;
-    const todayCnt = act.today_count || 0;
-    const streakPills = document.getElementById("stats-streak-pills");
-    if (streakPills) {
-      streakPills.innerHTML = `
-        <span class="streak-text ${curStreak > 0 ? "active" : ""}" title="${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best ${bestStreak}d">${curStreak}d streak</span>
-      `;
-    }
+    // Study Activity Calendar (full 26-week horizon)
     const actMeta = document.getElementById("stats-activity-meta");
     if (actMeta) {
+      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+    }
+    const actFoot = document.getElementById("stats-activity-foot-meta");
+    if (actFoot) {
       const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
         ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op)`
         : "";
-      actMeta.textContent = `${todayCnt} today${todaySplit} · best ${bestStreak}d`;
+      actFoot.textContent = `${todayCnt} today${todaySplit}`;
     }
-    const allWeeks = act.weeks || [];
-    const railWeekLimit = 18;
-    const startOffset = Math.max(0, allWeeks.length - railWeekLimit);
-    const weeks = allWeeks.slice(startOffset);
+    const weeks = act.weeks || [];
     const actTitle = document.getElementById("stats-activity-title");
     if (actTitle && weeks.length) {
-      actTitle.textContent = `Activity · ${weeks.length}W`;
+      actTitle.textContent = `Activity · ${weeks.length} Weeks`;
     }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
       const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
-      const spans = (act.month_spans || [])
-        .map((sp) => ({
-          label: sp.label || "",
-          start: Math.max(0, sp.start - startOffset),
-          end: Math.min(weeks.length - 1, sp.end - startOffset),
-        }))
-        .filter((sp) => sp.end >= sp.start && (sp.end - sp.start + 1) >= 2);
+      const spans = (act.month_spans || []).filter((sp) => (sp.end - sp.start + 1) >= 2);
       let html = `<div class="hm-grid" style="--hm-weeks:${weeks.length}">`;
       html += `<span class="hm-corner" style="grid-row:1;grid-column:1;"></span>`;
       for (const sp of spans) {
-        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label)}</span>`;
+        html += `<span class="hm-month-lbl" style="grid-row:1;grid-column:${sp.start + 2} / ${sp.end + 3};">${escapeHtml(sp.label || "")}</span>`;
       }
       for (let dow = 0; dow < 7; dow++) {
         html += `<span class="hm-dow-lbl" style="grid-row:${dow + 2};grid-column:1;">${dayLabels[dow]}</span>`;
@@ -2634,7 +2630,7 @@ class ScidDrillsApp {
     // 14-day forecast bar chart (stacked ex/op in 'all' mode)
     const forecast = st.forecast || [];
     const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
-    document.getElementById("stats-forecast-total").textContent = `${total14} due`;
+    document.getElementById("stats-forecast-total").textContent = `${total14} scheduled`;
     const legendEl = document.getElementById("stats-forecast-legend");
     if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
 
@@ -2970,52 +2966,129 @@ class ScidDrillsApp {
 
   // ------------------------------------------------------------- databases page
   renderDatabases() {
-    const grid = document.getElementById("db-cards-grid");
+    const container = document.getElementById("db-cards-grid");
     const cfg = this.state?.settings || {};
     document.getElementById("db-paths-summary").textContent =
-      `Folder: ${cfg.exercises_dir || "(unset)"} · SCID: ${cfg.scid_dir || "(unset)"}`;
+      `${cfg.exercises_dir || "(unset)"}`;
 
     const dbs = this.state?.databases || [];
+    const reps = this.state?.repertoires || [];
+    const selectedDbs = dbs.filter((d) => d.selected);
+    const totalEx = selectedDbs.reduce((acc, d) => acc + (d.exercise_count || 0), 0);
+
+    let exSectionHtml;
     if (!dbs.length) {
-      grid.innerHTML = `<div class="card">No <code>.si5</code> databases found in <code>${escapeHtml(cfg.exercises_dir || "")}</code>. Check Settings or add an external database.</div>`;
-      return;
+      exSectionHtml = `<div class="db-empty">No <code>.si5</code> databases found in <code>${escapeHtml(cfg.exercises_dir || "")}</code>. Check Settings or add an external database.</div>`;
+    } else {
+      const rowsHtml = dbs.map((db) => {
+        const total = Math.max(0, db.exercise_count || 0);
+        const solved = db.solved || 0;
+        const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
+        const progHtml = db.selected
+          ? `<span class="prog-track"><span class="prog-fill ex" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
+          : `<span class="is-dim">·/${total}</span>`;
+        const deltaHtml = db.added_count > 0
+          ? `<span class="db-delta">+${db.added_count} new</span>`
+          : "";
+        return `<tr class="db-row ${db.selected ? "" : "is-unselected"}">
+          <td class="db-col-toggle">
+            <label class="switch" title="Include this database in startup sync &amp; drills">
+              <input type="checkbox" data-db-toggle="${escapeHtml(db.name)}" ${db.selected ? "checked" : ""}>
+              <span class="switch-slider"></span>
+            </label>
+          </td>
+          <td title="${escapeHtml(db.si5_path || db.display_name)}">
+            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span>${deltaHtml}
+          </td>
+          <td class="num">${progHtml}</td>
+          <td class="num ${db.selected && db.due > 0 ? "warn" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
+          <td class="num ${db.selected && db.new > 0 ? "due-new" : "is-dim"}">${db.selected && db.new > 0 ? db.new : "·"}</td>
+          <td class="num ${db.selected && db.mastered > 0 ? "good" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
+          <td class="num is-muted">${escapeHtml(formatTimestamp(db.last_synced))}</td>
+        </tr>`;
+      }).join("");
+
+      exSectionHtml = `
+        <section class="stats-sheet-section">
+          <div class="stats-sheet-head">
+            <span class="stats-sheet-title">Exercise Databases</span>
+            <span class="stats-sheet-meta">${selectedDbs.length} of ${dbs.length} active · ${totalEx} exercises</span>
+          </div>
+          <div class="stats-table-wrap db-table-wrap">
+            <table class="stats-table db-table">
+              <thead>
+                <tr>
+                  <th class="db-col-toggle">Sync</th>
+                  <th>Database</th>
+                  <th class="num">Solved</th>
+                  <th class="num">Due</th>
+                  <th class="num">New</th>
+                  <th class="num">Mast</th>
+                  <th class="num">Last Synced</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </section>
+      `;
     }
 
-    grid.innerHTML = dbs.map((db) => {
-      const total = Math.max(1, db.exercise_count);
-      const pctMaster = (db.mastered / total) * 100;
-      const pctSolved = (Math.max(0, db.solved - db.mastered) / total) * 100;
-      const pctDue = (db.due / total) * 100;
+    let repSectionHtml = "";
+    if (reps.length) {
+      const openings = this.state?.openings || [];
+      const totalLines = openings.length;
+      const repRows = reps.map((r) => {
+        const lines = openings.filter((o) => o.db_name === r.name);
+        const total = lines.length || r.line_count || 0;
+        const solved = lines.filter((o) => o.status === "solved").length;
+        const due = lines.filter((o) => o.state === "due").length;
+        const nw = lines.filter((o) => o.state === "new").length;
+        const mastered = lines.filter((o) => o.mastered).length;
+        const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
+        const label = r.display_name || String(r.name || "").replace(/_/g, " ");
+        return `<tr class="db-row">
+          <td class="db-col-toggle"><span class="db-auto-tag">auto</span></td>
+          <td title="${escapeHtml(r.si5_path || label)}">
+            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span>
+          </td>
+          <td class="num"><span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
+          <td class="num ${due > 0 ? "warn" : "is-dim"}">${due > 0 ? due : "·"}</td>
+          <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
+          <td class="num ${mastered > 0 ? "good" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
+          <td class="num is-muted">${escapeHtml(formatTimestamp(r.last_synced))}</td>
+        </tr>`;
+      }).join("");
 
-      return `<div class="db-card ${db.selected ? "selected" : "unselected"}">
-        <div class="db-card-top">
-          <div>
-            <div class="db-card-title">${escapeHtml(db.display_name)}</div>
-            <div class="db-card-sub">${db.exercise_count} exercises · Last synced: ${escapeHtml(formatTimestamp(db.last_synced))}</div>
+      repSectionHtml = `
+        <section class="stats-sheet-section db-rep-section">
+          <div class="stats-sheet-head">
+            <span class="stats-sheet-title">Opening Repertoires</span>
+            <span class="stats-sheet-meta">${reps.length} synced · ${totalLines} lines · ${escapeHtml(cfg.repertoire_dir || "")}</span>
           </div>
-          <label class="switch" title="Include this database in startup sync & drills">
-            <input type="checkbox" data-db-toggle="${escapeHtml(db.name)}" ${db.selected ? "checked" : ""}>
-            <span class="switch-slider"></span>
-          </label>
-        </div>
-        <div class="db-progress-bar" title="Green: Mastered · Blue: Solved · Amber: Due">
-          <div class="db-prog-mastered" style="width:${pctMaster.toFixed(1)}%"></div>
-          <div class="db-prog-solved" style="width:${pctSolved.toFixed(1)}%"></div>
-          <div class="db-prog-due" style="width:${pctDue.toFixed(1)}%"></div>
-        </div>
-        <div class="db-stats-row">
-          ${db.selected ? `
-            <span class="stat-chip due">${db.due} due</span>
-            <span class="stat-chip">${db.new} new</span>
-            <span class="stat-chip good">${db.solved} solved</span>
-            <span class="stat-chip good">${db.mastered} mastered</span>
-            ${db.added_count > 0 ? `<span class="stat-chip added">+${db.added_count} new</span>` : ""}
-          ` : `<span class="stat-chip">Not selected</span>`}
-        </div>
-      </div>`;
-    }).join("");
+          <div class="stats-table-wrap db-table-wrap">
+            <table class="stats-table db-table">
+              <thead>
+                <tr>
+                  <th class="db-col-toggle">Mode</th>
+                  <th>Repertoire</th>
+                  <th class="num">Solved</th>
+                  <th class="num">Due</th>
+                  <th class="num">New</th>
+                  <th class="num">Mast</th>
+                  <th class="num">Last Synced</th>
+                </tr>
+              </thead>
+              <tbody>${repRows}</tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
 
-    grid.querySelectorAll("[data-db-toggle]").forEach((cb) => {
+    container.innerHTML = exSectionHtml + repSectionHtml;
+
+    container.querySelectorAll("[data-db-toggle]").forEach((cb) => {
       cb.addEventListener("change", () => {
         this.updateDatabases({ action: "toggle", name: cb.dataset.dbToggle });
       });
