@@ -2,45 +2,100 @@
 // Compiled with Windows' built-in .NET csc.exe with assets\scid-drills.ico embedded
 // so Windows 11 Taskbar / Start / Desktop pins show the Bishop icon and launch reliably.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 static class Launcher
 {
-    static string FindPythonW()
+    static string FindPythonW(string baseDir)
     {
-        // 1. Check PATH for pythonw.exe, pyw.exe, or pythonw.exe beside python.exe
+        // 1. A project-local virtual environment wins (has exactly this app's dependencies)
+        foreach (string venv in new[] { ".venv", "venv" })
+        {
+            string p = Path.Combine(baseDir, venv, "Scripts", "pythonw.exe");
+            if (File.Exists(p)) return p;
+        }
+
+        // 2. pythonw.exe on PATH, then the py launcher's windowless variant
         string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (string dir in pathEnv.Split(Path.PathSeparator))
+        foreach (string exe in new[] { "pythonw.exe", "pyw.exe" })
         {
-            if (string.IsNullOrWhiteSpace(dir)) continue;
-            string p = Path.Combine(dir.Trim(), "pythonw.exe");
-            if (File.Exists(p)) return p;
+            foreach (string dir in pathEnv.Split(Path.PathSeparator))
+            {
+                if (string.IsNullOrWhiteSpace(dir)) continue;
+                try
+                {
+                    string p = Path.Combine(dir.Trim().Trim('"'), exe);
+                    if (File.Exists(p)) return p;
+                }
+                catch (ArgumentException)
+                {
+                    // Malformed PATH entry: skip it
+                }
+            }
         }
-        foreach (string dir in pathEnv.Split(Path.PathSeparator))
-        {
-            if (string.IsNullOrWhiteSpace(dir)) continue;
-            string p = Path.Combine(dir.Trim(), "pyw.exe");
-            if (File.Exists(p)) return p;
-        }
-        // 2. Check standard per-user Python installs under %LOCALAPPDATA%\Programs\Python
+
+        // 3. Newest per-user install under %LOCALAPPDATA%\Programs\Python (by version, not by name:
+        //    a plain string sort would rank Python39 above Python314)
         string localPy = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "Python"
         );
         if (Directory.Exists(localPy))
         {
-            string[] dirs = Directory.GetDirectories(localPy, "Python*");
-            Array.Sort(dirs);
-            Array.Reverse(dirs);
-            foreach (string d in dirs)
+            var candidates = new List<KeyValuePair<Version, string>>();
+            foreach (string d in Directory.GetDirectories(localPy, "Python*"))
             {
                 string p = Path.Combine(d, "pythonw.exe");
-                if (File.Exists(p)) return p;
+                if (File.Exists(p)) candidates.Add(new KeyValuePair<Version, string>(ParsePythonDirVersion(Path.GetFileName(d)), p));
             }
+            candidates.Sort((a, b) => b.Key.CompareTo(a.Key));
+            if (candidates.Count > 0) return candidates[0].Value;
         }
         return null;
+    }
+
+    // "Python314" -> 3.14, "Python39-32" -> 3.9, "Python3" -> 3.0
+    static Version ParsePythonDirVersion(string name)
+    {
+        Match m = Regex.Match(name, @"^Python(\d)(\d*)", RegexOptions.IgnoreCase);
+        if (!m.Success) return new Version(0, 0);
+        int major = int.Parse(m.Groups[1].Value);
+        int minor = m.Groups[2].Value.Length > 0 ? int.Parse(m.Groups[2].Value) : 0;
+        return new Version(major, minor);
+    }
+
+    // Quote one argument per the Windows CommandLineToArgvW rules
+    static string QuoteArg(string arg)
+    {
+        if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0) return arg;
+        var sb = new StringBuilder("\"");
+        int backslashes = 0;
+        foreach (char c in arg)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+            if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+            }
+            else
+            {
+                sb.Append('\\', backslashes);
+            }
+            backslashes = 0;
+            sb.Append(c);
+        }
+        sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
     }
 
     [STAThread]
@@ -59,11 +114,11 @@ static class Launcher
             return 1;
         }
 
-        string pythonw = FindPythonW();
+        string pythonw = FindPythonW(baseDir);
         if (pythonw == null)
         {
             MessageBox.Show(
-                "Could not find pythonw.exe on PATH or in %LOCALAPPDATA%\\Programs\\Python.",
+                "Could not find pythonw.exe in a project .venv, on PATH, or in %LOCALAPPDATA%\\Programs\\Python.",
                 "SCID Drills",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error
@@ -71,11 +126,12 @@ static class Launcher
             return 1;
         }
 
-        string extraArgs = args.Length > 0 ? " " + string.Join(" ", args) : "";
+        var parts = new List<string> { QuoteArg(script) };
+        foreach (string a in args) parts.Add(QuoteArg(a));
         var psi = new ProcessStartInfo
         {
             FileName = pythonw,
-            Arguments = "\"" + script + "\"" + extraArgs,
+            Arguments = string.Join(" ", parts),
             WorkingDirectory = baseDir,
             UseShellExecute = false,
             CreateNoWindow = true,

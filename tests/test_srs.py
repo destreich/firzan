@@ -1,5 +1,5 @@
 """Tests for srs.py: FSRS-5 scheduling, graceful lapses, overdue recall, retention tuning,
-legacy Leitner migration, and review queue ordering."""
+legacy Leitner migration, and progress recovery."""
 import json
 import os
 import sys
@@ -124,34 +124,7 @@ class TestFSRS(unittest.TestCase):
         self.assertEqual(migrated.data["legacy_card"]["algo"], "fsrs5")
         self.assertNotIn("level", migrated.data["legacy_card"])
 
-    def test_review_queue_ordering(self):
-        pgn = """
-[Event "Ch"]
-[Site "1"]
-[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]
-1. Kd1 *
-
-[Event "Ch"]
-[Site "2"]
-[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
-1. Ke1 *
-
-[Event "Ch"]
-[Site "3"]
-[FEN "8/8/8/8/8/5k2/5P2/5K2 w - - 0 1"]
-1. Ke1 *
-"""
-        exs, _ = exercises.load_pgn_text(pgn, db_name="endgames")
-        t0 = 1_700_000_000.0
-        # exs[0] -> later, exs[1] -> due (relearning), exs[2] -> new (and newly synced)
-        self.prog.record(exs[0].id, solved=True, now=t0)
-        self.prog.record(exs[1].id, solved=False, now=t0 - 1000)
-        exs[2].is_new = True
-
-        ordered = srs.review_queue(exs, self.prog, now=t0)
-        self.assertEqual([e.id for e in ordered], [exs[1].id, exs[2].id, exs[0].id])
-
-    def test_snapshot_restore_backups_forecast_and_hardest_order(self):
+    def test_snapshot_restore_backups_forecast_and_leeches(self):
         pgn = """
 [Event "Ch"]
 [Site "1"]
@@ -183,10 +156,6 @@ class TestFSRS(unittest.TestCase):
         self.prog.record(exs[1].id, solved=False, now=t0)
         self.prog.record(exs[1].id, solved=False, now=t0 + 600)
         self.assertTrue(self.prog.is_leech(exs[1].id))
-
-        # Hardest ordering places the lapsed leech first
-        hardest = srs.order_exercises(exs, "hardest", self.prog, now=t0 + 700)
-        self.assertEqual(hardest[0].id, exs[1].id)
 
         # Forecast has 14 days and includes both scheduled cards
         fc = self.prog.forecast(exs, days=14, now=t0 + 700)

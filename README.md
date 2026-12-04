@@ -1,51 +1,97 @@
 # SCID Drills
 
-Modern spaced-repetition chess exercise trainer for exercises stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases.
+Spaced-repetition chess trainer for exercises and opening repertoires stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases. Scheduling uses FSRS-5.
 
 ## Features
-- **Strictly read-only SCID sync**: Copies selected `.si5`/`.sg5`/`.sn5` databases into an isolated temporary folder before SCID 5.2 exports them to local cached PGNs. Your original SCID files are never modified or locked.
-- **Automatic startup sync**: Scans your selected SCID databases on every launch, re-exports only databases that changed since the last sync, and automatically imports newly added exercises while preserving all spaced-repetition progress.
-- **Smart exercise parsing**:
-  - Handles standard FEN-setup exercises starting directly at the puzzle position.
-  - Handles full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers — including single games containing multiple diagram positions (such as *300 Most Important Chess Positions*).
-- **Book-faithful variation drilling with FSRS-5**:
-  - **FSRS-5 spaced repetition** (target retention, max interval, relearn delay, and interval fuzz configurable in Settings) grades automatically on **move 1** (`Clean` = Good, `Hint` = Hard, `Miss/Reveal` = Again).
-  - Once you find move 1, the opponent replies (auto after configurable delay or manual advance) and you play through the rest of the mainline variation — hints and misses on moves 2+ do not affect FSRS.
-  - Move comments stay hidden while solving (headers and pre-move prompts are shown); once finished or revealed, the full interactive Variation & Comments Explorer (mainline, nested sidelines, En Croissant-colored NAGs, and book comments) unlocks.
-- **Modern native desktop UI**:
-  - Opens in a native Windows Edge WebView2 desktop window via `pywebview` (or pass `--browser` to open in your default browser).
-  - HiDPI SVG chess pieces served offline from `python-chess`, smooth piece-slide animations, drag-and-drop + click-to-move, inline promotion chooser, Lichess-style right-click calculation arrows & circles, toggleable Web Audio sounds, and three themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*).
 
-## Setup & Running
-Install dependencies:
+### Read-only SCID sync
+- **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to a cached PGN, and the copy is deleted.
+- **Automatic sync on startup.** Only databases that changed since the last sync are re-exported. New exercises are picked up, and existing progress is kept.
+- **New databases are imported automatically** (unless you've switched them off on the Databases page). Databases from other folders can be added too; same-named files are told apart by their folder.
+- **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Databases page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
+
+### Exercise drills (Drills page)
+- **Two exercise formats:**
+  - FEN-setup exercises that start directly at the puzzle position.
+  - Full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers. One game can contain several diagrams (e.g. *300 Most Important Chess Positions*). The marker pattern is editable in Settings.
+- **Move 1 is graded:** `Clean` = Good, `Hint` = Hard, `Miss/Reveal` = Again. Then the opponent replies (automatically after a delay, or manually) and you play out the rest of the main line. Moves 2+ don't affect scheduling.
+- **Comments stay hidden while you solve.** Afterwards, the Variation & Comments Explorer shows the main line, sidelines, NAG symbols and book comments, and you can play free moves from any position.
+- **Undo slip** reverses an accidental first move and restores the previous schedule.
+
+### Opening repertoire trainer (Openings page)
+- **Every opponent variation becomes its own line to drill**, from the start to the end of the line. Your side (White/Black) is detected from the `Site`/player headers (e.g. `Rep_White`) or the filename.
+- **Start mode:** *From branch* starts where a line splits off from the ones before it; *From move 1* plays the whole line.
+- **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
+- **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
+
+### Daily queue
+- **"Due for review" order** serves items that are due first, then new items up to the daily limit (**New ex / day** and **New lines / day**, set separately for each mode).
+- **When you reach the limit,** a *Daily new limit reached* panel shows how many new items are waiting. **Keep going** lifts the limit for the rest of the day in that mode.
+- **When nothing is left,** you see *All done for today* with the next due time. Items that aren't due yet are never served automatically, but you can click any row in the queue to practise ahead.
+- **Other orders** (book, newly added, hardest, random) and the targeted filters (failed, leeches, mastered, retired) browse the list as-is, without the limit.
+
+### Stats page
+A 14-day review forecast, an activity heatmap with streaks, a memory-maturity funnel, difficulty bands, a per-book / per-chapter breakdown, and your hardest items and leeches. You can view exercises, openings, or both.
+
+### Desktop UI
+- Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
+- Drag-and-drop or click-to-move, a promotion chooser, right-click arrows and circles, optional sounds.
+- 3 UI themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*), 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`).
+
+## Setup & running
+Install dependencies (a project `.venv` is supported and preferred by the launcher):
 ```powershell
 pip install -r requirements.txt
 ```
 
-Launch the desktop app using **`SCID Drills.exe`** (native Windows launcher with the cropped Bishop icon baked in — right-click it to **Pin to taskbar**, **Pin to Start**, or send to your Desktop), by double-clicking **`SCID Drills.pyw`**, or from a terminal:
+Launch with **`SCID Drills.exe`** (right-click → *Pin to taskbar* / *Pin to Start*), by double-clicking **`SCID Drills.pyw`**, or from a terminal:
 ```powershell
 python src/app.py
-# Or open in your default web browser instead:
+# or open in your default web browser:
 python src/app.py --browser
 ```
 
-To build or reinstall `SCID Drills.exe` on any Windows machine (using Windows' built-in `.NET` compiler, with optional `-Desktop` / `-StartMenu` flags):
+Build or rebuild `SCID Drills.exe` with Windows' built-in .NET compiler (optionally adding Desktop / Start Menu shortcuts):
 ```powershell
 .\Build Launcher.ps1
-# or:
 .\Build Launcher.ps1 -Desktop -StartMenu
 ```
+The launcher looks for Python in this order: a project `.venv`/`venv`, `pythonw.exe` on `PATH`, then the newest install under `%LOCALAPPDATA%\Programs\Python`.
 
-## Keyboard Shortcuts
-- `H` — Hint (highlights the piece to move)
-- `R` — Restart current exercise from move 1
-- `S` — Show answer (reveals mainline, sidelines & book comments)
-- `Space` / `Enter` — Next exercise (once completed/revealed)
-- `F` — Flip board
-- `←` / `→` / `Home` / `End` — Step through unlocked variations
-- Right-click / right-drag on board — Draw calculation circles & arrows (`Shift` red, `Alt` blue, `Ctrl` amber)
+### Folders
+Set these in **Settings → Folders** (each has a Browse button; clearing a field restores its default):
 
-## Running Tests
+| Setting | Default |
+|---|---|
+| SCID 5 folder | `C:\Program Files\SCID 5.2` (or the newest `SCID*` install found under Program Files) |
+| Exercises folder | `%USERPROFILE%\SCID_Data\exercises` |
+| Repertoire folder | `%USERPROFILE%\SCID_Data\repertoire` |
+
+### Your data
+Everything the app writes lives in `data/` (git-ignored):
+- `drill_progress.json` / `repertoire_progress.json`: your scheduling progress.
+- `backups/`: 10 rolling daily snapshots of each progress file.
+- `review_log.jsonl`: every review.
+- `repertoire_migrations.jsonl`: progress carried over to edited opening lines.
+- `pgn_cache/` and `repertoire_cache/`: exported PGNs.
+
+If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the newest valid backup is restored, and you get a warning on startup.
+
+## Keyboard shortcuts
+| Key | Action |
+|---|---|
+| `H` | Hint (highlights the piece to move) |
+| `R` | Restart the current item |
+| `S` | Show answer (main line, sidelines and comments) |
+| `Space` / `Enter` | Opponent reply (manual mode) / next item |
+| `F` | Flip board |
+| `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation |
+| `↑` / `↓` | Switch sidelines |
+| Right-click / right-drag | Circles and arrows (`Shift` red, `Alt` blue, `Ctrl` amber) |
+| `Ctrl` `+` / `−` / `0` | UI zoom in / out / reset |
+
+## Running tests
 ```powershell
 python -m unittest discover -s tests -v
 ```
+Some tests use your real SCID install and databases (read-only) and are skipped if they aren't present.

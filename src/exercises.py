@@ -470,8 +470,29 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
     return out
 
 
-def load_pgn_text(pgn_text, db_name, marker_pattern=None):
-    """Parse all exercises from a PGN string."""
+def record_parse_issue(issues, game, game_index):
+    """Append a summary of python-chess parse errors (illegal/unreadable moves) for one game.
+
+    python-chess skips the rest of a variation after an illegal or unparsable move and only
+    records it in game.errors, so without this an affected exercise or line silently vanishes.
+    """
+    if issues is None or not getattr(game, "errors", None):
+        return
+    label = _clean_header(game.headers.get("Event")) or ""
+    site = _clean_header(game.headers.get("Site")) or ""
+    issues.append({
+        "game": game_index,
+        "label": " / ".join(p for p in (label, site) if p),
+        "error": str(game.errors[0]),
+        "error_count": len(game.errors),
+    })
+
+
+def load_pgn_text(pgn_text, db_name, marker_pattern=None, issues=None):
+    """Parse all exercises from a PGN string.
+
+    issues: optional list that receives one dict per game python-chess could not fully read.
+    """
     marker_re = compile_marker_regex(marker_pattern)
     stream = io.StringIO(pgn_text)
     exercises = []
@@ -482,6 +503,7 @@ def load_pgn_text(pgn_text, db_name, marker_pattern=None):
         if game is None:
             break
         game_index += 1
+        record_parse_issue(issues, game, game_index)
         exercises.extend(
             parse_game_exercises(
                 game,
@@ -495,10 +517,10 @@ def load_pgn_text(pgn_text, db_name, marker_pattern=None):
     return exercises, game_index
 
 
-def load_pgn_file(pgn_path, db_name=None, marker_pattern=None):
+def load_pgn_file(pgn_path, db_name=None, marker_pattern=None, issues=None):
     """Parse all exercises from a PGN file on disk."""
     if db_name is None:
         db_name = os.path.splitext(os.path.basename(pgn_path))[0]
     with open(pgn_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    return load_pgn_text(text, db_name=db_name, marker_pattern=marker_pattern)
+    return load_pgn_text(text, db_name=db_name, marker_pattern=marker_pattern, issues=issues)

@@ -15,9 +15,10 @@ REPERTOIRE_MIGRATION_LOG_PATH = os.path.join(DATA_DIR, "repertoire_migrations.js
 SYNC_STATE_PATH = os.path.join(DATA_DIR, "sync_state.json")
 REPERTOIRE_SYNC_STATE_PATH = os.path.join(DATA_DIR, "repertoire_sync_state.json")
 
-DEFAULT_SCID_DIR = r"C:\Program Files\SCID 5.2"
-DEFAULT_EXERCISES_DIR = r"C:\Users\Devon\SCID_Data\exercises"
-DEFAULT_REPERTOIRE_DIR = r"C:\Users\Devon\SCID_Data\repertoire"
+# Defaults only: every path is editable in Settings -> Folders, and saved values win.
+DEFAULT_SCID_DATA_DIR = os.path.join(os.path.expanduser("~"), "SCID_Data")
+DEFAULT_EXERCISES_DIR = os.path.join(DEFAULT_SCID_DATA_DIR, "exercises")
+DEFAULT_REPERTOIRE_DIR = os.path.join(DEFAULT_SCID_DATA_DIR, "repertoire")
 
 NAG_SYMBOLS = {
     1: "!",
@@ -111,3 +112,34 @@ def find_scid_exe(scid_dir):
         if os.path.isfile(candidate):
             return candidate
     return None
+
+
+def _detect_scid_dir():
+    """Best-guess SCID install folder: 'SCID 5.2' under Program Files, else the newest 'SCID*'
+    folder there that contains a SCID executable, else the conventional path."""
+    roots = []
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        root = os.environ.get(var)
+        if root and root not in roots:
+            roots.append(root)
+    if not roots:
+        roots.append(os.path.join("C:" + os.sep, "Program Files"))
+    preferred = os.path.join(roots[0], "SCID 5.2")
+    if os.path.isdir(preferred):
+        return preferred
+    found = []
+    for root in roots:
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(root, name)
+            if name.lower().startswith("scid") and find_scid_exe(path):
+                found.append(path)
+    if found:
+        return sorted(found, key=lambda p: os.path.basename(p).lower())[-1]
+    return preferred
+
+
+DEFAULT_SCID_DIR = _detect_scid_dir()

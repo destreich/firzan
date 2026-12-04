@@ -21,6 +21,7 @@ import repertoire as rep_mod
 import settings as settings_mod
 
 SCID5_EXTS = (".si5", ".sg5", ".sn5")
+MAX_REPORTED_ISSUES = 5  # Per database: how many unreadable games to describe individually
 
 _EXPORT_TCL = r"""lassign $argv baseName outFile errFile
 if {$baseName eq "" || $outFile eq ""} {
@@ -120,8 +121,28 @@ def discover_databases(exercises_dir=None, extra_dbs=()):
     return dbs
 
 
-def export_scid_to_pgn(si5_path, out_pgn_path, scid_dir=None, timeout=60):
-    """Convert a SCID5 database to PGN strictly read-only via a temporary copy."""
+EXPORT_TIMEOUT_BASE_S = 60          # Startup + small databases
+EXPORT_TIMEOUT_PER_MB_S = 5          # Extra time per MB of .si5/.sg5/.sn5 data
+EXPORT_TIMEOUT_MAX_S = 30 * 60       # Never hang a sync longer than this
+
+
+def export_timeout_for(src_files):
+    """Seconds to allow scid.exe for an export, scaled by the database's size on disk."""
+    total = 0
+    for p in src_files:
+        try:
+            total += os.path.getsize(p)
+        except OSError:
+            pass
+    mb = total / (1024 * 1024)
+    return int(min(EXPORT_TIMEOUT_MAX_S, EXPORT_TIMEOUT_BASE_S + EXPORT_TIMEOUT_PER_MB_S * mb))
+
+
+def export_scid_to_pgn(si5_path, out_pgn_path, scid_dir=None, timeout=None):
+    """Convert a SCID5 database to PGN strictly read-only via a temporary copy.
+
+    timeout: seconds for scid.exe; default scales with database size (see export_timeout_for).
+    """
     scid_exe = common.find_scid_exe(scid_dir or common.DEFAULT_SCID_DIR)
     if not scid_exe:
         raise FileNotFoundError(
@@ -130,6 +151,9 @@ def export_scid_to_pgn(si5_path, out_pgn_path, scid_dir=None, timeout=60):
     src_files = database_files(si5_path)
     if not src_files:
         raise FileNotFoundError(f"SCID database not found: {si5_path}")
+
+    if timeout is None:
+        timeout = export_timeout_for(src_files)
 
     common.ensure_parent_dir(out_pgn_path)
     with tempfile.TemporaryDirectory(prefix="scid_drills_ro_") as tmpdir:
@@ -148,7 +172,12 @@ def export_scid_to_pgn(si5_path, out_pgn_path, scid_dir=None, timeout=60):
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-        proc = subprocess.run([scid_exe, tcl_path, temp_base, temp_pgn, temp_err], **kwargs)
+        try:
+            proc = subprocess.run([scid_exe, tcl_path, temp_base, temp_pgn, temp_err], **kwargs)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"SCID export of {os.path.basename(si5_path)} timed out after {timeout} s"
+            ) from None
         err_detail = ""
         if os.path.isfile(temp_err):
             with open(temp_err, encoding="utf-8", errors="replace") as ef:
@@ -252,9 +281,10 @@ def sync_databases(
                 if not os.path.isfile(pgn_path):
                     continue
 
+        issues = []
         try:
             ex_list, game_count = ex_mod.load_pgn_file(
-                pgn_path, db_name=name, marker_pattern=marker_pattern
+                pgn_path, db_name=name, marker_pattern=marker_pattern, issues=issues
             )
         except Exception as exc:
             errors.append((name, f"Failed to parse PGN: {exc}"))
@@ -288,6 +318,8 @@ def sync_databases(
             "initial": name in initial_dbs,
             "added_count": len(added_ids),
             "last_synced": now_ts,
+            "parse_issue_count": len(issues),
+            "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
         all_exercises.extend(ex_list)
 
@@ -343,8 +375,9 @@ def sync_repertoires(
                 if not os.path.isfile(pgn_path):
                     continue
 
+        issues = []
         try:
-            lines_list, game_count = rep_mod.load_repertoire_pgn_file(pgn_path, db_name=name)
+            lines_list, game_count = rep_mod.load_repertoire_pgn_file(pgn_path, db_name=name, issues=issues)
         except Exception as exc:
             errors.append((name, f"Failed to parse repertoire PGN: {exc}"))
             continue
@@ -381,6 +414,8 @@ def sync_repertoires(
             "exported": name in exported_dbs,
             "added_count": len(added_ids),
             "last_synced": now_ts,
+            "parse_issue_count": len(issues),
+            "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
         all_lines.extend(lines_list)
 

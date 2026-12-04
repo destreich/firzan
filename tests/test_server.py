@@ -348,7 +348,9 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(op_rst["state"], "new")
 
 
-class TestServerHardening(unittest.TestCase):
+class _TempServerBase(unittest.TestCase):
+    """Temp data dir with exercises/book.si5 + other/book.si5, no scid.exe, live server."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.ex_dir = os.path.join(self.tmp.name, "exercises")
@@ -377,6 +379,7 @@ class TestServerHardening(unittest.TestCase):
         self.srv.stop()
         self.tmp.cleanup()
 
+class TestServerHardening(_TempServerBase):
     def _raw_request(self, method, path, host, body=None, token=None):
         conn = http.client.HTTPConnection(self.srv.host, self.srv.port, timeout=10)
         try:
@@ -537,6 +540,43 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
         summary = self.state.run_sync()
         self.assertEqual(summary["migrated_opening_count"], 0)
         self.assertIsNotNone(self.state.rep_progress.snapshot(old_id))
+
+
+PARSE_ISSUE_PGN = """[Event "Broken"]
+[Site "7"]
+[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]
+[Result "*"]
+
+1. Kd1 Kd3 2. Qh5 *
+
+[Event "Fine"]
+[Site "8"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 *
+"""
+
+
+class TestSettingsPathsAndParseIssues(_TempServerBase):
+
+    def test_emptied_path_field_falls_back_to_default(self):
+        st = self.state.update_settings({"repertoire_dir": "   "})
+        self.assertEqual(st["settings"]["repertoire_dir"], common.DEFAULT_REPERTOIRE_DIR)
+        self.assertEqual(st["path_defaults"]["exercises_dir"], common.DEFAULT_EXERCISES_DIR)
+        st = self.state.update_settings({"repertoire_dir": "D:/Chess/rep"})
+        self.assertEqual(st["settings"]["repertoire_dir"], "D:/Chess/rep")
+
+    def test_sync_reports_games_with_unreadable_moves(self):
+        os.makedirs(self.state.cache_dir, exist_ok=True)
+        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
+            f.write(PARSE_ISSUE_PGN)
+        summary = self.state.run_sync()  # export fails (no scid.exe) -> cached PGN is parsed
+        self.assertEqual(len(summary["parse_issues"]), 1)
+        self.assertEqual(summary["parse_issues"][0]["count"], 1)
+        self.assertEqual(summary["parse_issues"][0]["samples"][0]["label"], "Broken / 7")
+        row = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")
+        self.assertEqual(row["parse_issue_count"], 1)
 
 
 if __name__ == "__main__":

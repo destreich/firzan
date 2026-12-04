@@ -51,14 +51,6 @@ _LEGACY_INTERVALS = [1, 3, 7, 14, 30, 60, 120]
 NEW_PER_DAY = 15
 DAY = 86400
 
-ORDERS = {
-    "review": "Due for review",
-    "book": "Book order",
-    "newest_added": "Newly added first",
-    "hardest": "Hardest / Leeches",
-    "random": "Random",
-}
-
 MAX_DAILY_BACKUPS = 10
 
 
@@ -974,46 +966,3 @@ class Progress:
             "month_spans": spans_out,
             "months": months_out,
         }
-
-
-def review_queue(exercises, progress, now=None):
-    """FSRS review order: due (lowest retrievability / most overdue first), then new
-    (newly added first, then book order), then later (soonest due first), then retired."""
-    now = time.time() if now is None else now
-    groups = {"due": [], "new": [], "later": [], "retired": []}
-    for ex in exercises:
-        groups[progress.state(ex.id, now)].append(ex)
-
-    # For due cards: relearning (failed) first, then lowest retrievability (most likely to forget)
-    groups["due"].sort(key=lambda e: (
-        0 if progress.status(e.id) == "failed" else 1,
-        progress.current_retrievability(e.id, now) or 0.0,
-        progress.due(e.id) or 0.0,
-    ))
-    groups["later"].sort(key=lambda e: progress.due(e.id) or 0.0)
-    groups["new"].sort(key=lambda e: (0 if e.is_new else 1, e.db_name.casefold(), e.order_index))
-    return groups["due"] + groups["new"] + groups["later"] + groups["retired"]
-
-
-def order_exercises(exercises, order, progress, seed=None, now=None):
-    items = list(exercises)
-    if order == "book":
-        return sorted(items, key=lambda e: (e.db_name.casefold(), e.order_index))
-    if order == "newest_added":
-        return sorted(items, key=lambda e: (0 if e.is_new else 1, e.db_name.casefold(), e.order_index))
-    if order == "hardest":
-        return sorted(
-            items,
-            key=lambda e: (
-                0 if progress.status(e.id) else 1,
-                -progress.lapses(e.id),
-                -(progress.difficulty(e.id) or 0.0),
-                progress.stability(e.id) if progress.stability(e.id) is not None else 1e9,
-                e.db_name.casefold(),
-                e.order_index,
-            ),
-        )
-    if order == "random":
-        random.Random(seed).shuffle(items)
-        return items
-    return review_queue(items, progress, now=now)

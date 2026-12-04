@@ -57,6 +57,16 @@ function formatDueLive(dueTs, nowSec) {
   return `${Math.max(1, Math.round(delta / 86400))} d`;
 }
 
+function parseIssueTitle(count, samples) {
+  const lines = [`${count} game${count === 1 ? "" : "s"} had moves SCID Drills couldn't read; the rest of those lines was skipped.`];
+  for (const s of samples || []) {
+    lines.push(`• Game ${s.game}${s.label ? ` (${s.label})` : ""}: ${s.error}`);
+  }
+  if (count > (samples || []).length) lines.push(`…and ${count - samples.length} more.`);
+  lines.push("Fix the moves in SCID, then sync again.");
+  return lines.join("\n");
+}
+
 function escapeHtml(s) {
   return String(s || "")
     .replace(/&/g, "&amp;")
@@ -763,6 +773,12 @@ class ScidDrillsApp {
 
       const sync = st.sync;
       if (sync) {
+        if (sync.parse_issues && sync.parse_issues.length) {
+          const detail = sync.parse_issues
+            .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
+            .join(", ");
+          this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). See Databases for details.`, "bad", 9000);
+        }
         if (sync.errors && sync.errors.length) {
           const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
           this.showToast(`Sync warning: ${msg}`, "bad", 7000);
@@ -3251,9 +3267,11 @@ class ScidDrillsApp {
         const progHtml = db.selected
           ? `<span class="prog-track"><span class="prog-fill ex" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
           : `<span class="is-dim">·/${total}</span>`;
-        const deltaHtml = db.added_count > 0
+        const deltaHtml = (db.added_count > 0
           ? `<span class="db-delta">+${db.added_count} new</span>`
-          : "";
+          : "") + (db.parse_issue_count > 0
+          ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(db.parse_issue_count, db.parse_issues))}">⚠ ${db.parse_issue_count} unreadable</span>`
+          : "");
         return `<tr class="db-row ${db.selected ? "" : "is-unselected"}">
           <td class="db-col-toggle">
             <label class="switch" title="Include this database in startup sync &amp; drills">
@@ -3314,7 +3332,9 @@ class ScidDrillsApp {
         return `<tr class="db-row">
           <td class="db-col-toggle"><span class="db-auto-tag">auto</span></td>
           <td title="${escapeHtml(r.si5_path || label)}">
-            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span>
+            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span>${r.parse_issue_count > 0
+              ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
+              : ""}
           </td>
           <td class="num"><span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
           <td class="num ${due > 0 ? "warn" : "is-dim"}">${due > 0 ? due : "·"}</td>
@@ -3426,6 +3446,11 @@ class ScidDrillsApp {
   openSettings(initialTab = "drills") {
     const cfg = this.state?.settings || {};
     this.setSettingsTab(initialTab);
+    const pathDefaults = this.state?.path_defaults || {};
+    for (const [id, key] of [["set-scid-dir", "scid_dir"], ["set-ex-dir", "exercises_dir"], ["set-rep-dir", "repertoire_dir"]]) {
+      const inp = document.getElementById(id);
+      if (inp && pathDefaults[key]) inp.placeholder = `Default: ${pathDefaults[key]}`;
+    }
     document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
     const repInp = document.getElementById("set-rep-dir");

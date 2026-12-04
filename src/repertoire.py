@@ -303,7 +303,7 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
     return out
 
 
-def load_repertoire_pgn_text(pgn_text, db_name):
+def load_repertoire_pgn_text(pgn_text, db_name, issues=None):
     """Parse all OpeningLine items from a repertoire PGN string."""
     # Guard against SCID 5's PGN exporter occasionally emitting an extra blank line
     # right between a long pre-game {comment} and move 1, which splits the game in python-chess.
@@ -317,6 +317,7 @@ def load_repertoire_pgn_text(pgn_text, db_name):
         if game is None:
             break
         game_index += 1
+        ex_mod.record_parse_issue(issues, game, game_index)
         lines.extend(
             parse_game_repertoire(
                 game,
@@ -329,13 +330,13 @@ def load_repertoire_pgn_text(pgn_text, db_name):
     return lines, game_index
 
 
-def load_repertoire_pgn_file(pgn_path, db_name=None):
+def load_repertoire_pgn_file(pgn_path, db_name=None, issues=None):
     """Parse all OpeningLine items from a repertoire PGN file on disk."""
     if db_name is None:
         db_name = os.path.splitext(os.path.basename(pgn_path))[0]
     with open(pgn_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    return load_repertoire_pgn_text(text, db_name=db_name)
+    return load_repertoire_pgn_text(text, db_name=db_name, issues=issues)
 
 
 # --------------------------------------------------------------------------- progress carry-over

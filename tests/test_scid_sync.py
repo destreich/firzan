@@ -147,5 +147,30 @@ class TestDiscoveryNames(unittest.TestCase):
         self.assertEqual(common.find_scid_exe(self.tmp.name), real_name)
 
 
+class TestExportTimeout(unittest.TestCase):
+    def test_timeout_scales_with_size_and_is_capped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            small = os.path.join(tmp, "small.sg5")
+            with open(small, "wb") as f:
+                f.write(b"x" * 1024)
+            big = os.path.join(tmp, "big.sg5")
+            with open(big, "wb") as f:
+                f.truncate(40 * 1024 * 1024)  # 40 MB sparse file
+            self.assertEqual(scid_sync.export_timeout_for([small]), scid_sync.EXPORT_TIMEOUT_BASE_S)
+            self.assertEqual(
+                scid_sync.export_timeout_for([big]),
+                scid_sync.EXPORT_TIMEOUT_BASE_S + 40 * scid_sync.EXPORT_TIMEOUT_PER_MB_S,
+            )
+            self.assertEqual(scid_sync.export_timeout_for([os.path.join(tmp, "missing")]),
+                             scid_sync.EXPORT_TIMEOUT_BASE_S)
+            huge = [big] * 1000
+            self.assertEqual(scid_sync.export_timeout_for(huge), scid_sync.EXPORT_TIMEOUT_MAX_S)
+
+    def test_default_paths_are_not_tied_to_one_user(self):
+        home = os.path.expanduser("~")
+        self.assertTrue(common.DEFAULT_EXERCISES_DIR.startswith(home))
+        self.assertTrue(common.DEFAULT_REPERTOIRE_DIR.startswith(home))
+
+
 if __name__ == "__main__":
     unittest.main()

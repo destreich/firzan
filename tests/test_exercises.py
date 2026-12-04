@@ -128,5 +128,34 @@ class TestExercises(unittest.TestCase):
         self.assertIn("5. Rxa7+", pgn_out)
 
 
+class TestParseIssues(unittest.TestCase):
+    def test_unreadable_moves_are_reported_not_silently_dropped(self):
+        pgn = """[Event "Broken"]
+[Site "7"]
+[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]
+[Result "*"]
+
+1. Kd1 Kd3 2. Qh5 *
+
+[Event "Fine"]
+[Site "8"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 *
+"""
+        issues = []
+        exs, n_games = exercises.load_pgn_text(pgn, db_name="book", issues=issues)
+        self.assertEqual(n_games, 2)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0]["game"], 1)
+        self.assertEqual(issues[0]["label"], "Broken / 7")
+        self.assertIn("illegal san: 'Kd3'", issues[0]["error"])
+        # The readable game still yields its exercise; callers that don't ask get no issues list
+        self.assertTrue(any(e.ref == "8" for e in exs))
+        exs2, _ = exercises.load_pgn_text(pgn, db_name="book")
+        self.assertEqual(len(exs2), len(exs))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1561,6 +1561,15 @@ select:focus, input:focus {
   margin-left: 0.5rem;
 }
 
+.db-issues {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--warn);
+  margin-left: 0.5rem;
+  cursor: help;
+}
+
 .db-auto-tag {
   font-family: var(--mono);
   font-size: 0.68rem;

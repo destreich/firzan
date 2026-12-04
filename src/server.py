@@ -330,7 +330,17 @@ class AppState:
                     "new_count": len(new_line_ids),
                     "migrated_count": len(migrations),
                 }
+                parse_issues = [
+                    {
+                        "db": st.get("display_name") or st.get("name"),
+                        "count": st.get("parse_issue_count", 0),
+                        "samples": st.get("parse_issues") or [],
+                    }
+                    for st in list(res["db_stats"].values()) + list(rep_res["db_stats"].values())
+                    if st.get("parse_issue_count")
+                ]
                 self.last_sync_summary = {
+                    "parse_issues": parse_issues,
                     "timestamp": time.time(),
                     "db_count": len(res["db_stats"]),
                     "exercise_count": len(self.exercises),
@@ -517,6 +527,8 @@ class AppState:
                     "mastered": summ["mastered"] if summ else 0,
                     "last_synced": st_live.get("last_synced", st_disk.get("last_synced")),
                     "added_count": st_live.get("added_count", 0),
+                    "parse_issue_count": st_live.get("parse_issue_count", 0),
+                    "parse_issues": st_live.get("parse_issues") or [],
                     "exported": bool(st_live.get("exported", False)),
                 })
 
@@ -540,6 +552,11 @@ class AppState:
                 "repertoires": list(self.repertoire_stats.values()),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
+                "path_defaults": {
+                    "scid_dir": settings_mod.DEFAULTS["scid_dir"],
+                    "exercises_dir": settings_mod.DEFAULTS["exercises_dir"],
+                    "repertoire_dir": settings_mod.DEFAULTS["repertoire_dir"],
+                },
                 "warnings": [
                     w for w in (self.progress.load_warning, self.rep_progress.load_warning) if w
                 ],
@@ -1014,8 +1031,9 @@ class AppState:
                     val = str(val).strip() or "__all__"
                 elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern"):
                     val = str(val).strip()
-                    if key == "marker_pattern" and not val:
-                        val = settings_mod.DEFAULT_MARKER_PATTERN
+                    if not val:
+                        # An emptied field means "use the default" (shown as the field placeholder)
+                        val = settings_mod.DEFAULTS[key]
                 if val != old and key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern", "auto_import_new_dbs"):
                     resync = True
                 self.cfg[key] = val
