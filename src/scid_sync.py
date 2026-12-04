@@ -6,6 +6,7 @@ Safety guarantee:
     temporary directory, scid.exe exports the temporary copy to a cached PGN file, and the
     temporary directory is deleted immediately afterward.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -89,15 +90,28 @@ def discover_databases(exercises_dir=None, extra_dbs=()):
             candidates.append(extra)
 
     dbs = []
+    used_names = set()
     for path in candidates:
         norm = os.path.normcase(os.path.abspath(path))
         if norm in seen:
             continue
         seen[norm] = True
         stem = os.path.splitext(os.path.basename(path))[0]
+        # The name keys the PGN cache file, sync state, selection, and exercise IDs, so it must
+        # be unique (case-insensitively, as on Windows). The first database with a given stem
+        # keeps the plain name (preserving existing progress); later same-named databases from
+        # other folders get a stable suffix derived from their full path.
+        name = stem
+        display_name = common.pretty_db_name(stem)
+        if name.casefold() in used_names:
+            digest = hashlib.sha1(norm.encode("utf-8")).hexdigest()[:6]
+            name = f"{stem}~{digest}"
+            parent = os.path.basename(os.path.dirname(os.path.abspath(path))) or digest
+            display_name = f"{display_name} ({parent})"
+        used_names.add(name.casefold())
         dbs.append({
-            "name": stem,
-            "display_name": common.pretty_db_name(stem),
+            "name": name,
+            "display_name": display_name,
             "si5_path": os.path.abspath(path),
             "base_path": os.path.splitext(os.path.abspath(path))[0],
             "files": database_files(path),
@@ -245,6 +259,8 @@ def sync_databases(
             errors.append((name, f"Failed to parse PGN: {exc}"))
             continue
 
+        for e in ex_list:
+            e.db_label = db["display_name"]
         cur_ids = [e.id for e in ex_list]
         if prev is None:
             initial_dbs.append(name)
@@ -329,6 +345,8 @@ def sync_repertoires(
             errors.append((name, f"Failed to parse repertoire PGN: {exc}"))
             continue
 
+        for ln in lines_list:
+            ln.db_label = db["display_name"]
         cur_ids = [ln.id for ln in lines_list]
         if prev is not None:
             prev_set = set(prev.get("exercise_ids") or ())

@@ -85,13 +85,22 @@ def pretty_db_name(stem):
     return stem.replace("_", " ").strip()
 
 
+SCID_EXE_NAMES = ("scid.exe", "tkscid.exe", "tkscid", "scid")
+
+
 def find_scid_exe(scid_dir):
-    """Locate scid.exe inside a SCID 5.x installation directory (or direct exe path)."""
+    """Locate scid.exe inside a SCID 5.x installation directory (or direct exe path).
+
+    A direct file path is only accepted if it is actually named like a SCID executable, so a
+    tampered `scid_dir` setting cannot point the sync step at an arbitrary program.
+    """
     if not scid_dir:
         return None
     scid_dir = os.path.expanduser(str(scid_dir).strip())
     if os.path.isfile(scid_dir):
-        return scid_dir
+        if os.path.basename(scid_dir).lower() in SCID_EXE_NAMES:
+            return scid_dir
+        return None
     for candidate in (
         os.path.join(scid_dir, "bin", "scid.exe"),
         os.path.join(scid_dir, "scid.exe"),

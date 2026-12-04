@@ -196,13 +196,61 @@ class Progress:
         self.relearn_minutes = max(1, int(relearn_minutes))
         self.enable_fuzz = bool(enable_fuzz)
         self.weights = tuple(weights)
+        self.load_warning = None      # Human-readable note if the progress file had to be recovered
+        self._save_blocked = False    # True if the on-disk file is unreadable and could not be set aside
+        self.data = self._load()
+
+    def _load(self):
+        """Load progress JSON; never silently discard an existing-but-unreadable file.
+
+        A missing file is a fresh start. A file that exists but cannot be parsed is renamed to
+        `<name>.corrupt-<timestamp>` and the newest valid daily backup is restored in its place,
+        so the next save can never overwrite real progress with an almost-empty dict.
+        """
         try:
             with open(self.path, encoding="utf-8") as f:
-                self.data = json.load(f)
-        except (OSError, ValueError):
-            self.data = {}
-        if not isinstance(self.data, dict):
-            self.data = {}
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                return raw
+            reason = "did not contain a JSON object"
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            reason = f"could not be read ({exc.__class__.__name__})"
+
+        name = os.path.basename(self.path)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        quarantine = f"{self.path}.corrupt-{stamp}"
+        try:
+            os.replace(self.path, quarantine)
+        except OSError:
+            # Can't move it aside (e.g. locked): refuse to save so it is never overwritten.
+            self._save_blocked = True
+            self.load_warning = (
+                f"{name} {reason} and could not be moved aside; progress saving is disabled "
+                f"until the app is restarted."
+            )
+            return {}
+
+        for backup in reversed(self.backup_files()):
+            try:
+                with open(backup, encoding="utf-8") as f:
+                    raw = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(raw, dict):
+                common.atomic_write_json(self.path, raw)
+                self.load_warning = (
+                    f"{name} {reason}. It was saved as {os.path.basename(quarantine)} and progress "
+                    f"was restored from backup {os.path.basename(backup)}."
+                )
+                return raw
+
+        self.load_warning = (
+            f"{name} {reason}. It was saved as {os.path.basename(quarantine)}; no valid backup "
+            f"was found, so progress starts empty."
+        )
+        return {}
 
     def configure(self, retention=None, max_interval=None, relearn_minutes=None, enable_fuzz=None):
         """Update live FSRS scheduling parameters (used when Settings change)."""
@@ -646,6 +694,10 @@ class Progress:
             pass
 
     def save(self):
+        if self._save_blocked:
+            raise OSError(
+                f"Refusing to overwrite unreadable progress file {self.path}; restart the app after fixing it."
+            )
         common.atomic_write_json(self.path, self.data)
         self._maybe_backup()
 

@@ -3,7 +3,7 @@
 Serves the static web frontend from src/web/ and exposes JSON endpoints for:
 - Strictly read-only SCID 5 database discovery & incremental sync
 - Exercise listing, full variation-tree + legal-move inspection
-- Leitner spaced-repetition grading (move 1), retire/unretire, reset
+- FSRS-5 spaced-repetition grading (move 1), retire/unretire, reset
 - Settings persistence and native OS folder/file pickers
 - Offline cburnett SVG chess pieces served directly from python-chess
 """
@@ -29,6 +29,7 @@ import settings as settings_mod
 import srs
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
+MAX_BODY_BYTES = 1 << 20  # Local JSON API payloads are tiny; cap reads at 1 MiB
 _PIECES_CACHE = None
 
 # Ensure modern font MIME types are always registered on Windows
@@ -471,6 +472,9 @@ class AppState:
                 "repertoires": list(self.repertoire_stats.values()),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
+                "warnings": [
+                    w for w in (self.progress.load_warning, self.rep_progress.load_warning) if w
+                ],
                 "fsrs_defaults": {
                     "fsrs_retention": srs.DEFAULT_RETENTION,
                     "fsrs_max_interval": srs.DEFAULT_MAX_INTERVAL,
@@ -853,11 +857,21 @@ class AppState:
                     if abs_path not in extras:
                         extras.append(abs_path)
                         self.cfg["extra_dbs"] = extras
-                    stem = os.path.splitext(os.path.basename(abs_path))[0]
-                    wanted.add(stem)
-                    excluded.discard(stem)
-                    self.cfg["selected_dbs"] = sorted(wanted)
-                    self.cfg["excluded_dbs"] = sorted(excluded)
+                    # Re-discover so the new file gets its (possibly de-duplicated) unique name
+                    self.refresh_discovered_dbs()
+                    norm = os.path.normcase(abs_path)
+                    added = next(
+                        (d["name"] for d in self.discovered_dbs
+                         if os.path.normcase(d["si5_path"]) == norm),
+                        None,
+                    )
+                    if added:
+                        wanted = self._selected_names()
+                        excluded = self._excluded_names()
+                        wanted.add(added)
+                        excluded.discard(added)
+                        self.cfg["selected_dbs"] = sorted(wanted)
+                        self.cfg["excluded_dbs"] = sorted(excluded)
             self.save_cfg()
             self.refresh_discovered_dbs()
         self.run_sync(force=False)
@@ -1003,11 +1017,27 @@ def _tk_pick_si5_file(initial=None):
     return os.path.normpath(chosen) if chosen else None
 
 
-def make_handler(app_state, api_token):
+def make_handler(app_state, api_token, allowed_hosts=None):
+    """Build the request handler.
+
+    allowed_hosts: optional set of accepted `Host` header values (e.g. {"127.0.0.1:5123"}).
+    Rejecting every other Host blocks DNS-rebinding pages from reading the index page (and its
+    embedded API token) through an attacker-controlled hostname that resolves to 127.0.0.1.
+    The set may be filled in after the server binds its ephemeral port.
+    """
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             # Quiet local desktop server
             pass
+
+        def _host_ok(self):
+            if allowed_hosts is None:
+                return True
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host in allowed_hosts:
+                return True
+            self._send_json({"error": "Forbidden host"}, HTTPStatus.FORBIDDEN)
+            return False
 
         def _send_bytes(self, body, content_type, status=HTTPStatus.OK):
             self.send_response(status)
@@ -1021,17 +1051,28 @@ def make_handler(app_state, api_token):
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
-        def _read_json(self):
-            length = int(self.headers.get("Content-Length", "0") or 0)
+        def _read_body(self):
+            """Read the request body up front so a rejection never resets a half-sent request."""
+            try:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                length = 0
             if length <= 0:
+                return b""
+            return self.rfile.read(min(length, MAX_BODY_BYTES))
+
+        @staticmethod
+        def _parse_json(raw):
+            if not raw:
                 return {}
-            raw = self.rfile.read(length)
             return json.loads(raw.decode("utf-8"))
 
         def _check_token(self):
-            return self.headers.get("X-SCID-Token") == api_token
+            return secrets.compare_digest(self.headers.get("X-SCID-Token") or "", api_token)
 
         def do_GET(self):
+            if not self._host_ok():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
 
@@ -1088,6 +1129,9 @@ def make_handler(app_state, api_token):
             self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
+            raw_body = self._read_body()
+            if not self._host_ok():
+                return
             if not self._check_token():
                 self._send_json({"error": "Forbidden"}, HTTPStatus.FORBIDDEN)
                 return
@@ -1095,7 +1139,7 @@ def make_handler(app_state, api_token):
             parsed = urlparse(self.path)
             path = parsed.path
             try:
-                body = self._read_json()
+                body = self._parse_json(raw_body)
             except ValueError:
                 self._send_json({"error": "Invalid JSON"}, HTTPStatus.BAD_REQUEST)
                 return
@@ -1217,9 +1261,15 @@ class DrillsServer:
     def __init__(self, app_state=None, host="127.0.0.1", port=0):
         self.app_state = app_state or AppState()
         self.api_token = secrets.token_hex(16)
-        handler = make_handler(self.app_state, self.api_token)
+        self.allowed_hosts = set()
+        handler = make_handler(self.app_state, self.api_token, allowed_hosts=self.allowed_hosts)
         self.httpd = ThreadingHTTPServer((host, port), handler)
         self.host, self.port = self.httpd.server_address[:2]
+        self.allowed_hosts.update({
+            f"{self.host}:{self.port}",
+            f"localhost:{self.port}",
+            f"127.0.0.1:{self.port}",
+        })
         self.url = f"http://{self.host}:{self.port}/"
         self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 

@@ -16,7 +16,7 @@ import hashlib
 import io
 import os
 import re
-from typing import Optional
+
 
 import chess
 import chess.pgn

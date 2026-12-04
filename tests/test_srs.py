@@ -292,5 +292,72 @@ class TestFSRS(unittest.TestCase):
         self.assertEqual(cstats[0]["lapses"], 1)
 
 
+class TestCorruptProgressRecovery(unittest.TestCase):
+    """A damaged progress file must never be silently replaced by near-empty data."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "drill_progress.json")
+        self.log = os.path.join(self.tmp.name, "review_log.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write_corrupt(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write('{"x:1": {"last": "solved", "stability": 30, TRUNCATED')
+
+    def _quarantined(self):
+        return [f for f in os.listdir(self.tmp.name) if ".corrupt-" in f]
+
+    def test_missing_file_is_a_clean_start(self):
+        prog = srs.Progress(self.path, log_path=self.log)
+        self.assertEqual(prog.data, {})
+        self.assertIsNone(prog.load_warning)
+
+    def test_corrupt_file_is_quarantined_and_newest_backup_restored(self):
+        bdir = os.path.join(self.tmp.name, "backups")
+        os.makedirs(bdir)
+        older = {"old:1": {"last": "solved", "attempts": 1}}
+        newer = {"old:1": {"last": "solved", "attempts": 2}, "old:2": {"last": "failed", "attempts": 1}}
+        with open(os.path.join(bdir, "drill_progress_2026-12-01.json"), "w", encoding="utf-8") as f:
+            json.dump(older, f)
+        with open(os.path.join(bdir, "drill_progress_2026-12-02.json"), "w", encoding="utf-8") as f:
+            json.dump(newer, f)
+        # A corrupt newest backup is skipped in favour of the next valid one
+        with open(os.path.join(bdir, "drill_progress_2026-12-03.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self._write_corrupt()
+
+        prog = srs.Progress(self.path, log_path=self.log, enable_fuzz=False)
+        self.assertEqual(prog.data, newer)
+        self.assertEqual(len(self._quarantined()), 1)
+        self.assertIn("restored from backup drill_progress_2026-12-02.json", prog.load_warning)
+
+        # Recording a review keeps the restored progress instead of wiping it
+        prog.record("new:1", solved=True, now=1_700_000_000.0)
+        with open(self.path, encoding="utf-8") as f:
+            on_disk = json.load(f)
+        self.assertEqual(set(on_disk), {"old:1", "old:2", "new:1"})
+
+    def test_corrupt_file_without_backup_is_kept_aside(self):
+        self._write_corrupt()
+        prog = srs.Progress(self.path, log_path=self.log)
+        self.assertEqual(prog.data, {})
+        self.assertIn("no valid backup", prog.load_warning)
+        quarantined = self._quarantined()
+        self.assertEqual(len(quarantined), 1)
+        with open(os.path.join(self.tmp.name, quarantined[0]), encoding="utf-8") as f:
+            self.assertIn("TRUNCATED", f.read())
+
+    def test_non_object_json_is_treated_as_corrupt(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(["not", "a", "dict"], f)
+        prog = srs.Progress(self.path, log_path=self.log)
+        self.assertEqual(prog.data, {})
+        self.assertIn("did not contain a JSON object", prog.load_warning)
+        self.assertEqual(len(self._quarantined()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

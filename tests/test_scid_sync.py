@@ -96,5 +96,56 @@ class TestScidSync(unittest.TestCase):
         self.assertEqual(marked_new, removed)
 
 
+class TestDiscoveryNames(unittest.TestCase):
+    """Databases that share a filename must still get unique names (cache/state/ID keys)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir_a = os.path.join(self.tmp.name, "exercises")
+        self.dir_b = os.path.join(self.tmp.name, "other")
+        os.makedirs(self.dir_a)
+        os.makedirs(self.dir_b)
+        for p in (
+            os.path.join(self.dir_a, "book.si5"),
+            os.path.join(self.dir_a, "solo.si5"),
+            os.path.join(self.dir_b, "Book.si5"),
+        ):
+            open(p, "wb").close()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_duplicate_stems_get_unique_stable_names(self):
+        extra = os.path.join(self.dir_b, "Book.si5")
+        dbs = scid_sync.discover_databases(self.dir_a, extra_dbs=[extra])
+        names = [d["name"] for d in dbs]
+        self.assertEqual(len(names), 3)
+        self.assertEqual(len({n.casefold() for n in names}), 3)
+        # The first (exercises folder) database keeps its plain name so existing progress survives
+        self.assertIn("book", names)
+        self.assertIn("solo", names)
+        dup = next(d for d in dbs if os.path.normcase(d["si5_path"]) == os.path.normcase(extra))
+        self.assertTrue(dup["name"].startswith("Book~"))
+        self.assertEqual(dup["display_name"], "Book (other)")
+        # Stable across rescans
+        again = scid_sync.discover_databases(self.dir_a, extra_dbs=[extra])
+        self.assertEqual([d["name"] for d in again], names)
+
+    def test_same_file_listed_twice_is_not_duplicated(self):
+        extra = os.path.join(self.dir_a, "book.si5")
+        dbs = scid_sync.discover_databases(self.dir_a, extra_dbs=[extra])
+        self.assertEqual(sorted(d["name"] for d in dbs), ["book", "solo"])
+
+    def test_find_scid_exe_rejects_arbitrary_programs(self):
+        rogue = os.path.join(self.tmp.name, "notepad.exe")
+        open(rogue, "wb").close()
+        self.assertIsNone(common.find_scid_exe(rogue))
+        real_name = os.path.join(self.tmp.name, "bin", "scid.exe")
+        os.makedirs(os.path.dirname(real_name))
+        open(real_name, "wb").close()
+        self.assertEqual(common.find_scid_exe(real_name), real_name)
+        self.assertEqual(common.find_scid_exe(self.tmp.name), real_name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+import http.client
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -345,6 +346,98 @@ class TestServerAPI(unittest.TestCase):
         )
         op_rst = next(o for o in st_rst["openings"] if o["id"] == op_row["id"])
         self.assertEqual(op_rst["state"], "new")
+
+
+class TestServerHardening(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ex_dir = os.path.join(self.tmp.name, "exercises")
+        self.other_dir = os.path.join(self.tmp.name, "other")
+        os.makedirs(self.ex_dir)
+        os.makedirs(self.other_dir)
+        open(os.path.join(self.ex_dir, "book.si5"), "wb").close()
+        open(os.path.join(self.other_dir, "book.si5"), "wb").close()
+        settings_path = os.path.join(self.tmp.name, "settings.json")
+        with open(settings_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "exercises_dir": self.ex_dir,
+                "repertoire_dir": os.path.join(self.tmp.name, "no_repertoire"),
+                "scid_dir": os.path.join(self.tmp.name, "no_scid"),
+            }, f)
+        self.state = server.AppState(
+            settings_path=settings_path,
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+        self.srv = server.DrillsServer(app_state=self.state, port=0)
+        self.url = self.srv.start()
+
+    def tearDown(self):
+        self.srv.stop()
+        self.tmp.cleanup()
+
+    def _raw_request(self, method, path, host, body=None, token=None):
+        conn = http.client.HTTPConnection(self.srv.host, self.srv.port, timeout=10)
+        try:
+            headers = {"Host": host}
+            data = None
+            if body is not None:
+                data = json.dumps(body).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            if token is not None:
+                headers["X-SCID-Token"] = token
+            conn.request(method, path, body=data, headers=headers)
+            resp = conn.getresponse()
+            return resp.status, resp.read().decode("utf-8")
+        finally:
+            conn.close()
+
+    def test_foreign_host_header_is_rejected(self):
+        # DNS-rebinding page: right IP and port, attacker hostname -> no index/token leak
+        status, body = self._raw_request("GET", "/", f"evil.example:{self.srv.port}")
+        self.assertEqual(status, 403)
+        self.assertNotIn(self.srv.api_token, body)
+        status, _ = self._raw_request(
+            "POST", "/api/settings", f"evil.example:{self.srv.port}",
+            body={"theme": "light"}, token=self.srv.api_token,
+        )
+        self.assertEqual(status, 403)
+
+    def test_local_host_headers_are_accepted(self):
+        for host in (f"127.0.0.1:{self.srv.port}", f"localhost:{self.srv.port}"):
+            status, body = self._raw_request("GET", "/", host)
+            self.assertEqual(status, 200, host)
+            self.assertIn(self.srv.api_token, body)
+
+    def test_add_external_db_with_duplicate_filename_selects_unique_name(self):
+        extra = os.path.join(self.other_dir, "book.si5")
+        st = self.state.update_databases({"action": "add_external", "path": extra})
+        names = [d["name"] for d in st["databases"]]
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len(set(names)), 2)
+        dup = next(d for d in st["databases"]
+                   if os.path.normcase(d["si5_path"]) == os.path.normcase(extra))
+        self.assertNotEqual(dup["name"], "book")
+        self.assertTrue(dup["selected"])
+        self.assertIn(dup["name"], self.state.cfg["selected_dbs"])
+
+    def test_progress_load_warning_is_reported_in_state(self):
+        bad = os.path.join(self.tmp.name, "progress.json")
+        self.srv.stop()
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        self.state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
+            progress_path=bad,
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+        self.srv = server.DrillsServer(app_state=self.state, port=0)
+        self.srv.start()
+        warnings = self.state.get_state_payload()["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("progress.json", warnings[0])
 
 
 if __name__ == "__main__":

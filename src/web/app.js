@@ -159,6 +159,9 @@ class ScidDrillsApp {
     this._timers = [];
     this._drillToken = 0;
     this._randomSeed = Math.floor(Math.random() * 1e9);
+    // Per-mode "Keep going" override of the daily new-item cap, keyed by local date
+    this._newCapOverride = { exercises: null, openings: null };
+    this._queuePanel = null; // null | "cap" | "done" | "due" while the end-of-queue panel is shown
 
     this.sound = new window.SoundFX();
     this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
@@ -223,6 +226,9 @@ class ScidDrillsApp {
 
       const initial = await apiGet("/api/state");
       this.applyServerState(initial);
+      for (const warning of initial.warnings || []) {
+        this.showToast(warning, "bad", 15000);
+      }
 
       if (initial.settings.auto_sync_on_startup) {
         await this.triggerSync(false, true);
@@ -319,6 +325,7 @@ class ScidDrillsApp {
       const st = await apiPost("/api/settings", { [key]: val });
       this.applyServerState(st);
       this.renderSummary();
+      if (this._queuePanel) this.rebuildQueueAndSelect(false);
     });
 
     // Drill actions
@@ -330,6 +337,8 @@ class ScidDrillsApp {
     document.getElementById("btn-start-mode").addEventListener("click", () => this.toggleOpeningStartMode());
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
+    document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
+    document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
     // Variation stepping & free-play / Lichess
@@ -439,7 +448,10 @@ class ScidDrillsApp {
       return;
     }
     const canHint = this.drillState === "awaiting_first" || this.drillState === "playing_line" || this.drillState === "playing_opening";
-    if ((k === " " || k === "enter") && this.drillState === "completed") {
+    if ((k === " " || k === "enter") && this._queuePanel === "due") {
+      e.preventDefault();
+      this.actionReviewNow();
+    } else if ((k === " " || k === "enter") && this.drillState === "completed") {
       e.preventDefault();
       this.actionNext();
     } else if (k === "h" && !this.awaitingReply && canHint) {
@@ -713,6 +725,17 @@ class ScidDrillsApp {
     refreshList(this.state.exercises, this.state.summary);
     refreshList(this.state.openings, this.state.opening_summary);
     if (!changed) return;
+    if (this._queuePanel) {
+      // Never swap an exercise onto the board unprompted: refresh the end screen so it can
+      // announce newly-due reviews, and let the user choose when to start them.
+      this._updateSidebarDueBadges();
+      this.filtered = this._computeFilteredQueue();
+      this.renderSummary();
+      this.renderQueueTable();
+      const pick = this._pickReviewItem();
+      this.showQueueDonePanel(pick.row ? { dueNow: true, prev: this._queuePanel } : pick);
+      return;
+    }
 
     this._updateSidebarDueBadges();
     this.renderSummary();
@@ -985,11 +1008,112 @@ class ScidDrillsApp {
         return;
       }
     }
-    if (this.filtered.length > 0) {
-      this.loadExercise(this.filtered[0]);
-    } else {
+    if (this.filtered.length === 0) {
       this.showEmptyState();
+    } else if (this._usesDailyQueue()) {
+      this._loadPickOrPanel(this._pickReviewItem());
+    } else {
+      this.loadExercise(this.filtered[0]);
     }
+  }
+
+  // ------------------------------------------------------------- daily new cap
+  _todayKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  }
+
+  _capOverridden() {
+    return this._newCapOverride[this.trainerMode] === this._todayKey();
+  }
+
+  _newCapInfo() {
+    const isOp = this.isOpeningMode();
+    const cfg = this.state?.settings || {};
+    const cap = isOp ? (cfg.opening_new_per_day ?? 15) : (cfg.new_per_day ?? 15);
+    const summ = isOp ? this.state?.opening_summary : this.state?.summary;
+    const newToday = summ?.new_today ?? 0;
+    return { cap, newToday, left: Math.max(0, cap - newToday), overridden: this._capOverridden() };
+  }
+
+  // The daily queue (due first, then new up to the cap, then stop) applies to the FSRS review
+  // order with the scheduling-oriented status filters. Explicit orders (book, random, hardest)
+  // and targeted filters (failed, leeches, mastered, retired) keep plain list browsing.
+  _usesDailyQueue() {
+    const order = document.getElementById("filter-order").value;
+    const status = document.getElementById("filter-status").value;
+    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status);
+  }
+
+  _pickReviewItem(excludeId = null) {
+    const pool = this.filtered.filter((e) => e.id !== excludeId);
+    const due = pool.find((e) => e.state === "due");
+    if (due) return { row: due };
+    const fresh = pool.filter((e) => e.state === "new");
+    const info = this._newCapInfo();
+    if (fresh.length && (info.left > 0 || info.overridden)) return { row: fresh[0] };
+    if (fresh.length) return { capReached: true, newRemaining: fresh.length, ...info };
+    return { done: true };
+  }
+
+  _loadPickOrPanel(pick) {
+    if (pick.row) this.loadExercise(pick.row);
+    else this.showQueueDonePanel(pick);
+  }
+
+  showQueueDonePanel(pick) {
+    this.showEmptyState();
+    this._queuePanel = pick.dueNow ? "due" : (pick.capReached ? "cap" : "done");
+    const isOp = this.isOpeningMode();
+    const noun = isOp ? "lines" : "exercises";
+    const summ = isOp ? this.state?.opening_summary : this.state?.summary;
+    const nextDue = summ?.next_due_text ? `Next review due in ${summ.next_due_text}.` : "";
+    document.getElementById("coach-breadcrumb").textContent = isOp ? "Openings" : "Exercises";
+
+    if (pick.dueNow) {
+      const dueCount = this.filtered.filter((e) => e.state === "due").length;
+      const what = dueCount === 1 ? `1 ${noun.slice(0, -1)} is` : `${dueCount} ${noun} are`;
+      document.getElementById("coach-title").textContent = "Reviews due";
+      this.setFeedback(
+        "neutral",
+        `${what} due for review now.`,
+        "Press Review now (or Space / Enter) when you're ready."
+      );
+      document.getElementById("btn-review-now").classList.remove("hidden");
+    } else if (pick.capReached) {
+      document.getElementById("coach-title").textContent = "Daily new limit reached";
+      const strong = pick.cap === 0
+        ? `✓ New ${noun} are paused (daily limit is 0).`
+        : `✓ You've started ${pick.newToday} new ${noun} today, your daily limit of ${pick.cap}.`;
+      this.setFeedback(
+        "good",
+        strong,
+        [
+          `${pick.newRemaining} more new ${noun} are waiting. Keep going to study past today's limit, or come back tomorrow.`,
+          nextDue,
+        ].filter(Boolean).join(" ")
+      );
+      document.getElementById("btn-keep-going").classList.remove("hidden");
+    } else {
+      document.getElementById("coach-title").textContent = "All done for today";
+      this.setFeedback(
+        "good",
+        `✓ Nothing is due right now.`,
+        [nextDue, `Click any item in the queue to practise ahead.`].filter(Boolean).join(" ")
+      );
+    }
+    this._updateActionButtons();
+  }
+
+  actionReviewNow() {
+    this.rebuildQueueAndSelect(false);
+  }
+
+  actionKeepGoing() {
+    this._newCapOverride[this.trainerMode] = this._todayKey();
+    const noun = this.isOpeningMode() ? "lines" : "exercises";
+    this.showToast(`Continuing past today's new ${noun} limit`, "info", 2500);
+    this.rebuildQueueAndSelect(false);
   }
 
   renderSummary() {
@@ -1018,13 +1142,17 @@ class ScidDrillsApp {
     if (!total) {
       pill.classList.remove("done");
       todayText.textContent = isOp ? "No lines in view" : "No exercises in view";
+    } else if (newCount > 0 && newLeft === 0 && this._capOverridden()) {
+      pill.classList.remove("done");
+      todayText.textContent = `Today: ${due} due · ${newCount} new (past limit)`;
     } else if (due > 0 || newLeft > 0) {
       pill.classList.remove("done");
       todayText.textContent = `Today: ${due} due · ${newLeft} new`;
     } else {
       pill.classList.add("done");
       const nextDue = activeSummary?.next_due_text;
-      todayText.textContent = nextDue ? `All done for today · Next in ${nextDue}` : "All done for today";
+      const base = newCount > 0 ? "Daily new limit reached" : "All done for today";
+      todayText.textContent = nextDue ? `${base} · Next in ${nextDue}` : base;
     }
   }
 
@@ -1146,6 +1274,9 @@ class ScidDrillsApp {
   showEmptyState() {
     this._clearTimers();
     this._drillToken++;
+    this._queuePanel = null;
+    document.getElementById("btn-keep-going").classList.add("hidden");
+    document.getElementById("btn-review-now").classList.add("hidden");
     this.currentRow = null;
     this.currentDetail = null;
     this.currentNode = null;
@@ -1183,6 +1314,9 @@ class ScidDrillsApp {
   async loadExercise(row) {
     this._clearTimers();
     const tok = ++this._drillToken;
+    this._queuePanel = null;
+    document.getElementById("btn-keep-going").classList.add("hidden");
+    document.getElementById("btn-review-now").classList.add("hidden");
     this.currentRow = row;
     this._highlightQueueRow(row.id);
     const isOp = row.kind === "opening" || this.isOpeningMode();
@@ -1429,7 +1563,10 @@ class ScidDrillsApp {
       this.drillState === "playing_opening"
     ) && !this.awaitingReply;
     const order = document.getElementById("filter-order").value;
-    const more = order === "review" ? this.filtered.length > 1 : this._neighbour(1) !== null;
+    let more;
+    if (order !== "review") more = this._neighbour(1) !== null;
+    else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
+    else more = this.filtered.length > 1;
 
     document.getElementById("btn-hint").disabled = !active;
     document.getElementById("btn-restart").disabled = !have;
@@ -1967,6 +2104,10 @@ class ScidDrillsApp {
       const curId = this.currentRow.id;
       this.filtered = this._computeFilteredQueue();
       this.renderQueueTable();
+      if (this._usesDailyQueue()) {
+        this._loadPickOrPanel(this._pickReviewItem(curId));
+        return;
+      }
       nxt = this.filtered.find((e) => e.id !== curId) || null;
     } else {
       nxt = this._neighbour(1);
