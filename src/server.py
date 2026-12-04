@@ -31,6 +31,9 @@ import srs
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 _PIECES_CACHE = None
 
+# Ensure modern font MIME types are always registered on Windows
+mimetypes.add_type("font/woff2", ".woff2")
+
 
 def get_pieces_svg_map():
     """Return {symbol: svg_string} for all 12 cburnett chess pieces from python-chess."""
