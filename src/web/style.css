@@ -2091,20 +2091,16 @@ select:focus, input:focus {
   display: block;
   border: 1px solid transparent;
 }
-/* Empty days stay close to the card colour; the first activity level jumps well clear of it
-   (about 2.5–3:1 contrast against an empty day), so "nothing" and "a little" are easy to tell apart. */
-.hm-cell.lv-0 { background: #222227; border-color: rgba(255, 255, 255, 0.05); }
-.hm-cell.lv-1 { background: #1d6b73; }
-.hm-cell.lv-2 { background: #16a085; }
-.hm-cell.lv-3 { background: #4fd69c; }
-.hm-cell.lv-4 { background: #b9f59a; }
-
-/* Solarized: the card is teal, so a teal ramp disappears into it. Use Solarized's green/yellow instead. */
-[data-theme="solarized"] .hm-cell.lv-0 { background: #0a3a47; border-color: #0f4655; }
-[data-theme="solarized"] .hm-cell.lv-1 { background: #6b8a2a; }
-[data-theme="solarized"] .hm-cell.lv-2 { background: #9aab1f; }
-[data-theme="solarized"] .hm-cell.lv-3 { background: #c7c93a; }
-[data-theme="solarized"] .hm-cell.lv-4 { background: #f0e68c; }
+/* Dark themes: the upper range of matplotlib's viridis (t = 0.38, 0.58, 0.79, 1.0), blue-teal to yellow.
+   The darkest quarter of viridis is skipped so a light day doesn't sink into the dark card: level 1 is
+   about 2.9:1 against an empty day in Dark and 2.2:1 in Solarized. Lightness rises steadily, so the
+   levels also stay in order for colour-blind readers. */
+.hm-cell.lv-0 { background: #25252b; border-color: rgba(255, 255, 255, 0.05); }
+.hm-cell.lv-1 { background: #2c748e; }
+.hm-cell.lv-2 { background: #22a486; }
+.hm-cell.lv-3 { background: #76cf55; }
+.hm-cell.lv-4 { background: #fde725; }
+[data-theme="solarized"] .hm-cell.lv-0 { background: #0d3f4c; border-color: #0f4655; }
 
 [data-theme="light"] .hm-cell.lv-0 { background: #ece9e1; border-color: #ddd8cc; }
 [data-theme="light"] .hm-cell.lv-1 { background: #6cc093; }
