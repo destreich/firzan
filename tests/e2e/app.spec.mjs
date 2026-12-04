@@ -58,7 +58,11 @@ test("exercises: wrong move, show answer, step through the explorer", async ({ a
 
 test("openings: play a repertoire line to the end", async ({ app: page }) => {
   await page.click("#nav-openings");
-  await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
+  await page.waitForFunction(() => {
+    const a = window.app;
+    return a.isOpeningMode() && a.currentRow?.id?.startsWith("rep:") && a.currentDetail?.id === a.currentRow.id &&
+      a.drillState !== "loading";
+  });
   await expect(page.locator("#drill-summary-text")).toContainText("2 lines");
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
@@ -146,4 +150,27 @@ test("databases: rename a book, and the Book filter uses the new name", async ({
   await page.keyboard.press("Enter");
   await expect(page.locator("#db-cards-grid")).toContainText("My Endgames");
   await expect(page.locator('#filter-db option[value="My Endgames"]')).toHaveCount(1);
+});
+
+test("a move played while the next item loads is ignored, not saved under the new item", async ({ app: page }) => {
+  // Hold the opening's position back so there's a window where the old exercise is still on screen
+  await page.route("**/api/opening/**", async (route) => {
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  const saves = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && /\/api\/(opening\/)?record$/.test(req.url())) saves.push(req.url());
+  });
+  const oldMove = await page.evaluate(() => getMainlineChild(window.app.currentNode).uci);
+
+  await page.click("#nav-openings");
+  await page.waitForFunction(() => window.app.currentRow?.id?.startsWith("rep:") && window.app.drillState === "loading");
+  await clickMove(page, oldMove);
+  await page.waitForFunction(() => window.app.currentDetail?.id === window.app.currentRow.id && window.app.drillState !== "loading");
+  expect(saves).toEqual([]);
+
+  // The opening itself plays and saves normally
+  await solveCurrent(page);
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
 });

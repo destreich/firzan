@@ -73,6 +73,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
     this.currentRow = row;
+    // Until the new item arrives, the board still shows the previous one: lock it so a move
+    // can't be graded against the old position and saved under the new item's id.
+    this.drillState = "loading";
+    this.canUndoSlip = false;
+    this.board.lock();
     this._highlightQueueRow(row.id);
     const isOp = row.kind === "opening" || this.isOpeningMode();
     const endpoint = isOp
@@ -389,12 +394,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async _saveOpeningResult(solved) {
-    if (this.drillRecorded || !this.currentRow) return null;
+    if (this.drillRecorded || !this.currentDetail) return null;
     this.drillRecorded = true;
     this.drillGrade = solved ? "pass" : "miss";
     try {
       const res = await apiPost("/api/opening/record", {
-        line_id: this.currentRow.id,
+        line_id: this.currentDetail.id,
         solved,
         hinted: this.drillHinted,
       });
@@ -441,12 +446,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async _saveMove1Result(solved) {
-    if (this.drillRecorded || !this.currentRow) return null;
+    if (this.drillRecorded || !this.currentDetail) return null;
     this.drillRecorded = true;
     this.drillGrade = solved ? "pass" : "miss";
     try {
       const res = await apiPost("/api/record", {
-        exercise_id: this.currentRow.id,
+        exercise_id: this.currentDetail.id,
         solved,
         hinted: this.drillHinted,
       });
@@ -870,11 +875,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   actionRestart() {
-    if (this.currentDetail) this.startFreshDrill();
+    if (this.currentDetail && this.drillState !== "loading") this.startFreshDrill();
   }
 
   async actionShowAnswer() {
-    if (!this.currentDetail || this.drillState === "completed") return;
+    if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading") return;
     this.canUndoSlip = false;
     const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
     let note = "";

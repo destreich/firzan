@@ -356,6 +356,15 @@ class ChessBoardWidget {
     }
   }
 
+  // Stop accepting moves without redrawing the position (used while the next item loads)
+  lock() {
+    this._cancelPromotion();
+    this._cancelDrag();
+    this.interactive = false;
+    this.selectedSq = null;
+    this._renderSquares();
+  }
+
   // Moving the king onto its own rook castles (as in most chess GUIs), if castling that way is legal
   _castleTarget(fromSq, toSq) {
     const piece = this.pieces[fromSq];
