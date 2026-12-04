@@ -48,7 +48,11 @@ export const test = base.extend({
       if (m.type() === "error") errors.push(`console: ${m.text()}`);
     });
     await page.goto(url);
-    await page.waitForFunction(() => window.app && window.app.state && window.app.currentRow);
+    // Wait for the first item to finish loading, not just for its queue row to be selected
+    await page.waitForFunction(() => {
+      const a = window.app;
+      return a?.state && a.currentRow && a.currentDetail?.id === a.currentRow.id && a.drillState === "awaiting_first";
+    });
     try {
       await use(page);
       expect(errors, "page errors").toEqual([]);

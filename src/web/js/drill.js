@@ -375,7 +375,15 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
   }
 
-  async _recordOpening(solved) {
+  // Results are saved in the background. Next waits for the save in flight (see actionNext), so
+  // the daily new-item count it picks from is current.
+  _recordOpening(solved) {
+    if (this.drillRecorded || !this.currentRow) return Promise.resolve(null);
+    this._pendingSave = this._saveOpeningResult(solved);
+    return this._pendingSave;
+  }
+
+  async _saveOpeningResult(solved) {
     if (this.drillRecorded || !this.currentRow) return null;
     this.drillRecorded = true;
     try {
@@ -419,7 +427,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
   }
 
-  async _recordMove1(solved) {
+  _recordMove1(solved) {
+    if (this.drillRecorded || !this.currentRow) return Promise.resolve(null);
+    this._pendingSave = this._saveMove1Result(solved);
+    return this._pendingSave;
+  }
+
+  async _saveMove1Result(solved) {
     if (this.drillRecorded || !this.currentRow) return null;
     this.drillRecorded = true;
     try {
@@ -850,8 +864,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     return nxt >= 0 && nxt < this.filtered.length ? this.filtered[nxt] : null;
   }
 
-  actionNext() {
+  async actionNext() {
     if (!this.currentRow) return;
+    await this._pendingSave;
     const order = document.getElementById("filter-order").value;
     let nxt;
     if (order === "review") {

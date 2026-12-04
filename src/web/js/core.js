@@ -30,6 +30,7 @@ class ScidDrillsApp {
     this.statsData = null;
     this._timers = [];
     this._drillToken = 0;
+    this._pendingSave = null; // promise of the result save in flight, if any
     this._randomSeed = Math.floor(Math.random() * 1e9);
     // Per-mode "Keep going" override of the daily new-item cap, keyed by local date
     this._newCapOverride = { exercises: null, openings: null };

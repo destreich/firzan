@@ -1352,6 +1352,13 @@ def make_handler(app_state, api_token, allowed_hosts=None):
     return Handler
 
 
+class _LocalHTTPServer(ThreadingHTTPServer):
+    # The page requests its scripts, fonts and API data all at once. The default listen backlog of 5
+    # can refuse some of those connections when the machine is busy, leaving the page half-loaded.
+    request_queue_size = 64
+    daemon_threads = True
+
+
 class DrillsServer:
     """Starts the local HTTP server on a background thread (127.0.0.1:ephemeral)."""
 
@@ -1360,7 +1367,7 @@ class DrillsServer:
         self.api_token = secrets.token_hex(16)
         self.allowed_hosts = set()
         handler = make_handler(self.app_state, self.api_token, allowed_hosts=self.allowed_hosts)
-        self.httpd = ThreadingHTTPServer((host, port), handler)
+        self.httpd = _LocalHTTPServer((host, port), handler)
         self.host, self.port = self.httpd.server_address[:2]
         self.allowed_hosts.update({
             f"{self.host}:{self.port}",
