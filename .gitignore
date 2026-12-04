@@ -9,3 +9,4 @@ venv/
 Thumbs.db
 *.lnk
 SCID Drills.exe
+node_modules/

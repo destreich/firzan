@@ -11,7 +11,6 @@ import common
 import repertoire
 import scid_sync
 
-
 WHITE_REP_PGN = """
 [Event "W1 Ruy Lopez"]
 [Site "Rep_White"]
@@ -99,7 +98,7 @@ class TestRepertoireParsing(unittest.TestCase):
         lines1, _ = repertoire.load_repertoire_pgn_text(WHITE_REP_PGN, db_name="White_Repertoire")
         edited = WHITE_REP_PGN.replace("Mainline Ruy Lopez.", "Updated Ruy Lopez plan!")
         lines2, _ = repertoire.load_repertoire_pgn_text(edited, db_name="White_Repertoire")
-        self.assertEqual([l.id for l in lines1], [l.id for l in lines2])
+        self.assertEqual([ln.id for ln in lines1], [ln.id for ln in lines2])
 
     def test_side_detection_fallbacks(self):
         pgn = """

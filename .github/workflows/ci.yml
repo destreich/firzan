@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Ruff (Python)
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check src tests
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: ESLint (frontend)
+        run: |
+          npm ci
+          npm run lint
+
+  test:
+    # The app is Windows-only (SCID 5, WebView2), so the tests run on Windows. Tests that need a
+    # real SCID install or databases skip themselves.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        # Only python-chess: the tests never open the pywebview window
+        run: pip install "chess>=1.10"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v

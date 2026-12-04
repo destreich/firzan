@@ -8,11 +8,11 @@ Supports:
    exercise's mainline before the next diagram marker (and skipping leaf markers
    that have no continuation moves).
 """
-from dataclasses import dataclass, field
 import hashlib
 import io
 import os
 import re
+from dataclasses import dataclass, field
 from typing import Optional
 
 import chess
@@ -85,7 +85,7 @@ class Exercise:
     fen: str
     fen4: str
     side: str                     # "White" or "Black"
-    last_move: Optional[str]      # UCI of move leading into the diagram, if any
+    last_move: str | None         # UCI of move leading into the diagram, if any
     prompt: str                   # Pre-move / root prompt comment (shown before solving)
     marker_label: str             # e.g. "Diagram 4", "Evaluation", or ""
     root: MoveNode
@@ -189,7 +189,7 @@ def fen4_key(fen):
 
 
 def make_exercise_id(db_name, fen4, occurrence=1):
-    digest = hashlib.sha1(f"{db_name}|{fen4}".encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(f"{db_name}|{fen4}".encode()).hexdigest()[:12]
     base = f"{db_name}:{digest}"
     return base if occurrence <= 1 else f"{base}#{occurrence}"
 
@@ -267,7 +267,10 @@ def parse_marker_comment(comment, marker_re):
 
 
 def _unwrap_comment(text):
-    """Normalize SCID PGN comments: unwrap soft line-wraps into spaces and collapse blank-line breaks to single newlines."""
+    """Normalize SCID PGN comments.
+
+    Unwraps soft line-wraps into spaces and collapses blank-line breaks to single newlines.
+    """
     if not text:
         return ""
     text = text.replace("\r\n", "\n").strip()

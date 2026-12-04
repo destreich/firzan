@@ -1,0 +1,14 @@
+# Tool configuration only: the app runs from src/ directly and is not an installable package.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, import order, pyupgrade
+select = ["E", "F", "W", "B", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures hold PGN movetext that reads best on one line
+"tests/*" = ["E501"]

@@ -14,7 +14,9 @@ DEFAULTS = {
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
     "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
     "theme": "slate",              # "slate" | "solarized" | "light"
-    "board_theme": "encroissant",  # "encroissant" (Silver & Slate) | "winter" (Ice & Steel Blue) | "science" (Ivory & Sage Green) | "classic" (Cream & Teal)
+    # "encroissant" (Silver & Slate) | "winter" (Ice & Steel Blue) |
+    # "science" (Ivory & Sage Green) | "classic" (Cream & Teal)
+    "board_theme": "encroissant",
     "board_coords": "inside",      # "inside" | "outside" | "hidden"
     "ui_scale": 1.0,               # User zoom multiplier (0.75 - 1.50) applied on top of fluid scale
     "new_per_day": 15,

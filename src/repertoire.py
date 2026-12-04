@@ -11,12 +11,11 @@ Black_Repertoire.si5):
 - Computes each line's exact divergence ply (`branch_ply`) so "From branch" mode can
   skip redundant shared intro moves and start cleanly where the line diverges.
 """
-from dataclasses import dataclass
 import hashlib
 import io
 import os
 import re
-
+from dataclasses import dataclass
 
 import chess
 import chess.pgn
@@ -158,7 +157,7 @@ def _build_trap_subtree(pgn_node, parent_move_node, board):
 
 
 def make_line_id(db_name, leaf_fen4, occurrence=1):
-    digest = hashlib.sha1(f"rep|{db_name}|{leaf_fen4}".encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(f"rep|{db_name}|{leaf_fen4}".encode()).hexdigest()[:12]
     base = f"rep:{db_name}:{digest}"
     return base if occurrence <= 1 else f"{base}#{occurrence}"
 

@@ -95,3 +95,16 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 python -m unittest discover -s tests -v
 ```
 Some tests use your real SCID install and databases (read-only) and are skipped if they aren't present.
+
+## Linting
+Python uses [Ruff](https://docs.astral.sh/ruff/) (config in `pyproject.toml`); the frontend uses ESLint (needs Node.js; config in `eslint.config.mjs`):
+```powershell
+pip install -r requirements-dev.txt
+ruff check src tests
+npm install
+npm run lint
+```
+GitHub Actions runs both linters and the tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
+
+## Frontend layout
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `stats.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

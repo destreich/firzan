@@ -1,0 +1,595 @@
+/**
+ * SCID Drills: Stats page: forecast, activity, maturity, difficulty, per-book/chapter breakdowns.
+ */
+
+mixinMethods(ScidDrillsApp, class StatsMethods {
+  // ------------------------------------------------------------- stats page
+  setStatsScope(scope) {
+    if (!["all", "exercises", "openings"].includes(scope)) return;
+    this.statsScope = scope;
+    document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.statsScope === scope);
+    });
+    this.loadStats(false);
+  }
+
+  async loadStats(notify = false) {
+    try {
+      const data = await apiGet(`/api/stats?scope=${encodeURIComponent(this.statsScope)}`);
+      this.statsData = data;
+      this.renderStats();
+      if (notify) this.showToast("Stats refreshed.", "info", 1600);
+    } catch (err) {
+      this.showToast(`Could not load stats: ${err.message}`, "bad");
+    }
+  }
+
+  jumpToHardestDrills() {
+    const targetPage = this.statsScope === "openings" ? "openings" : "drills";
+    this.showPage(targetPage, true);
+    document.getElementById("filter-db").value = "__all__";
+    this.refreshChapterOptions();
+    document.getElementById("filter-chapter").value = "__all__";
+    document.getElementById("filter-status").value = "all";
+    document.getElementById("filter-order").value = "hardest";
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
+  }
+
+  renderStats() {
+    const st = this.statsData;
+    if (!st) return;
+    const scope = st.scope || this.statsScope || "all";
+    const s = st.summary || {};
+
+    const metaEl = document.getElementById("stats-meta-summary");
+    if (scope === "all") {
+      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines · ${s.tried || 0} tried`;
+    } else if (scope === "openings") {
+      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} tried`;
+    } else {
+      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried`;
+    }
+
+    const act = st.activity || {};
+    const curStreak = act.current_streak || 0;
+    const bestStreak = act.longest_streak || 0;
+    const todayCnt = act.today_count || 0;
+    const activeDays = act.active_days || 0;
+    const avgDaily7d = act.avg_daily_7d != null ? act.avg_daily_7d : 0;
+    const avg7dTxt = avgDaily7d >= 10 ? `${Math.round(avgDaily7d)}/d` : `${avgDaily7d.toFixed(1)}/d`;
+
+    // 1. Retention (FSRS Estimated Recall + 7d pass rate)
+    const hasRet = st.avg_retrievability !== null && st.avg_retrievability !== undefined;
+    const retVal = hasRet ? st.avg_retrievability : null;
+    const targetRet = st.target_retention != null ? Math.round(st.target_retention) : 90;
+    const retTxt = hasRet ? `${Math.round(retVal)}%` : "—";
+    const retCls = !hasRet ? "is-dim" : (retVal >= targetRet - 2 ? "good" : (retVal < targetRet - 10 ? "warn" : ""));
+    const pass7d = act.recent_7d_pass_rate;
+    const accLife = st.overall_accuracy;
+    const retSub = pass7d !== null && pass7d !== undefined
+      ? `target ${targetRet}% · 7d pass ${Math.round(pass7d)}%`
+      : (accLife !== null && accLife !== undefined
+        ? `target ${targetRet}% · ${Math.round(accLife)}% pass`
+        : `target ${targetRet}% · no reviews yet`);
+    const retTip = hasRet
+      ? `Estimated FSRS recall across studied items right now · Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
+      : "Complete drills to measure FSRS recall retention";
+
+    // 2. Coverage (Started / Total + Mastered 21d+)
+    const totalCnt = s.total || 0;
+    const triedCnt = s.tried || 0;
+    const masteredCnt = s.mastered || 0;
+    const covPct = st.coverage_pct != null ? st.coverage_pct : (totalCnt > 0 ? (100 * triedCnt) / totalCnt : 0);
+    const covTxt = totalCnt > 0 ? `${Math.round(covPct)}%` : "—";
+    const covSub = `${triedCnt}/${totalCnt} · ${masteredCnt} mastered`;
+
+    // 3. Avg Stability (Mean + Median + Avg Difficulty)
+    const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
+    const medStabTxt = st.median_stability_text && st.median_stability_text !== "—" ? st.median_stability_text : "—";
+    const diffPart = st.avg_difficulty !== null && st.avg_difficulty !== undefined
+      ? `diff ${st.avg_difficulty.toFixed(1)}`
+      : "no reviews yet";
+    const stabSub = hasStab ? `median ${medStabTxt} · ${diffPart}` : diffPart;
+
+    // 4. Workload (Due Now + Next 7d + Leeches)
+    const dueCnt = s.due || 0;
+    const next7d = st.next_7d_due != null ? st.next_7d_due : 0;
+    const leechCnt = st.leech_count || 0;
+    const leechHtml = `<span class="${leechCnt > 0 ? "sub-bad" : ""}">${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}</span>`;
+
+    // 5. Momentum (Streak + Today + 7d Avg Pace)
+    const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+
+    document.getElementById("stats-kpi-grid").innerHTML = `
+      <div class="kpi-card" title="${escapeHtml(retTip)}">
+        <div class="kpi-label">Est. Recall</div>
+        <div class="kpi-value ${retCls}">${retTxt}</div>
+        <div class="kpi-sub">${escapeHtml(retSub)}</div>
+      </div>
+      <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
+        <div class="kpi-label">Coverage</div>
+        <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
+        <div class="kpi-sub">${escapeHtml(covSub)}</div>
+      </div>
+      <div class="kpi-card" title="Average FSRS memory stability across studied items (days until recall drops to 90%)">
+        <div class="kpi-label">Avg Stability</div>
+        <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
+        <div class="kpi-sub">${escapeHtml(stabSub)}</div>
+      </div>
+      <div class="kpi-card" title="${dueCnt} due now · ${next7d} scheduled in the next 7 days · ${st.total_lapses || 0} total lapses">
+        <div class="kpi-label">Workload</div>
+        <div class="kpi-value ${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt} <span class="kpi-unit">due</span></div>
+        <div class="kpi-sub">${next7d} next 7d · ${leechHtml}</div>
+      </div>
+      <div class="kpi-card" title="${escapeHtml(momTip)}">
+        <div class="kpi-label">Momentum</div>
+        <div class="kpi-value ${curStreak > 0 ? "good" : "is-dim"}">${curStreak}d</div>
+        <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}</div>
+      </div>
+    `;
+
+    // Study Activity Calendar (Anki-style discrete calendar month blocks)
+    const actMeta = document.getElementById("stats-activity-meta");
+    if (actMeta) {
+      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"} · best ${bestStreak}d`;
+    }
+    const actFoot = document.getElementById("stats-activity-foot-meta");
+    if (actFoot) {
+      const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
+        ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op)`
+        : "";
+      actFoot.textContent = `${todayCnt} today${todaySplit}`;
+    }
+    const months = act.months || [];
+    const actTitle = document.getElementById("stats-activity-title");
+    if (actTitle && months.length) {
+      actTitle.textContent = `Activity · ${months.length} Months`;
+    }
+    const hmEl = document.getElementById("stats-activity-heatmap");
+    if (hmEl) {
+      const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
+      let html = `<div class="hm-anki">`;
+      html += `<div class="hm-dow-col"><span class="hm-month-title">&nbsp;</span><div class="hm-dow-rows">${dayLabels.map((l) => `<span class="hm-dow-lbl">${l}</span>`).join("")}</div></div>`;
+      for (const m of months) {
+        const mWeeks = m.weeks || [];
+        html += `<div class="hm-month-group">`;
+        html += `<span class="hm-month-title">${escapeHtml(m.label || "")}</span>`;
+        html += `<div class="hm-month-grid" style="--m-cols:${mWeeks.length}">`;
+        for (let dow = 0; dow < 7; dow++) {
+          for (let w = 0; w < mWeeks.length; w++) {
+            const day = (mWeeks[w].days || [])[dow];
+            if (!day) {
+              html += `<span class="hm-spacer"></span>`;
+              continue;
+            }
+            let title = day.date;
+            if (!day.future) {
+              const split = (scope === "all" && day.count > 0)
+                ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op)`
+                : "";
+              title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
+            }
+            const cls = [
+              "hm-cell",
+              `lv-${day.level || 0}`,
+              day.today ? "today" : "",
+              day.future ? "future" : "",
+            ].filter(Boolean).join(" ");
+            html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
+          }
+        }
+        html += `</div></div>`;
+      }
+      html += `</div>`;
+      hmEl.innerHTML = html;
+    }
+
+    // 14-day forecast bar chart (stacked ex/op in 'all' mode)
+    const forecast = st.forecast || [];
+    const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
+    document.getElementById("stats-forecast-total").textContent = `${total14} scheduled`;
+    const legendEl = document.getElementById("stats-forecast-legend");
+    if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
+
+    const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
+    const chartEl = document.getElementById("stats-forecast-chart");
+    chartEl.innerHTML = forecast.map((d) => {
+      const cnt = d.count || 0;
+      const pct = cnt > 0 ? Math.max(8, Math.round((cnt / maxCnt) * 100)) : 2;
+      let barHtml;
+      if (cnt <= 0) {
+        barHtml = `<div class="forecast-bar empty"></div>`;
+      } else if (scope === "all" && d.ex_count > 0 && d.op_count > 0) {
+        const opFrac = Math.round((d.op_count / cnt) * 100);
+        const exFrac = 100 - opFrac;
+        barHtml = `<div class="forecast-bar-stack" style="height:${pct}%">
+          <div class="forecast-seg op" style="height:${opFrac}%"></div>
+          <div class="forecast-seg ${d.day_offset === 0 ? "today" : "ex"}" style="height:${exFrac}%"></div>
+        </div>`;
+      } else {
+        const cls = d.day_offset === 0
+          ? "today"
+          : (scope === "openings" || (scope === "all" && d.op_count > 0 && !d.ex_count))
+            ? "has-op"
+            : "has-due";
+        barHtml = `<div class="forecast-bar ${cls}" style="height:${pct}%"></div>`;
+      }
+      const shortLbl = String(d.label || "").split(" ")[0];
+      const tip = scope === "all" && cnt > 0
+        ? `${d.date}: ${cnt} (${d.ex_count || 0} exercises, ${d.op_count || 0} openings)`
+        : `${d.date}: ${cnt} review${cnt === 1 ? "" : "s"}`;
+      return `<div class="forecast-col" title="${escapeHtml(tip)}">
+        <span class="forecast-val ${cnt > 0 ? (d.day_offset === 0 ? "today" : "") : "zero"}">${cnt > 0 ? cnt : ""}</span>
+        <div class="forecast-bar-wrap">${barHtml}</div>
+        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(shortLbl)}</span>
+      </div>`;
+    }).join("");
+
+    // Memory & Maturity panel (Maturity Funnel + 4-band FSRS Difficulty Spread)
+    const mat = st.maturity || { mastered: 0, young: 0, learning: 0, unseen: 0, total: 0 };
+    const dbands = st.difficulty_bands || { easy: 0, medium: 0, hard: 0, leech: 0, total: 0 };
+    const memMeta = document.getElementById("stats-memory-meta");
+    if (memMeta) {
+      const studied = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
+      memMeta.textContent = `${studied} studied · ${mat.unseen || 0} unseen`;
+    }
+    const memBody = document.getElementById("stats-memory-body");
+    if (memBody) {
+      const mTot = Math.max(1, mat.total || 0);
+      const pctOf = (v) => (v > 0 ? Math.max(1.5, (100 * v) / mTot) : 0);
+      const mStages = [
+        { key: "mastered", label: "Mastered", val: mat.mastered || 0, tip: "21d+ stability" },
+        { key: "young", label: "Young", val: mat.young || 0, tip: "1–21d stability" },
+        { key: "learning", label: "Learning", val: mat.learning || 0, tip: "<1d stability or relearning" },
+        { key: "unseen", label: "Unseen", val: mat.unseen || 0, tip: "Not yet reviewed" },
+      ];
+      const barSegs = mStages
+        .filter((x) => x.val > 0)
+        .map((x) => `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%" title="${x.label} (${x.tip}): ${x.val}"></span>`)
+        .join("");
+
+      const dMax = Math.max(1, dbands.easy || 0, dbands.medium || 0, dbands.hard || 0, dbands.leech || 0);
+      const dItems = [
+        { key: "easy", label: "Easy", range: "D < 5", val: dbands.easy || 0 },
+        { key: "medium", label: "Med", range: "D 5–7", val: dbands.medium || 0 },
+        { key: "hard", label: "Hard", range: "D 7+", val: dbands.hard || 0 },
+        { key: "leech", label: "Leech", range: "Lapses / D 8.2+", val: dbands.leech || 0, clickable: true },
+      ];
+      const dBarsHtml = dItems.map((b) => {
+        const hPct = b.val > 0 ? Math.max(12, Math.round((b.val / dMax) * 100)) : 0;
+        const barEl = b.val > 0
+          ? `<div class="diff-bar ${b.key}" style="height:${hPct}%"></div>`
+          : `<div class="diff-bar empty"></div>`;
+        return `<div class="diff-col ${b.clickable && b.val > 0 ? "clickable" : ""}" ${b.clickable && b.val > 0 ? 'data-jump-hardest="1"' : ""} title="${b.label} (${b.range}): ${b.val}">
+          <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val > 0 ? b.val : "·"}</span>
+          <div class="diff-bar-wrap">${barEl}</div>
+          <span class="diff-lbl">${b.label}</span>
+        </div>`;
+      }).join("");
+
+      memBody.innerHTML = `
+        <div class="mat-block">
+          <div class="mat-bar">${barSegs || '<span class="mat-seg unseen" style="width:100%"></span>'}</div>
+          <div class="mat-legend">
+            ${mStages.map((x) => `<span class="mat-item" title="${x.tip}">
+              <span class="mat-dot ${x.key}"></span>
+              <span class="mat-name">${x.label}</span>
+              <span class="mat-num ${x.val > 0 ? "" : "is-dim"}">${x.val}</span>
+            </span>`).join("")}
+          </div>
+        </div>
+        <div class="diff-block">
+          <div class="diff-head">
+            <span class="diff-title">FSRS Difficulty</span>
+            <span class="diff-meta">${dbands.total || 0} active</span>
+          </div>
+          <div class="diff-chart">${dBarsHtml}</div>
+        </div>
+      `;
+      const leechCol = memBody.querySelector('[data-jump-hardest="1"]');
+      if (leechCol) {
+        leechCol.addEventListener("click", () => this.jumpToHardestDrills());
+      }
+    }
+
+    // Breakdown table (Books + Repertoires | Books | Opening Chapters)
+    const bdTitle = document.getElementById("stats-breakdown-title");
+    const bdMeta = document.getElementById("stats-breakdown-meta");
+    const bdCol = document.getElementById("stats-breakdown-col");
+    const bdControls = document.getElementById("stats-bd-controls");
+    if (bdControls) bdControls.classList.toggle("hidden", scope !== "openings");
+
+    if (scope === "openings") {
+      bdTitle.textContent = "Progress by Chapter";
+      if (bdMeta) bdMeta.textContent = "";
+      bdCol.textContent = "Chapter";
+    } else if (scope === "exercises") {
+      bdTitle.textContent = "Books";
+      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${s.total || 0} started`;
+      bdCol.textContent = "Book";
+    } else {
+      bdTitle.textContent = "Books & Repertoires";
+      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${(s.ex_total || 0) + (s.op_total || 0)} started`;
+      bdCol.textContent = "Source";
+    }
+
+    const booksBody = document.getElementById("stats-books-body");
+    const rows = st.breakdown || st.books || [];
+    if (!rows.length) {
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No synced sources yet.</td></tr>`;
+    } else if (scope === "openings") {
+      this._renderGroupedOpeningChapters(booksBody, rows);
+    } else {
+      booksBody.innerHTML = rows.map((b, idx) => {
+        const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+        const acc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+        const accCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+        const isRep = b.kind === "repertoire";
+        const dot = scope === "all"
+          ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
+          : "";
+        const pct = b.total > 0 ? Math.min(100, Math.round((b.tried / b.total) * 100)) : 0;
+        const progHtml = `<span class="prog-track"><span class="prog-fill ${isRep ? "op" : "ex"}" style="width:${pct}%"></span></span>`;
+        const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+        return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
+          <td title="${escapeHtml(b.db_label)}">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span></td>
+          <td class="num">${progHtml}<span class="${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></td>
+          <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+          <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+          <td class="num ${accCls}">${acc}</td>
+          <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+        </tr>`;
+      }).join("");
+      booksBody.querySelectorAll("[data-bd-idx]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const b = rows[parseInt(tr.dataset.bdIdx, 10)];
+          if (!b) return;
+          if (b.kind === "repertoire") {
+            this.showPage("openings", true);
+            const sideGuess = /black/i.test(b.db_name) ? "Black" : (/white/i.test(b.db_name) ? "White" : "__all__");
+            document.getElementById("filter-db").value = sideGuess;
+            this.refreshChapterOptions();
+            document.getElementById("filter-chapter").value = "__all__";
+            document.getElementById("filter-status").value = "all";
+            this._persistFilters();
+            this.rebuildQueueAndSelect(false);
+          } else {
+            this.showPage("drills", true);
+            document.getElementById("filter-db").value = b.db_label;
+            this.refreshChapterOptions();
+            document.getElementById("filter-chapter").value = "__all__";
+            document.getElementById("filter-status").value = "all";
+            this._persistFilters();
+            this.rebuildQueueAndSelect(false);
+          }
+        });
+      });
+    }
+
+    // Hardest / Leeches
+    const hardMeta = document.getElementById("stats-hardest-meta");
+    if (hardMeta) {
+      hardMeta.textContent = leechCnt > 0
+        ? `${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · click row to drill`
+        : "click row to drill";
+    }
+    const hardBody = document.getElementById("stats-hardest-body");
+    const hardest = st.hardest || [];
+    if (!hardest.length) {
+      hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
+    } else {
+      hardBody.innerHTML = hardest.map((item, idx) => {
+        const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
+        const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
+        const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
+        const isOp = item.kind === "opening";
+        const sub = [item.event, item.ref].filter(Boolean).join(" · ");
+        const dot = scope === "all"
+          ? `<span class="kind-dot ${isOp ? "op" : "ex"}" title="${isOp ? "Opening" : "Exercise"}"></span>`
+          : "";
+        const sideChar = (item.side || (/black/i.test(item.db_label) ? "Black" : "White"))[0];
+        const posHtml = isOp
+          ? `${dot}<span class="hard-side">${sideChar}</span><span class="src-name">${escapeHtml(item.event || item.db_label)}</span>${item.ref ? ` <span class="stats-row-sub">· ${escapeHtml(item.ref)}</span>` : ""}`
+          : `${dot}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span>`;
+        const laps = item.lapses || 0;
+        const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
+        const dueTxt = item.due_text || "·";
+        const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
+        const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
+        return `<tr class="clickable-row" data-hard-idx="${idx}">
+          <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
+          <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
+          <td class="num ${diffCls}">${dTxt}</td>
+          <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
+          <td class="num ${dueSoon ? "warn" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
+        </tr>`;
+      }).join("");
+      hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const item = hardest[parseInt(tr.dataset.hardIdx, 10)];
+          if (!item) return;
+          const isOp = item.kind === "opening";
+          const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+          const row = sourceArr.find((e) => e.id === item.id);
+          if (!row) return;
+          this.showPage(isOp ? "openings" : "drills", true);
+          document.getElementById("filter-db").value = "__all__";
+          this.refreshChapterOptions();
+          document.getElementById("filter-chapter").value = "__all__";
+          document.getElementById("filter-status").value = "all";
+          this._persistFilters();
+          this.filtered = this._computeFilteredQueue();
+          this.renderSummary();
+          this.renderQueueTable();
+          this.loadExercise(row);
+        });
+      });
+    }
+  }
+
+  _classifyOpeningGroup(row) {
+    const ch = String(row.chapter || "").trim();
+    const side = row.side === "White" ? "White" : "Black";
+    const m = ch.match(/^([A-Za-z])\d+\b/);
+    const letter = m ? m[1].toUpperCase() : "";
+    if (side === "White") {
+      if (letter === "E" || letter === "W") return { key: "W:E", order: 1, side, label: "1.e4 e5" };
+      if (letter === "S") return { key: "W:S", order: 2, side, label: "Sicilian (1...c5)" };
+      if (letter === "F") return { key: "W:F", order: 3, side, label: "French (1...e6)" };
+      if (letter === "C") return { key: "W:C", order: 4, side, label: "Caro-Kann (1...c6)" };
+      if (letter === "O") return { key: "W:O", order: 5, side, label: "Other 1.e4" };
+      return { key: "W:Z", order: 6, side, label: "Other White" };
+    }
+    if (letter === "E" || letter === "B") return { key: "B:E", order: 11, side, label: "vs 1.e4" };
+    if (letter === "D") return { key: "B:D", order: 12, side, label: "vs 1.d4" };
+    return { key: "B:Z", order: 13, side, label: "Other Black" };
+  }
+
+  _buildOpeningChapterGroups(rows) {
+    const filtered = rows.filter((r) => {
+      if (this.statsChSide !== "all" && r.side !== this.statsChSide) return false;
+      if (this.statsChStartedOnly && !(r.tried > 0 || r.due > 0)) return false;
+      return true;
+    });
+    const map = new Map();
+    for (const r of filtered) {
+      const meta = this._classifyOpeningGroup(r);
+      if (!map.has(meta.key)) {
+        map.set(meta.key, {
+          ...meta,
+          items: [],
+          total: 0,
+          tried: 0,
+          mastered: 0,
+          due: 0,
+          attempts: 0,
+          passed: 0,
+          stabSum: 0,
+          stabCnt: 0,
+        });
+      }
+      const g = map.get(meta.key);
+      g.items.push(r);
+      g.total += r.total || 0;
+      g.tried += r.tried || 0;
+      g.mastered += r.mastered || 0;
+      g.due += r.due || 0;
+      g.attempts += r.attempts || 0;
+      g.passed += r.passed || 0;
+      if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
+        g.stabSum += r.avg_stability * r.tried;
+        g.stabCnt += r.tried;
+      }
+    }
+    return [...map.values()].sort((a, b) => a.order - b.order);
+  }
+
+  _toggleAllStatsGroups() {
+    const rows = this.statsData?.breakdown || [];
+    const groups = this._buildOpeningChapterGroups(rows);
+    if (!this.statsExpandedGroups) this.statsExpandedGroups = new Set();
+    const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+    if (allOpen) {
+      this.statsExpandedGroups.clear();
+    } else {
+      for (const g of groups) this.statsExpandedGroups.add(g.key);
+    }
+    this.renderStats();
+  }
+
+  _renderGroupedOpeningChapters(booksBody, rows) {
+    const groups = this._buildOpeningChapterGroups(rows);
+    if (!this.statsExpandedGroups) {
+      this.statsExpandedGroups = new Set();
+      for (const g of groups) {
+        if (g.tried > 0 || g.due > 0) this.statsExpandedGroups.add(g.key);
+      }
+    }
+    const expBtn = document.getElementById("btn-ch-expand");
+    if (expBtn) {
+      const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+      expBtn.textContent = allOpen ? "Collapse" : "Expand";
+    }
+    if (!groups.length) {
+      const msg = this.statsChStartedOnly
+        ? "No started chapters match this filter yet."
+        : "No opening chapters match this filter.";
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">${msg}</td></tr>`;
+      return;
+    }
+
+    const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
+    const chapterLookup = [];
+    const htmlParts = [];
+
+    for (const g of groups) {
+      const open = this.statsChStartedOnly || this.statsExpandedGroups.has(g.key);
+      const hasAccG = g.attempts > 0;
+      const accNum = hasAccG ? Math.round((100 * g.passed) / g.attempts) : null;
+      const acc = hasAccG ? `${accNum}%` : "·";
+      const accCls = !hasAccG ? "is-dim" : (accNum >= 80 ? "good" : (accNum < 50 ? "warn" : ""));
+      const hasStabG = g.stabCnt > 0;
+      const avgS = hasStabG ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "·";
+      const pct = g.total > 0 ? Math.min(100, Math.round((g.tried / g.total) * 100)) : 0;
+      const progHtml = `<span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span>`;
+      const sidePrefix = `<span class="grp-side">${g.side[0]} ·</span>`;
+      htmlParts.push(`
+        <tr class="stats-group-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(g.key)}">
+          <td>
+            <span class="grp-chev">${chevSvg}</span>${sidePrefix}${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
+          </td>
+          <td class="num">${progHtml}<span class="${g.tried > 0 ? "val-strong" : "is-dim"}">${g.tried}/${g.total}</span></td>
+          <td class="num ${g.mastered > 0 ? "good" : "is-dim"}">${g.mastered > 0 ? g.mastered : "·"}</td>
+          <td class="num ${g.due > 0 ? "warn" : "is-dim"}">${g.due > 0 ? g.due : "·"}</td>
+          <td class="num ${accCls}">${acc}</td>
+          <td class="num ${hasStabG ? "" : "is-dim"}">${avgS}</td>
+        </tr>
+      `);
+      if (open) {
+        for (const b of g.items) {
+          const idx = chapterLookup.length;
+          chapterLookup.push(b);
+          const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+          const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+          const bAccCls = !hasAccB ? "is-dim" : (b.accuracy >= 80 ? "good" : (b.accuracy < 50 ? "warn" : ""));
+          const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+          const untouched = !(b.tried > 0 || b.due > 0);
+          htmlParts.push(`
+            <tr class="clickable-row stats-ch-row ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
+              <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
+              <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
+              <td class="num ${b.mastered > 0 ? "good" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+              <td class="num ${b.due > 0 ? "warn" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+              <td class="num ${bAccCls}">${bAcc}</td>
+              <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+            </tr>
+          `);
+        }
+      }
+    }
+
+    booksBody.innerHTML = htmlParts.join("");
+    booksBody.querySelectorAll("[data-grp-key]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const key = tr.dataset.grpKey;
+        if (this.statsExpandedGroups.has(key)) this.statsExpandedGroups.delete(key);
+        else this.statsExpandedGroups.add(key);
+        this.renderStats();
+      });
+    });
+    booksBody.querySelectorAll("[data-ch-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const b = chapterLookup[parseInt(tr.dataset.chIdx, 10)];
+        if (!b) return;
+        this.showPage("openings", true);
+        document.getElementById("filter-db").value = b.side;
+        this.refreshChapterOptions();
+        document.getElementById("filter-chapter").value = b.chapter;
+        document.getElementById("filter-status").value = "all";
+        this._persistFilters();
+        this.rebuildQueueAndSelect(false);
+      });
+    });
+  }
+});

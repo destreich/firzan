@@ -1,0 +1,152 @@
+/**
+ * SCID Drills: shared constants and helpers.
+ *
+ * The frontend is plain <script> files sharing one global scope (no bundler). core.js defines
+ * ScidDrillsApp; the other files add their methods to it with mixinMethods(). Load order is set
+ * in index.html: board.js, util.js, core.js, the feature files, then main.js.
+ */
+
+const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
+const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
+
+const ICONS = {
+  soundOn: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  soundOff: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  autoReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>`,
+  manualReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>`,
+  resGood: `<svg class="icon-res res-good" viewBox="0 0 16 16" aria-label="Solved"><polyline points="3.2 8.4 6.5 11.6 12.8 4.8"/></svg>`,
+  resBad: `<svg class="icon-res res-bad" viewBox="0 0 16 16" aria-label="Missed"><line x1="4.2" y1="4.2" x2="11.8" y2="11.8"/><line x1="11.8" y1="4.2" x2="4.2" y2="11.8"/></svg>`,
+};
+
+const BOARD_PALETTES = {
+  encroissant: ["#eaebef", "#868f98"],
+  winter: ["#aabec7", "#646f82"],
+  science: ["#fcf6d8", "#8ea27c"],
+  classic: ["#e7decb", "#7a98a8"],
+};
+
+async function apiGet(path) {
+  const res = await fetch(path, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function apiPost(path, body = {}) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SCID-Token": API_TOKEN,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function formatDueLive(dueTs, nowSec) {
+  if (dueTs === null || dueTs === undefined) return "new";
+  const delta = dueTs - nowSec;
+  if (delta <= 0) return "due";
+  if (delta < 3600) return `${Math.max(1, Math.round(delta / 60))} min`;
+  if (delta < 86400) return `${Math.max(1, Math.round(delta / 3600))} h`;
+  return `${Math.max(1, Math.round(delta / 86400))} d`;
+}
+
+function parseIssueTitle(count, samples) {
+  const lines = [`${count} game${count === 1 ? "" : "s"} had moves SCID Drills couldn't read; the rest of those lines was skipped.`];
+  for (const s of samples || []) {
+    lines.push(`• Game ${s.game}${s.label ? ` (${s.label})` : ""}: ${s.error}`);
+  }
+  if (count > (samples || []).length) lines.push(`…and ${count - samples.length} more.`);
+  lines.push("Fix the moves in SCID, then sync again.");
+  return lines.join("\n");
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return "Never";
+  const d = new Date(ts * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getMainlineChild(node) {
+  if (node && node.children && node.children.length > 0 && node.children[0].is_mainline) {
+    return node.children[0];
+  }
+  return null;
+}
+
+function getSidelines(node) {
+  if (!node || !node.children) return [];
+  return node.children.filter((c) => !c.is_mainline);
+}
+
+function classifySideline(node) {
+  const nags = node?.nags || [];
+  if (nags.some((n) => n === 1 || n === 3 || n === 5)) return "good";
+  if (nags.some((n) => n === 2 || n === 4 || n === 6)) return "bad";
+  return "unmarked";
+}
+
+function getNodeAtPly(root, targetPly) {
+  let cur = root;
+  let ply = 0;
+  while (cur && ply < targetPly) {
+    const nxt = getMainlineChild(cur);
+    if (!nxt) break;
+    cur = nxt;
+    ply++;
+  }
+  return cur;
+}
+
+function extractTrapNote(trapNode) {
+  if (!trapNode) return "";
+  if (trapNode.comment) return trapNode.comment;
+  let cur = trapNode.children?.[0] || null;
+  const seq = [];
+  while (cur) {
+    seq.push(`${cur.move_label || cur.san}`);
+    if (cur.comment) {
+      return `${seq.join(" ")}: ${cur.comment}`;
+    }
+    cur = cur.children?.[0] || null;
+  }
+  return seq.length ? `Refuted by ${seq.join(" ")}.` : "Annotated mistake in your repertoire.";
+}
+
+function indexTree(root) {
+  const byNid = new Map();
+  function walk(node, parent) {
+    node._parent = parent;
+    byNid.set(node.nid, node);
+    for (const c of node.children || []) {
+      walk(c, node);
+    }
+  }
+  walk(root, null);
+  return byNid;
+}
+
+// Copy a class's methods onto ScidDrillsApp.prototype. Refuses to overwrite an existing method,
+// so two files can't silently define the same name.
+function mixinMethods(target, source) {
+  for (const name of Object.getOwnPropertyNames(source.prototype)) {
+    if (name === "constructor") continue;
+    if (Object.prototype.hasOwnProperty.call(target.prototype, name)) {
+      throw new Error(`${source.name}.${name} is already defined on ${target.name}`);
+    }
+    Object.defineProperty(target.prototype, name, Object.getOwnPropertyDescriptor(source.prototype, name));
+  }
+}

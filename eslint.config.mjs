@@ -1,0 +1,33 @@
+// ESLint config for the frontend in src/web/js. The files are classic <script>s sharing one global
+// scope (see util.js), so names defined in one file and used in another are listed here.
+import js from "@eslint/js";
+import globals from "globals";
+
+const shared = (names) => Object.fromEntries(names.map((n) => [n, "readonly"]));
+
+const BOARD = ["resolveNagBadge", "SoundFX", "ChessBoardWidget"];
+const UTIL = [
+  "API_TOKEN", "DEFAULT_MARKER_PATTERN", "ICONS", "BOARD_PALETTES", "apiGet", "apiPost",
+  "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "getMainlineChild",
+  "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
+];
+
+export default [
+  js.configs.recommended,
+  {
+    files: ["src/web/js/**/*.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: { ...globals.browser, ...shared(BOARD), ...shared(UTIL), ScidDrillsApp: "readonly" },
+    },
+    rules: {
+      // Top-level names are shared with the other files, so only flag unused locals
+      "no-unused-vars": ["error", { vars: "local", args: "none", caughtErrors: "none" }],
+      // Best-effort settings saves deliberately ignore failures
+      "no-empty": ["error", { allowEmptyCatch: true }],
+      // The shared names above are declared as globals and also defined by their own file
+      "no-redeclare": ["error", { builtinGlobals: false }],
+    },
+  },
+];

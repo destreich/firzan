@@ -7,7 +7,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import exercises
 
-
 SAMPLE_MULTI_DIAGRAM_PGN = """
 [Event "Development of the Pieces"]
 [Site "4-5"]

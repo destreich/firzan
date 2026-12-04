@@ -1,0 +1,13 @@
+{
+  "name": "scid-drills-web",
+  "private": true,
+  "description": "Dev tooling for the SCID Drills frontend (linting only; the app needs no build step).",
+  "scripts": {
+    "lint": "eslint src/web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
+  }
+}

@@ -7,8 +7,6 @@ Serves the static web frontend from src/web/ and exposes JSON endpoints for:
 - Settings persistence and native OS folder/file pickers
 - Offline cburnett SVG chess pieces served directly from python-chess
 """
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
 import os
@@ -17,8 +15,10 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, unquote, urlparse
 import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
 
 import chess
 import chess.svg
@@ -119,6 +119,10 @@ def step_board_move(fen, uci):
     }
 
 
+# Changing any of these settings triggers a re-sync
+RESYNC_SETTINGS = ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern", "auto_import_new_dbs")
+
+
 class AppState:
     """Thread-safe application state shared between the HTTP API and desktop shell."""
 
@@ -142,10 +146,14 @@ class AppState:
 
         base_data_dir = os.path.dirname(os.path.abspath(self.progress_path))
         self.rep_progress_path = rep_progress_path or (
-            common.REPERTOIRE_PROGRESS_PATH if progress_path is None else os.path.join(base_data_dir, "repertoire_progress.json")
+            common.REPERTOIRE_PROGRESS_PATH
+            if progress_path is None
+            else os.path.join(base_data_dir, "repertoire_progress.json")
         )
         self.rep_sync_state_path = rep_sync_state_path or (
-            common.REPERTOIRE_SYNC_STATE_PATH if sync_state_path is None else os.path.join(base_data_dir, "repertoire_sync_state.json")
+            common.REPERTOIRE_SYNC_STATE_PATH
+            if sync_state_path is None
+            else os.path.join(base_data_dir, "repertoire_sync_state.json")
         )
         self.rep_cache_dir = rep_cache_dir or (
             common.REPERTOIRE_CACHE_DIR if cache_dir is None else os.path.join(base_data_dir, "repertoire_cache")
@@ -759,7 +767,7 @@ class AppState:
                     "op_due": op_summ["due"],
                 }
                 forecast = []
-                for d_ex, d_op in zip(ex_fc, op_fc):
+                for d_ex, d_op in zip(ex_fc, op_fc, strict=True):
                     forecast.append({
                         "day_offset": d_ex["day_offset"],
                         "date": d_ex["date"],
@@ -790,7 +798,10 @@ class AppState:
             if stabs:
                 stabs_sorted = sorted(stabs)
                 mid = len(stabs_sorted) // 2
-                med_stab = stabs_sorted[mid] if len(stabs_sorted) % 2 == 1 else (stabs_sorted[mid - 1] + stabs_sorted[mid]) / 2.0
+                if len(stabs_sorted) % 2 == 1:
+                    med_stab = stabs_sorted[mid]
+                else:
+                    med_stab = (stabs_sorted[mid - 1] + stabs_sorted[mid]) / 2.0
             else:
                 med_stab = None
 
@@ -1034,7 +1045,7 @@ class AppState:
                     if not val:
                         # An emptied field means "use the default" (shown as the field placeholder)
                         val = settings_mod.DEFAULTS[key]
-                if val != old and key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern", "auto_import_new_dbs"):
+                if val != old and key in RESYNC_SETTINGS:
                     resync = True
                 self.cfg[key] = val
 

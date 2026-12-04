@@ -481,7 +481,7 @@ class Progress:
         tried = [e for e in exercises if self.status(e.id)]
         solved = [e for e in tried if self.status(e.id) == "solved"]
         states = [self.state(e.id, now) for e in exercises]
-        later = [self.due(e.id) for e, s in zip(exercises, states) if s == "later"]
+        later = [self.due(e.id) for e, s in zip(exercises, states, strict=True) if s == "later"]
         new_count = states.count("new")
         mastered = sum(1 for e in exercises if self.is_mastered(e.id))
         return {
@@ -607,7 +607,9 @@ class Progress:
         for ln in lines:
             key = (ln.side, ln.chapter)
             if key not in by_key:
-                by_key[key] = {"side": ln.side, "chapter": ln.chapter, "db_name": ln.db_name, "db_label": ln.db_label, "items": []}
+                by_key[key] = {
+                    "side": ln.side, "chapter": ln.chapter, "db_name": ln.db_name, "db_label": ln.db_label, "items": [],
+                }
                 order.append(key)
             by_key[key]["items"].append(ln)
 
@@ -961,7 +963,9 @@ class Progress:
             "avg_daily_7d": round(recent_7d_reviews / 7.0, 1),
             "recent_7d_logged": recent_7d_logged,
             "recent_7d_passed": recent_7d_passed,
-            "recent_7d_pass_rate": round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None,
+            "recent_7d_pass_rate": (
+                round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None
+            ),
             "weeks": cols,
             "month_spans": spans_out,
             "months": months_out,

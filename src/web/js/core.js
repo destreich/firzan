@@ -1,0 +1,811 @@
+/**
+ * SCID Drills: application core. Construction, DOM bindings, keyboard shortcuts, page
+ * navigation and themes, sync and server state, toasts. Feature files add the rest.
+ */
+
+class ScidDrillsApp {
+  constructor() {
+    this.state = null;         // payload from /api/state
+    this.filtered = [];        // filtered & ordered exercise or opening rows
+    this.activePage = "drills";
+    this.trainerMode = "exercises"; // "exercises" | "openings"
+    this.statsScope = "all";        // "all" | "exercises" | "openings"
+    this.statsChSide = "all";       // "all" | "White" | "Black"
+    this.statsChStartedOnly = false;
+    this.statsExpandedGroups = null; // Set<string> of expanded opening family keys
+
+    // Active drill state
+    this.currentRow = null;
+    this.currentDetail = null; // full payload from /api/exercise/<id> or /api/opening/<id>
+    this.nodeIndex = new Map();
+    this.currentNode = null;
+    this.drillState = "idle";  // idle | awaiting_first | playing_line | playing_opening | completed
+    this.awaitingReply = false;
+    this.drillRecorded = false;
+    this.drillHinted = false;
+    this.openingMissed = false;
+    this.openingStartPly = 0;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+    this.statsData = null;
+    this._timers = [];
+    this._drillToken = 0;
+    this._randomSeed = Math.floor(Math.random() * 1e9);
+    // Per-mode "Keep going" override of the daily new-item cap, keyed by local date
+    this._newCapOverride = { exercises: null, openings: null };
+    this._queuePanel = null; // null | "cap" | "done" | "due" while the end-of-queue panel is shown
+
+    this.sound = new window.SoundFX();
+    this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
+      onMove: (uci, san) => this.onUserMove(uci, san),
+    });
+
+    this._bindControls();
+    this._initBoardResizer();
+    this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
+    this._init();
+  }
+
+  _initBoardResizer() {
+    const grid = document.querySelector(".drill-grid");
+    if (!grid) return;
+    const scheduleUpdate = () => {
+      if (this._resizeRaf) cancelAnimationFrame(this._resizeRaf);
+      this._resizeRaf = requestAnimationFrame(() => this._updateBoardSize());
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      this._ro = new ResizeObserver(scheduleUpdate);
+      this._ro.observe(grid);
+    }
+    window.addEventListener("resize", scheduleUpdate);
+    scheduleUpdate();
+  }
+
+  _updateBoardSize() {
+    const grid = document.querySelector(".drill-grid");
+    if (!grid || (this.activePage !== "drills" && this.activePage !== "openings")) return;
+    const rect = grid.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const stacked = window.innerWidth <= 900;
+    const footer = document.querySelector(".board-footer");
+    const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
+    const outerExtra = document.documentElement.dataset.coords === "outside" ? 22 : 0;
+    const framePad = 14 + outerExtra;
+
+    let raw;
+    if (stacked) {
+      const maxW = rect.width - framePad;
+      const maxH = Math.max(300, window.innerHeight * 0.56);
+      raw = Math.max(256, Math.min(maxW, maxH, 584));
+    } else {
+      const availH = Math.max(264, rect.height - footerH - framePad);
+      // Keep generous breathing room for the right column while letting the board dominate large screens
+      const minCoachW = Math.max(350, Math.min(620, rect.width * 0.43));
+      const availW = Math.max(264, rect.width - minCoachW - 22 - framePad);
+      raw = Math.max(264, Math.min(availH, availW, 920));
+    }
+
+    // Snap to exact multiple of 8px so every square is crisp integer pixels
+    const snapped = Math.floor(raw / 8) * 8;
+    document.documentElement.style.setProperty("--board-size", `${snapped}px`);
+  }
+
+  async _init() {
+    try {
+      const pieces = await apiGet("/api/pieces.json");
+      this.board.setPieceSvgs(pieces);
+
+      const initial = await apiGet("/api/state");
+      this.applyServerState(initial);
+      for (const warning of initial.warnings || []) {
+        this.showToast(warning, "bad", 15000);
+      }
+
+      if (initial.settings.auto_sync_on_startup) {
+        await this.triggerSync(false, true);
+      } else {
+        this.rebuildQueueAndSelect();
+      }
+    } catch (err) {
+      this.showToast(`Startup error: ${err.message}`, "bad");
+    }
+  }
+
+  // ------------------------------------------------------------- DOM bindings
+  _bindControls() {
+    // Sidebar navigation
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => this.showPage(btn.dataset.page));
+    });
+
+    // Theme pills
+    document.querySelectorAll(".theme-pill").forEach((pill) => {
+      pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
+    });
+
+    // Shortcuts '?' button (shown on narrower screens)
+    document.getElementById("btn-shortcuts-help")?.addEventListener("click", () => {
+      this.showToast("H hint · R restart · S answer · Space next · F flip · ←/→/Scroll step · ↑/↓ sidelines · Right-click arrows · Ctrl +/−/0 zoom", "info", 6500);
+    });
+
+    // Mouse-wheel move stepping over the board (post-solve)
+    const boardEl = document.getElementById("chess-board");
+    let lastWheelAt = 0;
+    boardEl?.addEventListener("wheel", (e) => {
+      if ((this.activePage !== "drills" && this.activePage !== "openings") || this.drillState !== "completed") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const nowMs = performance.now();
+      if (nowMs - lastWheelAt < 55) return;
+      lastWheelAt = nowMs;
+      if (e.deltaY > 0) this.varStepForward();
+      else this.varStepBack();
+    }, { passive: false });
+
+    // Sound toggle
+    document.getElementById("btn-toggle-sound").addEventListener("click", () => this.toggleSound());
+
+    // Sync buttons
+    document.getElementById("btn-sync-side").addEventListener("click", () => this.triggerSync(false, false));
+    document.getElementById("btn-sync-dbs").addEventListener("click", () => this.triggerSync(false, false));
+    document.getElementById("btn-force-sync").addEventListener("click", () => this.triggerSync(true, false));
+    document.getElementById("btn-open-cache").addEventListener("click", () => apiPost("/api/open-cache"));
+
+    // Databases toolbar
+    document.getElementById("btn-db-select-all").addEventListener("click", () => this.updateDatabases({ action: "select_all" }));
+    document.getElementById("btn-db-select-none").addEventListener("click", () => this.updateDatabases({ action: "select_none" }));
+    document.getElementById("btn-db-add-ext").addEventListener("click", () => this.addExternalDb());
+
+    // Filters (persisted to settings per mode so restart restores your exact set/filters)
+    document.getElementById("filter-db").addEventListener("change", () => {
+      if (this.state) {
+        const key = this.isOpeningMode() ? "opening_filter_side" : "filter_db";
+        this.state.settings[key] = document.getElementById("filter-db").value;
+      }
+      this.refreshChapterOptions();
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-chapter").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-status").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-order").addEventListener("change", () => {
+      if (document.getElementById("filter-order").value === "random") {
+        this._randomSeed = Math.floor(Math.random() * 1e9);
+      }
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+    document.getElementById("filter-hide-retired").addEventListener("change", () => {
+      this._persistFilters();
+      this.rebuildQueueAndSelect();
+    });
+
+    // New/day cap (separate for exercises vs openings)
+    const capInput = document.getElementById("input-new-cap");
+    capInput.addEventListener("change", async () => {
+      const val = Math.max(0, parseInt(capInput.value, 10) || 0);
+      capInput.value = val;
+      const key = this.isOpeningMode() ? "opening_new_per_day" : "new_per_day";
+      const st = await apiPost("/api/settings", { [key]: val });
+      this.applyServerState(st);
+      this.renderSummary();
+      if (this._queuePanel) this.rebuildQueueAndSelect(false);
+    });
+
+    // Drill actions
+    document.getElementById("btn-hint").addEventListener("click", () => this.actionHint());
+    document.getElementById("btn-restart").addEventListener("click", () => this.actionRestart());
+    document.getElementById("btn-answer").addEventListener("click", () => this.actionShowAnswer());
+    document.getElementById("btn-undo-slip").addEventListener("click", () => this.actionUndoSlip());
+    document.getElementById("btn-reply").addEventListener("click", () => this.advanceOpponentReply());
+    document.getElementById("btn-start-mode").addEventListener("click", () => this.toggleOpeningStartMode());
+    document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
+    document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
+    document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
+    document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
+    document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
+
+    // Variation stepping & free-play / Lichess
+    document.getElementById("btn-var-start").addEventListener("click", () => this.varGoStart());
+    document.getElementById("btn-var-back").addEventListener("click", () => this.varStepBack());
+    document.getElementById("btn-var-fwd").addEventListener("click", () => this.varStepForward());
+    document.getElementById("btn-var-end").addEventListener("click", () => this.varGoEnd());
+    document.getElementById("btn-var-return").addEventListener("click", () => this.exitFreePlay());
+    document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
+    document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
+    document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
+
+    // Stats page controls
+    document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats(true));
+    document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
+    document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
+    });
+
+    // Settings modal & tabs
+    document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => this.setSettingsTab(tab.dataset.settingsTab));
+    });
+    document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings());
+    document.getElementById("btn-close-settings").addEventListener("click", () => this.closeSettings());
+    document.getElementById("btn-cancel-settings").addEventListener("click", () => this.closeSettings());
+    document.getElementById("btn-save-settings").addEventListener("click", () => this.saveSettings());
+    document.getElementById("btn-reset-marker").addEventListener("click", () => {
+      document.getElementById("set-marker").value = DEFAULT_MARKER_PATTERN;
+    });
+    document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
+    document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
+    document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
+    document.getElementById("btn-browse-rep")?.addEventListener("click", () => this.browseFolder("set-rep-dir"));
+    document.getElementById("set-board-theme").addEventListener("change", (e) => {
+      this._renderBoardSwatch(e.target.value);
+    });
+    document.getElementById("settings-modal").addEventListener("click", (e) => {
+      if (e.target.id === "settings-modal") this.closeSettings();
+    });
+
+    // Global click closes context menu
+    window.addEventListener("click", () => this.hideContextMenu());
+
+    // Openings chapter progress controls (Side filter, Started toggle, Expand/Collapse)
+    document.querySelectorAll("#stats-ch-side .scope-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.statsChSide = btn.dataset.chSide || "all";
+        document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.chSide === this.statsChSide);
+        });
+        this.renderStats();
+      });
+    });
+    document.getElementById("btn-ch-started")?.addEventListener("click", () => {
+      this.statsChStartedOnly = !this.statsChStartedOnly;
+      document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
+      this.renderStats();
+    });
+    document.getElementById("btn-ch-expand")?.addEventListener("click", () => {
+      this._toggleAllStatsGroups();
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener("keydown", (e) => this._onKeyDown(e));
+  }
+
+  _onKeyDown(e) {
+    // Ctrl+/Ctrl-/Ctrl+0 fluid UI zoom works on every page
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") {
+        e.preventDefault();
+        this.nudgeUiScale(0.05);
+        return;
+      }
+      if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") {
+        e.preventDefault();
+        this.nudgeUiScale(-0.05);
+        return;
+      }
+      if (e.key === "0" || e.code === "Numpad0") {
+        e.preventDefault();
+        this.applyUiScale(1.0, true, true);
+        return;
+      }
+      return;
+    }
+
+    if (!document.getElementById("settings-modal").classList.contains("hidden")) {
+      if (e.key === "Escape") this.closeSettings();
+      return;
+    }
+    if (this.activePage !== "drills" && this.activePage !== "openings") return;
+    if (e.altKey) return;
+    const tag = (e.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "select" || tag === "textarea") return;
+
+    const k = e.key.toLowerCase();
+    if (k === "escape") {
+      this.board._cancelPromotion();
+      this.hideContextMenu();
+      return;
+    }
+    if (this.awaitingReply && (k === " " || k === "enter" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      this.advanceOpponentReply();
+      return;
+    }
+    const canHint = this.drillState === "awaiting_first" || this.drillState === "playing_line" || this.drillState === "playing_opening";
+    if ((k === " " || k === "enter") && this._queuePanel === "due") {
+      e.preventDefault();
+      this.actionReviewNow();
+    } else if ((k === " " || k === "enter") && this.drillState === "completed") {
+      e.preventDefault();
+      this.actionNext();
+    } else if (k === "h" && !this.awaitingReply && canHint) {
+      this.actionHint();
+    } else if (k === "r" && this.currentRow) {
+      this.actionRestart();
+    } else if (k === "s" && this.currentRow && this.drillState !== "completed") {
+      this.actionShowAnswer();
+    } else if (k === "f" && this.currentRow) {
+      this.board.flip();
+    } else if (this.drillState === "completed") {
+      if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); this.varCycleBranch(-1); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); this.varCycleBranch(1); }
+      else if (e.key === "Home") { e.preventDefault(); this.varGoStart(); }
+      else if (e.key === "End") { e.preventDefault(); this.varGoEnd(); }
+    }
+  }
+
+  // ------------------------------------------------------------- navigation & theme
+  isOpeningMode() {
+    return this.trainerMode === "openings";
+  }
+
+  _openingStartMode() {
+    return this.state?.settings?.opening_start_mode || "branch";
+  }
+
+  _updateStartModeButton() {
+    const btn = document.getElementById("btn-start-mode");
+    if (!btn) return;
+    const isOp = this.isOpeningMode();
+    btn.classList.toggle("hidden", !isOp);
+    if (!isOp) return;
+    const fromBranch = this._openingStartMode() !== "start";
+    const span = btn.querySelector("span");
+    if (span) span.textContent = fromBranch ? "From branch" : "From move 1";
+    btn.classList.toggle("manual", !fromBranch);
+    btn.title = fromBranch
+      ? "Starts at each line's branch point (click to play from move 1)"
+      : "Playing every line from move 1 (click to start from branch point)";
+  }
+
+  async toggleOpeningStartMode() {
+    const next = this._openingStartMode() === "branch" ? "start" : "branch";
+    if (this.state) this.state.settings.opening_start_mode = next;
+    this._updateStartModeButton();
+    if (this.isOpeningMode() && this.currentDetail) {
+      this.renderQueueTable();
+      this.startFreshDrill();
+    }
+    try {
+      await apiPost("/api/settings", { opening_start_mode: next });
+    } catch (_) {}
+  }
+
+  _syncModeChrome() {
+    const isOp = this.isOpeningMode();
+    document.getElementById("drills-page-title").textContent = isOp ? "Opening Repertoire" : "Exercise Drills";
+    document.getElementById("filter-db-label").textContent = isOp ? "Side" : "Book";
+    document.getElementById("queue-title").textContent = isOp ? "Repertoire Lines" : "Exercise Queue";
+    document.getElementById("th-book").textContent = isOp ? "Repertoire" : "Book";
+    document.getElementById("th-ref").textContent = isOp ? "Line" : "#";
+    const capLbl = document.getElementById("cap-control-label");
+    if (capLbl) capLbl.textContent = isOp ? "New lines / day" : "New ex / day";
+    const capWrap = document.getElementById("cap-control-wrap");
+    if (capWrap) {
+      capWrap.title = isOp
+        ? "Daily cap of new opening lines (independent of exercises)"
+        : "Daily cap of new exercises (independent of openings)";
+    }
+    const cfg = this.state?.settings || {};
+    document.getElementById("input-new-cap").value = isOp
+      ? (cfg.opening_new_per_day ?? 15)
+      : (cfg.new_per_day ?? 15);
+    this._updateStartModeButton();
+    this._restoreModeFiltersFromSettings();
+  }
+
+  _restoreModeFiltersFromSettings() {
+    const cfg = this.state?.settings || {};
+    const isOp = this.isOpeningMode();
+    const statusKey = isOp ? "opening_filter_status" : "filter_status";
+    const orderKey = isOp ? "opening_filter_order" : "filter_order";
+    const hideKey = isOp ? "opening_filter_hide_retired" : "filter_hide_retired";
+
+    const statusSel = document.getElementById("filter-status");
+    const sv = cfg[statusKey] || "all";
+    statusSel.value = [...statusSel.options].some((o) => o.value === sv) ? sv : "all";
+
+    const orderSel = document.getElementById("filter-order");
+    const ov = cfg[orderKey] || "review";
+    orderSel.value = [...orderSel.options].some((o) => o.value === ov) ? ov : "review";
+
+    document.getElementById("filter-hide-retired").checked = cfg[hideKey] !== false;
+    this.refreshBookOptions();
+  }
+
+  showPage(page, skipRebuild = false) {
+    this.activePage = page;
+    const sectionId = (page === "openings") ? "page-drills" : `page-${page}`;
+    document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+
+    if (page === "drills" || page === "openings") {
+      const nextMode = page === "openings" ? "openings" : "exercises";
+      const modeChanged = nextMode !== this.trainerMode;
+      this.trainerMode = nextMode;
+      if (modeChanged) {
+        this._syncModeChrome();
+        if (!skipRebuild) this.rebuildQueueAndSelect(false);
+      } else {
+        this._updateStartModeButton();
+      }
+      requestAnimationFrame(() => this._updateBoardSize());
+    } else if (page === "databases") {
+      this.renderDatabases();
+    } else if (page === "stats") {
+      this.loadStats(false);
+    }
+  }
+
+  async applyUiScale(scale, persist = false, notify = false) {
+    const clamped = Math.round(Math.max(0.75, Math.min(1.50, Number(scale) || 1.0)) * 100) / 100;
+    this._uiScale = clamped;
+    document.documentElement.style.setProperty("--ui-scale", String(clamped));
+    requestAnimationFrame(() => this._updateBoardSize());
+    if (notify) {
+      const pct = Math.round(clamped * 100);
+      this.showToast(`UI Scale: ${pct}%${clamped === 1 ? " (Auto)" : " (Ctrl+0 to reset)"}`, "info", 1800);
+    }
+    if (persist && this.state) {
+      this.state.settings.ui_scale = clamped;
+      try {
+        await apiPost("/api/settings", { ui_scale: clamped });
+      } catch (_) {}
+    }
+  }
+
+  nudgeUiScale(delta) {
+    const cur = this._uiScale ?? this.state?.settings?.ui_scale ?? 1.0;
+    this.applyUiScale(cur + delta, true, true);
+  }
+
+  async setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll(".theme-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.themeChoice === theme);
+    });
+    if (this.state) {
+      this.state.settings.theme = theme;
+      try {
+        await apiPost("/api/settings", { theme });
+      } catch (_) {}
+    }
+  }
+
+  async toggleSound() {
+    this.sound.enabled = !this.sound.enabled;
+    this._updateSoundButton();
+    if (this.state) {
+      this.state.settings.sound_enabled = this.sound.enabled;
+      try {
+        await apiPost("/api/settings", { sound_enabled: this.sound.enabled });
+      } catch (_) {}
+    }
+  }
+
+  _updateSoundButton() {
+    const btn = document.getElementById("btn-toggle-sound");
+    btn.innerHTML = this.sound.enabled ? ICONS.soundOn : ICONS.soundOff;
+    btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
+  }
+
+  _isAutoReply() {
+    return this.state?.settings?.auto_play_reply !== false;
+  }
+
+  _updateReplyModeButton() {
+    const btn = document.getElementById("btn-reply-mode");
+    if (!btn) return;
+    const auto = this._isAutoReply();
+    btn.innerHTML = auto
+      ? `${ICONS.autoReply}<span>Auto</span>`
+      : `${ICONS.manualReply}<span>Manual</span>`;
+    btn.classList.toggle("manual", !auto);
+    const delay = this.state?.settings?.opponent_delay_ms ?? 800;
+    btn.title = auto
+      ? `Opponent replies automatically after ${delay} ms (click to switch to Manual)`
+      : "Manual mode: press Space / Enter or click Reply to play opponent's move (click to switch to Auto)";
+  }
+
+  async toggleReplyMode() {
+    const nextVal = !this._isAutoReply();
+    if (this.state) this.state.settings.auto_play_reply = nextVal;
+    this._updateReplyModeButton();
+    if (this.awaitingReply) {
+      if (nextVal) {
+        this.advanceOpponentReply();
+      } else {
+        this._clearTimers();
+        this.setFeedback(
+          "good",
+          `✓ ${this.currentNode?.move_label || "Good"} — Manual reply mode.`,
+          "Press Space / Enter / → or click Reply ▶ for opponent's move."
+        );
+        this._updateActionButtons();
+      }
+    }
+    try {
+      await apiPost("/api/settings", { auto_play_reply: nextVal });
+    } catch (_) {}
+  }
+
+  _updateSidebarDueBadges() {
+    if (!this.state) return;
+    const dueBadge = document.getElementById("badge-due");
+    if (this.state.summary?.due > 0) {
+      dueBadge.textContent = this.state.summary.due;
+      dueBadge.classList.remove("hidden");
+    } else {
+      dueBadge.classList.add("hidden");
+    }
+    const opBadge = document.getElementById("badge-openings-due");
+    const opDue = this.state.opening_summary?.due || 0;
+    if (opBadge) {
+      if (opDue > 0) {
+        opBadge.textContent = opDue;
+        opBadge.classList.remove("hidden");
+      } else {
+        opBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  refreshLiveDueTimers() {
+    if (!this.state) return;
+    const nowSec = Date.now() / 1000;
+    let changed = false;
+
+    const refreshList = (arr, summ) => {
+      let dueCnt = 0;
+      let nextDue = null;
+      for (const item of arr || []) {
+        if (item.state === "retired" || item.due === null || item.due === undefined) continue;
+        const nextState = item.due <= nowSec ? "due" : "later";
+        const nextText = formatDueLive(item.due, nowSec);
+        if (item.state !== nextState || item.due_text !== nextText) {
+          item.state = nextState;
+          item.due_text = nextText;
+          changed = true;
+        }
+        if (nextState === "due") {
+          dueCnt++;
+        } else if (nextDue === null || item.due < nextDue) {
+          nextDue = item.due;
+        }
+      }
+      if (summ) {
+        const nextTxt = nextDue !== null ? formatDueLive(nextDue, nowSec) : "";
+        if (summ.due !== dueCnt || summ.next_due_text !== nextTxt) {
+          summ.due = dueCnt;
+          summ.next_due = nextDue;
+          summ.next_due_text = nextTxt;
+          changed = true;
+        }
+      }
+    };
+
+    refreshList(this.state.exercises, this.state.summary);
+    refreshList(this.state.openings, this.state.opening_summary);
+    if (!changed) return;
+    if (this._queuePanel) {
+      // Never swap an exercise onto the board unprompted: refresh the end screen so it can
+      // announce newly-due reviews, and let the user choose when to start them.
+      this._updateSidebarDueBadges();
+      this.filtered = this._computeFilteredQueue();
+      this.renderSummary();
+      this.renderQueueTable();
+      const pick = this._pickReviewItem();
+      this.showQueueDonePanel(pick.row ? { dueNow: true, prev: this._queuePanel } : pick);
+      return;
+    }
+
+    this._updateSidebarDueBadges();
+    this.renderSummary();
+    this.renderQueueTable();
+    this._updateBoardFooter();
+  }
+
+  // ------------------------------------------------------------- sync & state
+  setSyncBusy(busy) {
+    const icon = document.getElementById("sync-icon-side");
+    const label = document.getElementById("sync-label-side");
+    icon.classList.toggle("spinning", busy);
+    label.textContent = busy ? "Syncing…" : "Sync SCID";
+    for (const id of ["btn-sync-side", "btn-sync-dbs", "btn-force-sync"]) {
+      document.getElementById(id).disabled = busy;
+    }
+  }
+
+  async triggerSync(force = false, startup = false) {
+    this.setSyncBusy(true);
+    try {
+      const st = await apiPost("/api/sync", { force });
+      this.applyServerState(st);
+      this.rebuildQueueAndSelect();
+
+      const sync = st.sync;
+      if (sync) {
+        if (sync.parse_issues && sync.parse_issues.length) {
+          const detail = sync.parse_issues
+            .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
+            .join(", ");
+          this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). See Databases for details.`, "bad", 9000);
+        }
+        if (sync.errors && sync.errors.length) {
+          const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
+          this.showToast(`Sync warning: ${msg}`, "bad", 7000);
+        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0 || (sync.migrated_opening_count || 0) > 0) {
+          const parts = [`Synced ${sync.db_count} databases`];
+          if (sync.new_dbs && sync.new_dbs.length > 0) {
+            parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
+          }
+          if (sync.new_count > 0) {
+            parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
+          }
+          if ((sync.new_opening_count || 0) > 0) {
+            parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
+          }
+          const migrated = sync.migrated_opening_count || 0;
+          if (migrated > 0) {
+            parts.push(`${migrated} edited opening line${migrated === 1 ? "" : "s"} kept ${migrated === 1 ? "its" : "their"} progress`);
+          }
+          this.showToast(parts.join(" · "), "good", 6000);
+        } else if (!startup) {
+          const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
+          const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
+          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart} (${note})`, "info", 3800);
+        }
+      }
+    } catch (err) {
+      this.showToast(`Sync failed: ${err.message}`, "bad", 6000);
+    } finally {
+      this.setSyncBusy(false);
+    }
+  }
+
+  applyServerState(st) {
+    this.state = st;
+    const cfg = st.settings;
+
+    // Theme, board palette, coordinates, UI scale, reply mode & sound
+    const theme = cfg.theme || "slate";
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.board = cfg.board_theme || "encroissant";
+    document.documentElement.dataset.coords = cfg.board_coords || "inside";
+    document.querySelectorAll(".theme-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.themeChoice === theme);
+    });
+    this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
+    this.sound.enabled = cfg.sound_enabled !== false;
+    this._updateSoundButton();
+    this._updateReplyModeButton();
+    document.getElementById("input-new-cap").value = this.isOpeningMode()
+      ? (cfg.opening_new_per_day ?? 15)
+      : (cfg.new_per_day ?? 15);
+
+    // Badges
+    const dueBadge = document.getElementById("badge-due");
+    if (st.summary.due > 0) {
+      dueBadge.textContent = st.summary.due;
+      dueBadge.classList.remove("hidden");
+    } else {
+      dueBadge.classList.add("hidden");
+    }
+
+    const opDue = st.opening_summary?.due || 0;
+    const opBadge = document.getElementById("badge-openings-due");
+    if (opBadge) {
+      if (opDue > 0) {
+        opBadge.textContent = opDue;
+        opBadge.classList.remove("hidden");
+      } else {
+        opBadge.classList.add("hidden");
+      }
+    }
+
+    const selCount = st.databases.filter((d) => d.selected).length;
+    const dbBadge = document.getElementById("badge-dbs");
+    if (st.databases.length > 0) {
+      dbBadge.textContent = selCount;
+      dbBadge.classList.remove("hidden");
+    } else {
+      dbBadge.classList.add("hidden");
+    }
+
+    this._syncModeChrome();
+    this.renderDatabases();
+  }
+
+  async _persistFilters() {
+    if (!this.state) return;
+    const payload = this.isOpeningMode()
+      ? {
+          opening_filter_side: document.getElementById("filter-db").value || "__all__",
+          opening_filter_chapter: document.getElementById("filter-chapter").value || "__all__",
+          opening_filter_status: document.getElementById("filter-status").value || "all",
+          opening_filter_order: document.getElementById("filter-order").value || "review",
+          opening_filter_hide_retired: document.getElementById("filter-hide-retired").checked,
+        }
+      : {
+          filter_db: document.getElementById("filter-db").value || "__all__",
+          filter_chapter: document.getElementById("filter-chapter").value || "__all__",
+          filter_status: document.getElementById("filter-status").value || "all",
+          filter_order: document.getElementById("filter-order").value || "review",
+          filter_hide_retired: document.getElementById("filter-hide-retired").checked,
+        };
+    Object.assign(this.state.settings, payload);
+    try {
+      await apiPost("/api/settings", payload);
+    } catch (_) {}
+  }
+
+  refreshBookOptions() {
+    const sel = document.getElementById("filter-db");
+    if (this.isOpeningMode()) {
+      const desired = this.state?.settings?.opening_filter_side || sel.value || "__all__";
+      sel.innerHTML = `<option value="__all__">All sides</option>` +
+        `<option value="White">White Repertoire</option>` +
+        `<option value="Black">Black Repertoire</option>`;
+      sel.value = (desired === "White" || desired === "Black") ? desired : "__all__";
+      this.refreshChapterOptions();
+      return;
+    }
+    const desired = this.state?.settings?.filter_db || sel.value || "__all__";
+    const labels = [...new Set((this.state?.exercises || []).map((e) => e.db_label))].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" })
+    );
+    sel.innerHTML = `<option value="__all__">All books</option>` +
+      labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+    sel.value = labels.includes(desired) ? desired : "__all__";
+    this.refreshChapterOptions();
+  }
+
+  refreshChapterOptions() {
+    const dbVal = document.getElementById("filter-db").value;
+    const sel = document.getElementById("filter-chapter");
+    const isOp = this.isOpeningMode();
+    const desired = (isOp ? this.state?.settings?.opening_filter_chapter : this.state?.settings?.filter_chapter) || sel.value || "__all__";
+    const source = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+    const seen = new Set();
+    const chapters = [];
+    for (const item of source) {
+      if (isOp) {
+        if (dbVal !== "__all__" && item.side !== dbVal) continue;
+      } else {
+        if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
+      }
+      const ch = item.event || "(No chapter)";
+      if (!seen.has(ch)) {
+        seen.add(ch);
+        chapters.push(ch);
+      }
+    }
+    sel.innerHTML = `<option value="__all__">All chapters</option>` +
+      chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    sel.value = chapters.includes(desired) ? desired : "__all__";
+  }
+
+  // ------------------------------------------------------------- toasts
+  showToast(message, kind = "info", durationMs = 4000) {
+    const stack = document.getElementById("toast-stack");
+    const div = document.createElement("div");
+    div.className = `toast ${kind}`;
+    div.textContent = message;
+    stack.appendChild(div);
+    setTimeout(() => {
+      div.style.opacity = "0";
+      div.style.transition = "opacity 220ms ease";
+      setTimeout(() => div.remove(), 240);
+    }, durationMs);
+  }
+}

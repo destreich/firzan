@@ -1,0 +1,871 @@
+/**
+ * SCID Drills: the active drill (exercises and opening lines) and the drill actions.
+ *
+ *
+ * State machine:
+ * - awaiting_first: Waiting for move 1. First attempt (or Show Answer) grades spaced repetition.
+ * - playing_line:   Move 1 succeeded! Opponent auto-replies along the mainline; user plays moves 2+
+ *                   without affecting the move-1 SRS grade.
+ * - completed:      Mainline finished or revealed. Interactive Variation & Comments Explorer unlocks!
+ */
+
+mixinMethods(ScidDrillsApp, class DrillMethods {
+  // ------------------------------------------------------------- active drill
+  _clearTimers() {
+    for (const t of this._timers) clearTimeout(t);
+    this._timers = [];
+  }
+
+  _schedule(ms, fn) {
+    const tok = this._drillToken;
+    const tid = setTimeout(() => {
+      if (tok !== this._drillToken) return;
+      fn();
+    }, ms);
+    this._timers.push(tid);
+  }
+
+  showEmptyState() {
+    this._clearTimers();
+    this._drillToken++;
+    this._queuePanel = null;
+    document.getElementById("btn-keep-going").classList.add("hidden");
+    document.getElementById("btn-review-now").classList.add("hidden");
+    this.currentRow = null;
+    this.currentDetail = null;
+    this.currentNode = null;
+    this.drillState = "idle";
+    this.awaitingReply = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+
+    this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
+    document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
+    document.getElementById("side-pill").classList.add("hidden");
+    document.getElementById("pre-prompt").classList.add("hidden");
+    document.getElementById("variation-card").classList.add("hidden");
+    document.getElementById("move-dots").innerHTML = "";
+    document.getElementById("srs-pill").textContent = "SRS: —";
+
+    const isOp = this.isOpeningMode();
+    let title = isOp ? "No opening lines available" : "No exercises available";
+    let body = isOp
+      ? `No repertoire .si5 files found in ${this.state?.settings?.repertoire_dir || "(unset)"}. Check Settings → SCID & Sync.`
+      : "Click 'Sync SCID' in the sidebar or select databases in the Databases tab.";
+    const totalLoaded = isOp ? (this.state?.openings || []).length : (this.state?.exercises || []).length;
+    if (totalLoaded > 0) {
+      title = isOp ? "No opening lines match these filters" : "No exercises match these filters";
+      body = "Try widening the Side, Chapter, or Status filter above.";
+    } else if (!isOp && (this.state?.databases || []).length === 0) {
+      title = "No SCID databases found";
+      body = `No .si5 files were found in ${this.state?.settings?.exercises_dir || "(unset)"}. Check Settings.`;
+    }
+    document.getElementById("coach-title").textContent = title;
+    this.setFeedback("neutral", body);
+    this._updateActionButtons();
+  }
+
+  async loadExercise(row) {
+    this._clearTimers();
+    const tok = ++this._drillToken;
+    this._queuePanel = null;
+    document.getElementById("btn-keep-going").classList.add("hidden");
+    document.getElementById("btn-review-now").classList.add("hidden");
+    this.currentRow = row;
+    this._highlightQueueRow(row.id);
+    const isOp = row.kind === "opening" || this.isOpeningMode();
+    const endpoint = isOp
+      ? `/api/opening/${encodeURIComponent(row.id)}`
+      : `/api/exercise/${encodeURIComponent(row.id)}`;
+
+    try {
+      const detail = await apiGet(endpoint);
+      if (tok !== this._drillToken) return;
+      this.currentDetail = detail;
+      this.nodeIndex = indexTree(detail.tree);
+      this.startFreshDrill();
+    } catch (err) {
+      this.showToast(`Could not load item: ${err.message}`, "bad");
+    }
+  }
+
+  startFreshDrill() {
+    this._clearTimers();
+    this._drillToken++;
+    const d = this.currentDetail;
+    if (!d) return;
+
+    if (d.kind === "opening" || this.isOpeningMode()) {
+      this._startFreshOpeningDrill(d);
+      return;
+    }
+
+    this.currentNode = d.tree;
+    this.drillState = "awaiting_first";
+    this.awaitingReply = false;
+    this.drillRecorded = false;
+    this.drillHinted = false;
+    this.openingMissed = false;
+    this.openingStartPly = 0;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+
+    // Hide variations & comments until solved/revealed
+    document.getElementById("variation-card").classList.add("hidden");
+
+    // Breadcrumb + Side pill
+    const crumb = document.getElementById("coach-breadcrumb");
+    crumb.innerHTML = (d.is_new ? `<span class="new-chip">NEW</span>` : "") +
+      `<span>${escapeHtml(d.db_label)}</span>` +
+      (d.event ? `<span>/</span><span>${escapeHtml(d.event)}</span>` : "") +
+      `<span>/</span><span>${escapeHtml(d.ref)}</span>`;
+
+    const sidePill = document.getElementById("side-pill");
+    sidePill.classList.remove("hidden");
+    const sw = document.getElementById("side-swatch");
+    sw.className = `side-swatch ${d.side === "White" ? "white" : "black"}`;
+    document.getElementById("side-label").textContent = `${d.side} to move`;
+
+    document.getElementById("coach-title").textContent = d.players
+      ? `${d.players}${d.date ? ` (${d.date})` : ""}`
+      : `${d.event || d.db_label} — ${d.ref}`;
+
+    // Pre-move prompt comment (only if present; move comments stay hidden)
+    const preEl = document.getElementById("pre-prompt");
+    if (d.prompt) {
+      preEl.textContent = d.prompt;
+      preEl.classList.remove("hidden");
+    } else {
+      preEl.classList.add("hidden");
+    }
+
+    const mvWord = d.solver_moves === 1 ? "move" : "moves";
+    this.setFeedback(
+      "neutral",
+      `Find the best first move for ${d.side}.`,
+      `Mainline length: ${d.solver_moves} ${mvWord} · Move 1 grades spaced repetition.`
+    );
+
+    this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
+  _startFreshOpeningDrill(d) {
+    this.drillState = "playing_opening";
+    this.awaitingReply = false;
+    this.drillRecorded = false;
+    this.drillHinted = false;
+    this.openingMissed = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+    this._lastMoveComment = "";
+
+    document.getElementById("variation-card").classList.add("hidden");
+
+    const fromBranch = this._openingStartMode() !== "start";
+    let startPly = fromBranch ? (d.branch_ply || 0) : (d.side === "Black" ? 1 : 0);
+    const startNode = getNodeAtPly(d.tree, startPly);
+    if (!startNode || !getMainlineChild(startNode)) {
+      startPly = 0;
+    }
+    this.openingStartPly = startPly;
+    this.currentNode = getNodeAtPly(d.tree, startPly) || d.tree;
+
+    const crumb = document.getElementById("coach-breadcrumb");
+    crumb.innerHTML = (d.is_new ? `<span class="new-chip">NEW</span>` : "") +
+      `<span>${escapeHtml(d.db_label)}</span>` +
+      `<span>/</span><span>${escapeHtml(d.ref)}</span>`;
+
+    const sidePill = document.getElementById("side-pill");
+    sidePill.classList.remove("hidden");
+    const sw = document.getElementById("side-swatch");
+    sw.className = `side-swatch ${d.side === "White" ? "white" : "black"}`;
+    document.getElementById("side-label").textContent = `${d.side} to move`;
+
+    document.getElementById("coach-title").textContent = d.chapter || d.db_label;
+
+    const preEl = document.getElementById("pre-prompt");
+    if (d.intro_comment) {
+      preEl.textContent = d.intro_comment;
+      preEl.classList.remove("hidden");
+    } else {
+      preEl.classList.add("hidden");
+    }
+
+    const totalMoves = fromBranch ? d.player_moves_branch : d.player_moves_full;
+    const mvWord = totalMoves === 1 ? "move" : "moves";
+    if (startPly > 0 && this.currentNode.uci) {
+      const animateFrom = { from: this.currentNode.uci.slice(0, 2), to: this.currentNode.uci.slice(2, 4) };
+      this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom, clearDrawings: true });
+      const oppNote = (this.currentNode.comment || "").trim();
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${this.currentNode.move_label}.`,
+        `Play your repertoire response (${totalMoves} ${mvWord} · full line grades FSRS).`,
+        oppNote
+      );
+    } else {
+      this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
+      this.setFeedback(
+        "neutral",
+        `Play your opening line for ${d.side}.`,
+        `${totalMoves} ${mvWord} · Full line grades FSRS.`
+      );
+    }
+
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
+  _badgeForNode(node) {
+    const d = this.currentDetail;
+    if (!d || !node || node.nid === d.tree.nid || !node.uci) return null;
+    const resolved = window.resolveNagBadge(node.nags);
+    if (!resolved) return null;
+    return { sq: node.uci.slice(2, 4), sym: resolved.sym, color: resolved.color };
+  }
+
+  _renderBoardForNode(node, { interactive = false, arrows = [], animateFrom = null, clearDrawings = false, showBadge = true } = {}) {
+    const d = this.currentDetail;
+    if (!d || !node) return;
+    const isRoot = node.nid === d.tree.nid;
+    this.board.show({
+      fen: node.fen,
+      flipped: d.side === "Black",
+      interactive,
+      legal: interactive ? (node.legal || {}) : {},
+      lastMove: isRoot ? d.last_move : node.uci,
+      checkSq: node.check_sq,
+      hintSq: null,
+      arrows,
+      nagBadge: showBadge ? this._badgeForNode(node) : null,
+      animateFrom,
+      clearDrawings,
+    });
+  }
+
+  _updateBoardFooter() {
+    const d = this.currentDetail;
+    const row = this.currentRow;
+    if (!d || !row) return;
+
+    const isOp = d.kind === "opening" || this.isOpeningMode();
+    let total;
+    let done;
+    if (isOp) {
+      const fromBranch = this._openingStartMode() !== "start";
+      total = fromBranch ? d.player_moves_branch : d.player_moves_full;
+      const relPly = Math.max(0, (this.currentNode ? this.currentNode.ply : 0) - this.openingStartPly);
+      done = Math.min(total, Math.floor((relPly + 1) / 2));
+    } else {
+      total = d.solver_moves;
+      const ply = this.currentNode ? this.currentNode.ply : 0;
+      done = Math.min(total, Math.floor((ply + 1) / 2));
+    }
+
+    const dotsEl = document.getElementById("move-dots");
+    const maxDots = Math.min(total, 14);
+    let html = "";
+    for (let i = 0; i < maxDots; i++) {
+      const cls = i < done ? "done" : (i === done && this.drillState !== "completed" ? "current" : "");
+      html += `<span class="move-dot ${cls}"></span>`;
+    }
+    html += `<span class="move-dot-label">Move ${done}/${total}</span>`;
+    dotsEl.innerHTML = html;
+
+    const srsEl = document.getElementById("srs-pill");
+    const duePart = row.due_text === "due" ? "Due now" : `Next in ${row.due_text}`;
+    if (row.stability === null || row.stability === undefined) {
+      srsEl.textContent = "FSRS: New";
+      srsEl.title = "New card — complete to initialize FSRS stability and difficulty";
+    } else if (row.status === "failed") {
+      srsEl.textContent = `FSRS: Relearn · ${duePart}`;
+      srsEl.title = `Stability: ${row.stability}d · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
+    } else {
+      const dTxt = row.difficulty !== null && row.difficulty !== undefined ? row.difficulty.toFixed(1) : "—";
+      const rPct = row.retrievability !== null && row.retrievability !== undefined
+        ? `${Math.round(row.retrievability * 100)}%`
+        : "—";
+      srsEl.textContent = `FSRS: S ${row.stability_text} · D ${dTxt} · ${duePart}`;
+      srsEl.title = `Stability: ${row.stability} days · Difficulty: ${dTxt}/10 · Recall prob: ${rPct} · Lapses: ${row.lapses}`;
+    }
+  }
+
+  setFeedback(kind, strongText, subText = "", noteText = "") {
+    const box = document.getElementById("feedback-box");
+    box.className = `feedback-box ${kind}`;
+    let text = String(strongText || "");
+    let iconHtml = "";
+    if (text.startsWith("✓ ")) {
+      text = text.slice(2);
+      iconHtml = ICONS.resGood;
+    } else if (text.startsWith("✗ ")) {
+      text = text.slice(2);
+      iconHtml = ICONS.resBad;
+    }
+    box.innerHTML = `<span class="fb-strong">${iconHtml}<span>${escapeHtml(text)}</span></span>` +
+      (noteText ? `<span class="fb-note">${escapeHtml(noteText)}</span>` : "") +
+      (subText ? `<span class="fb-sub">${escapeHtml(subText)}</span>` : "");
+  }
+
+  _updateActionButtons() {
+    const have = Boolean(this.currentDetail);
+    const active = (
+      this.drillState === "awaiting_first" ||
+      this.drillState === "playing_line" ||
+      this.drillState === "playing_opening"
+    ) && !this.awaitingReply;
+    const order = document.getElementById("filter-order").value;
+    let more;
+    if (order !== "review") more = this._neighbour(1) !== null;
+    else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
+    else more = this.filtered.length > 1;
+
+    document.getElementById("btn-hint").disabled = !active;
+    document.getElementById("btn-restart").disabled = !have;
+    document.getElementById("btn-answer").disabled = !have || this.drillState === "completed";
+    document.getElementById("btn-next").disabled = !more;
+    document.getElementById("btn-flip").disabled = !have;
+
+    const replyBtn = document.getElementById("btn-reply");
+    const showManualReply = this.awaitingReply && !this._isAutoReply();
+    replyBtn.classList.toggle("hidden", !showManualReply);
+    replyBtn.disabled = !this.awaitingReply;
+
+    const undoBtn = document.getElementById("btn-undo-slip");
+    if (undoBtn) {
+      const undoPhase = this.drillState === "awaiting_first" || this.drillState === "playing_opening";
+      const showUndo = this.canUndoSlip && undoPhase && !this.awaitingReply;
+      undoBtn.classList.toggle("hidden", !showUndo);
+      undoBtn.disabled = !showUndo;
+    }
+  }
+
+  _patchExerciseFromServer(item, summary, isOpening = false) {
+    if (!this.state || !item) return;
+    const listKey = isOpening ? "openings" : "exercises";
+    if (summary) {
+      if (isOpening) this.state.opening_summary = summary;
+      else this.state.summary = summary;
+    }
+    const arr = this.state[listKey] || [];
+    const idx = arr.findIndex((e) => e.id === item.id);
+    if (idx >= 0) arr[idx] = item;
+    const fidx = this.filtered.findIndex((e) => e.id === item.id);
+    if (fidx >= 0) this.filtered[fidx] = item;
+    if (this.currentRow && this.currentRow.id === item.id) {
+      this.currentRow = item;
+    }
+    this.renderSummary();
+    this.renderQueueTable();
+    this._updateBoardFooter();
+
+    if (summary) {
+      const badgeId = isOpening ? "badge-openings-due" : "badge-due";
+      const dueBadge = document.getElementById(badgeId);
+      if (dueBadge) {
+        if (summary.due > 0) {
+          dueBadge.textContent = summary.due;
+          dueBadge.classList.remove("hidden");
+        } else {
+          dueBadge.classList.add("hidden");
+        }
+      }
+    }
+  }
+
+  async _recordOpening(solved) {
+    if (this.drillRecorded || !this.currentRow) return null;
+    this.drillRecorded = true;
+    try {
+      const res = await apiPost("/api/opening/record", {
+        line_id: this.currentRow.id,
+        solved,
+        hinted: this.drillHinted,
+      });
+      this._patchExerciseFromServer(res.opening, res.summary, true);
+      return res;
+    } catch (err) {
+      this.showToast(`Could not save opening progress: ${err.message}`, "bad");
+      return null;
+    }
+  }
+
+  async actionUndoSlip() {
+    if (!this.canUndoSlip || !this.currentRow) return;
+    const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
+    try {
+      const res = isOp
+        ? await apiPost("/api/opening/record/undo", { line_id: this.currentRow.id })
+        : await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
+      this._clearTimers();
+      this.drillRecorded = false;
+      this.openingMissed = false;
+      this.canUndoSlip = false;
+      this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
+      this._renderBoardForNode(this.currentNode, { interactive: true });
+      this.setFeedback(
+        "neutral",
+        "Slip undone — FSRS state restored.",
+        isOp
+          ? "Continue playing your repertoire move."
+          : `Find the best first move for ${this.currentDetail?.side || "the side to move"}.`
+      );
+      this._updateActionButtons();
+      this.showToast("Mouse slip undone — prior FSRS schedule restored.", "info", 2400);
+    } catch (err) {
+      this.showToast(`Could not undo slip: ${err.message}`, "bad");
+    }
+  }
+
+  async _recordMove1(solved) {
+    if (this.drillRecorded || !this.currentRow) return null;
+    this.drillRecorded = true;
+    try {
+      const res = await apiPost("/api/record", {
+        exercise_id: this.currentRow.id,
+        solved,
+        hinted: this.drillHinted,
+      });
+      this._patchExerciseFromServer(res.exercise, res.summary);
+      return res;
+    } catch (err) {
+      this.showToast(`Could not save progress: ${err.message}`, "bad");
+      return null;
+    }
+  }
+
+  _playMoveSound(san, node) {
+    if (node?.check_sq || (san && (san.includes("+") || san.includes("#")))) {
+      this.sound.check();
+    } else if (san && san.includes("x")) {
+      this.sound.capture();
+    } else {
+      this.sound.move();
+    }
+  }
+
+  _queueOpponentReply(strongText, srsPrefix = "", noteText = "") {
+    this.awaitingReply = true;
+    const auto = this._isAutoReply();
+    if (auto) {
+      const sub = `${srsPrefix}Playing opponent's reply…`;
+      this.setFeedback("good", strongText, sub, noteText);
+      this._updateActionButtons();
+      const delay = this.state?.settings?.opponent_delay_ms ?? 800;
+      this._schedule(delay, () => this._playOpponentReply());
+    } else {
+      const sub = `${srsPrefix}Press Space / Enter / → or click "Reply ▶" for opponent's move.`;
+      this.setFeedback("good", strongText, sub, noteText);
+      this._updateActionButtons();
+    }
+  }
+
+  advanceOpponentReply() {
+    if (!this.awaitingReply) return;
+    this._clearTimers();
+    this._playOpponentReply();
+  }
+
+  async onUserMove(uci, san) {
+    if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
+
+    if (this.drillState === "completed") {
+      await this._handleFreePlayMove(uci, san);
+      return;
+    }
+    if (this.drillState === "playing_opening") {
+      await this._handleOpeningMove(uci, san);
+      return;
+    }
+    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
+
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+    const sideline = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
+
+    if (this.drillState === "awaiting_first") {
+      if (uci === expected.uci) {
+        this.canUndoSlip = false;
+        const rec = await this._recordMove1(true);
+        this.currentNode = expected;
+        const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
+
+        if (!getMainlineChild(this.currentNode)) {
+          this.sound.complete();
+          this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+          this._enterCompleted(
+            "good",
+            `✓ ${expected.move_label} — Correct! Variation complete.`,
+            `Next review in ${dueTxt}. Explore sidelines, drag free-play moves, or press Space for Next.`,
+            this.currentNode
+          );
+        } else {
+          this.sound.correct();
+          this.drillState = "playing_line";
+          this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+          this._updateBoardFooter();
+          this._queueOpponentReply(
+            `✓ ${expected.move_label} — Correct first move!`,
+            `SRS updated (next review in ${dueTxt}). `
+          );
+        }
+      } else {
+        // Smart book sideline handling:
+        // - Good (!, !!, !?): always free retry
+        // - Bad (?, ??, ?! ): always miss (FSRS lapse)
+        // - Unmarked: follows settings.unmarked_sideline_mode ("retry" default | "miss")
+        const slKind = sideline ? classifySideline(sideline) : null;
+        const unmarkedMode = this.state?.settings?.unmarked_sideline_mode || "retry";
+        const freeRetry = Boolean(sideline) && (
+          slKind === "good" || (slKind === "unmarked" && unmarkedMode === "retry")
+        );
+
+        if (freeRetry) {
+          this.sound.move();
+          const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+          this._renderBoardForNode(this.currentNode, {
+            interactive: false,
+            arrows: [{ from, to, kind: slKind === "good" ? "info" : "warn" }],
+          });
+          if (slKind === "good") {
+            this.setFeedback(
+              "warn",
+              `Good book alternative (${slLabel}) — try the mainline.`,
+              "No SRS penalty. Find the book's primary move, or press S to view all variations."
+            );
+          } else {
+            this.setFeedback(
+              "warn",
+              `Book sideline (${slLabel}) — not the mainline.`,
+              "No SRS penalty. Try the book's mainline, press H for a hint, or S to show the answer."
+            );
+          }
+          this._updateActionButtons();
+          this._schedule(650, () => {
+            if (this.drillState === "awaiting_first") {
+              this._renderBoardForNode(this.currentNode, { interactive: true });
+            }
+          });
+          return;
+        }
+
+        this.sound.wrong();
+        const wasUnrecorded = !this.drillRecorded;
+        await this._recordMove1(false);
+        if (wasUnrecorded) this.canUndoSlip = true;
+
+        this._renderBoardForNode(this.currentNode, {
+          interactive: false,
+          arrows: [{ from, to, kind: "wrong" }],
+        });
+        let headline = `✗ ${san || uci} isn't the book move.`;
+        if (sideline) {
+          const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+          headline = slKind === "bad"
+            ? `✗ ${slLabel} is an inferior book sideline.`
+            : `✗ ${slLabel} is a book sideline — not the mainline.`;
+        }
+        const undoHint = this.canUndoSlip ? ", or click Undo slip if accidental" : "";
+        this.setFeedback(
+          "bad",
+          headline,
+          `Try again, press H for a hint, S to show the answer${undoHint}.`
+        );
+        this._updateActionButtons();
+        this._schedule(650, () => {
+          if (this.drillState === "awaiting_first") {
+            this._renderBoardForNode(this.currentNode, { interactive: true });
+          }
+        });
+      }
+      return;
+    }
+
+    // playing_line (moves 2+: does NOT affect SRS grade!)
+    if (uci === expected.uci) {
+      this.currentNode = expected;
+      if (!getMainlineChild(this.currentNode)) {
+        this.sound.complete();
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._enterCompleted(
+          "good",
+          `✓ ${expected.move_label} — Variation complete!`,
+          "Explore sidelines, drag free-play moves on the board, or press Space for Next.",
+          this.currentNode
+        );
+      } else {
+        this._playMoveSound(expected.san, expected);
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._updateBoardFooter();
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`);
+      }
+    } else {
+      const slKind = sideline ? classifySideline(sideline) : null;
+      this.sound.wrong();
+      this._renderBoardForNode(this.currentNode, {
+        interactive: false,
+        arrows: [{ from, to, kind: slKind === "good" ? "info" : "wrong" }],
+      });
+      let headline = `✗ ${san || uci} isn't the mainline continuation.`;
+      if (sideline) {
+        const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
+        headline = slKind === "good"
+          ? `Good alternative (${slLabel}) — try the book's mainline continuation.`
+          : `Book sideline (${slLabel}) — try the book's mainline continuation.`;
+      }
+      this.setFeedback(
+        "warn",
+        headline,
+        "Your move-1 SRS grade is unchanged. Try again, press H for a hint, or S to reveal the rest."
+      );
+      this._schedule(650, () => {
+        if (this.drillState === "playing_line") {
+          this._renderBoardForNode(this.currentNode, { interactive: true });
+        }
+      });
+    }
+  }
+
+  async _handleOpeningMove(uci, san) {
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+
+    if (uci === expected.uci) {
+      this.canUndoSlip = false;
+      this.currentNode = expected;
+      const moveNote = (expected.comment || "").trim();
+      this._lastMoveComment = moveNote ? `${expected.move_label}: ${moveNote}` : "";
+      if (!getMainlineChild(this.currentNode)) {
+        await this._finishOpeningLine(from, to);
+      } else {
+        this._playMoveSound(expected.san, expected);
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._updateBoardFooter();
+        this._queueOpponentReply(`✓ ${expected.move_label} — Good!`, "", moveNote);
+      }
+      return;
+    }
+
+    // Wrong move in opening line -> check if it's an annotated SCID trap!
+    const trap = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
+    this.sound.wrong();
+    this.openingMissed = true;
+    const wasUnrecorded = !this.drillRecorded;
+    if (!this.drillRecorded) {
+      await this._recordOpening(false);
+    }
+    if (wasUnrecorded) this.canUndoSlip = true;
+
+    this._renderBoardForNode(this.currentNode, {
+      interactive: false,
+      arrows: [{ from, to, kind: "wrong" }],
+    });
+
+    const undoHint = this.canUndoSlip ? ", or click Undo slip if accidental" : "";
+    if (trap) {
+      const trapLabel = `${trap.san}${trap.nag_text || ""}`;
+      const trapNote = extractTrapNote(trap);
+      this.setFeedback(
+        "bad",
+        `✗ Trap: ${trapLabel} — not your repertoire move.`,
+        `Try again, press H for a hint, S to reveal${undoHint}.`,
+        trapNote
+      );
+    } else {
+      this.setFeedback(
+        "bad",
+        `✗ ${san || uci} isn't your repertoire move.`,
+        `Try again, press H for a hint, S to reveal${undoHint}.`
+      );
+    }
+    this._updateActionButtons();
+    this._schedule(650, () => {
+      if (this.drillState === "playing_opening") {
+        this._renderBoardForNode(this.currentNode, { interactive: true });
+      }
+    });
+  }
+
+  async _finishOpeningLine(from = null, to = null, oppMoveLabel = null) {
+    let rec = null;
+    if (!this.drillRecorded) {
+      rec = await this._recordOpening(!this.openingMissed);
+    }
+    this.sound.complete();
+    const anim = from && to ? { from, to } : null;
+    this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: anim });
+    const dueTxt = rec ? rec.due_text : (this.currentRow?.due_text || "—");
+    const plan = this.currentDetail?.leaf_comment || "";
+    const head = oppMoveLabel
+      ? `✓ Opponent played ${oppMoveLabel} — Line complete!`
+      : `✓ ${this.currentNode?.move_label || "Line"} — Line complete!`;
+    const sub = plan
+      ? `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`
+      : `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`;
+    this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode, plan);
+  }
+
+  async _playOpponentReply() {
+    this.awaitingReply = false;
+    const isOp = this.drillState === "playing_opening";
+    if ((this.drillState !== "playing_line" && !isOp) || !this.currentNode) return;
+    const opp = getMainlineChild(this.currentNode);
+    if (!opp) {
+      if (isOp) {
+        await this._finishOpeningLine();
+      } else {
+        this._enterCompleted(
+          "good",
+          "✓ Variation complete!",
+          "Explore sidelines & book comments below, or press Space for Next.",
+          this.currentNode
+        );
+      }
+      return;
+    }
+    const from = opp.uci.slice(0, 2);
+    const to = opp.uci.slice(2, 4);
+    this.currentNode = opp;
+    this._playMoveSound(opp.san, opp);
+
+    if (!getMainlineChild(this.currentNode)) {
+      if (isOp) {
+        await this._finishOpeningLine(from, to, opp.move_label);
+      } else {
+        this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        this._enterCompleted(
+          "good",
+          `Opponent played ${opp.move_label} — Variation complete!`,
+          "Explore sidelines & book comments below, or press Space for Next.",
+          this.currentNode
+        );
+      }
+      return;
+    }
+
+    this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom: { from, to } });
+    this._updateBoardFooter();
+    if (isOp) {
+      const fromBranch = this._openingStartMode() !== "start";
+      const total = fromBranch ? this.currentDetail.player_moves_branch : this.currentDetail.player_moves_full;
+      const relPly = Math.max(0, this.currentNode.ply - this.openingStartPly);
+      const nextNum = Math.floor(relPly / 2) + 1;
+      const oppNote = (opp.comment || "").trim();
+      const contextNote = oppNote || this._lastMoveComment || "";
+      this._lastMoveComment = "";
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${opp.move_label}.`,
+        `Find your next repertoire move (${nextNum} of ${total}).`,
+        contextNote
+      );
+    } else {
+      const nextNum = Math.floor(this.currentNode.ply / 2) + 1;
+      this.setFeedback(
+        "neutral",
+        `Opponent played ${opp.move_label}.`,
+        `Find your next move (${nextNum} of ${this.currentDetail.solver_moves}).`
+      );
+    }
+    this._updateActionButtons();
+  }
+
+  _enterCompleted(kind, strongText, subText, selectNode, noteText = "") {
+    this._clearTimers();
+    this.awaitingReply = false;
+    this.canUndoSlip = false;
+    this.freePlayStack = [];
+    this.drillState = "completed";
+    this.setFeedback(kind, strongText, subText, noteText);
+    this.renderVariationTree();
+    document.getElementById("variation-card").classList.remove("hidden");
+    this.selectVariationNode(selectNode || this.currentDetail.tree, false);
+    this._updateBoardFooter();
+    this._updateActionButtons();
+  }
+
+  // ------------------------------------------------------------- actions
+  actionHint() {
+    if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line" && this.drillState !== "playing_opening") return;
+    const expected = getMainlineChild(this.currentNode);
+    if (!expected) return;
+    if (this.drillState === "awaiting_first" || this.drillState === "playing_opening") this.drillHinted = true;
+    const fromSq = expected.uci.slice(0, 2);
+    this._clearTimers();
+    this._renderBoardForNode(this.currentNode, { interactive: true });
+    this.board.setHint(fromSq);
+    let sub;
+    if (this.drillState === "playing_opening") {
+      sub = (this.drillRecorded || this.openingMissed)
+        ? "Line already graded as FSRS Again — finish playing through to practice."
+        : "Hint used — finishing cleanly grades this line as FSRS Hard.";
+    } else if (this.drillState === "awaiting_first") {
+      sub = this.drillRecorded
+        ? "Exercise already graded as FSRS Again — play through to practice."
+        : "Hint on move 1 grades as FSRS Hard.";
+    } else {
+      sub = "Continue playing through the variation (hints on moves 2+ do not affect FSRS).";
+    }
+    this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, sub);
+  }
+
+  actionRestart() {
+    if (this.currentDetail) this.startFreshDrill();
+  }
+
+  async actionShowAnswer() {
+    if (!this.currentDetail || this.drillState === "completed") return;
+    this.canUndoSlip = false;
+    const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
+    let note = "";
+    if (!this.drillRecorded) {
+      if (isOp) await this._recordOpening(false);
+      else await this._recordMove1(false);
+      const mins = this.state?.settings?.fsrs_relearn_minutes ?? 10;
+      note = `Marked for relearning (${mins} min). `;
+    }
+    const anchor = this.currentNode || this.currentDetail.tree;
+    const plan = isOp && this.currentDetail.leaf_comment ? `${this.currentDetail.leaf_comment} · ` : "";
+    this._enterCompleted(
+      "neutral",
+      isOp ? "Repertoire line revealed." : "Book solution revealed.",
+      `${note}${plan}Click any move below, use ← / →, or drag moves on the board to explore.`,
+      anchor
+    );
+  }
+
+  _neighbour(step) {
+    if (!this.currentRow) return null;
+    const idx = this.filtered.findIndex((e) => e.id === this.currentRow.id);
+    if (idx < 0) return null;
+    const nxt = idx + step;
+    return nxt >= 0 && nxt < this.filtered.length ? this.filtered[nxt] : null;
+  }
+
+  actionNext() {
+    if (!this.currentRow) return;
+    const order = document.getElementById("filter-order").value;
+    let nxt;
+    if (order === "review") {
+      const curId = this.currentRow.id;
+      this.filtered = this._computeFilteredQueue();
+      this.renderQueueTable();
+      if (this._usesDailyQueue()) {
+        this._loadPickOrPanel(this._pickReviewItem(curId));
+        return;
+      }
+      nxt = this.filtered.find((e) => e.id !== curId) || null;
+    } else {
+      nxt = this._neighbour(1);
+    }
+    if (nxt) this.loadExercise(nxt);
+  }
+});

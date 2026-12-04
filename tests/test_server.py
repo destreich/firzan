@@ -1,10 +1,10 @@
 """Integration tests for server.py HTTP/JSON API, token auth, variation trees, and SRS grading."""
+import http.client
 import json
 import os
 import sys
 import tempfile
 import unittest
-import http.client
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
