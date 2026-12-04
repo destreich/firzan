@@ -730,11 +730,59 @@ class AppState:
             )[:12]
             leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
 
+            # Memory maturity funnel (excluding retired items)
+            mat_mastered = mat_young = mat_learning = mat_unseen = 0
+            for obj, p, _ in item_pairs:
+                st_cur = p.state(obj.id, now)
+                if st_cur == "retired":
+                    continue
+                status = p.status(obj.id)
+                if not status:
+                    mat_unseen += 1
+                elif p.is_mastered(obj.id):
+                    mat_mastered += 1
+                else:
+                    s_val = p.stability(obj.id)
+                    if status == "solved" and s_val is not None and s_val >= 1.0:
+                        mat_young += 1
+                    else:
+                        mat_learning += 1
+            maturity = {
+                "mastered": mat_mastered,
+                "young": mat_young,
+                "learning": mat_learning,
+                "unseen": mat_unseen,
+                "total": mat_mastered + mat_young + mat_learning + mat_unseen,
+            }
+
+            # 4-band FSRS difficulty spread across active studied items
+            diff_easy = diff_medium = diff_hard = diff_leech = 0
+            for obj, p, _ in tried_pairs:
+                if p.is_leech(obj.id):
+                    diff_leech += 1
+                else:
+                    d_val = p.difficulty(obj.id)
+                    if d_val is None or d_val < 5.0:
+                        diff_easy += 1
+                    elif d_val < 7.0:
+                        diff_medium += 1
+                    else:
+                        diff_hard += 1
+            difficulty_bands = {
+                "easy": diff_easy,
+                "medium": diff_medium,
+                "hard": diff_hard,
+                "leech": diff_leech,
+                "total": diff_easy + diff_medium + diff_hard + diff_leech,
+            }
+
             return {
                 "scope": scope,
                 "summary": summary,
                 "forecast": forecast,
                 "activity": activity,
+                "maturity": maturity,
+                "difficulty_bands": difficulty_bands,
                 "breakdown": breakdown,
                 "books": ex_books,
                 "hardest": [ser(obj, now) for obj, _, ser in hardest_sorted],

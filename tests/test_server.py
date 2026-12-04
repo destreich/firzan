@@ -151,6 +151,9 @@ class TestServerAPI(unittest.TestCase):
         self.assertIn("median_stability_text", stats)
         self.assertIn("next_7d_due", stats)
         self.assertIn("coverage_pct", stats)
+        self.assertIn("maturity", stats)
+        self.assertIn("difficulty_bands", stats)
+        self.assertEqual(stats["maturity"]["total"], stats["summary"]["total"] - stats["summary"].get("retired", 0))
         self.assertIn("books", stats)
         self.assertIn("hardest", stats)
 

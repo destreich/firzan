@@ -279,7 +279,7 @@
                 <span class="queue-count" id="queue-count">0</span>
               </div>
               <div class="queue-table-wrap">
-                <table class="queue-table">
+                <table class="queue-table" id="queue-table">
                   <thead>
                     <tr>
                       <th class="col-res">Res</th>
@@ -328,7 +328,7 @@
           <!-- 1. Pure Typographic Telemetry Row (5 columns, bottom hairline rule) -->
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
-          <!-- 2. Flat Inline Analytics Ribbon (26-week Activity + 14-Day Forecast) -->
+          <!-- 2. Flat Inline Analytics Ribbon (Activity + 14-Day Forecast + Memory & Maturity) -->
           <div class="stats-ribbon">
             <section class="stats-ribbon-activity">
               <div class="stats-sheet-head">
@@ -363,6 +363,14 @@
               </div>
               <div class="forecast-chart" id="stats-forecast-chart"></div>
             </section>
+
+            <section class="stats-ribbon-memory">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Memory &amp; Maturity</span>
+                <span class="stats-sheet-meta" id="stats-memory-meta"></span>
+              </div>
+              <div class="memory-panel" id="stats-memory-body"></div>
+            </section>
           </div>
 
           <!-- 3. Side-by-Side Open Editorial Tables (No boxes, pure horizontal rules) -->
@@ -384,15 +392,15 @@
                 </div>
               </div>
               <div class="stats-table-wrap">
-                <table class="stats-table">
+                <table class="stats-table stats-table-breakdown">
                   <thead>
                     <tr>
-                      <th id="stats-breakdown-col">Name</th>
-                      <th class="num">Done</th>
-                      <th class="num">Mast</th>
-                      <th class="num">Due</th>
-                      <th class="num">Acc</th>
-                      <th class="num">Avg S</th>
+                      <th class="col-name" id="stats-breakdown-col">Name</th>
+                      <th class="num col-done">Done</th>
+                      <th class="num col-mast">Mast</th>
+                      <th class="num col-due">Due</th>
+                      <th class="num col-acc">Acc</th>
+                      <th class="num col-avgs">Avg S</th>
                     </tr>
                   </thead>
                   <tbody id="stats-books-body"></tbody>
@@ -406,14 +414,14 @@
                 <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
               </div>
               <div class="stats-table-wrap">
-                <table class="stats-table">
+                <table class="stats-table stats-table-hardest">
                   <thead>
                     <tr>
-                      <th>Position</th>
-                      <th class="num">Laps</th>
-                      <th class="num">Diff</th>
-                      <th class="num">Stab</th>
-                      <th class="num">Due</th>
+                      <th class="col-pos">Position</th>
+                      <th class="num col-laps">Laps</th>
+                      <th class="num col-diff">Diff</th>
+                      <th class="num col-stab">Stab</th>
+                      <th class="num col-due">Due</th>
                     </tr>
                   </thead>
                   <tbody id="stats-hardest-body"></tbody>

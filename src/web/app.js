@@ -1032,6 +1032,17 @@ class ScidDrillsApp {
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
     const activeId = this.currentRow?.id;
+    const isOp = this.isOpeningMode();
+    const dbVal = document.getElementById("filter-db")?.value || "__all__";
+    const chVal = document.getElementById("filter-chapter")?.value || "__all__";
+
+    // Context-aware column visibility: drop redundant columns so LINE / MOVES never clip
+    const qTable = document.getElementById("queue-table");
+    if (qTable) {
+      qTable.classList.toggle("hide-book", isOp || dbVal !== "__all__");
+      qTable.classList.toggle("hide-ch", chVal !== "__all__");
+      qTable.classList.toggle("hide-side", isOp && dbVal !== "__all__");
+    }
 
     tbody.innerHTML = this.filtered.map((ex) => {
       const resHtml = ex.status === "solved"
@@ -1054,15 +1065,15 @@ class ScidDrillsApp {
       const refHtml = refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
         : escapeHtml(ex.ref);
-      const movesCol = this.isOpeningMode()
+      const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
         : ex.solver_moves;
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
-        <td title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
-        <td title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td title="${escapeHtml(ex.ref)}">${refHtml}</td>
+        <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
+        <td class="col-ch" title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
+        <td class="col-ref" title="${escapeHtml(ex.ref)}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
@@ -2693,6 +2704,73 @@ class ScidDrillsApp {
       </div>`;
     }).join("");
 
+    // Memory & Maturity panel (Maturity Funnel + 4-band FSRS Difficulty Spread)
+    const mat = st.maturity || { mastered: 0, young: 0, learning: 0, unseen: 0, total: 0 };
+    const dbands = st.difficulty_bands || { easy: 0, medium: 0, hard: 0, leech: 0, total: 0 };
+    const memMeta = document.getElementById("stats-memory-meta");
+    if (memMeta) {
+      const studied = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
+      memMeta.textContent = `${studied} studied · ${mat.unseen || 0} unseen`;
+    }
+    const memBody = document.getElementById("stats-memory-body");
+    if (memBody) {
+      const mTot = Math.max(1, mat.total || 0);
+      const pctOf = (v) => (v > 0 ? Math.max(1.5, (100 * v) / mTot) : 0);
+      const mStages = [
+        { key: "mastered", label: "Mastered", val: mat.mastered || 0, tip: "21d+ stability" },
+        { key: "young", label: "Young", val: mat.young || 0, tip: "1–21d stability" },
+        { key: "learning", label: "Learning", val: mat.learning || 0, tip: "<1d stability or relearning" },
+        { key: "unseen", label: "Unseen", val: mat.unseen || 0, tip: "Not yet reviewed" },
+      ];
+      const barSegs = mStages
+        .filter((x) => x.val > 0)
+        .map((x) => `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%" title="${x.label} (${x.tip}): ${x.val}"></span>`)
+        .join("");
+
+      const dMax = Math.max(1, dbands.easy || 0, dbands.medium || 0, dbands.hard || 0, dbands.leech || 0);
+      const dItems = [
+        { key: "easy", label: "Easy", range: "D < 5", val: dbands.easy || 0 },
+        { key: "medium", label: "Med", range: "D 5–7", val: dbands.medium || 0 },
+        { key: "hard", label: "Hard", range: "D 7+", val: dbands.hard || 0 },
+        { key: "leech", label: "Leech", range: "Lapses / D 8.2+", val: dbands.leech || 0, clickable: true },
+      ];
+      const dBarsHtml = dItems.map((b) => {
+        const hPct = b.val > 0 ? Math.max(12, Math.round((b.val / dMax) * 100)) : 0;
+        const barEl = b.val > 0
+          ? `<div class="diff-bar ${b.key}" style="height:${hPct}%"></div>`
+          : `<div class="diff-bar empty"></div>`;
+        return `<div class="diff-col ${b.clickable && b.val > 0 ? "clickable" : ""}" ${b.clickable && b.val > 0 ? 'data-jump-hardest="1"' : ""} title="${b.label} (${b.range}): ${b.val}">
+          <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val > 0 ? b.val : "·"}</span>
+          <div class="diff-bar-wrap">${barEl}</div>
+          <span class="diff-lbl">${b.label}</span>
+        </div>`;
+      }).join("");
+
+      memBody.innerHTML = `
+        <div class="mat-block">
+          <div class="mat-bar">${barSegs || '<span class="mat-seg unseen" style="width:100%"></span>'}</div>
+          <div class="mat-legend">
+            ${mStages.map((x) => `<span class="mat-item" title="${x.tip}">
+              <span class="mat-dot ${x.key}"></span>
+              <span class="mat-name">${x.label}</span>
+              <span class="mat-num ${x.val > 0 ? "" : "is-dim"}">${x.val}</span>
+            </span>`).join("")}
+          </div>
+        </div>
+        <div class="diff-block">
+          <div class="diff-head">
+            <span class="diff-title">FSRS Difficulty</span>
+            <span class="diff-meta">${dbands.total || 0} active</span>
+          </div>
+          <div class="diff-chart">${dBarsHtml}</div>
+        </div>
+      `;
+      const leechCol = memBody.querySelector('[data-jump-hardest="1"]');
+      if (leechCol) {
+        leechCol.addEventListener("click", () => this.jumpToHardestDrills());
+      }
+    }
+
     // Breakdown table (Books + Repertoires | Books | Opening Chapters)
     const bdTitle = document.getElementById("stats-breakdown-title");
     const bdMeta = document.getElementById("stats-breakdown-meta");
@@ -2788,13 +2866,17 @@ class ScidDrillsApp {
         const dot = scope === "all"
           ? `<span class="kind-dot ${isOp ? "op" : "ex"}" title="${isOp ? "Opening" : "Exercise"}"></span>`
           : "";
+        const sideChar = (item.side || (/black/i.test(item.db_label) ? "Black" : "White"))[0];
+        const posHtml = isOp
+          ? `${dot}<span class="hard-side">${sideChar}</span><span class="src-name">${escapeHtml(item.event || item.db_label)}</span>${item.ref ? ` <span class="stats-row-sub">· ${escapeHtml(item.ref)}</span>` : ""}`
+          : `${dot}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span>`;
         const laps = item.lapses || 0;
         const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
         const dueTxt = item.due_text || "·";
         const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
         const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
         return `<tr class="clickable-row" data-hard-idx="${idx}">
-          <td title="${escapeHtml(item.db_label + " / " + sub)}">${dot}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span></td>
+          <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
           <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
           <td class="num ${diffCls}">${dTxt}</td>
           <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
