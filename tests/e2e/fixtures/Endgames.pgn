@@ -1,0 +1,29 @@
+[Event "Back rank"]
+[Site "1"]
+[FEN "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"]
+[SetUp "1"]
+[Result "1-0"]
+
+1. Ra8# 1-0
+
+[Event "Sicilian development"]
+[Site "2"]
+[Result "*"]
+
+1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 {DIAGRAM POSITION 2} 4...Nc6 5.Nc3 (5.Nb5 d6 6.N1c3 a6 7.Na3) 5...d6 *
+
+[Event "Queen and king"]
+[Site "3"]
+[FEN "k7/8/1K6/8/8/8/8/7Q w - - 0 1"]
+[SetUp "1"]
+[Result "1-0"]
+
+1. Qh8# 1-0
+
+[Event "Open file"]
+[Site "4"]
+[FEN "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"]
+[SetUp "1"]
+[Result "1-0"]
+
+1. Rd8# 1-0

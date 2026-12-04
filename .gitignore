@@ -10,3 +10,5 @@ Thumbs.db
 *.lnk
 SCID Drills.exe
 node_modules/
+test-results/
+playwright-report/

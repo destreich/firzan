@@ -96,6 +96,15 @@ python -m unittest discover -s tests -v
 ```
 Some tests use your real SCID install and databases (read-only) and are skipped if they aren't present.
 
+### Browser tests
+[Playwright](https://playwright.dev/) runs the real frontend in headless Chromium. It solves exercises, hits the daily new limit and clicks **Keep going**, steps through Show answer, plays an opening line, and opens the Stats, Databases and Settings pages. Any console error fails the test. Each test starts its own server on the sample databases in `tests/e2e/fixtures` (via `tests/e2e/serve_fixture.py`), so no SCID install is needed and your `data/` is never touched:
+```powershell
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+To watch the browser while the tests run, use `npx playwright test --headed`.
+
 ## Linting
 Python uses [Ruff](https://docs.astral.sh/ruff/) (config in `pyproject.toml`); the frontend uses ESLint (needs Node.js; config in `eslint.config.mjs`):
 ```powershell
@@ -104,7 +113,7 @@ ruff check src tests
 npm install
 npm run lint
 ```
-GitHub Actions runs both linters and the tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
+GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
 The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `stats.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
