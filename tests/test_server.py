@@ -425,6 +425,38 @@ class TestServerHardening(_TempServerBase):
         self.assertTrue(dup["selected"])
         self.assertIn(dup["name"], self.state.cfg["selected_dbs"])
 
+    def test_rename_database_sets_and_restores_display_name(self):
+        default = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")["display_name"]
+        self.state.cfg["filter_db"] = default
+        st = self.state.update_databases(
+            {"action": "rename", "kind": "exercise", "name": "book", "display_name": "  My   Endgames "}
+        )
+        db = next(d for d in st["databases"] if d["name"] == "book")
+        self.assertEqual(db["display_name"], "My Endgames")
+        self.assertEqual(db["default_display_name"], default)
+        # The saved Book filter follows the rename
+        self.assertEqual(st["settings"]["filter_db"], "My Endgames")
+
+        # The name survives a restart (re-discovery reads it from settings)
+        reloaded = server.AppState(
+            settings_path=self.state.settings_path,
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+        names = {d["name"]: d["display_name"] for d in reloaded.get_state_payload()["databases"]}
+        self.assertEqual(names["book"], "My Endgames")
+
+        # An empty name restores the default and drops the override
+        st = self.state.update_databases({"action": "rename", "kind": "exercise", "name": "book", "display_name": ""})
+        db = next(d for d in st["databases"] if d["name"] == "book")
+        self.assertEqual(db["display_name"], default)
+        self.assertNotIn("book", self.state.cfg["db_display_names"]["exercise"])
+
+    def test_rename_unknown_database_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.state.rename_database("exercise", "no-such-db", "X")
+
     def test_progress_load_warning_is_reported_in_state(self):
         bad = os.path.join(self.tmp.name, "progress.json")
         self.srv.stop()

@@ -225,6 +225,7 @@ class AppState:
                 self.cfg.get("exercises_dir"),
                 extra_dbs=self.cfg.get("extra_dbs") or (),
             )
+            self._apply_name_overrides(self.discovered_dbs, "exercise")
             discovered_names = [d["name"] for d in self.discovered_dbs]
             excluded = self._excluded_names()
             sel = self.cfg.get("selected_dbs")
@@ -247,7 +248,60 @@ class AppState:
             self.discovered_repertoires = scid_sync.discover_databases(
                 self.cfg.get("repertoire_dir"),
             )
+            self._apply_name_overrides(self.discovered_repertoires, "repertoire")
             return list(self.discovered_dbs)
+
+    def _name_overrides(self, kind):
+        overrides = self.cfg.get("db_display_names")
+        kind_map = overrides.get(kind) if isinstance(overrides, dict) else None
+        return kind_map if isinstance(kind_map, dict) else {}
+
+    def _apply_name_overrides(self, dbs, kind):
+        """Use the names the user gave databases; keep the file-derived name as the default."""
+        overrides = self._name_overrides(kind)
+        for d in dbs:
+            d["default_display_name"] = d["display_name"]
+            label = overrides.get(d["name"])
+            if isinstance(label, str) and label.strip():
+                d["display_name"] = label
+
+    def rename_database(self, kind, name, label):
+        """Give a database a display name ("" restores the name derived from its file).
+
+        Only labels change: progress, the PGN cache and sync state are keyed by the database's
+        file-derived name, so no re-sync is needed.
+        """
+        kind = "repertoire" if kind == "repertoire" else "exercise"
+        label = " ".join(str(label or "").split())[:80]
+        with self.lock:
+            known = self.discovered_repertoires if kind == "repertoire" else self.discovered_dbs
+            db = next((d for d in known if d["name"] == name), None)
+            if db is None:
+                raise ValueError(f"Unknown database: {name}")
+            default = db.get("default_display_name") or db["display_name"]
+            overrides = dict(self.cfg.get("db_display_names") or {})
+            kind_map = dict(self._name_overrides(kind))
+            if not label or label == default:
+                kind_map.pop(name, None)
+                label = default
+            else:
+                kind_map[name] = label
+            overrides[kind] = kind_map
+            self.cfg["db_display_names"] = overrides
+
+            old = db["display_name"]
+            db["display_name"] = label
+            items = self.openings if kind == "repertoire" else self.exercises
+            for item in items:
+                if item.db_name == name:
+                    item.db_label = label
+            stats = self.repertoire_stats if kind == "repertoire" else self.db_stats
+            if name in stats:
+                stats[name]["display_name"] = label
+            # The Book filter is stored by label: keep it pointing at the renamed book
+            if kind == "exercise" and self.cfg.get("filter_db") == old:
+                self.cfg["filter_db"] = label
+            self.save_cfg()
 
     def selected_databases(self):
         with self.lock:
@@ -525,6 +579,7 @@ class AppState:
                 dbs_out.append({
                     "name": name,
                     "display_name": db["display_name"],
+                    "default_display_name": db.get("default_display_name") or db["display_name"],
                     "si5_path": db["si5_path"],
                     "selected": checked,
                     "exercise_count": len(exs) if checked else st_disk.get("exercise_count", 0),
@@ -557,7 +612,7 @@ class AppState:
                 "summary": summary,
                 "openings": [self._serialize_opening_row(ln, now) for ln in self.openings],
                 "opening_summary": op_summary,
-                "repertoires": list(self.repertoire_stats.values()),
+                "repertoires": self._repertoires_out(),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
                 "path_defaults": {
@@ -924,8 +979,20 @@ class AppState:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
 
+    def _repertoires_out(self):
+        defaults = {d["name"]: d.get("default_display_name") for d in self.discovered_repertoires}
+        out = []
+        for st in self.repertoire_stats.values():
+            row = dict(st)
+            row["default_display_name"] = defaults.get(st.get("name")) or st.get("display_name")
+            out.append(row)
+        return out
+
     def update_databases(self, payload):
         action = payload.get("action")
+        if action == "rename":
+            self.rename_database(payload.get("kind"), payload.get("name"), payload.get("display_name"))
+            return self.get_state_payload()
         with self.lock:
             wanted = self._selected_names()
             excluded = self._excluded_names()

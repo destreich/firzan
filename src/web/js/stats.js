@@ -24,6 +24,18 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
   }
 
+  // A forecast column can be too narrow for "Today" / "Tmrw" / "Mon": fall back to shorter labels
+  _fitForecastLabels() {
+    const short = { Today: "Tdy", Tmrw: "Tm" };
+    document.querySelectorAll("#stats-forecast-chart .forecast-lbl").forEach((el) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      const full = el.textContent;
+      el.textContent = short[full] || full.slice(0, 2);
+      if (el.scrollWidth > el.clientWidth + 1) el.textContent = full.slice(0, 1);
+      el.closest(".forecast-col")?.setAttribute("aria-label", full);
+    });
+  }
+
   jumpToHardestDrills() {
     const targetPage = this.statsScope === "openings" ? "openings" : "drills";
     this.showPage(targetPage, true);
@@ -67,13 +79,20 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const retCls = !hasRet ? "is-dim" : (retVal >= targetRet - 2 ? "good" : (retVal < targetRet - 10 ? "warn" : ""));
     const pass7d = act.recent_7d_pass_rate;
     const accLife = st.overall_accuracy;
-    const retSub = pass7d !== null && pass7d !== undefined
-      ? `target ${targetRet}% · 7d pass ${Math.round(pass7d)}%`
+    const hasPass7d = pass7d !== null && pass7d !== undefined;
+    // Measured pass rate well under target: the model is optimistic, or recent reviews went badly
+    const passLow = hasPass7d && pass7d < targetRet - 15;
+    const retSub = hasPass7d
+      ? `target ${targetRet}% · <span class="${passLow ? "sub-warn" : ""}">actual 7d ${Math.round(pass7d)}%</span>`
       : (accLife !== null && accLife !== undefined
-        ? `target ${targetRet}% · ${Math.round(accLife)}% pass`
+        ? `target ${targetRet}% · actual ${Math.round(accLife)}%`
         : `target ${targetRet}% · no reviews yet`);
     const retTip = hasRet
-      ? `Estimated FSRS recall across studied items right now · Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
+      ? "Predicted recall: the chance FSRS gives, averaged over every studied item, that you'd solve it " +
+        "if it were shown right now. Most items aren't due yet, so this is usually near or above target.\n" +
+        "Actual 7d: the share of reviews you passed in the last 7 days. Reviews happen when items are due, " +
+        "when recall is lowest, so this runs lower than the prediction.\n" +
+        `Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
       : "Complete drills to measure FSRS recall retention";
 
     // 2. Coverage (Started / Total + Mastered 21d+)
@@ -97,15 +116,20 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const next7d = st.next_7d_due != null ? st.next_7d_due : 0;
     const leechCnt = st.leech_count || 0;
     const leechHtml = `<span class="${leechCnt > 0 ? "sub-bad" : ""}">${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}</span>`;
+    const todayForecast = (st.forecast || []).find((d) => d.day_offset === 0);
+    const laterToday = todayForecast ? Math.max(0, (todayForecast.count || 0) - dueCnt) : 0;
+    const workSub = laterToday > 0
+      ? `+${laterToday} later today · ${next7d} next 7d`
+      : `${next7d} next 7d · ${leechHtml}`;
 
     // 5. Momentum (Streak + Today + 7d Avg Pace)
     const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card" title="${escapeHtml(retTip)}">
-        <div class="kpi-label">Est. Recall</div>
+        <div class="kpi-label">Predicted Recall</div>
         <div class="kpi-value ${retCls}">${retTxt}</div>
-        <div class="kpi-sub">${escapeHtml(retSub)}</div>
+        <div class="kpi-sub">${retSub}</div>
       </div>
       <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
         <div class="kpi-label">Coverage</div>
@@ -117,10 +141,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
         <div class="kpi-sub">${escapeHtml(stabSub)}</div>
       </div>
-      <div class="kpi-card" title="${dueCnt} due now · ${next7d} scheduled in the next 7 days · ${st.total_lapses || 0} total lapses">
+      <div class="kpi-card" title="${dueCnt} due now · ${laterToday} more come due later today (the forecast's Today bar counts both) · ${next7d} scheduled in the next 7 days · ${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · ${st.total_lapses || 0} total lapses">
         <div class="kpi-label">Workload</div>
-        <div class="kpi-value ${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt} <span class="kpi-unit">due</span></div>
-        <div class="kpi-sub">${next7d} next 7d · ${leechHtml}</div>
+        <div class="kpi-value ${dueCnt > 0 ? "warn" : "is-dim"}">${dueCnt} <span class="kpi-unit">due now</span></div>
+        <div class="kpi-sub">${workSub}</div>
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
         <div class="kpi-label">Momentum</div>
@@ -225,6 +249,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(shortLbl)}</span>
       </div>`;
     }).join("");
+    this._fitForecastLabels();
 
     // Memory & Maturity panel (Maturity Funnel + 4-band FSRS Difficulty Spread)
     const mat = st.maturity || { mastered: 0, young: 0, learning: 0, unseen: 0, total: 0 };
@@ -257,14 +282,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         { key: "leech", label: "Leech", range: "Lapses / D 8.2+", val: dbands.leech || 0, clickable: true },
       ];
       const dBarsHtml = dItems.map((b) => {
-        const hPct = b.val > 0 ? Math.max(12, Math.round((b.val / dMax) * 100)) : 0;
-        const barEl = b.val > 0
-          ? `<div class="diff-bar ${b.key}" style="height:${hPct}%"></div>`
-          : `<div class="diff-bar empty"></div>`;
-        return `<div class="diff-col ${b.clickable && b.val > 0 ? "clickable" : ""}" ${b.clickable && b.val > 0 ? 'data-jump-hardest="1"' : ""} title="${b.label} (${b.range}): ${b.val}">
-          <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val > 0 ? b.val : "·"}</span>
-          <div class="diff-bar-wrap">${barEl}</div>
+        const wPct = b.val > 0 ? Math.max(2, Math.round((b.val / dMax) * 100)) : 0;
+        const barEl = b.val > 0 ? `<div class="diff-bar ${b.key}" style="width:${wPct}%"></div>` : "";
+        const jump = b.clickable && b.val > 0;
+        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-hardest="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}">
           <span class="diff-lbl">${b.label}</span>
+          <div class="diff-track">${barEl}</div>
+          <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val}</span>
         </div>`;
       }).join("");
 

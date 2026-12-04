@@ -679,6 +679,36 @@ select:focus, input:focus {
 }
 .shortcuts-hint kbd:first-child { margin-left: 0; }
 
+.shortcuts-popover {
+  position: fixed;
+  z-index: 60;
+  width: min(23rem, calc(100vw - 1rem));
+  padding: 0.75rem 0.9rem 0.8rem;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font-size: 0.78rem;
+  color: var(--text);
+}
+.shortcuts-popover-title {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+.shortcuts-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.38rem 0.8rem;
+  margin: 0;
+  align-items: baseline;
+}
+.shortcuts-list dt { white-space: nowrap; color: var(--text-muted); }
+.shortcuts-list dd { margin: 0; }
+
 .shortcuts-btn {
   display: none;
   margin-left: auto;
@@ -781,6 +811,17 @@ select:focus, input:focus {
   gap: 0.5rem;
   margin-top: 0.55rem;
   padding: 0 0.1rem;
+}
+
+/* Board toggles (opening start point, auto reply, flip) between the move dots and the FSRS pill */
+.board-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.board-tools .btn-sm {
+  padding: 0.22rem 0.42rem;
+  font-size: 0.72rem;
 }
 
 .move-dots {
@@ -1082,6 +1123,16 @@ select:focus, input:focus {
   letter-spacing: -0.02em;
 }
 
+/* Once a drill is finished, a long chapter note collapses to two lines (click to expand) */
+.coach-card.is-complete .pre-prompt:not(.expanded) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+.coach-card.is-complete .pre-prompt.expanded { cursor: pointer; }
+
 .pre-prompt {
   background: transparent;
   border-left: 2px solid var(--border);
@@ -1372,6 +1423,10 @@ select:focus, input:focus {
 }
 
 .queue-table.hide-book .col-book { display: none; }
+.queue-table.hide-book-filtered .col-book { display: none; }
+.queue-table.hide-ch-filtered .col-ch { display: none; }
+/* Exercise numbers ("3-8", "12 (13)") are short; give the freed width to Chapter */
+.queue-table:not(.is-op) .col-ref { width: 4.8rem; }
 
 .queue-table th {
   position: sticky;
@@ -1783,31 +1838,27 @@ select:focus, input:focus {
   opacity: 0.78;
 }
 
+/* One row per band: label | bar | count */
 .diff-chart {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.6rem;
-  height: 4.5rem;
-  align-items: end;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 0.6rem;
+  row-gap: 0.32rem;
+  align-items: center;
 }
 
-.diff-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  gap: 0.16rem;
-  min-width: 0;
+.diff-row {
+  display: contents;
 }
-.diff-col.clickable { cursor: pointer; }
-.diff-col.clickable:hover .diff-lbl { color: var(--bad); }
+.diff-row.clickable > * { cursor: pointer; }
+.diff-row.clickable:hover .diff-lbl { color: var(--bad); }
 
 .diff-val {
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 600;
-  height: 0.9rem;
-  line-height: 0.9rem;
+  text-align: right;
+  min-width: 1.6rem;
   font-variant-numeric: tabular-nums;
 }
 .diff-val.easy { color: var(--good); }
@@ -1816,26 +1867,22 @@ select:focus, input:focus {
 .diff-val.leech { color: var(--bad); font-weight: 700; }
 .diff-val.is-dim { color: var(--text-muted); opacity: 0.45; }
 
-.diff-bar-wrap {
-  flex: 1;
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 1px;
+.diff-track {
+  height: 0.62rem;
+  border-radius: 2px;
+  background: var(--border-subtle);
+  overflow: hidden;
 }
 
 .diff-bar {
-  width: min(65%, 1.5rem);
-  border-radius: 1.5px 1.5px 0 0;
-  transition: height 180ms ease;
+  height: 100%;
+  border-radius: 2px;
+  transition: width 180ms ease;
 }
 .diff-bar.easy { background: var(--accent); opacity: 0.9; }
 .diff-bar.medium { background: var(--due-new); opacity: 0.88; }
 .diff-bar.hard { background: var(--warn); opacity: 0.9; }
 .diff-bar.leech { background: var(--bad); opacity: 0.92; }
-.diff-bar.empty { width: min(65%, 1.5rem); height: 1px; background: var(--border); opacity: 0.55; border-radius: 0; }
 
 .diff-lbl {
   font-family: var(--mono);
@@ -2044,18 +2091,26 @@ select:focus, input:focus {
   display: block;
   border: 1px solid transparent;
 }
-.hm-cell.lv-0 { background: #17171a; border-color: rgba(255, 255, 255, 0.06); }
-[data-theme="solarized"] .hm-cell.lv-0 { background: #052c37; border-color: #0e4353; }
-.hm-cell.lv-1 { background: #19324d; }
-.hm-cell.lv-2 { background: #00697f; }
-.hm-cell.lv-3 { background: #0cb68b; }
-.hm-cell.lv-4 { background: #a4fc90; }
+/* Empty days stay close to the card colour; the first activity level jumps well clear of it
+   (about 2.5–3:1 contrast against an empty day), so "nothing" and "a little" are easy to tell apart. */
+.hm-cell.lv-0 { background: #222227; border-color: rgba(255, 255, 255, 0.05); }
+.hm-cell.lv-1 { background: #1d6b73; }
+.hm-cell.lv-2 { background: #16a085; }
+.hm-cell.lv-3 { background: #4fd69c; }
+.hm-cell.lv-4 { background: #b9f59a; }
 
-[data-theme="light"] .hm-cell.lv-0 { background: #eae6dc; border-color: #d8d2c4; }
-[data-theme="light"] .hm-cell.lv-1 { background: #cfe4f7; }
-[data-theme="light"] .hm-cell.lv-2 { background: #64b5c8; }
-[data-theme="light"] .hm-cell.lv-3 { background: #16a374; }
-[data-theme="light"] .hm-cell.lv-4 { background: #15803d; }
+/* Solarized: the card is teal, so a teal ramp disappears into it. Use Solarized's green/yellow instead. */
+[data-theme="solarized"] .hm-cell.lv-0 { background: #0a3a47; border-color: #0f4655; }
+[data-theme="solarized"] .hm-cell.lv-1 { background: #6b8a2a; }
+[data-theme="solarized"] .hm-cell.lv-2 { background: #9aab1f; }
+[data-theme="solarized"] .hm-cell.lv-3 { background: #c7c93a; }
+[data-theme="solarized"] .hm-cell.lv-4 { background: #f0e68c; }
+
+[data-theme="light"] .hm-cell.lv-0 { background: #ece9e1; border-color: #ddd8cc; }
+[data-theme="light"] .hm-cell.lv-1 { background: #6cc093; }
+[data-theme="light"] .hm-cell.lv-2 { background: #2fa36f; }
+[data-theme="light"] .hm-cell.lv-3 { background: #138353; }
+[data-theme="light"] .hm-cell.lv-4 { background: #0b5e37; }
 
 .hm-cell.future { opacity: 0.25; }
 .hm-cell.today { outline: 1.5px solid var(--text-strong); outline-offset: 1px; }
@@ -2236,13 +2291,43 @@ select:focus, input:focus {
   max-width: 100%;
 }
 .forecast-lbl.today { color: var(--warn); opacity: 1; font-weight: 700; }
+.kpi-sub .sub-warn { color: var(--warn); }
+
+/* Rename pencil appears on row hover (and stays reachable by keyboard) */
+.db-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.35rem;
+  padding: 0.1rem;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  vertical-align: middle;
+  border-radius: 3px;
+}
+.db-row:hover .db-rename-btn,
+.db-rename-btn:focus-visible { opacity: 0.85; }
+.db-rename-btn:hover { color: var(--text-strong); opacity: 1; }
+.db-rename-input {
+  font: inherit;
+  width: min(18rem, 100%);
+  padding: 0.12rem 0.35rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-strong);
+}
+.db-col-side {
+  white-space: nowrap;
+  color: var(--text-muted);
+}
 
 /* Open Editorial Tables (Flat Canvas, Pure Horizontal Rules) */
 .stats-table-wrap {
-  overflow: auto;
-  max-height: clamp(18rem, 48vh, 32rem);
+  overflow-x: auto;
   padding-right: 0.85rem;
-  scrollbar-gutter: stable;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -2441,14 +2526,16 @@ select:focus, input:focus {
   inset: 0;
   background: rgba(0, 0, 0, 0.58);
   display: grid;
-  place-items: center;
+  /* Anchored near the top, not centred: tabs of different heights would otherwise move the tab bar */
+  place-items: start center;
+  padding-top: max(1rem, 7vh);
   z-index: 300;
   backdrop-filter: blur(2px);
 }
 
 .modal-card {
   width: min(37rem, 94vw);
-  max-height: 92vh;
+  max-height: calc(100vh - max(1rem, 7vh) - 1rem);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -2665,9 +2752,6 @@ select:focus, input:focus {
     padding-left: 1.5rem;
     border-left: 1px solid var(--border-subtle);
   }
-  .diff-chart {
-    height: 3.8rem;
-  }
 }
 
 /* Windowed ergonomics: single-line filter & action bars + auto-hide extra/filtered queue columns */
@@ -2741,6 +2825,7 @@ select:focus, input:focus {
     width: 44px;
     height: 44px;
   }
+  .nav-badge.muted { display: none; }
   .nav-badge {
     position: absolute;
     top: 2px;

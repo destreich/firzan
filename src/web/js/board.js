@@ -81,6 +81,9 @@ function resolveNagBadge(nags) {
 
 window.resolveNagBadge = resolveNagBadge;
 
+// King-then-rook castling: "<king square><rook square>" -> the king's real destination
+const CASTLE_BY_ROOK_SQUARE = { e1h1: "g1", e1a1: "c1", e8h8: "g8", e8a8: "c8" };
+
 class SoundFX {
   constructor() {
     this.enabled = true;
@@ -353,6 +356,14 @@ class ChessBoardWidget {
     }
   }
 
+  // Moving the king onto its own rook castles (as in most chess GUIs), if castling that way is legal
+  _castleTarget(fromSq, toSq) {
+    const piece = this.pieces[fromSq];
+    if (piece !== "K" && piece !== "k") return null;
+    const kingTo = CASTLE_BY_ROOK_SQUARE[fromSq + toSq];
+    return kingTo && this.legal[fromSq + kingTo] ? kingTo : null;
+  }
+
   _legalTargetsFrom(fromSq) {
     const targets = new Set();
     for (const uci of Object.keys(this.legal)) {
@@ -585,6 +596,11 @@ class ChessBoardWidget {
       this._commitAttempt(this.selectedSq, sq);
       return;
     }
+    const castleTo = this.selectedSq && this._castleTarget(this.selectedSq, sq);
+    if (castleTo) {
+      this._commitAttempt(this.selectedSq, castleTo);
+      return;
+    }
 
     // Otherwise check if clicked square has legal moves
     const targets = this._legalTargetsFrom(sq);
@@ -658,8 +674,11 @@ class ChessBoardWidget {
 
     drag.pieceEl.classList.remove("dragging");
     const dropSq = this._clientToSq(e.clientX, e.clientY);
+    const castleTo = dropSq && this._castleTarget(drag.from, dropSq);
     if (dropSq && this._legalTargetsFrom(drag.from).has(dropSq)) {
       this._commitAttempt(drag.from, dropSq);
+    } else if (castleTo) {
+      this._commitAttempt(drag.from, castleTo);
     } else {
       // Snap piece back cleanly with no lingering GPU transform
       drag.pieceEl.style.transform = "";

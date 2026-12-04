@@ -80,3 +80,70 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   await page.click("#btn-cancel-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
 });
+
+test("exercises: a solve after a miss is not shown as a success", async ({ app: page }) => {
+  await clickMove(page, await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await solveCurrent(page);
+  const box = page.locator("#feedback-box");
+  await expect(box).toHaveClass(/\bwarn\b/);
+  await expect(box).toContainText("Counted as a miss");
+  await expect(box).not.toContainText("✓");
+});
+
+test("exercises: show answer puts the book move on the board", async ({ app: page }) => {
+  const before = await page.evaluate(() => ({
+    fen: window.app._activePosition().fen,
+    answer: getMainlineChild(window.app.currentNode).move_label,
+  }));
+  await page.click("#btn-answer");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  expect(await page.evaluate(() => window.app._activePosition().fen)).not.toEqual(before.fen);
+  await expect(page.locator("#feedback-box")).toContainText(before.answer);
+});
+
+test("settings: out-of-range numbers are refused, unsaved edits ask before closing", async ({ app: page }) => {
+  await page.click("#btn-open-settings");
+  await page.fill("#set-new-cap", "500");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeVisible();
+  expect(await page.locator("#set-new-cap").evaluate((el) => el.validationMessage)).toContain("0 to 200");
+
+  // Escape with unsaved edits asks first; dismissing keeps the window open
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    d.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  expect(asked).toContain("unsaved");
+  await expect(page.locator("#settings-modal")).toBeVisible();
+
+  await page.fill("#set-new-cap", "3");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await page.waitForFunction(() => window.app.state.settings.new_per_day === 3);
+});
+
+test("shortcuts popover opens and closes", async ({ app: page }) => {
+  await page.click("#btn-shortcuts-help");
+  await expect(page.locator("#shortcuts-popover")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#shortcuts-popover")).toBeHidden();
+  await page.click("#btn-shortcuts-help");
+  // A click anywhere else closes it
+  await page.click("#drills-page-title");
+  await expect(page.locator("#shortcuts-popover")).toBeHidden();
+  await expect(page.locator("#btn-shortcuts-help")).not.toBeFocused();
+});
+
+test("databases: rename a book, and the Book filter uses the new name", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  const row = page.locator(".db-row", { hasText: "Endgames" }).first();
+  await row.hover();
+  await row.locator(".db-rename-btn").click();
+  await page.fill(".db-rename-input", "My Endgames");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#db-cards-grid")).toContainText("My Endgames");
+  await expect(page.locator('#filter-db option[value="My Endgames"]')).toHaveCount(1);
+});

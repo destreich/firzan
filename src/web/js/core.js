@@ -22,6 +22,7 @@ class ScidDrillsApp {
     this.drillState = "idle";  // idle | awaiting_first | playing_line | playing_opening | completed
     this.awaitingReply = false;
     this.drillRecorded = false;
+    this.drillGrade = null;    // "pass" | "miss" once the drill's FSRS grade is saved
     this.drillHinted = false;
     this.openingMissed = false;
     this.openingStartPly = 0;
@@ -126,9 +127,28 @@ class ScidDrillsApp {
     });
 
     // Shortcuts '?' button (shown on narrower screens)
-    document.getElementById("btn-shortcuts-help")?.addEventListener("click", () => {
-      this.showToast("H hint · R restart · S answer · Space next · F flip · ←/→/Scroll step · ↑/↓ sidelines · Right-click arrows · Ctrl +/−/0 zoom", "info", 6500);
+    // A collapsed chapter note expands on click
+    document.getElementById("pre-prompt").addEventListener("click", (e) => {
+      if (!document.querySelector(".coach-card.is-complete")) return;
+      e.currentTarget.classList.toggle("expanded");
     });
+
+    document.getElementById("btn-shortcuts-help")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.toggleShortcutsPopover();
+    });
+    // The popover closes on a click anywhere else (Escape is handled in the key handler)
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#shortcuts-popover")) this.toggleShortcutsPopover(false);
+    });
+
+    // A mouse click shouldn't leave a focus ring on the button (or leave Space bound to it);
+    // keyboard focus (Tab) keeps its ring. e.detail is 0 for clicks made with the keyboard.
+    // Capture phase, so a handler that stops propagation can't skip it.
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (btn && e.detail > 0) setTimeout(() => btn.blur(), 0);
+    }, true);
 
     // Mouse-wheel move stepping over the board (post-solve)
     const boardEl = document.getElementById("chess-board");
@@ -249,8 +269,14 @@ class ScidDrillsApp {
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
     });
-    document.getElementById("settings-modal").addEventListener("click", (e) => {
-      if (e.target.id === "settings-modal") this.closeSettings();
+    // Clicking the backdrop closes Settings, but only when the press also started there (a text
+    // selection dragged out of a field shouldn't close it), and it asks first if anything changed.
+    const settingsModal = document.getElementById("settings-modal");
+    settingsModal.addEventListener("pointerdown", (e) => {
+      this._backdropPressed = e.target === settingsModal;
+    });
+    settingsModal.addEventListener("click", (e) => {
+      if (e.target === settingsModal && this._backdropPressed) this.requestCloseSettings();
     });
 
     // Global click closes context menu
@@ -280,6 +306,10 @@ class ScidDrillsApp {
   }
 
   _onKeyDown(e) {
+    if (e.key === "Escape" && !document.getElementById("shortcuts-popover")?.classList.contains("hidden")) {
+      this.toggleShortcutsPopover(false);
+      return;
+    }
     // Ctrl+/Ctrl-/Ctrl+0 fluid UI zoom works on every page
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") {
@@ -301,7 +331,7 @@ class ScidDrillsApp {
     }
 
     if (!document.getElementById("settings-modal").classList.contains("hidden")) {
-      if (e.key === "Escape") this.closeSettings();
+      if (e.key === "Escape") this.requestCloseSettings();
       return;
     }
     if (this.activePage !== "drills" && this.activePage !== "openings") return;
@@ -468,6 +498,21 @@ class ScidDrillsApp {
   nudgeUiScale(delta) {
     const cur = this._uiScale ?? this.state?.settings?.ui_scale ?? 1.0;
     this.applyUiScale(cur + delta, true, true);
+  }
+
+  toggleShortcutsPopover(show) {
+    const pop = document.getElementById("shortcuts-popover");
+    const btn = document.getElementById("btn-shortcuts-help");
+    if (!pop || !btn) return;
+    const open = show ?? pop.classList.contains("hidden");
+    if (open) {
+      // Fixed position under the button, right-aligned with it
+      const r = btn.getBoundingClientRect();
+      pop.style.top = `${Math.round(r.bottom + 6)}px`;
+      pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    }
+    pop.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   async setTheme(theme) {
@@ -718,6 +763,7 @@ class ScidDrillsApp {
     const dbBadge = document.getElementById("badge-dbs");
     if (st.databases.length > 0) {
       dbBadge.textContent = selCount;
+      dbBadge.title = `${selCount} of ${st.databases.length} exercise database${st.databases.length === 1 ? "" : "s"} included`;
       dbBadge.classList.remove("hidden");
     } else {
       dbBadge.classList.add("hidden");

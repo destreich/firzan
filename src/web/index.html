@@ -151,9 +151,24 @@
             <kbd>F</kbd> Flip
             <kbd>Ctrl ±</kbd> Zoom
           </div>
-          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="Keyboard shortcuts">
+          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcuts-popover">
             <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           </button>
+        </div>
+
+        <div class="shortcuts-popover hidden" id="shortcuts-popover" role="dialog" aria-label="Keyboard shortcuts">
+          <div class="shortcuts-popover-title">Keyboard shortcuts</div>
+          <dl class="shortcuts-list">
+            <dt><kbd>H</kbd></dt><dd>Hint</dd>
+            <dt><kbd>R</kbd></dt><dd>Restart</dd>
+            <dt><kbd>S</kbd></dt><dd>Show answer</dd>
+            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item</dd>
+            <dt><kbd>F</kbd></dt><dd>Flip board</dd>
+            <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through the variation (or scroll over the board)</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
+            <dt>Right-drag</dt><dd>Arrows and circles (<kbd>Shift</kbd> red, <kbd>Alt</kbd> blue, <kbd>Ctrl</kbd> amber)</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in / out / reset</dd>
+          </dl>
         </div>
 
         <!-- Split Workspace: Board Left, Coach + Variations + Queue Right -->
@@ -167,6 +182,20 @@
             </div>
             <div class="board-footer">
               <div class="move-dots" id="move-dots" title="Variation progress"></div>
+              <div class="board-tools">
+                <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Toggle between starting at the branch divergence point or from move 1">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+                  <span>From branch</span>
+                </button>
+                <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
+                  <span>Auto</span>
+                </button>
+                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+                  <span>Flip</span>
+                </button>
+              </div>
               <div class="srs-pill" id="srs-pill">SRS: —</div>
             </div>
           </div>
@@ -225,19 +254,6 @@
                   <span>Next</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <span class="action-divider" aria-hidden="true"></span>
-                <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Toggle between starting at the branch divergence point or from move 1">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
-                  <span>From branch</span>
-                </button>
-                <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
-                  <span>Auto</span>
-                </button>
-                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
-                  <span>Flip</span>
-                </button>
               </div>
             </div>
 
@@ -290,15 +306,15 @@
                 <table class="queue-table" id="queue-table">
                   <thead>
                     <tr>
-                      <th class="col-res">Res</th>
+                      <th class="col-res" title="Result of the last review">Res</th>
                       <th class="col-due">Due</th>
                       <th class="col-book" id="th-book">Book</th>
                       <th class="col-ch">Chapter</th>
                       <th class="col-ref" id="th-ref">#</th>
                       <th class="col-side">Side</th>
                       <th class="col-moves">Moves</th>
-                      <th class="col-rec">Rec</th>
-                      <th class="col-stab">Stab</th>
+                      <th class="col-rec" title="Predicted recall right now (FSRS)">Rec</th>
+                      <th class="col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
                       <th class="col-menu"></th>
                     </tr>
                   </thead>
@@ -406,11 +422,11 @@
                   <thead>
                     <tr>
                       <th class="col-name" id="stats-breakdown-col">Name</th>
-                      <th class="num col-done">Done</th>
-                      <th class="num col-mast">Mast</th>
-                      <th class="num col-due">Due</th>
-                      <th class="num col-acc">Acc</th>
-                      <th class="num col-avgs">Avg S</th>
+                      <th class="num col-done" title="Items reviewed at least once">Done</th>
+                      <th class="num col-mast" title="Mastered: stability of 21 days or more">Mast</th>
+                      <th class="num col-due" title="Due for review now">Due</th>
+                      <th class="num col-acc" title="Accuracy: share of all reviews passed">Acc</th>
+                      <th class="num col-avgs" title="Average stability: days until predicted recall drops to 90%">Avg S</th>
                     </tr>
                   </thead>
                   <tbody id="stats-books-body"></tbody>
@@ -428,9 +444,9 @@
                   <thead>
                     <tr>
                       <th class="col-pos">Position</th>
-                      <th class="num col-laps">Laps</th>
-                      <th class="num col-diff">Diff</th>
-                      <th class="num col-stab">Stab</th>
+                      <th class="num col-laps" title="Lapses: times you failed it after having learned it">Laps</th>
+                      <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
+                      <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
                       <th class="num col-due">Due</th>
                     </tr>
                   </thead>
@@ -619,7 +635,15 @@
                 <option value="1.35">135% (Large)</option>
               </select>
             </div>
-            <div class="field-hint">App theme (Slate / Solarized / Light) and board sound can also be toggled directly from the sidebar.</div>
+            <div class="form-row">
+              <label for="set-app-theme">App theme</label>
+              <select id="set-app-theme">
+                <option value="slate">Midnight Slate (dark)</option>
+                <option value="solarized">Solarized Dark</option>
+                <option value="light">Warm Paper (light)</option>
+              </select>
+            </div>
+            <div class="field-hint">The theme can also be switched from the buttons at the bottom of the sidebar, and sound with the speaker button.</div>
           </div>
         </div>
 

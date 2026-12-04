@@ -260,6 +260,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const qTable = document.getElementById("queue-table");
     if (qTable) {
       qTable.classList.toggle("hide-book", isOp);
+      qTable.classList.toggle("is-op", isOp);
       qTable.classList.toggle("hide-book-filtered", !isOp && dbVal !== "__all__");
       qTable.classList.toggle("hide-ch-filtered", chVal !== "__all__");
       qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
@@ -339,6 +340,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   _highlightQueueRow(exId) {
     const tbody = document.getElementById("queue-body");
+    // The column headers are sticky: pad the scroll area by their height so scrolling a row into
+    // view doesn't leave it underneath them.
+    const wrap = tbody.closest(".queue-table-wrap");
+    const head = wrap?.querySelector("thead");
+    if (wrap && head) wrap.style.scrollPaddingTop = `${head.offsetHeight}px`;
     tbody.querySelectorAll("tr").forEach((tr) => {
       const on = tr.dataset.id === exId;
       tr.classList.toggle("active", on);
@@ -389,11 +395,24 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           await navigator.clipboard.writeText(det.pgn);
           this.showToast("Copied PGN.", "info", 2000);
         } else {
-          const st = isOp
-            ? await apiPost("/api/opening/action", { line_id: ex.id, action: act })
-            : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
-          this.applyServerState(st);
-          this.rebuildQueueAndSelect();
+          const name = isOp ? `${ex.event} · ${ex.ref}` : `${ex.db_label} ${ex.ref}`;
+          if (act === "reset") {
+            const ok = window.confirm(
+              `Reset progress for ${name}?\n\nIts review history is cleared and it becomes new again. ` +
+              "This can't be undone."
+            );
+            if (!ok) return;
+          }
+          try {
+            const st = isOp
+              ? await apiPost("/api/opening/action", { line_id: ex.id, action: act })
+              : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
+            this.applyServerState(st);
+            this.rebuildQueueAndSelect();
+            if (act === "reset") this.showToast(`Progress reset for ${name}.`, "info", 3000);
+          } catch (err) {
+            this.showToast(`Could not ${act} ${noun}: ${err.message}`, "bad");
+          }
         }
       });
     });

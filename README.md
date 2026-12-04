@@ -8,6 +8,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to a cached PGN, and the copy is deleted.
 - **Automatic sync on startup.** Only databases that changed since the last sync are re-exported. New exercises are picked up, and existing progress is kept.
 - **New databases are imported automatically** (unless you've switched them off on the Databases page). Databases from other folders can be added too; same-named files are told apart by their folder.
+- **Databases can be renamed** on the Databases page: hover a row and click the pencil. Only the name shown in the app changes; progress is unaffected, and an empty name restores the file's name.
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Databases page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
 
 ### Exercise drills (Drills page)
@@ -35,7 +36,7 @@ A 14-day review forecast, an activity heatmap with streaks, a memory-maturity fu
 
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
-- Drag-and-drop or click-to-move, a promotion chooser, right-click arrows and circles, optional sounds.
+- Drag-and-drop or click-to-move (moving the king onto its rook castles), a promotion chooser, right-click arrows and circles, optional sounds.
 - 3 UI themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*), 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`).
 
 ## Setup & running

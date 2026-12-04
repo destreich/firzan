@@ -80,6 +80,19 @@ function formatTimestamp(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", then the date
+function formatRelativeTime(ts, now = Date.now() / 1000) {
+  if (!ts) return "Never";
+  const secs = Math.max(0, now - ts);
+  if (secs < 60) return "just now";
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
+  const days = Math.floor(secs / 86400);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatTimestamp(ts).slice(0, 10);
+}
+
 function getMainlineChild(node) {
   if (node && node.children && node.children.length > 0 && node.children[0].is_mainline) {
     return node.children[0];

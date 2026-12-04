@@ -43,6 +43,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
     document.getElementById("side-pill").classList.add("hidden");
     document.getElementById("pre-prompt").classList.add("hidden");
+    this._setCoachComplete(false);
     document.getElementById("variation-card").classList.add("hidden");
     document.getElementById("move-dots").innerHTML = "";
     document.getElementById("srs-pill").textContent = "SRS: —";
@@ -55,7 +56,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const totalLoaded = isOp ? (this.state?.openings || []).length : (this.state?.exercises || []).length;
     if (totalLoaded > 0) {
       title = isOp ? "No opening lines match these filters" : "No exercises match these filters";
-      body = "Try widening the Side, Chapter, or Status filter above.";
+      body = `Try widening the ${isOp ? "Side" : "Book"}, Chapter, or Status filter above.`;
     } else if (!isOp && (this.state?.databases || []).length === 0) {
       title = "No SCID databases found";
       body = `No .si5 files were found in ${this.state?.settings?.exercises_dir || "(unset)"}. Check Settings.`;
@@ -101,9 +102,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
 
     this.currentNode = d.tree;
+    this._setCoachComplete(false);
     this.drillState = "awaiting_first";
     this.awaitingReply = false;
     this.drillRecorded = false;
+    this.drillGrade = null;
     this.drillHinted = false;
     this.openingMissed = false;
     this.openingStartPly = 0;
@@ -152,9 +155,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   _startFreshOpeningDrill(d) {
+    this._setCoachComplete(false);
     this.drillState = "playing_opening";
     this.awaitingReply = false;
     this.drillRecorded = false;
+    this.drillGrade = null;
     this.drillHinted = false;
     this.openingMissed = false;
     this.canUndoSlip = false;
@@ -386,6 +391,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   async _saveOpeningResult(solved) {
     if (this.drillRecorded || !this.currentRow) return null;
     this.drillRecorded = true;
+    this.drillGrade = solved ? "pass" : "miss";
     try {
       const res = await apiPost("/api/opening/record", {
         line_id: this.currentRow.id,
@@ -409,6 +415,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         : await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
       this._clearTimers();
       this.drillRecorded = false;
+      this.drillGrade = null;
       this.openingMissed = false;
       this.canUndoSlip = false;
       this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
@@ -436,6 +443,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   async _saveMove1Result(solved) {
     if (this.drillRecorded || !this.currentRow) return null;
     this.drillRecorded = true;
+    this.drillGrade = solved ? "pass" : "miss";
     try {
       const res = await apiPost("/api/record", {
         exercise_id: this.currentRow.id,
@@ -460,18 +468,18 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
   }
 
-  _queueOpponentReply(strongText, srsPrefix = "", noteText = "") {
+  _queueOpponentReply(strongText, srsPrefix = "", noteText = "", kind = "good") {
     this.awaitingReply = true;
     const auto = this._isAutoReply();
     if (auto) {
       const sub = `${srsPrefix}Playing opponent's reply…`;
-      this.setFeedback("good", strongText, sub, noteText);
+      this.setFeedback(kind, strongText, sub, noteText);
       this._updateActionButtons();
       const delay = this.state?.settings?.opponent_delay_ms ?? 800;
       this._schedule(delay, () => this._playOpponentReply());
     } else {
       const sub = `${srsPrefix}Press Space / Enter / → or click "Reply ▶" for opponent's move.`;
-      this.setFeedback("good", strongText, sub, noteText);
+      this.setFeedback(kind, strongText, sub, noteText);
       this._updateActionButtons();
     }
   }
@@ -509,13 +517,17 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         this.currentNode = expected;
         const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
 
+        const missed = this._gradedMiss();
         if (!getMainlineChild(this.currentNode)) {
           this.sound.complete();
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
           this._enterCompleted(
-            "good",
-            `✓ ${expected.move_label} — Correct! Variation complete.`,
-            `Next review in ${dueTxt}. Explore sidelines, drag free-play moves, or press Space for Next.`,
+            missed ? "warn" : "good",
+            missed
+              ? `${expected.move_label} — That's the move. Variation complete.`
+              : `✓ ${expected.move_label} — Correct! Variation complete.`,
+            `${missed ? this._missNote() : `Next review in ${dueTxt}.`} ` +
+              "Explore sidelines, drag free-play moves, or press Space for Next.",
             this.currentNode
           );
         } else {
@@ -524,8 +536,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
           this._updateBoardFooter();
           this._queueOpponentReply(
-            `✓ ${expected.move_label} — Correct first move!`,
-            `SRS updated (next review in ${dueTxt}). `
+            missed ? `${expected.move_label} — That's the move.` : `✓ ${expected.move_label} — Correct first move!`,
+            missed ? `${this._missNote()} ` : `SRS updated (next review in ${dueTxt}). `,
+            "",
+            missed ? "warn" : "good"
           );
         }
       } else {
@@ -606,10 +620,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       if (!getMainlineChild(this.currentNode)) {
         this.sound.complete();
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        const missed = this._gradedMiss();
         this._enterCompleted(
-          "good",
-          `✓ ${expected.move_label} — Variation complete!`,
-          "Explore sidelines, drag free-play moves on the board, or press Space for Next.",
+          missed ? "warn" : "good",
+          missed ? `${expected.move_label} — Variation complete.` : `✓ ${expected.move_label} — Variation complete!`,
+          `${missed ? `${this._missNote()} ` : ""}Explore sidelines, drag free-play moves on the board, or press Space for Next.`,
           this.currentNode
         );
       } else {
@@ -718,12 +733,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: anim });
     const dueTxt = rec ? rec.due_text : (this.currentRow?.due_text || "—");
     const plan = this.currentDetail?.leaf_comment || "";
+    const missed = this.openingMissed || this._gradedMiss();
+    const tick = missed ? "" : "✓ ";
     const head = oppMoveLabel
-      ? `✓ Opponent played ${oppMoveLabel} — Line complete!`
-      : `✓ ${this.currentNode?.move_label || "Line"} — Line complete!`;
-    const sub = plan
-      ? `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`
-      : `Next review in ${dueTxt}. Explore traps & variations below, or press Space for Next.`;
+      ? `${tick}Opponent played ${oppMoveLabel} — Line complete${missed ? "." : "!"}`
+      : `${tick}${this.currentNode?.move_label || "Line"} — Line complete${missed ? "." : "!"}`;
+    const sub = `${missed ? this._missNote() : `Next review in ${dueTxt}.`} ` +
+      "Explore traps & variations below, or press Space for Next.";
     this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode, plan);
   }
 
@@ -736,10 +752,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       if (isOp) {
         await this._finishOpeningLine();
       } else {
+        const missed = this._gradedMiss();
         this._enterCompleted(
-          "good",
-          "✓ Variation complete!",
-          "Explore sidelines & book comments below, or press Space for Next.",
+          missed ? "warn" : "good",
+          missed ? "Variation complete." : "✓ Variation complete!",
+          `${missed ? `${this._missNote()} ` : ""}Explore sidelines & book comments below, or press Space for Next.`,
           this.currentNode
         );
       }
@@ -755,10 +772,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         await this._finishOpeningLine(from, to, opp.move_label);
       } else {
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+        const missed = this._gradedMiss();
         this._enterCompleted(
-          "good",
-          `Opponent played ${opp.move_label} — Variation complete!`,
-          "Explore sidelines & book comments below, or press Space for Next.",
+          missed ? "warn" : "good",
+          `Opponent played ${opp.move_label} — Variation complete${missed ? "." : "!"}`,
+          `${missed ? `${this._missNote()} ` : ""}Explore sidelines & book comments below, or press Space for Next.`,
           this.currentNode
         );
       }
@@ -792,7 +810,27 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._updateActionButtons();
   }
 
+  // A drill already graded as a miss can still be played to the end. Its messages then say it
+  // counted as a miss, in amber, instead of showing a green success tick.
+  _gradedMiss() {
+    return this.drillGrade === "miss";
+  }
+
+  _missNote() {
+    return `Counted as a miss: back in ${this.currentRow?.due_text || "a few minutes"}.`;
+  }
+
+  // Once a drill is finished the explorer opens below, so a long chapter note collapses to two
+  // lines (click it to expand) to leave the explorer and queue room.
+  _setCoachComplete(done) {
+    document.querySelector(".coach-card")?.classList.toggle("is-complete", done);
+    const pre = document.getElementById("pre-prompt");
+    pre.classList.remove("expanded");
+    pre.title = done ? "Click to show the whole note" : "";
+  }
+
   _enterCompleted(kind, strongText, subText, selectNode, noteText = "") {
+    this._setCoachComplete(true);
     this._clearTimers();
     this.awaitingReply = false;
     this.canUndoSlip = false;
@@ -847,12 +885,15 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       note = `Marked for relearning (${mins} min). `;
     }
     const anchor = this.currentNode || this.currentDetail.tree;
+    const answer = getMainlineChild(anchor) || anchor;
     const plan = isOp && this.currentDetail.leaf_comment ? `${this.currentDetail.leaf_comment} · ` : "";
     this._enterCompleted(
       "neutral",
-      isOp ? "Repertoire line revealed." : "Book solution revealed.",
+      answer !== anchor
+        ? `${isOp ? "Repertoire move" : "Book move"}: ${answer.move_label}`
+        : (isOp ? "Repertoire line revealed." : "Book solution revealed."),
       `${note}${plan}Click any move below, use ← / →, or drag moves on the board to explore.`,
-      anchor
+      answer
     );
   }
 

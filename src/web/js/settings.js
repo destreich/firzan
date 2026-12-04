@@ -38,14 +38,14 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               <span class="switch-slider"></span>
             </label>
           </td>
-          <td title="${escapeHtml(db.si5_path || db.display_name)}">
-            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span>${deltaHtml}
+          <td title="${escapeHtml(this._dbNameTitle(db))}">
+            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Rename" aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
           </td>
           <td class="num">${progHtml}</td>
           <td class="num ${db.selected && db.due > 0 ? "warn" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
           <td class="num ${db.selected && db.new > 0 ? "due-new" : "is-dim"}">${db.selected && db.new > 0 ? db.new : "·"}</td>
           <td class="num ${db.selected && db.mastered > 0 ? "good" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
-          <td class="num is-muted">${escapeHtml(formatTimestamp(db.last_synced))}</td>
+          <td class="num is-muted" title="${escapeHtml(formatTimestamp(db.last_synced))}">${escapeHtml(formatRelativeTime(db.last_synced))}</td>
         </tr>`;
       }).join("");
 
@@ -88,10 +88,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         const mastered = lines.filter((o) => o.mastered).length;
         const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
         const label = r.display_name || String(r.name || "").replace(/_/g, " ");
+        const sides = [...new Set(lines.map((o) => o.side).filter(Boolean))];
         return `<tr class="db-row">
-          <td class="db-col-toggle"><span class="db-auto-tag">auto</span></td>
-          <td title="${escapeHtml(r.si5_path || label)}">
-            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span>${r.parse_issue_count > 0
+          <td class="db-col-side">${escapeHtml(sides.join(" / ") || "—")}</td>
+          <td title="${escapeHtml(this._dbNameTitle({ ...r, display_name: label }))}">
+            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(r.name)}" data-db-kind="repertoire" title="Rename" aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${r.parse_issue_count > 0
               ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
               : ""}
           </td>
@@ -99,7 +100,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           <td class="num ${due > 0 ? "warn" : "is-dim"}">${due > 0 ? due : "·"}</td>
           <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
           <td class="num ${mastered > 0 ? "good" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
-          <td class="num is-muted">${escapeHtml(formatTimestamp(r.last_synced))}</td>
+          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_synced))}">${escapeHtml(formatRelativeTime(r.last_synced))}</td>
         </tr>`;
       }).join("");
 
@@ -113,7 +114,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             <table class="stats-table db-table">
               <thead>
                 <tr>
-                  <th class="db-col-toggle">Mode</th>
+                  <th class="db-col-side" title="The side this repertoire is played from. Every repertoire in the folder is synced automatically.">Side</th>
                   <th>Repertoire</th>
                   <th class="num">Solved</th>
                   <th class="num">Due</th>
@@ -136,6 +137,62 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         this.updateDatabases({ action: "toggle", name: cb.dataset.dbToggle });
       });
     });
+    container.querySelectorAll("[data-db-rename]").forEach((btn) => {
+      btn.addEventListener("click", () => this._startDbRename(btn));
+    });
+  }
+
+  _dbNameTitle(db) {
+    const parts = [db.si5_path || db.display_name];
+    if (db.default_display_name && db.default_display_name !== db.display_name) {
+      parts.push(`Renamed from "${db.default_display_name}"`);
+    }
+    return parts.join("\n");
+  }
+
+  // Inline rename: the name turns into a text field. Enter or clicking away saves, Escape cancels,
+  // and an empty name restores the one taken from the file name.
+  _startDbRename(btn) {
+    const cell = btn.closest("td");
+    const nameEl = cell?.querySelector(".src-name");
+    if (!nameEl || cell.querySelector(".db-rename-input")) return;
+    const { dbRename: name, dbKind: kind } = btn.dataset;
+    const before = nameEl.textContent;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "db-rename-input";
+    input.value = before;
+    input.maxLength = 80;
+    input.placeholder = "Leave empty for the file's name";
+    nameEl.replaceWith(input);
+    btn.classList.add("hidden");
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      const label = input.value.trim();
+      if (!save || label === before) {
+        input.replaceWith(nameEl);
+        btn.classList.remove("hidden");
+        return;
+      }
+      try {
+        const st = await apiPost("/api/databases", { action: "rename", kind, name, display_name: label });
+        this.applyServerState(st);
+        this.rebuildQueueAndSelect();
+      } catch (err) {
+        this.showToast(`Could not rename: ${err.message}`, "bad");
+        this.renderDatabases();
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
   }
 
   async updateDatabases(payload) {
@@ -224,6 +281,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const bTheme = cfg.board_theme || "encroissant";
     document.getElementById("set-board-theme").value = bTheme;
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
+    document.getElementById("set-app-theme").value = cfg.theme || document.documentElement.dataset.theme || "slate";
     this._renderBoardSwatch(bTheme);
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
     document.getElementById("set-fsrs-retention").value = Math.round((cfg.fsrs_retention ?? 0.90) * 100);
@@ -262,6 +320,21 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       hint.className = "field-hint err";
     }
     document.getElementById("settings-modal").classList.remove("hidden");
+    this._settingsSnapshot = this._readSettingsForm();
+  }
+
+  // Every field's current value, to tell whether the form has unsaved edits
+  _readSettingsForm() {
+    const fields = document.querySelectorAll("#settings-modal input, #settings-modal select");
+    return JSON.stringify([...fields].map((f) => (f.type === "checkbox" ? f.checked : f.value)));
+  }
+
+  // Backdrop click / Escape: close, but confirm first when there are unsaved edits.
+  // Cancel and the X button discard without asking.
+  requestCloseSettings() {
+    const dirty = this._readSettingsForm() !== this._settingsSnapshot;
+    if (dirty && !window.confirm("Discard your unsaved settings changes?")) return;
+    this.closeSettings();
   }
 
   closeSettings() {
@@ -278,7 +351,31 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     }
   }
 
+  // Every number field must be filled in and within its min/max. Shows the browser's message on the
+  // first bad field (switching to its tab) and returns false.
+  _validateSettingsForm() {
+    for (const inp of document.querySelectorAll('#settings-modal input[type="number"]')) {
+      inp.setCustomValidity("");
+      const v = inp.valueAsNumber;
+      const lo = parseFloat(inp.min);
+      const hi = parseFloat(inp.max);
+      let msg = "";
+      if (inp.value.trim() === "" || Number.isNaN(v)) msg = `Enter a number from ${inp.min} to ${inp.max}.`;
+      else if (v < lo || v > hi) msg = `Must be from ${inp.min} to ${inp.max}.`;
+      if (!msg) continue;
+      const panel = inp.closest("[data-settings-panel]");
+      if (panel) this.setSettingsTab(panel.dataset.settingsPanel);
+      inp.setCustomValidity(msg);
+      inp.addEventListener("input", () => inp.setCustomValidity(""), { once: true });
+      inp.focus();
+      inp.reportValidity();
+      return false;
+    }
+    return true;
+  }
+
   async saveSettings() {
+    if (!this._validateSettingsForm()) return;
     const rawDelay = parseInt(document.getElementById("set-delay").value, 10);
     const rawCap = parseInt(document.getElementById("set-new-cap").value, 10);
     const rawOpCap = parseInt(document.getElementById("set-opening-new-cap")?.value, 10);
@@ -298,6 +395,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
+      theme: document.getElementById("set-app-theme").value || "slate",
       auto_play_reply: document.getElementById("set-auto-reply").checked,
       fsrs_retention: Number.isNaN(rawRet) ? 0.90 : rawRet / 100.0,
       fsrs_max_interval: Number.isNaN(rawMaxIvl) ? 365 : rawMaxIvl,

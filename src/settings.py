@@ -13,6 +13,8 @@ DEFAULTS = {
     "excluded_dbs": [],            # Databases explicitly toggled off by the user
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
     "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
+    # Names the user gave databases on the Databases page: {"exercise": {name: label}, "repertoire": {...}}
+    "db_display_names": {},
     "theme": "slate",              # "slate" | "solarized" | "light"
     # "encroissant" (Silver & Slate) | "winter" (Ice & Steel Blue) |
     # "science" (Ivory & Sage Green) | "classic" (Cream & Teal)
