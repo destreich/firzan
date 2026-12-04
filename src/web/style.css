@@ -47,16 +47,27 @@
   --text: #d4d4dc;
   --text-strong: #f4f4f6;
   --text-muted: #9393a0;
-  --accent: #84b860;
-  --accent-fg: #0d1408;
-  --accent-hover: #94c770;
-  --accent-soft: rgba(132, 184, 96, 0.12);
-  --accent-border: rgba(132, 184, 96, 0.42);
-  --accent-text: #9bce78;
-  --due-new: #4cc9e0;
+  /* Colour roles (each family has one job):
+     accent = things you can act on; info = new items and notes; series = exercises vs openings;
+     mat-* = memory strength (the heatmap's viridis ramp); good / warn / bad = status, always with
+     an icon or words. Accent, info and openings are the blue, teal and purple parts of viridis,
+     lifted to stay readable on dark cards. */
+  --accent: #7aacf6;
+  --accent-fg: #0d1624;
+  --accent-hover: #90bcfe;
+  --accent-soft: rgba(122, 172, 246, 0.12);
+  --accent-border: rgba(122, 172, 246, 0.42);
+  --accent-text: #9ac3ff;
+  --due-new: #4fc8b8;
   --due-mastered: #8ec669;
-  --note-text: #7ce0f2;
-  --note-border: rgba(76, 201, 224, 0.55);
+  --note-text: #4fc8b8;
+  --note-border: rgba(79, 200, 184, 0.55);
+  --series-ex: #4fc8b8;
+  --series-op: #b191ea;
+  --mat-learning: #2c748e;
+  --mat-young: #76cf55;
+  --mat-mastered: #fde725;
+  --diff-medium: #9393a0;
   --good: #8ec669;
   --good-bg: rgba(142, 198, 105, 0.11);
   --bad: #e56b6f;
@@ -85,16 +96,22 @@
   --text: #bfd0d0;
   --text-strong: #fdf6e3;
   --text-muted: #86a3a7;
-  --accent: #85b85c;
-  --accent-fg: #00222b;
-  --accent-hover: #96c86e;
-  --accent-soft: rgba(133, 184, 92, 0.14);
-  --accent-border: rgba(133, 184, 92, 0.45);
-  --accent-text: #a3d47b;
-  --due-new: #4cc9e0;
+  --accent: #7aacf6;
+  --accent-fg: #0d1624;
+  --accent-hover: #90bcfe;
+  --accent-soft: rgba(122, 172, 246, 0.14);
+  --accent-border: rgba(122, 172, 246, 0.45);
+  --accent-text: #9ac3ff;
+  --due-new: #4fc8b8;
   --due-mastered: #9fd25a;
-  --note-text: #7ce0f2;
-  --note-border: rgba(76, 201, 224, 0.55);
+  --note-text: #4fc8b8;
+  --note-border: rgba(79, 200, 184, 0.55);
+  --series-ex: #4fc8b8;
+  --series-op: #b191ea;
+  --mat-learning: #2c748e;
+  --mat-young: #76cf55;
+  --mat-mastered: #fde725;
+  --diff-medium: #86a3a7;
   --good: #9fd25a;
   --good-bg: rgba(159, 210, 90, 0.12);
   --bad: #ee796c;
@@ -123,16 +140,22 @@
   --text: #35353a;
   --text-strong: #111113;
   --text-muted: #6e6e78;
-  --accent: #528234;
+  --accent: #3f69a7;
   --accent-fg: #ffffff;
-  --accent-hover: #446e2a;
-  --accent-soft: rgba(82, 130, 52, 0.1);
-  --accent-border: rgba(82, 130, 52, 0.36);
-  --accent-text: #416a28;
-  --due-new: #0891b2;
+  --accent-hover: #315a97;
+  --accent-soft: rgba(63, 105, 167, 0.1);
+  --accent-border: rgba(63, 105, 167, 0.36);
+  --accent-text: #355b92;
+  --due-new: #057368;
   --due-mastered: #416a28;
-  --note-text: #0e7490;
-  --note-border: rgba(8, 145, 178, 0.45);
+  --note-text: #057368;
+  --note-border: rgba(5, 115, 104, 0.45);
+  --series-ex: #057368;
+  --series-op: #7347af;
+  --mat-learning: #6cc093;
+  --mat-young: #2fa36f;
+  --mat-mastered: #0b5e37;
+  --diff-medium: #6e6e78;
   --good: #416a28;
   --good-bg: rgba(65, 106, 40, 0.09);
   --bad: #c92a2a;
@@ -1757,9 +1780,9 @@ select:focus, input:focus {
   height: 100%;
   transition: width 200ms ease;
 }
-.mat-seg.mastered { background: var(--accent); }
-.mat-seg.young { background: var(--due-new); }
-.mat-seg.learning { background: var(--warn); }
+.mat-seg.mastered { background: var(--mat-mastered); }
+.mat-seg.young { background: var(--mat-young); }
+.mat-seg.learning { background: var(--mat-learning); }
 .mat-seg.unseen { background: var(--border); opacity: 0.7; }
 
 .mat-legend {
@@ -1784,9 +1807,9 @@ select:focus, input:focus {
   border-radius: 1px;
   flex-shrink: 0;
 }
-.mat-dot.mastered { background: var(--accent); }
-.mat-dot.young { background: var(--due-new); }
-.mat-dot.learning { background: var(--warn); }
+.mat-dot.mastered { background: var(--mat-mastered); }
+.mat-dot.young { background: var(--mat-young); }
+.mat-dot.learning { background: var(--mat-learning); }
 .mat-dot.unseen { background: var(--border); }
 
 .mat-name {
@@ -1862,7 +1885,7 @@ select:focus, input:focus {
   font-variant-numeric: tabular-nums;
 }
 .diff-val.easy { color: var(--good); }
-.diff-val.medium { color: var(--due-new); }
+.diff-val.medium { color: var(--diff-medium); }
 .diff-val.hard { color: var(--warn); }
 .diff-val.leech { color: var(--bad); font-weight: 700; }
 .diff-val.is-dim { color: var(--text-muted); opacity: 0.45; }
@@ -1879,8 +1902,8 @@ select:focus, input:focus {
   border-radius: 2px;
   transition: width 180ms ease;
 }
-.diff-bar.easy { background: var(--accent); opacity: 0.9; }
-.diff-bar.medium { background: var(--due-new); opacity: 0.88; }
+.diff-bar.easy { background: var(--good); opacity: 0.9; }
+.diff-bar.medium { background: var(--diff-medium); opacity: 0.88; }
 .diff-bar.hard { background: var(--warn); opacity: 0.9; }
 .diff-bar.leech { background: var(--bad); opacity: 0.92; }
 
@@ -2172,8 +2195,8 @@ select:focus, input:focus {
   transition: height 180ms ease, opacity 120ms ease;
 }
 .forecast-bar.today { background: var(--warn); }
-.forecast-bar.has-due { background: var(--accent); opacity: 0.92; }
-.forecast-bar.has-op { background: var(--due-new); opacity: 0.88; }
+.forecast-bar.has-due { background: var(--series-ex); opacity: 0.92; }
+.forecast-bar.has-op { background: var(--series-op); opacity: 0.88; }
 .forecast-bar.empty { width: min(74%, 1.35rem); height: 1px !important; background: var(--border); opacity: 0.65; border-radius: 0; }
 .forecast-col:hover .forecast-bar,
 .forecast-col:hover .forecast-bar-stack { opacity: 1; }
@@ -2188,8 +2211,8 @@ select:focus, input:focus {
   transition: height 180ms ease, opacity 120ms ease;
 }
 .forecast-seg { width: 100%; }
-.forecast-seg.ex { background: var(--accent); opacity: 0.92; }
-.forecast-seg.op { background: var(--due-new); opacity: 0.88; }
+.forecast-seg.ex { background: var(--series-ex); opacity: 0.92; }
+.forecast-seg.op { background: var(--series-op); opacity: 0.88; }
 .forecast-seg.today { background: var(--warn); }
 
 .forecast-head-right {
@@ -2217,8 +2240,8 @@ select:focus, input:focus {
   border-radius: 1px;
   display: inline-block;
 }
-.fl-dot.ex { background: var(--accent); }
-.fl-dot.op { background: var(--due-new); }
+.fl-dot.ex { background: var(--series-ex); }
+.fl-dot.op { background: var(--series-op); }
 
 .scope-switcher {
   display: inline-flex;
@@ -2256,8 +2279,8 @@ select:focus, input:focus {
   vertical-align: 1.5px;
   flex-shrink: 0;
 }
-.kind-dot.ex { background: var(--accent); }
-.kind-dot.op { background: var(--due-new); }
+.kind-dot.ex { background: var(--series-ex); }
+.kind-dot.op { background: var(--series-op); }
 
 .prog-track {
   display: inline-block;
@@ -2272,9 +2295,9 @@ select:focus, input:focus {
 .prog-fill {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--series-ex);
 }
-.prog-fill.op { background: var(--due-new); }
+.prog-fill.op { background: var(--series-op); }
 
 .forecast-lbl {
   font-family: var(--mono);
