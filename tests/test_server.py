@@ -599,6 +599,13 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         st = self.state.update_settings({"repertoire_dir": "D:/Chess/rep"})
         self.assertEqual(st["settings"]["repertoire_dir"], "D:/Chess/rep")
 
+    def test_opening_learn_step_setting_defaults_on_and_saves_as_bool(self):
+        self.assertIs(self.state.cfg["opening_learn_new"], True)
+        st = self.state.update_settings({"opening_learn_new": 0})
+        self.assertIs(st["settings"]["opening_learn_new"], False)
+        st = self.state.update_settings({"opening_learn_new": "yes"})
+        self.assertIs(st["settings"]["opening_learn_new"], True)
+
     def test_sync_reports_games_with_unreadable_moves(self):
         os.makedirs(self.state.cache_dir, exist_ok=True)
         with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:

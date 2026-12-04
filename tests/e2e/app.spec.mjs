@@ -56,16 +56,79 @@ test("exercises: wrong move, show answer, step through the explorer", async ({ a
   await expect(row.locator(".res-bad")).toBeVisible();
 });
 
-test("openings: play a repertoire line to the end", async ({ app: page }) => {
+// Open the Openings page and wait for its first line to finish loading
+async function openOpenings(page) {
   await page.click("#nav-openings");
   await page.waitForFunction(() => {
     const a = window.app;
     return a.isOpeningMode() && a.currentRow?.id?.startsWith("rep:") && a.currentDetail?.id === a.currentRow.id &&
       a.drillState !== "loading";
   });
+}
+
+// Collects the POSTs that save a result, so a test can check what was graded
+function trackSaves(page) {
+  const saves = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && /\/api\/(opening\/)?record$/.test(req.url())) saves.push(req.url());
+  });
+  return saves;
+}
+
+test("openings: play a repertoire line to the end", async ({ app: page }) => {
+  await openOpenings(page);
   await expect(page.locator("#drill-summary-text")).toContainText("2 lines");
+  // A new line starts with its learn step; walk through it, then drill it
+  await solveCurrent(page);
+  await page.click("#btn-drill-now");
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
+});
+
+test("openings: a new line is walked through once, ungraded, before it is drilled", async ({ app: page }) => {
+  const saves = trackSaves(page);
+  await openOpenings(page);
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learning_opening");
+  await expect(page.locator("#btn-drill-now")).toBeVisible();
+  await expect(page.locator("#btn-next")).toBeHidden();
+  await expect(page.locator("#btn-answer")).toBeDisabled();
+  // The next move is shown with an arrow
+  const expected = await page.evaluate(() => getMainlineChild(window.app.currentNode).uci);
+  expect(await page.evaluate(() => window.app.board.arrows.map((a) => a.from + a.to))).toEqual([expected.slice(0, 4)]);
+
+  // A different move isn't graded: the position stays and the feedback names the right move
+  const before = await page.evaluate(() => window.app.currentNode.nid);
+  await clickMove(page, await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toContainText("isn't the repertoire move");
+  expect(await page.evaluate(() => window.app.currentNode.nid)).toBe(before);
+
+  // Space plays the move for you
+  await page.keyboard.press("Space");
+  await page.waitForFunction((nid) => window.app.currentNode.nid !== nid, before);
+
+  await solveCurrent(page);
+  await expect(page.locator("#feedback-box")).toContainText("That's the whole line");
+  expect(saves).toEqual([]);
+
+  // Space starts the graded drill; a restart after that doesn't repeat the learn step
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "playing_opening");
+  await expect(page.locator("#btn-drill-now")).toBeHidden();
+  await expect(page.locator("#btn-next")).toBeVisible();
+  await page.click("#btn-restart");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("playing_opening");
+  await solveCurrent(page);
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
+  expect(saves.length).toBe(1);
+});
+
+test("openings: the learn step can be turned off in Settings", async ({ app: page }) => {
+  await page.click("#btn-open-settings");
+  await page.locator("#set-opening-learn").uncheck();
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await openOpenings(page);
+  expect(await page.evaluate(() => window.app.drillState)).toBe("playing_opening");
 });
 
 test("stats, databases and settings pages render", async ({ app: page }) => {
@@ -158,10 +221,7 @@ test("a move played while the next item loads is ignored, not saved under the ne
     await new Promise((r) => setTimeout(r, 800));
     await route.continue();
   });
-  const saves = [];
-  page.on("request", (req) => {
-    if (req.method() === "POST" && /\/api\/(opening\/)?record$/.test(req.url())) saves.push(req.url());
-  });
+  const saves = trackSaves(page);
   const oldMove = await page.evaluate(() => getMainlineChild(window.app.currentNode).uci);
 
   await page.click("#nav-openings");
@@ -170,7 +230,9 @@ test("a move played while the next item loads is ignored, not saved under the ne
   await page.waitForFunction(() => window.app.currentDetail?.id === window.app.currentRow.id && window.app.drillState !== "loading");
   expect(saves).toEqual([]);
 
-  // The opening itself plays and saves normally
+  // The opening itself plays and saves normally (after its learn step)
+  await solveCurrent(page);
+  await page.click("#btn-drill-now");
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
 });

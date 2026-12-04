@@ -162,7 +162,7 @@
             <dt><kbd>H</kbd></dt><dd>Hint</dd>
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
             <dt><kbd>S</kbd></dt><dd>Show answer</dd>
-            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item</dd>
+            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item (learning a new line: play your move, then drill it)</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through the variation (or scroll over the board)</dd>
             <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
@@ -248,6 +248,10 @@
                 </button>
                 <button class="btn btn-primary hidden" id="btn-keep-going" title="Keep studying new items past today's limit">
                   <span>Keep going</span>
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+                <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill this line from memory (Space / Enter)">
+                  <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
                 <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">
@@ -562,6 +566,10 @@
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-reply">
               <span>Auto-play opponent replies after delay (off = manual advance)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-opening-learn">
+              <span>Walk through each new opening line once before drilling it (Openings)</span>
             </label>
           </div>
 

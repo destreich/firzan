@@ -31,6 +31,7 @@ DEFAULTS = {
     "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
     "unmarked_sideline_mode": "retry",  # "retry" (no FSRS penalty) | "miss" (count as FSRS lapse)
     "opening_start_mode": "branch",     # "branch" (start at branch point) | "start" (from move 1)
+    "opening_learn_new": True,          # Walk through a never-drilled opening line once before testing it
     "auto_sync_on_startup": True,
     "sound_enabled": True,
     "marker_pattern": DEFAULT_MARKER_PATTERN,

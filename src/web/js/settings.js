@@ -284,6 +284,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-app-theme").value = cfg.theme || document.documentElement.dataset.theme || "slate";
     this._renderBoardSwatch(bTheme);
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
+    document.getElementById("set-opening-learn").checked = cfg.opening_learn_new !== false;
     document.getElementById("set-fsrs-retention").value = Math.round((cfg.fsrs_retention ?? 0.90) * 100);
     document.getElementById("set-fsrs-max-ivl").value = cfg.fsrs_max_interval ?? 365;
     document.getElementById("set-fsrs-relearn").value = cfg.fsrs_relearn_minutes ?? 10;
@@ -397,6 +398,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       board_coords: document.getElementById("set-board-coords").value || "inside",
       theme: document.getElementById("set-app-theme").value || "slate",
       auto_play_reply: document.getElementById("set-auto-reply").checked,
+      opening_learn_new: document.getElementById("set-opening-learn").checked,
       fsrs_retention: Number.isNaN(rawRet) ? 0.90 : rawRet / 100.0,
       fsrs_max_interval: Number.isNaN(rawMaxIvl) ? 365 : rawMaxIvl,
       fsrs_relearn_minutes: Number.isNaN(rawRelearn) ? 10 : rawRelearn,

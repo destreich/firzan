@@ -72,11 +72,12 @@ export async function clickMove(page, uci) {
   }
 }
 
-// Wait until it is the user's turn (returns the expected move) or the drill is over (returns null)
+// Wait until it is the user's turn (returns the expected move) or the drill, or a new line's learn
+// step, is over (returns null)
 async function nextExpectedMove(page) {
   const handle = await page.waitForFunction(() => {
     const a = window.app;
-    if (a.drillState === "completed") return { done: true };
+    if (a.drillState === "completed" || a.drillState === "learned_opening") return { done: true };
     const exp = getMainlineChild(a.currentNode);
     if (a.board.interactive && exp && !a.awaitingReply) return { uci: exp.uci };
     return false;
@@ -85,7 +86,8 @@ async function nextExpectedMove(page) {
   return v.done ? null : v.uci;
 }
 
-// Play the current exercise or opening line through to the end with the book moves
+// Play the current exercise or opening line through to the end with the book moves (for a new
+// opening line, this walks through its learn step)
 export async function solveCurrent(page) {
   for (let i = 0; i < 40; i++) {
     const uci = await nextExpectedMove(page);

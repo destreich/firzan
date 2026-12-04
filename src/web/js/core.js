@@ -19,7 +19,7 @@ class ScidDrillsApp {
     this.currentDetail = null; // full payload from /api/exercise/<id> or /api/opening/<id>
     this.nodeIndex = new Map();
     this.currentNode = null;
-    this.drillState = "idle";  // idle | awaiting_first | playing_line | playing_opening | completed
+    this.drillState = "idle";  // idle | loading | awaiting_first | playing_line | playing_opening | learning_opening | learned_opening | completed
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillGrade = null;    // "pass" | "miss" once the drill's FSRS grade is saved
@@ -230,6 +230,7 @@ class ScidDrillsApp {
     document.getElementById("btn-start-mode").addEventListener("click", () => this.toggleOpeningStartMode());
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
+    document.getElementById("btn-drill-now").addEventListener("click", () => this.actionDrillNow());
     document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
     document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
@@ -348,6 +349,17 @@ class ScidDrillsApp {
     if (this.awaitingReply && (k === " " || k === "enter" || e.key === "ArrowRight")) {
       e.preventDefault();
       this.advanceOpponentReply();
+      return;
+    }
+    // Learn step: Space / Enter / → play your next move; once the line is shown, Space / Enter drill it
+    if (this.drillState === "learning_opening" && (k === " " || k === "enter" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      this.learnPlayNext();
+      return;
+    }
+    if (this.drillState === "learned_opening" && (k === " " || k === "enter")) {
+      e.preventDefault();
+      this.actionDrillNow();
       return;
     }
     const canHint = this.drillState === "awaiting_first" || this.drillState === "playing_line" || this.drillState === "playing_opening";

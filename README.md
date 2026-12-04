@@ -22,6 +22,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 ### Opening repertoire trainer (Openings page)
 - **Every opponent variation becomes its own line to drill**, from the start to the end of the line. Your side (White/Black) is detected from the `Site`/player headers (e.g. `Rep_White`) or the filename.
 - **Start mode:** *From branch* starts where a line splits off from the ones before it; *From move 1* plays the whole line.
+- **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, or press `Space` to have it played. The opponent replies and the SCID comments appear as you go. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
 - **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
 - **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
 
@@ -84,7 +85,7 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 | `H` | Hint (highlights the piece to move) |
 | `R` | Restart the current item |
 | `S` | Show answer (main line, sidelines and comments) |
-| `Space` / `Enter` | Opponent reply (manual mode) / next item |
+| `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill |
 | `F` | Flip board |
 | `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation |
 | `↑` / `↓` | Switch sidelines |
@@ -98,7 +99,7 @@ python -m unittest discover -s tests -v
 Some tests use your real SCID install and databases (read-only) and are skipped if they aren't present.
 
 ### Browser tests
-[Playwright](https://playwright.dev/) runs the real frontend in headless Chromium. It solves exercises, hits the daily new limit and clicks **Keep going**, steps through Show answer, plays an opening line, and opens the Stats, Databases and Settings pages. Any console error fails the test. Each test starts its own server on the sample databases in `tests/e2e/fixtures` (via `tests/e2e/serve_fixture.py`), so no SCID install is needed and your `data/` is never touched:
+[Playwright](https://playwright.dev/) runs the real frontend in headless Chromium. It solves exercises, hits the daily new limit and clicks **Keep going**, steps through Show answer, walks through a new opening line and then drills it, and opens the Stats, Databases and Settings pages. Any console error fails the test. Each test starts its own server on the sample databases in `tests/e2e/fixtures` (via `tests/e2e/serve_fixture.py`), so no SCID install is needed and your `data/` is never touched:
 ```powershell
 npm install
 npx playwright install chromium

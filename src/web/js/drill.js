@@ -203,6 +203,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       preEl.classList.add("hidden");
     }
 
+    if (this._wantsLearnStep(d)) {
+      this._beginLearnStep(startPly);
+      return;
+    }
+
     const totalMoves = fromBranch ? d.player_moves_branch : d.player_moves_full;
     const mvWord = totalMoves === 1 ? "move" : "moves";
     if (startPly > 0 && this.currentNode.uci) {
@@ -226,6 +231,135 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     this._updateBoardFooter();
     this._updateActionButtons();
+  }
+
+  // ------------------------------------------------------------- learn step (new opening lines)
+  // A line you have never drilled is walked through once before it is tested: each of your moves
+  // is shown with an arrow (play it, or press Space / → to have it played), the opponent replies
+  // on its own and the book comments appear as you go. Nothing is graded until "Drill it".
+  _wantsLearnStep(d) {
+    return this.state?.settings?.opening_learn_new !== false &&
+      d.state === "new" && this._learnedLineId !== d.id;
+  }
+
+  _beginLearnStep(startPly) {
+    this.drillState = "learning_opening";
+    this._learnBusy = false;
+    const node = this.currentNode;
+    const atBranch = startPly > 0 && Boolean(node.uci);
+    this._learnPrompt(
+      atBranch ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) } : null,
+      atBranch ? node : null,
+      atBranch ? (node.comment || "").trim() : ""
+    );
+  }
+
+  // Show the arrow for your next move; opp is the opponent move just played, if any
+  _learnPrompt(animateFrom, opp, note) {
+    const mine = getMainlineChild(this.currentNode);
+    if (!mine) {
+      this._finishLearnStep(animateFrom, note);
+      return;
+    }
+    this._renderBoardForNode(this.currentNode, {
+      interactive: true,
+      arrows: [{ from: mine.uci.slice(0, 2), to: mine.uci.slice(2, 4), kind: "best" }],
+      animateFrom,
+      clearDrawings: true,
+    });
+    this._updateBoardFooter();
+    this.setFeedback(
+      "neutral",
+      `${opp ? `Opponent played ${opp.move_label}. ` : ""}Your move: ${mine.move_label}.`,
+      "New line: play the arrowed move, or press Space to have it played. Not graded.",
+      note
+    );
+    this._updateActionButtons();
+  }
+
+  _handleLearnMove(uci, san) {
+    if (this._learnBusy) return;
+    const mine = getMainlineChild(this.currentNode);
+    if (!mine) return;
+    if (uci === mine.uci) {
+      this._learnPlay(mine);
+      return;
+    }
+    this._renderBoardForNode(this.currentNode, {
+      interactive: true,
+      arrows: [{ from: mine.uci.slice(0, 2), to: mine.uci.slice(2, 4), kind: "best" }],
+    });
+    this.setFeedback(
+      "neutral",
+      `${san || uci} isn't the repertoire move. Play ${mine.move_label}.`,
+      "Follow the arrow, or press Space to have it played. Not graded."
+    );
+  }
+
+  // Space / Enter / → during the learn step: play your next move for you
+  learnPlayNext() {
+    if (this.drillState !== "learning_opening" || this._learnBusy) return;
+    const mine = getMainlineChild(this.currentNode);
+    if (mine) this._learnPlay(mine);
+  }
+
+  _learnPlay(mine) {
+    this._learnBusy = true;
+    this.currentNode = mine;
+    this._playMoveSound(mine.san, mine);
+    this._renderBoardForNode(mine, {
+      interactive: false,
+      animateFrom: { from: mine.uci.slice(0, 2), to: mine.uci.slice(2, 4) },
+    });
+    this._updateBoardFooter();
+    const myNote = (mine.comment || "").trim();
+    const opp = getMainlineChild(mine);
+    if (!opp) {
+      this._finishLearnStep(null, myNote);
+      return;
+    }
+    this.setFeedback("good", `✓ ${mine.move_label}`, "", myNote);
+    const delay = Math.max(350, Math.min(this.state?.settings?.opponent_delay_ms ?? 800, 1200));
+    this._schedule(delay, () => {
+      if (this.drillState !== "learning_opening") return;
+      this._learnBusy = false;
+      this.currentNode = opp;
+      this._playMoveSound(opp.san, opp);
+      const oppNote = (opp.comment || "").trim();
+      const note = [myNote && `${mine.move_label}: ${myNote}`, oppNote && `${opp.move_label}: ${oppNote}`]
+        .filter(Boolean)
+        .join(" · ");
+      this._learnPrompt({ from: opp.uci.slice(0, 2), to: opp.uci.slice(2, 4) }, opp, note);
+    });
+  }
+
+  _finishLearnStep(animateFrom, note) {
+    this._learnBusy = false;
+    this._learnedLineId = this.currentDetail.id;
+    this.drillState = "learned_opening";
+    if (animateFrom) this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom });
+    this._updateBoardFooter();
+    // The plan comment is the last move's comment, which the note may already show
+    const plan = (this.currentDetail.leaf_comment || "").trim();
+    const fullNote = plan && !note.includes(plan) ? [note, plan].filter(Boolean).join(" · ") : note;
+    this.setFeedback(
+      "good",
+      "That's the whole line.",
+      "Now play it from memory: press Space or click Drill it. This run is graded.",
+      fullNote
+    );
+    this._updateActionButtons();
+  }
+
+  _isLearning() {
+    return this.drillState === "learning_opening" || this.drillState === "learned_opening";
+  }
+
+  // Leave the learn step (finished or not) and start the graded drill
+  actionDrillNow() {
+    if (!this.currentDetail || !this._isLearning()) return;
+    this._learnedLineId = this.currentDetail.id;
+    this.startFreshDrill();
   }
 
   _badgeForNode(node) {
@@ -332,10 +466,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
     else more = this.filtered.length > 1;
 
+    const learning = this._isLearning();
     document.getElementById("btn-hint").disabled = !active;
     document.getElementById("btn-restart").disabled = !have;
-    document.getElementById("btn-answer").disabled = !have || this.drillState === "completed";
+    document.getElementById("btn-answer").disabled = !have || this.drillState === "completed" || learning;
     document.getElementById("btn-next").disabled = !more;
+    // During the learn step "Drill it" takes Next's place as the one primary action
+    document.getElementById("btn-next").classList.toggle("hidden", learning);
+    document.getElementById("btn-drill-now").classList.toggle("hidden", !learning);
     document.getElementById("btn-flip").disabled = !have;
 
     const replyBtn = document.getElementById("btn-reply");
@@ -504,6 +642,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
     if (this.drillState === "playing_opening") {
       await this._handleOpeningMove(uci, san);
+      return;
+    }
+    if (this.drillState === "learning_opening") {
+      this._handleLearnMove(uci, san);
       return;
     }
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
@@ -879,7 +1021,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async actionShowAnswer() {
-    if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading") return;
+    if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this.canUndoSlip = false;
     const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
     let note = "";
