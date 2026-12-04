@@ -635,7 +635,7 @@ class AppState:
                     for d in ex_fc
                 ]
                 breakdown = ex_books
-                activity = self.progress.activity_calendar(weeks=26, now=now, kind="exercise")
+                activity = self.progress.activity_calendar(weeks=52, now=now, kind="exercise")
                 item_pairs = [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
                 backup_count = len(self.progress.backup_files())
             elif scope == "openings":
@@ -645,7 +645,7 @@ class AppState:
                     for d in op_fc
                 ]
                 breakdown = op_chapters
-                activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
+                activity = self.rep_progress.activity_calendar(weeks=52, now=now, kind="opening")
                 item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
                 backup_count = len(self.rep_progress.backup_files())
             else:
@@ -681,7 +681,7 @@ class AppState:
                     })
                 breakdown = ex_books + op_books
                 activity = self.progress.activity_calendar(
-                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress]
+                    weeks=52, now=now, kind=None, extra_progress=[self.rep_progress]
                 )
                 item_pairs = (
                     [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]

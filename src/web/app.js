@@ -2880,7 +2880,7 @@ class ScidDrillsApp {
     const expBtn = document.getElementById("btn-ch-expand");
     if (expBtn) {
       const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
-      expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+      expBtn.textContent = allOpen ? "Collapse" : "Expand";
     }
     if (!groups.length) {
       const msg = this.statsChStartedOnly
