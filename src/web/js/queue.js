@@ -213,9 +213,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       document.getElementById("btn-review-now").classList.remove("hidden");
     } else if (pick.capReached) {
       document.getElementById("coach-title").textContent = "Daily new limit reached";
-      const strong = pick.cap === 0
-        ? `✓ New ${noun} are paused (daily limit is 0).`
-        : `✓ You've started ${pick.newToday} new ${noun} today, your daily limit of ${pick.cap}.`;
+      const started = `${pick.newToday} new ${pick.newToday === 1 ? noun.slice(0, -1) : noun}`;
+      let strong;
+      if (pick.cap === 0) strong = `✓ New ${noun} are paused (daily limit is 0).`;
+      else if (pick.newToday > pick.cap) strong = `✓ You've started ${started} today, over your daily limit of ${pick.cap}.`;
+      else strong = `✓ You've started ${started} today: that's your daily limit.`;
       this.setFeedback(
         "good",
         strong,
