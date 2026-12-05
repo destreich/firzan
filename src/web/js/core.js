@@ -551,6 +551,7 @@ class ScidDrillsApp {
         // A search belongs to the list it was typed in
         document.getElementById("queue-search").value = "";
         this._syncModeChrome();
+        this._updateReplyModeButton();
         if (!skipRebuild) this.rebuildQueueAndSelect(false);
       } else {
         this._updateStartModeButton();
@@ -630,8 +631,15 @@ class ScidDrillsApp {
     btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
   }
 
+  // Guess the move has its own setting, Manual unless you turn it on, so there's time to read
+  // the note on your move before the opponent replies
+  _autoReplyKey() {
+    return this.isGamesMode() ? "game_auto_reply" : "auto_play_reply";
+  }
+
   _isAutoReply() {
-    return this.state?.settings?.auto_play_reply !== false;
+    const val = this.state?.settings?.[this._autoReplyKey()];
+    return this.isGamesMode() ? val === true : val !== false;
   }
 
   _updateReplyModeButton() {
@@ -650,7 +658,8 @@ class ScidDrillsApp {
 
   async toggleReplyMode() {
     const nextVal = !this._isAutoReply();
-    if (this.state) this.state.settings.auto_play_reply = nextVal;
+    const key = this._autoReplyKey();
+    if (this.state) this.state.settings[key] = nextVal;
     this._updateReplyModeButton();
     if (this.awaitingReply) {
       if (nextVal) {
@@ -666,7 +675,7 @@ class ScidDrillsApp {
       }
     }
     try {
-      await apiPost("/api/settings", { auto_play_reply: nextVal });
+      await apiPost("/api/settings", { [key]: nextVal });
     } catch (_) {}
   }
 

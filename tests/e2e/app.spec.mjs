@@ -313,6 +313,11 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await expect(tree).toContainText("Bxf6");
   await expect(page.locator('#var-tree .mv-btn.mark-second')).toContainText("Bxd7+");
 
+  // Replies are manual on the Games page by default: the note stays up until Space
+  await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
+  await expect(page.locator("#btn-reply")).toBeVisible();
+  await page.keyboard.press("Space");
+
   // While waiting, look back at an earlier move, then return to the game
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxd7");
   await page.click("#btn-var-back");
@@ -324,6 +329,7 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   // S shows the game move and plays it
   await page.keyboard.press("s");
   await expect(page.locator('#var-tree .mv-btn.mark-missed')).toContainText("Qb8+");
+  await page.keyboard.press("Space");
 
   // The last move on the first try ends the game
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxb8");
@@ -342,4 +348,23 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.black === "Victor");
   await expect(page.locator('[data-game-side="Black"]')).toHaveClass(/active/);
+});
+
+test("games: replies are manual by default, separately from the other modes", async ({ app: page }) => {
+  // Exercises keep Auto
+  await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
+  await openGames(page);
+  await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
+  // Switching Games to Auto leaves Exercises alone, and the choice is saved
+  await page.click("#btn-reply-mode");
+  await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
+  await page.click("#nav-drills");
+  await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
+  await page.click("#btn-reply-mode");
+  await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
+  await openGames(page);
+  await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
+  const saved = await page.evaluate(() => fetch("/api/state").then((r) => r.json()).then((st) => st.settings));
+  expect(saved.game_auto_reply).toBe(true);
+  expect(saved.auto_play_reply).toBe(false);
 });

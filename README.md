@@ -29,7 +29,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 ### Guess the move (Games page)
 - **Annotated master games** come from the SCID databases in the master games folder (by default `SCID_Data\collections`), synced read-only like the others.
 - **Pick a side and a starting move.** The winner's side is chosen by default (White for a draw), from move 1. Moves before the start are played for you.
-- **Guess each move.** A match gets a ✓ and the annotator's comment, then the opponent replies (automatically or with `Space`, as in the other modes). A miss gets one more try; after that, or when you press `S`, the game move is played with an arrow on it and the game carries on.
+- **Guess each move.** A match gets a ✓ and the annotator's comment, then the opponent replies when you press `Space`. Replies on this page are manual by default so you have time to read the note; the **Auto / Manual** button (or Settings) switches them for Games only. A miss gets one more try; after that, or when you press `S`, the game move is played with an arrow on it and the game carries on.
 - **The move list fills in as you go.** Each move shows ✓ (first try), amber ✓ (second try) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
 - **At the end** you get your match rate (moves found on the first try), the whole game with every side line, and your misses as links. Each game's best result shows in the queue, and each collection's on the Databases page.
 - **Practice only:** attempts are kept in `data/guess_history.json` and never touch spaced repetition or the review log.

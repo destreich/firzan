@@ -1156,7 +1156,8 @@ class AppState:
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
-                "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode", "opening_start_mode",
+                "opponent_delay_ms", "auto_play_reply", "game_auto_reply", "unmarked_sideline_mode",
+                "opening_start_mode",
                 "opening_learn_new", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
@@ -1196,7 +1197,8 @@ class AppState:
                     except (TypeError, ValueError):
                         continue
                 elif key in (
-                    "fsrs_enable_fuzz", "auto_play_reply", "opening_learn_new", "auto_sync_on_startup",
+                    "fsrs_enable_fuzz", "auto_play_reply", "game_auto_reply", "opening_learn_new",
+                    "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
                     "opening_filter_hide_retired",
                 ):
