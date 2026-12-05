@@ -32,6 +32,7 @@ DEFAULTS = {
     "opponent_delay_ms": 800,
     "auto_play_reply": True,       # True = auto-play opponent reply after delay; False = manual advance
     "game_auto_reply": False,      # The same for guess the move (Games page): manual, to leave time for notes
+    "game_start_repertoire": False,  # Games: start guessing where the game leaves your repertoire
     "unmarked_sideline_mode": "retry",  # "retry" (no FSRS penalty) | "miss" (count as FSRS lapse)
     "opening_start_mode": "branch",     # "branch" (start at branch point) | "start" (from move 1)
     "opening_learn_new": True,          # Walk through a never-drilled opening line once before testing it

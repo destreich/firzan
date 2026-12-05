@@ -24,7 +24,7 @@ function heatmapColor(count) {
 mixinMethods(ScidDrillsApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
-    if (!["all", "exercises", "openings"].includes(scope)) return;
+    if (!["all", "exercises", "openings", "games"].includes(scope)) return;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
@@ -67,10 +67,226 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     this.rebuildQueueAndSelect(false);
   }
 
+  // The activity heatmap, its counts and legend. Each finished guess-the-move game counts 1 (in
+  // the All and Games views); exercises and opening lines count one per review.
+  _renderActivity(act, scope) {
+    const bestStreak = act.longest_streak || 0;
+    const todayCnt = act.today_count || 0;
+    const activeDays = act.active_days || 0;
+    const games = scope === "games";
+    const unit = (n) => (games ? `game${n === 1 ? "" : "s"}` : `review${n === 1 ? "" : "s"}`);
+    const actMeta = document.getElementById("stats-activity-meta");
+    if (actMeta) {
+      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"} · best ${bestStreak}d`;
+    }
+    const actFoot = document.getElementById("stats-activity-foot-meta");
+    if (actFoot) {
+      const todaySplit = (scope === "all" && (act.today_ex || act.today_op || act.today_gm))
+        ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op · ${act.today_gm || 0} ${act.today_gm === 1 ? "game" : "games"})`
+        : "";
+      actFoot.textContent = games ? `${todayCnt} ${unit(todayCnt)} today` : `${todayCnt} today${todaySplit}`;
+    }
+    // Legend: sample squares along the scale; hovering one shows its count
+    const legend = document.getElementById("stats-heatmap-legend");
+    if (legend) {
+      const top = HEATMAP_LEGEND_COUNTS[HEATMAP_LEGEND_COUNTS.length - 1];
+      const cells = [`<span class="hm-cell lv-0" title="No ${unit(0)}"></span>`].concat(HEATMAP_LEGEND_COUNTS.map((n) => {
+        const label = n >= top ? `${n}+ ${unit(n)}` : `${n} ${unit(n)}`;
+        return `<span class="hm-cell" style="background:${heatmapColor(n)}" title="${label}"></span>`;
+      }));
+      legend.innerHTML = `<span>Less</span>${cells.join("")}<span>More</span>`;
+      legend.title = games
+        ? "Finished games per day (the same fixed scale as the other views)"
+        : "Reviews per day, plus finished games in the All view (a fixed scale, so views can be compared)";
+    }
+    const months = act.months || [];
+    const actTitle = document.getElementById("stats-activity-title");
+    if (actTitle && months.length) {
+      actTitle.textContent = `Activity · ${months.length} Months`;
+    }
+    const hmEl = document.getElementById("stats-activity-heatmap");
+    if (hmEl) {
+      const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
+      let html = `<div class="hm-anki">`;
+      html += `<div class="hm-dow-col"><span class="hm-month-title">&nbsp;</span><div class="hm-dow-rows">${dayLabels.map((l) => `<span class="hm-dow-lbl">${l}</span>`).join("")}</div></div>`;
+      for (const m of months) {
+        const mWeeks = m.weeks || [];
+        html += `<div class="hm-month-group">`;
+        html += `<span class="hm-month-title">${escapeHtml(m.label || "")}</span>`;
+        html += `<div class="hm-month-grid" style="--m-cols:${mWeeks.length}">`;
+        for (let dow = 0; dow < 7; dow++) {
+          for (let w = 0; w < mWeeks.length; w++) {
+            const day = (mWeeks[w].days || [])[dow];
+            if (!day) {
+              html += `<span class="hm-spacer"></span>`;
+              continue;
+            }
+            let title = day.date;
+            if (!day.future) {
+              const gm = day.gm_count || 0;
+              const split = (scope === "all" && day.count > 0)
+                ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op, ${gm} ${gm === 1 ? "game" : "games"})`
+                : "";
+              title = scope === "all"
+                ? `${day.date}: ${day.count}${split}`
+                : `${day.date}: ${day.count} ${unit(day.count)}`;
+            }
+            const color = day.future ? "" : heatmapColor(day.count);
+            const cls = [
+              "hm-cell",
+              color ? "" : "lv-0",
+              day.today ? "today" : "",
+              day.future ? "future" : "",
+            ].filter(Boolean).join(" ");
+            const style = color ? ` style="background:${color}"` : "";
+            html += `<span class="${cls}"${style} title="${escapeHtml(title)}"></span>`;
+          }
+        }
+        html += `</div></div>`;
+      }
+      html += `</div>`;
+      hmEl.innerHTML = html;
+    }
+  }
+
+  // The Games view: guess-the-move practice (never part of FSRS)
+  _renderGameStats(st) {
+    const gm = st.games || {};
+    const act = st.activity || {};
+    const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+    const dim = (v) => (v === null || v === undefined ? "is-dim" : "");
+    const attempts = gm.attempts || 0;
+    document.getElementById("stats-meta-summary").textContent =
+      `${gm.games_played || 0} of ${gm.games_total || 0} games played · ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`;
+
+    const recent = gm.recent_avg;
+    const earlier = gm.earlier_avg;
+    let formSub = "average of the last 10";
+    if (recent !== null && recent !== undefined && earlier !== null && earlier !== undefined) {
+      const diff = Math.round(recent - earlier);
+      formSub = `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${Math.abs(diff)} on the 10 before`;
+    }
+    const streak = act.current_streak || 0;
+    const week = act.recent_7d_reviews || 0;
+    document.getElementById("stats-kpi-grid").innerHTML = `
+      <div class="kpi-card" title="Points per move over every attempt: the game move or one as good (or better) is 1, a decent alternative or the second try ½">
+        <div class="kpi-label">Score</div>
+        <div class="kpi-value ${dim(gm.score_pct)}">${pct(gm.score_pct)}</div>
+        <div class="kpi-sub">game move first try ${pct(gm.match_pct)}</div>
+      </div>
+      <div class="kpi-card" title="Average score of your last 10 attempts, next to the 10 before them">
+        <div class="kpi-label">Recent Form</div>
+        <div class="kpi-value ${dim(recent)}">${pct(recent)}</div>
+        <div class="kpi-sub">${escapeHtml(formSub)}</div>
+      </div>
+      <div class="kpi-card" title="Your best score in a single attempt">
+        <div class="kpi-label">Best Attempt</div>
+        <div class="kpi-value ${dim(gm.best_pct)}">${pct(gm.best_pct)}</div>
+        <div class="kpi-sub">${gm.moves_guessed || 0} moves guessed in all</div>
+      </div>
+      <div class="kpi-card" title="Games you've played at least once, of the games synced">
+        <div class="kpi-label">Games Played</div>
+        <div class="kpi-value ${gm.games_played ? "" : "is-dim"}">${gm.games_played || 0} <span class="kpi-unit">of ${gm.games_total || 0}</span></div>
+        <div class="kpi-sub">${attempts} ${attempts === 1 ? "attempt" : "attempts"}</div>
+      </div>
+      <div class="kpi-card" title="Days in a row with a finished game (the All view's streak counts every kind of study)">
+        <div class="kpi-label">Momentum</div>
+        <div class="kpi-value ${streak > 0 ? "" : "is-dim"}">${streak}d</div>
+        <div class="kpi-sub">${act.today_count || 0} today · ${week} this week</div>
+      </div>
+    `;
+
+    this._renderActivity(act, "games");
+
+    // Score per attempt, oldest on the left (up to the last 40)
+    const timeline = gm.timeline || [];
+    document.getElementById("stats-gm-timeline-meta").textContent = timeline.length
+      ? `last ${timeline.length} ${timeline.length === 1 ? "attempt" : "attempts"}`
+      : "";
+    const bars = timeline.map((a) => {
+      const h = Math.max(1.5, a.score_pct || 0);
+      const tip = `${formatTimestamp(a.ts)} · ${a.game} as ${a.side}: score ${Math.round(a.score_pct)}%, ` +
+        `game move first try ${Math.round(a.match_pct)}% (${a.guessed} ${a.guessed === 1 ? "move" : "moves"})`;
+      return `<div class="gm-col" title="${escapeHtml(tip)}"><div class="gm-bar" style="height:${h}%"></div></div>`;
+    }).join("");
+    // A fixed 0-100% scale with reference lines at 50% and 100%
+    const ticks = [50, 100];
+    document.getElementById("stats-gm-timeline").innerHTML = timeline.length
+      ? `<div class="gm-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${t}%">${t}%</span>`).join("")}</div>
+        <div class="gm-plot">${ticks.map((t) => `<span class="gm-grid" style="bottom:${t}%"></span>`).join("")}${bars}</div>`
+      : `<span class="gm-timeline-empty">Finish a game on the Games page to see your scores here.</span>`;
+
+    // By phase: score per phase, with how many moves it rests on
+    const phases = gm.phases || [];
+    const phaseMoves = phases.reduce((acc, p) => acc + (p.moves || 0), 0);
+    document.getElementById("stats-gm-phase-meta").textContent = phaseMoves ? `${phaseMoves} moves` : "";
+    const LABELS = { opening: "Opening", middlegame: "Middle", endgame: "Endgame" };
+    document.getElementById("stats-gm-phases").innerHTML = phases.map((p) => {
+      const has = p.score_pct !== null && p.score_pct !== undefined;
+      const tip = has
+        ? `${LABELS[p.phase]}: score ${Math.round(p.score_pct)}%, game move first try ${Math.round(p.match_pct)}% over ${p.moves} ${p.moves === 1 ? "move" : "moves"}`
+        : `${LABELS[p.phase]}: no moves guessed yet`;
+      return `<div class="diff-row" title="${escapeHtml(tip)}">
+        <span class="diff-lbl">${LABELS[p.phase]}</span>
+        <div class="diff-track">${has ? `<div class="diff-bar" style="width:${Math.max(2, p.score_pct)}%"></div>` : ""}</div>
+        <span class="diff-val ${has ? "" : "is-dim"}">${has ? `${Math.round(p.score_pct)}%` : "·"}</span>
+      </div>`;
+    }).join("");
+
+    // Tables: each game played, and the latest attempts; a row opens the game on the Games page
+    const gameRow = (cells, r) => `<tr${r.synced ? ` data-game-id="${escapeHtml(r.game_id)}"` : ""}` +
+      `${r.synced ? "" : ' title="This game is no longer synced"'}>${cells}</tr>`;
+    const byGame = gm.by_game || [];
+    document.getElementById("stats-gm-games-body").innerHTML = byGame.length
+      ? byGame.map((r) => gameRow(`
+          <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>
+          <td class="col-side">${escapeHtml(r.side || "")}</td>
+          <td class="num">${r.attempts}</td>
+          <td class="num">${pct(r.best_pct)}</td>
+          <td class="num is-muted">${pct(r.last_pct)}</td>
+          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_played))}">${escapeHtml(formatRelativeTime(r.last_played))}</td>`, r)).join("")
+      : `<tr><td colspan="6" class="is-muted">No games played yet.</td></tr>`;
+    const recentRows = gm.recent || [];
+    document.getElementById("stats-gm-recent-meta").textContent = recentRows.length ? `last ${recentRows.length}` : "";
+    document.getElementById("stats-gm-recent-body").innerHTML = recentRows.length
+      ? recentRows.map((r) => gameRow(`
+          <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>
+          <td class="col-side">${escapeHtml(r.side || "")}</td>
+          <td class="num">${r.guessed}</td>
+          <td class="num">${pct(r.score_pct)}</td>
+          <td class="num is-muted">${pct(r.match_pct)}</td>
+          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.ts))}">${escapeHtml(formatRelativeTime(r.ts))}</td>`, r)).join("")
+      : `<tr><td colspan="6" class="is-muted">No attempts yet.</td></tr>`;
+    document.querySelectorAll(".stats-table-games tr[data-game-id]").forEach((tr) => {
+      tr.addEventListener("click", () => this._openGameFromStats(tr.dataset.gameId));
+    });
+  }
+
+  _openGameFromStats(gameId) {
+    const row = (this.state?.games || []).find((g) => g.id === gameId);
+    if (!row) return;
+    this.showPage("games", true);
+    document.getElementById("filter-db").value = "__all__";
+    this.clearQueueSearch();
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    this.loadExercise(row);
+  }
+
   renderStats() {
     const st = this.statsData;
     if (!st) return;
     const scope = st.scope || this.statsScope || "all";
+    // The Games view swaps the FSRS panels for its own
+    const games = scope === "games";
+    document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games));
+    document.querySelectorAll("[data-stats-games]").forEach((el) => el.classList.toggle("hidden", !games));
+    document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games);
+    if (games) {
+      this._renderGameStats(st);
+      return;
+    }
     const s = st.summary || {};
 
     const metaEl = document.getElementById("stats-meta-summary");
@@ -172,74 +388,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       </div>
     `;
 
-    // Study Activity Calendar (Anki-style discrete calendar month blocks)
-    const actMeta = document.getElementById("stats-activity-meta");
-    if (actMeta) {
-      actMeta.textContent = `${activeDays} active day${activeDays === 1 ? "" : "s"} · best ${bestStreak}d`;
-    }
-    const actFoot = document.getElementById("stats-activity-foot-meta");
-    if (actFoot) {
-      const todaySplit = (scope === "all" && (act.today_ex || act.today_op))
-        ? ` (${act.today_ex || 0} ex · ${act.today_op || 0} op)`
-        : "";
-      actFoot.textContent = `${todayCnt} today${todaySplit}`;
-    }
-    // Legend: sample squares along the scale; hovering one shows its count
-    const legend = document.getElementById("stats-heatmap-legend");
-    if (legend) {
-      const top = HEATMAP_LEGEND_COUNTS[HEATMAP_LEGEND_COUNTS.length - 1];
-      const cells = [`<span class="hm-cell lv-0" title="No reviews"></span>`].concat(HEATMAP_LEGEND_COUNTS.map((n) => {
-        const label = n >= top ? `${n}+ reviews` : `${n} review${n === 1 ? "" : "s"}`;
-        return `<span class="hm-cell" style="background:${heatmapColor(n)}" title="${label}"></span>`;
-      }));
-      legend.innerHTML = `<span>Less</span>${cells.join("")}<span>More</span>`;
-      legend.title = "Reviews per day (a fixed scale, so views can be compared)";
-    }
-    const months = act.months || [];
-    const actTitle = document.getElementById("stats-activity-title");
-    if (actTitle && months.length) {
-      actTitle.textContent = `Activity · ${months.length} Months`;
-    }
-    const hmEl = document.getElementById("stats-activity-heatmap");
-    if (hmEl) {
-      const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
-      let html = `<div class="hm-anki">`;
-      html += `<div class="hm-dow-col"><span class="hm-month-title">&nbsp;</span><div class="hm-dow-rows">${dayLabels.map((l) => `<span class="hm-dow-lbl">${l}</span>`).join("")}</div></div>`;
-      for (const m of months) {
-        const mWeeks = m.weeks || [];
-        html += `<div class="hm-month-group">`;
-        html += `<span class="hm-month-title">${escapeHtml(m.label || "")}</span>`;
-        html += `<div class="hm-month-grid" style="--m-cols:${mWeeks.length}">`;
-        for (let dow = 0; dow < 7; dow++) {
-          for (let w = 0; w < mWeeks.length; w++) {
-            const day = (mWeeks[w].days || [])[dow];
-            if (!day) {
-              html += `<span class="hm-spacer"></span>`;
-              continue;
-            }
-            let title = day.date;
-            if (!day.future) {
-              const split = (scope === "all" && day.count > 0)
-                ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op)`
-                : "";
-              title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
-            }
-            const color = day.future ? "" : heatmapColor(day.count);
-            const cls = [
-              "hm-cell",
-              color ? "" : "lv-0",
-              day.today ? "today" : "",
-              day.future ? "future" : "",
-            ].filter(Boolean).join(" ");
-            const style = color ? ` style="background:${color}"` : "";
-            html += `<span class="${cls}"${style} title="${escapeHtml(title)}"></span>`;
-          }
-        }
-        html += `</div></div>`;
-      }
-      html += `</div>`;
-      hmEl.innerHTML = html;
-    }
+    this._renderActivity(act, scope);
 
     // 14-day forecast bar chart (stacked ex/op in 'all' mode)
     const forecast = st.forecast || [];

@@ -229,10 +229,11 @@
                     <button class="scope-btn" data-game-side="Black">Black</button>
                   </div>
                 </div>
-                <label class="game-setup-field">
-                  <span class="game-setup-label">From move</span>
+                <div class="game-setup-field">
+                  <label class="game-setup-label" for="game-start-move">From move</label>
                   <input type="number" id="game-start-move" min="1" value="1">
-                </label>
+                  <button type="button" class="scope-btn game-rep-btn" id="game-start-rep" aria-pressed="false">Where my repertoire ends</button>
+                </div>
               </div>
 
               <!-- Feedback Banner -->
@@ -372,6 +373,7 @@
               <button class="scope-btn active" data-stats-scope="all">All</button>
               <button class="scope-btn" data-stats-scope="exercises">Exercises</button>
               <button class="scope-btn" data-stats-scope="openings">Openings</button>
+              <button class="scope-btn" data-stats-scope="games">Games</button>
             </div>
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
@@ -405,7 +407,7 @@
               </div>
             </section>
 
-            <section class="stats-ribbon-forecast">
+            <section class="stats-ribbon-forecast" data-stats-fsrs>
               <div class="stats-sheet-head">
                 <span class="stats-sheet-title">14-Day FSRS Forecast</span>
                 <div class="forecast-head-right">
@@ -419,17 +421,34 @@
               <div class="forecast-chart" id="stats-forecast-chart"></div>
             </section>
 
-            <section class="stats-ribbon-memory">
+            <section class="stats-ribbon-memory" data-stats-fsrs>
               <div class="stats-sheet-head">
                 <span class="stats-sheet-title">Memory &amp; Maturity</span>
                 <span class="stats-sheet-meta" id="stats-memory-meta"></span>
               </div>
               <div class="memory-panel" id="stats-memory-body"></div>
             </section>
+
+            <!-- Games view: score over time and by phase of the game -->
+            <section class="stats-ribbon-forecast hidden" data-stats-games>
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Score per Attempt</span>
+                <span class="stats-sheet-meta" id="stats-gm-timeline-meta"></span>
+              </div>
+              <div class="gm-timeline" id="stats-gm-timeline"></div>
+            </section>
+            <section class="stats-ribbon-memory hidden" data-stats-games>
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">By Phase of the Game</span>
+                <span class="stats-sheet-meta" id="stats-gm-phase-meta"></span>
+              </div>
+              <div class="diff-chart gm-phases" id="stats-gm-phases"></div>
+              <div class="gm-phase-note">Opening: the first 12 moves. Endgame: from 20 points of pieces left (queen 9, rook 5, bishop or knight 3).</div>
+            </section>
           </div>
 
           <!-- 3. Side-by-Side Open Editorial Tables (No boxes, pure horizontal rules) -->
-          <div class="stats-tables-grid">
+          <div class="stats-tables-grid" data-stats-fsrs>
             <section class="stats-sheet-section">
               <div class="stats-sheet-head">
                 <span class="stats-sheet-title" id="stats-breakdown-title">Progress by Source</span>
@@ -480,6 +499,52 @@
                     </tr>
                   </thead>
                   <tbody id="stats-hardest-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- Games view tables -->
+          <div class="stats-tables-grid hidden" data-stats-games>
+            <section class="stats-sheet-section">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Games Played</span>
+                <span class="stats-sheet-meta" id="stats-gm-games-meta">click a game to play it again</span>
+              </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table stats-table-games">
+                  <thead>
+                    <tr>
+                      <th class="col-name">Game</th>
+                      <th class="col-side">Side</th>
+                      <th class="num" title="Attempts">Tries</th>
+                      <th class="num" title="Best score">Best</th>
+                      <th class="num" title="Score on the last attempt">Last</th>
+                      <th class="num">Played</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-gm-games-body"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="stats-sheet-section">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Recent Attempts</span>
+                <span class="stats-sheet-meta" id="stats-gm-recent-meta"></span>
+              </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table stats-table-games">
+                  <thead>
+                    <tr>
+                      <th class="col-name">Game</th>
+                      <th class="col-side">Side</th>
+                      <th class="num" title="Your moves guessed">Moves</th>
+                      <th class="num" title="Score: points per move">Score</th>
+                      <th class="num" title="The game move on the first try">Match</th>
+                      <th class="num">When</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-gm-recent-body"></tbody>
                 </table>
               </div>
             </section>

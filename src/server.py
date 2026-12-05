@@ -227,6 +227,7 @@ class AppState:
         self.games_by_id = {}
         self.guess_history = games_mod.GuessHistory(self.guess_history_path)
         self.grader = engine_mod.Grader()
+        self._rep_index = None  # repertoire moves by position, built when first needed
 
         self.refresh_discovered_dbs()
 
@@ -402,6 +403,7 @@ class AppState:
                 self.db_stats = res["db_stats"]
                 self.openings = rep_res["lines"]
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
+                self._rep_index = None
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
@@ -800,6 +802,11 @@ class AppState:
             row = self._serialize_game_row(g)
             row["tree"] = serialize_tree(g.root)
             row["pgn"] = g.pgn
+            if self._rep_index is None:
+                self._rep_index = games_mod.build_repertoire_index(self.openings)
+            row["repertoire_exit"] = {
+                side: games_mod.repertoire_exit(g.root, self._rep_index[side], side) for side in ("White", "Black")
+            }
             return row
 
     def record_game_attempt(self, game_id, side, start_ply, results):
@@ -882,8 +889,118 @@ class AppState:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
 
+    def _games_by_day(self):
+        """Finished guess-the-move games per day, for the heatmap (each game counts 1)."""
+        out = {}
+        for _, a in self.guess_history.all_attempts():
+            if a.get("ts"):
+                d = srs._day(a["ts"])
+                out[d] = out.get(d, 0) + 1
+        return out
+
+    def _game_stats_payload(self, now):
+        """The Stats page's Games view: totals, score over time and by game phase, per-game rows
+        and recent attempts. Practice only: nothing here comes from FSRS."""
+        attempts = self.guess_history.all_attempts()
+        phase_fens = {}
+
+        def label(gid):
+            g = self.games_by_id.get(gid)
+            return (g.players or g.event or f"Game {g.game_index}") if g else "A game no longer synced"
+
+        scored = []
+        phases = {k: {"moves": 0, "points": 0.0, "first": 0} for k in ("opening", "middlegame", "endgame")}
+        for gid, a in attempts:
+            results = a.get("results") or []
+            s = games_mod.summarize_results(results)
+            scored.append((gid, a, s))
+            g = self.games_by_id.get(gid)
+            if g is None:
+                continue
+            if gid not in phase_fens:
+                phase_fens[gid] = games_mod.mainline_fens(g.root)
+            fens = phase_fens[gid]
+            for r in results:
+                # The position you guessed from: the one before the move
+                pos_ply = r.get("ply", 0) - 1
+                if not 0 <= pos_ply < len(fens):
+                    continue
+                ph = phases[games_mod.position_phase(fens[pos_ply], pos_ply)]
+                ph["moves"] += 1
+                ph["points"] += games_mod.result_points(r)
+                ph["first"] += r.get("result") == "first"
+
+        def attempt_out(gid, a, s):
+            g = self.games_by_id.get(gid)
+            return {
+                "game_id": gid,
+                "game": label(gid),
+                "year": g.year if g else "",
+                "synced": g is not None,
+                "ts": a.get("ts"),
+                "side": a.get("side"),
+                "guessed": s["guessed"],
+                "score_pct": s["score_pct"],
+                "match_pct": s["match_pct"],
+            }
+
+        by_game = {}
+        for gid, a, s in scored:
+            row = by_game.setdefault(gid, {"game_id": gid, "game": label(gid), "synced": gid in self.games_by_id,
+                                           "attempts": 0, "best_pct": None, "last_pct": None, "last_played": None,
+                                           "side": None})
+            row["attempts"] += 1
+            if row["best_pct"] is None or s["score_pct"] > row["best_pct"]:
+                row["best_pct"] = s["score_pct"]
+            row["last_pct"] = s["score_pct"]
+            row["last_played"] = a.get("ts")
+            row["side"] = a.get("side")
+
+        guessed = sum(s["guessed"] for _, _, s in scored)
+        first = sum(s["first"] for _, _, s in scored)
+        points = sum(games_mod.result_points(r) for _, a, _ in scored for r in (a.get("results") or []))
+        recent = scored[-10:]
+        earlier = scored[-20:-10]
+
+        def avg(rows):
+            return round(sum(s["score_pct"] for _, _, s in rows) / len(rows), 1) if rows else None
+
+        return {
+            "games_total": len(self.games),
+            "games_played": len(by_game),
+            "attempts": len(scored),
+            "moves_guessed": guessed,
+            "score_pct": round(100.0 * points / guessed, 1) if guessed else None,
+            "match_pct": round(100.0 * first / guessed, 1) if guessed else None,
+            "recent_avg": avg(recent),
+            "earlier_avg": avg(earlier),
+            "best_pct": max((s["score_pct"] for _, _, s in scored), default=None),
+            "timeline": [attempt_out(gid, a, s) for gid, a, s in scored[-40:]],
+            "phases": [
+                {
+                    "phase": k,
+                    "moves": v["moves"],
+                    "score_pct": round(100.0 * v["points"] / v["moves"], 1) if v["moves"] else None,
+                    "match_pct": round(100.0 * v["first"] / v["moves"], 1) if v["moves"] else None,
+                }
+                for k, v in phases.items()
+            ],
+            "by_game": sorted(by_game.values(), key=lambda r: -(r["last_played"] or 0)),
+            "recent": [attempt_out(gid, a, s) for gid, a, s in reversed(scored[-12:])],
+        }
+
     def get_stats_payload(self, scope="all"):
-        scope = scope if scope in ("all", "exercises", "openings") else "all"
+        scope = scope if scope in ("all", "exercises", "openings", "games") else "all"
+        if scope == "games":
+            with self.lock:
+                now = time.time()
+                return {
+                    "scope": "games",
+                    "activity": self.progress.activity_calendar(
+                        weeks=26, now=now, kind="game", games_by_day=self._games_by_day()
+                    ),
+                    "games": self._game_stats_payload(now),
+                }
         with self.lock:
             now = time.time()
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
@@ -956,7 +1073,8 @@ class AppState:
                     })
                 breakdown = ex_books + op_books
                 activity = self.progress.activity_calendar(
-                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress]
+                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress],
+                    games_by_day=self._games_by_day(),
                 )
                 item_pairs = (
                     [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
@@ -1171,7 +1289,8 @@ class AppState:
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
-                "opponent_delay_ms", "auto_play_reply", "game_auto_reply", "unmarked_sideline_mode",
+                "opponent_delay_ms", "auto_play_reply", "game_auto_reply", "game_start_repertoire",
+                "unmarked_sideline_mode",
                 "opening_start_mode",
                 "opening_learn_new", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
@@ -1212,7 +1331,8 @@ class AppState:
                     except (TypeError, ValueError):
                         continue
                 elif key in (
-                    "fsrs_enable_fuzz", "auto_play_reply", "game_auto_reply", "opening_learn_new",
+                    "fsrs_enable_fuzz", "auto_play_reply", "game_auto_reply", "game_start_repertoire",
+                    "opening_learn_new",
                     "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
                     "opening_filter_hide_retired",

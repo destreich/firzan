@@ -176,6 +176,75 @@ def load_games_pgn_text(pgn_text, db_name, issues=None):
     return out, game_index
 
 
+# ----------------------------------------------------------------- where the repertoire ends
+def _position_key(fen):
+    """A position without the move counters, so transpositions match."""
+    return " ".join(fen.split()[:4])
+
+
+def build_repertoire_index(lines):
+    """{"White": {position: {uci, ...}}, "Black": {...}}: every move along each repertoire line
+    (yours and the replies you prepared for), keyed by the position it is played from."""
+    index = {"White": {}, "Black": {}}
+    for ln in lines:
+        side = index.get(ln.side)
+        if side is None:
+            continue
+        for node in ln.mainline_nodes():
+            side.setdefault(_position_key(node.parent.fen), set()).add(node.uci)
+    return index
+
+
+def repertoire_exit(game_root, side_index, side):
+    """Where `side` leaves its repertoire in a game: the first position with `side` to move whose
+    game move isn't a repertoire move there (an opponent move the repertoire doesn't cover leads
+    to such a position too).
+
+    Returns None without a repertoire for that side, else {"ply": the ply of that position (None if
+    the game never leaves the repertoire), "covered": your moves played from the repertoire}.
+    """
+    if not side_index:
+        return None
+    turn = "w" if side == "White" else "b"
+    covered = 0
+    cur = game_root
+    while cur.mainline_child is not None:
+        nxt = cur.mainline_child
+        if cur.fen.split()[1] == turn:
+            if nxt.uci not in side_index.get(_position_key(cur.fen), ()):
+                return {"ply": cur.ply_from_start, "covered": covered}
+            covered += 1
+        cur = nxt
+    return {"ply": None, "covered": covered}
+
+
+# ----------------------------------------------------------------- game phases (for stats)
+_PIECE_VALUES = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3}
+OPENING_PLIES = 24        # the first 12 moves
+ENDGAME_MATERIAL = 20     # queens, rooks and minor pieces on the board, both sides together
+
+
+def position_phase(fen, ply):
+    """"opening", "middlegame" or "endgame" for a position: the endgame once at most 20 points of
+    pieces (queen 9, rook 5, bishop or knight 3) are left; before that, the opening for the first
+    12 moves."""
+    board = chess.Board(fen)
+    material = sum(len(board.pieces(pt, color)) * v for pt, v in _PIECE_VALUES.items() for color in chess.COLORS)
+    if material <= ENDGAME_MATERIAL:
+        return "endgame"
+    return "opening" if ply < OPENING_PLIES else "middlegame"
+
+
+def mainline_fens(game_root):
+    """FEN of every main-line position, by ply (0 is the start)."""
+    out = [game_root.fen]
+    cur = game_root.mainline_child
+    while cur is not None:
+        out.append(cur.fen)
+        cur = cur.mainline_child
+    return out
+
+
 def load_games_pgn_file(pgn_path, db_name=None, issues=None):
     if db_name is None:
         db_name = os.path.splitext(os.path.basename(pgn_path))[0]
@@ -268,6 +337,12 @@ class GuessHistory:
         del attempts[:-self.MAX_ATTEMPTS_PER_GAME]
         common.atomic_write_json(self.path, self.data)
         return attempt
+
+    def all_attempts(self):
+        """Every attempt as (game_id, attempt), oldest first."""
+        out = [(gid, a) for gid, attempts in self.data.items() for a in attempts if isinstance(a, dict)]
+        out.sort(key=lambda p: p[1].get("ts") or 0)
+        return out
 
     def summary(self, game_id):
         """Attempts, best and last score for one game (None values if never played).

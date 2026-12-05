@@ -250,6 +250,23 @@ class TestFSRS(unittest.TestCase):
         self.assertEqual(today_cell["ex_count"], 0)
         self.assertEqual(today_cell["op_count"], 2)
 
+        # Finished guess-the-move games count 1 each in the All view and the Games view only, and
+        # a games-only day keeps the streak going
+        day3 = srs._day(t_day2 + srs.DAY)
+        games_by_day = {srs._day(t_day2): 1, day3: 2}
+        t_day3 = t_day2 + srs.DAY
+        cal_all = ex_prog.activity_calendar(weeks=4, now=t_day3, kind=None, extra_progress=[op_prog],
+                                            games_by_day=games_by_day)
+        self.assertEqual(cal_all["current_streak"], 3)
+        self.assertEqual((cal_all["today_count"], cal_all["today_gm"]), (2, 2))
+        self.assertEqual(cal_all["recent_7d_logged"], 3)  # the pass rate counts reviews only
+        day2_cell = next(c for w in cal_all["weeks"] for c in w["days"] if c["date"] == srs._day(t_day2))
+        self.assertEqual((day2_cell["count"], day2_cell["gm_count"]), (3, 1))
+        cal_gm = ex_prog.activity_calendar(weeks=4, now=t_day3, kind="game", games_by_day=games_by_day)
+        self.assertEqual((cal_gm["total_reviews"], cal_gm["current_streak"]), (3, 2))
+        cal_ex = ex_prog.activity_calendar(weeks=4, now=t_day3, kind="exercise", games_by_day=games_by_day)
+        self.assertEqual(cal_ex["total_reviews"], 1)
+
         # Per-chapter stats groups both lines under W1 Ruy
         cstats = op_prog.chapter_stats(lines, now=t_day2 + 20)
         self.assertEqual(len(cstats), 1)

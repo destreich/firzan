@@ -11,10 +11,12 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import games  # noqa: E402
+import repertoire  # noqa: E402
 import scid_sync  # noqa: E402
 import server  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e", "fixtures", "Master_Games.pgn")
+REP_FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e", "fixtures", "White_Repertoire.pgn")
 
 
 def _mainline(root):
@@ -185,6 +187,39 @@ class TestGuessHistory(unittest.TestCase):
         self.assertEqual(games.GuessHistory(self.path).data, {})
 
 
+class TestRepertoireExitAndPhases(unittest.TestCase):
+    def setUp(self):
+        self.games, _ = games.load_games_pgn_file(FIXTURE)
+        lines, _ = repertoire.load_repertoire_pgn_file(REP_FIXTURE)
+        self.index = games.build_repertoire_index(lines)
+
+    def test_where_each_side_leaves_the_repertoire(self):
+        opera, short = self.games
+        # 1.e4 e5 2.Nf3 are in the White repertoire; 2...d6 isn't, so guessing starts at move 3
+        self.assertEqual(games.repertoire_exit(opera.root, self.index["White"], "White"), {"ply": 4, "covered": 2})
+        # 1.f3 leaves it at once
+        self.assertEqual(games.repertoire_exit(short.root, self.index["White"], "White"), {"ply": 0, "covered": 0})
+        # No Black repertoire
+        self.assertIsNone(games.repertoire_exit(opera.root, self.index["Black"], "Black"))
+
+    def test_a_game_that_never_leaves_the_repertoire(self):
+        lines, _ = repertoire.load_repertoire_pgn_text(
+            '[Event "W"]\n[Site "Rep_White"]\n[Result "*"]\n\n1. f3 e5 2. g4 Qh4# *\n', db_name="Rep_White")
+        index = games.build_repertoire_index(lines)
+        short = self.games[1]
+        self.assertEqual(games.repertoire_exit(short.root, index["White"], "White"), {"ply": None, "covered": 2})
+
+    def test_position_phase(self):
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        self.assertEqual(games.position_phase(start, 0), "opening")
+        self.assertEqual(games.position_phase(start, games.OPENING_PLIES), "middlegame")
+        # Rook and bishop each (16 points): an endgame, whatever the move number
+        self.assertEqual(games.position_phase("4k3/r7/8/5b2/8/8/R7/2B1K3 w - - 0 5", 8), "endgame")
+        fens = games.mainline_fens(self.games[0].root)
+        self.assertEqual(len(fens), 34)
+        self.assertEqual(fens[0], start)
+
+
 class TestGamesApi(unittest.TestCase):
     """A live server whose games folder holds the fixture collection (export faked by a copy)."""
 
@@ -247,6 +282,9 @@ class TestGamesApi(unittest.TestCase):
         self.assertEqual(detail["tree"]["children"][0]["comment"], "King's pawn.")
         self.assertIn("Bxf6", detail["pgn"])
 
+        # No repertoire synced here: nothing to skip for either side
+        self.assertEqual(detail["repertoire_exit"], {"White": None, "Black": None})
+
         res = self._post("/api/game/record", {
             "game_id": row["id"],
             "side": "White",
@@ -263,6 +301,20 @@ class TestGamesApi(unittest.TestCase):
         self.assertAlmostEqual(res["game"]["best_pct"], 50.0)
         self.assertAlmostEqual(res["game"]["best_match_pct"], 33.3)
         self.assertEqual(res["game_collections"][0]["played"], 1)
+
+        # The Stats page: a Games view, and the game counts once on the All view's heatmap
+        gst = self._get("/api/stats?scope=games")
+        gm = gst["games"]
+        self.assertEqual((gm["games_played"], gm["games_total"], gm["attempts"], gm["moves_guessed"]), (1, 2, 1, 3))
+        self.assertEqual(gm["score_pct"], 50.0)
+        self.assertEqual(gm["by_game"][0]["best_pct"], 50.0)
+        self.assertEqual(gm["recent"][0]["game"], row["players"])
+        # Moves 15-17 of the Opera Game come after move 12 with most pieces still on: middlegame
+        phases = {p["phase"]: p for p in gm["phases"]}
+        self.assertEqual(phases["middlegame"]["moves"], 3)
+        self.assertEqual(gst["activity"]["today_count"], 1)
+        self.assertEqual(self._get("/api/stats?scope=all")["activity"]["today_gm"], 1)
+        self.assertEqual(self._get("/api/stats?scope=exercises")["activity"]["today_count"], 0)
 
         # Kept in its own file; spaced repetition and the review log are untouched
         with open(os.path.join(self.tmp.name, "guess_history.json"), encoding="utf-8") as f:

@@ -453,6 +453,79 @@ test("games: the engine gives credit for a move as good as the game move", async
   await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("75%");
 });
 
+test("stats: the Games view, and a finished game on the All view's heatmap", async ({ app: page }) => {
+  // Finish the short game as Black, both moves on the first try (1...e5, 2...Qh4#)
+  await openGames(page);
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "f3");
+  await clickMove(page, "e7e5");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "g4");
+  await clickMove(page, "d8h4");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+
+  await page.click("#nav-stats");
+  // The All view counts the game once, next to reviews
+  await expect(page.locator("#stats-activity-foot-meta")).toContainText("1 game");
+  await page.click('[data-stats-scope="games"]');
+  await expect(page.locator("#stats-forecast-chart")).toBeHidden();
+  await expect(page.locator("#btn-drill-hardest")).toBeHidden();
+  await expect(page.locator("#stats-meta-summary")).toHaveText("1 of 2 games played · 1 attempt");
+  await expect(page.locator("#stats-kpi-grid")).toContainText("100%");
+  await expect(page.locator("#stats-gm-timeline .gm-bar")).toHaveCount(1);
+  await expect(page.locator("#stats-activity-foot-meta")).toHaveText("1 game today");
+  await expect(page.locator("#stats-gm-phases")).toContainText("Opening");
+  const row = page.locator("#stats-gm-games-body tr", { hasText: "Patzer" });
+  await expect(row).toContainText("Black");
+  // A row opens the game on the Games page
+  await row.click();
+  await page.waitForFunction(() => window.app.isGamesMode() && window.app.currentDetail?.white === "Patzer");
+  // Back on Exercises, the FSRS panels return
+  await page.click("#nav-stats");
+  await page.click('[data-stats-scope="exercises"]');
+  await expect(page.locator("#stats-forecast-chart")).toBeVisible();
+  await expect(page.locator("#stats-gm-timeline")).toBeHidden();
+});
+
+test("games: start where your repertoire ends", async ({ app: page }) => {
+  await openGames(page);
+  const rep = page.locator("#game-start-rep");
+  // The Opera Game leaves the White repertoire (1.e4 e5 2.Nf3 Nc6) at 2...d6
+  await expect(rep).toBeEnabled();
+  await expect(rep).not.toHaveClass(/active/);
+  await rep.click();
+  await expect(rep).toHaveClass(/active/);
+  await expect(page.locator("#game-start-move")).toHaveValue("3");
+  await expect(page.locator("#feedback-box")).toContainText("Your repertoire covers the first 2 of White's moves");
+  // No Black repertoire: nothing to skip
+  await page.click('[data-game-side="Black"]');
+  await expect(rep).toBeDisabled();
+  await expect(page.locator("#game-start-move")).toHaveValue("1");
+  await page.click('[data-game-side="White"]');
+  await expect(page.locator("#game-start-move")).toHaveValue("3");
+
+  // The choice is saved: the next game starts where it leaves the repertoire too (1.f3: at once)
+  await expect.poll(() => page.evaluate(() => fetch("/api/state").then((r) => r.json())
+    .then((st) => st.settings.game_start_repertoire))).toBe(true);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "guessing");
+  expect(await page.evaluate(() => window.app.game.startPly)).toBe(4);
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
+  // Patzer – Victor is set up for Black (the winner), with no Black repertoire
+  await expect(rep).toBeDisabled();
+  await page.click('[data-game-side="White"]');
+  await expect(rep).toHaveClass(/active/);
+  await expect(page.locator("#feedback-box")).toContainText("The game leaves your repertoire at once");
+
+  // A move typed in is for this game only
+  await page.fill("#game-start-move", "2");
+  await expect(rep).not.toHaveClass(/active/);
+  expect(await page.evaluate(() => window.app.state.settings.game_start_repertoire)).toBe(true);
+});
+
 test("games: replies are manual by default, separately from the other modes", async ({ app: page }) => {
   // Exercises keep Auto
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");

@@ -51,6 +51,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       }
     });
     document.getElementById("btn-game-start").addEventListener("click", () => this.gameStart());
+    document.getElementById("game-start-rep").addEventListener("click", () => this._gameToggleRepStart());
     document.getElementById("btn-game-return").addEventListener("click", () => this.gameReturnToLive());
   }
 
@@ -161,10 +162,16 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._setCoachComplete(false);
     document.getElementById("variation-card").classList.add("hidden");
 
-    // Restarting the same game keeps its choices; a new game defaults to the winner from move 1
+    // Restarting the same game keeps its choices; a new game defaults to the winner, from move 1
+    // or from where your repertoire ends (whichever you chose last)
     const keep = this._gamePrefs?.id === d.id ? this._gamePrefs : null;
     const winner = d.result === "0-1" ? "Black" : "White";
-    this._gamePrefs = { id: d.id, side: keep?.side || winner, startMove: keep?.startMove || 1 };
+    this._gamePrefs = {
+      id: d.id,
+      side: keep?.side || winner,
+      startMove: keep?.startMove || 1,
+      fromRep: keep ? keep.fromRep : this.state?.settings?.game_start_repertoire === true,
+    };
 
     const crumb = document.getElementById("coach-breadcrumb");
     crumb.innerHTML = `<span>${escapeHtml(d.db_label)}</span>` +
@@ -181,6 +188,32 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._gameRenderSetup(true);
   }
 
+  // Where `side` leaves its repertoire in this game: { node, covered } (node null if the game
+  // never leaves it), or null without a repertoire for that side
+  _gameRepExit(side) {
+    const exit = this.currentDetail?.repertoire_exit?.[side];
+    if (!exit) return null;
+    const node = exit.ply === null || exit.ply === undefined
+      ? null
+      : this._gameTurnNodes(side).find((n) => n.ply === exit.ply) || null;
+    return { node, covered: exit.covered || 0 };
+  }
+
+  // Start where your repertoire ends, or from move 1 again; the choice is saved for new games
+  async _gameToggleRepStart() {
+    const p = this._gamePrefs;
+    if (this.drillState !== "game_setup" || !p) return;
+    p.fromRep = !p.fromRep;
+    if (!p.fromRep) p.startMove = 1;
+    this._gameRenderSetup(false, true);
+    if (this.state) this.state.settings.game_start_repertoire = p.fromRep;
+    try {
+      await apiPost("/api/settings", { game_start_repertoire: p.fromRep });
+    } catch (_) {
+      // Only the default for later games is lost
+    }
+  }
+
   _gameSetSide(side) {
     if (this.drillState !== "game_setup" || !this._gamePrefs) return;
     this._gamePrefs.side = side === "Black" ? "Black" : "White";
@@ -189,6 +222,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
 
   _gameSetStartMove(value, commit) {
     if (this.drillState !== "game_setup" || !this._gamePrefs) return;
+    // A move typed in is for this game only; the saved choice of where to start stays as it is
+    this._gamePrefs.fromRep = false;
     const n = parseInt(value, 10);
     if (!(n >= 1)) {
       if (!commit) return;
@@ -210,6 +245,19 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     });
 
     const nodes = this._gameTurnNodes(p.side);
+    const rep = this._gameRepExit(p.side);
+    const repBtn = document.getElementById("game-start-rep");
+    repBtn.disabled = !rep?.node;
+    repBtn.title = !rep
+      ? `No ${p.side} repertoire is synced`
+      : !rep.node
+        ? "This game stays in your repertoire to the end"
+        : `Your repertoire covers this game up to move ${rep.node.fullmove}: start guessing there`;
+    const fromRep = Boolean(p.fromRep && rep?.node);
+    repBtn.classList.toggle("active", fromRep);
+    repBtn.setAttribute("aria-pressed", String(fromRep));
+    if (fromRep) p.startMove = rep.node.fullmove;
+    else if (p.fromRep) p.startMove = 1; // chosen, but this side has nothing to skip
     const node = this._gameStartNode(p.side, p.startMove);
     const input = document.getElementById("game-start-move");
     input.min = nodes.length ? String(nodes[0].fullmove) : "1";
@@ -227,10 +275,16 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       this.setFeedback("neutral", `${p.side} has no moves to guess in this game.`, "Choose the other side.");
     } else {
       const count = this._gameMovesToGuess(p.side, node);
+      let repText = "";
+      if (fromRep) {
+        repText = rep.covered
+          ? `Your repertoire covers the first ${rep.covered} of ${p.side}'s ${rep.covered === 1 ? "move" : "moves"}; they're played for you. `
+          : "The game leaves your repertoire at once. ";
+      }
       this.setFeedback(
         "neutral",
         `Guess ${this._gamePlayerName(p.side)}'s moves as ${p.side}.`,
-        `${count} ${count === 1 ? "move" : "moves"} to guess from move ${node.fullmove}. ` +
+        `${repText}${count} ${count === 1 ? "move" : "moves"} to guess from move ${node.fullmove}. ` +
           "Press Space or Start when you're ready."
       );
     }

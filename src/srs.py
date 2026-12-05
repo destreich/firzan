@@ -764,11 +764,13 @@ class Progress:
             return []
         return events
 
-    def activity_calendar(self, weeks=18, now=None, kind=None, extra_progress=None):
+    def activity_calendar(self, weeks=18, now=None, kind=None, extra_progress=None, games_by_day=None):
         """Build study streak metrics and a Sunday-to-Saturday activity heatmap grid.
 
-        kind: None (all), 'exercise', or 'opening'.
+        kind: None (all), 'exercise', 'opening', or 'game' (finished guess-the-move games only).
         extra_progress: optional list of other Progress stores to merge legacy pre-log dates from.
+        games_by_day: {day: finished guess-the-move games}, each counting 1 (with kind None or
+        'game'). They count toward the heatmap and streaks, never the review pass rate.
         """
         import datetime
 
@@ -784,7 +786,14 @@ class Progress:
         recent_7d_logged = 0
         recent_7d_passed = 0
 
-        for ev in self.read_review_log():
+        gm_by_day = {}
+        if kind in (None, "game"):
+            for d_str, n in (games_by_day or {}).items():
+                if n > 0:
+                    gm_by_day[d_str] = n
+                    counts_by_day[d_str] = counts_by_day.get(d_str, 0) + n
+
+        for ev in ([] if kind == "game" else self.read_review_log()):
             ev_kind = ev.get("kind") or "exercise"
             if kind is not None and ev_kind != kind:
                 continue
@@ -804,7 +813,7 @@ class Progress:
                 logged_pairs.add((d_str, ev["id"]))
 
         # Merge pre-log legacy reviews without double-counting
-        stores = [self] + list(extra_progress or ())
+        stores = [] if kind == "game" else [self] + list(extra_progress or ())
         for store in stores:
             if kind is not None and store.kind != kind:
                 continue
@@ -881,6 +890,7 @@ class Progress:
                     "count": cnt,
                     "ex_count": 0 if future else ex_by_day.get(d_str, 0),
                     "op_count": 0 if future else op_by_day.get(d_str, 0),
+                    "gm_count": 0 if future else gm_by_day.get(d_str, 0),
                     "today": d_str == today_str,
                     "future": future,
                 })
@@ -920,7 +930,8 @@ class Progress:
                         "count": cnt,
                         "ex_count": 0 if future else ex_by_day.get(d_str, 0),
                         "op_count": 0 if future else op_by_day.get(d_str, 0),
-                            "today": d_str == today_str,
+                        "gm_count": 0 if future else gm_by_day.get(d_str, 0),
+                        "today": d_str == today_str,
                         "future": future,
                     })
                 m_cols.append({"days": col_days})
@@ -944,6 +955,7 @@ class Progress:
             "today_count": counts_by_day.get(today_str, 0),
             "today_ex": ex_by_day.get(today_str, 0),
             "today_op": op_by_day.get(today_str, 0),
+            "today_gm": gm_by_day.get(today_str, 0),
             "active_days": len(active_dates),
             "total_reviews": sum(counts_by_day.values()),
             "recent_7d_reviews": recent_7d_reviews,

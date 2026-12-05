@@ -2016,6 +2016,79 @@ select:focus, input:focus {
 .diff-row {
   display: contents;
 }
+
+/* Stats, Games view: score per attempt (one bar each, 0 to 100%) and by phase */
+.gm-timeline {
+  flex: 1;
+  min-height: 9.2rem;
+  display: flex;
+  padding-top: 0.4rem;
+}
+.gm-axis {
+  position: relative;
+  width: 2.2rem;
+  flex-shrink: 0;
+}
+.gm-axis span {
+  position: absolute;
+  right: 0.4rem;
+  transform: translateY(50%);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+.gm-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.gm-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--border-subtle);
+  pointer-events: none;
+}
+.gm-timeline .gm-col {
+  position: relative;
+  flex: 1 1 0;
+  max-width: 1.35rem;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.gm-timeline .gm-bar {
+  width: 100%;
+  min-height: 2px;
+  background: var(--accent);
+  opacity: 0.85;
+  border-radius: 1.5px 1.5px 0 0;
+}
+.gm-timeline .gm-col:hover .gm-bar { opacity: 1; }
+.gm-timeline-empty, .gm-phase-note {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.gm-timeline-empty { margin: auto; }
+.gm-phases .diff-bar { background: var(--accent); }
+.gm-phases .diff-val { min-width: 2.6rem; }
+.stats-table-games .col-side { width: 3.6rem; color: var(--text-muted); }
+/* Long player names give way to the numbers: cut short with an ellipsis */
+.stats-table-games td.col-name {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-table-games th.num,
+.stats-table-games td.num { white-space: nowrap; }
+.stats-table-games tr[data-game-id] { cursor: pointer; }
+.stats-table-games tr[data-game-id]:hover .src-name { color: var(--accent-text); }
 .diff-row.clickable > * { cursor: pointer; }
 .diff-row.clickable:hover .diff-lbl { color: var(--accent-text); }
 
@@ -2896,6 +2969,13 @@ select:focus, input:focus {
   font-size: 0.78rem;
   color: var(--text-muted);
 }
+.game-setup .game-rep-btn {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.16rem 0.7rem;
+  font-size: 0.76rem;
+}
+.game-setup .game-rep-btn:disabled { opacity: 0.45; cursor: default; }
 .game-setup input[type="number"] {
   width: 3.6rem;
   text-align: center;
