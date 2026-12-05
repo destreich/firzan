@@ -4,79 +4,202 @@
 
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // ------------------------------------------------------------- variation explorer
+  // The main line is a two-column score (White | Black). A comment or a side line breaks in as a
+  // full-width row under its move, then the score carries on. Side lines start folded to a
+  // one-line preview and open on click; the one holding the selected move opens by itself, and
+  // lines inside it open one level at a time. Comments in the list show their first line only:
+  // the note panel above the list shows the selected move's note in full.
   renderVariationTree() {
     const container = document.getElementById("var-tree");
     const root = this.currentDetail?.tree;
+    this._bindVarTree(container);
     if (!root) {
       container.innerHTML = "";
+      this._varHasNotes = false;
       return;
+    }
+    if (this._varTreeFor !== this.currentDetail.id) {
+      this._varTreeFor = this.currentDetail.id;
+      this._openLines = new Set();
     }
 
     // While guessing a game only the moves played so far show (see games.js)
     const visible = (n) => this._varNodeVisible(n);
     const MARK_GLYPHS = { first: "✓", second: "✓", missed: "✗" };
     const MARK_TITLES = { first: "Found on the first try", second: "Found on the second try", missed: "Missed" };
+    let hasNotes = Boolean(root.comment);
 
-    const renderMoveSpan = (node, forceNum, isMain) => {
-      const parent = node._parent;
-      let numHtml = "";
-      if (parent.turn === "w") numHtml = `<span class="mv-num">${parent.fullmove}.</span>`;
-      else if (forceNum) numHtml = `<span class="mv-num">${parent.fullmove}…</span>`;
+    const numFor = (node, force) => {
+      const p = node._parent;
+      if (p.turn === "w") return `${p.fullmove}.`;
+      return force ? `${p.fullmove}…` : "";
+    };
+    const firstLine = (text) => {
+      const line = text.split("\n")[0].trim();
+      if (line.length > 90) return `${line.slice(0, 88).trimEnd()}…`;
+      return line.length < text.trim().length ? `${line} …` : line;
+    };
+
+    const moveBtn = (node, isMain, num = "") => {
       const nag = node.nag_text ? ` ${node.nag_text}` : "";
       const badge = window.resolveNagBadge(node.nags);
       const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
       const mark = this._varMark(node);
       const markCls = mark ? ` mark-${mark}` : "";
       const markHtml = mark ? `<span class="mv-mark" title="${MARK_TITLES[mark]}">${MARK_GLYPHS[mark]}</span>` : "";
-      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}" data-nid="${node.nid}">${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
-      if (node.comment) {
-        html += `<span class="mv-comment">${escapeHtml(node.comment)}</span>`;
-      }
-      return html;
+      const numHtml = num ? `<span class="mv-num">${num}</span>` : "";
+      return `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}" data-nid="${node.nid}">` +
+        `${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
     };
 
-    const renderSeq = (startNode, isMain, depth) => {
-      let html = "";
-      let cur = startNode;
-      let first = true;
-      while (cur) {
-        let primary = isMain ? getMainlineChild(cur) : (cur.children?.[0] || null);
-        if (primary && !visible(primary)) primary = null;
-        const alts = (isMain ? getSidelines(cur) : (cur.children?.slice(1) || [])).filter(visible);
+    // A side line: folded to a preview, or open with its moves in a row and its own side lines
+    // (folded) underneath the move they branch from
+    const sideLine = (start) => {
+      if (start.comment) hasNotes = true;
+      const open = this._openLines.has(start.nid);
+      const toggle = `<button type="button" class="sl-toggle" data-line="${start.nid}" aria-expanded="${open}" ` +
+        `title="${open ? "Fold" : "Open"} this side line"><span class="sl-chev" aria-hidden="true">›</span></button>`;
+      if (!open) {
+        const path = [];
+        for (let n = start; n; n = n.children?.[0] || null) path.push(n);
+        let notes = 0;
+        let subs = 0;
+        const walk = (n) => {
+          if (n.comment) notes++;
+          (n.children || []).forEach((c, i) => {
+            if (i > 0) subs++;
+            walk(c);
+          });
+        };
+        walk(start);
+        if (notes) hasNotes = true;
+        const preview = path.slice(0, 3).map((n, i) => `${numFor(n, i === 0)}${n.san}${n.nag_text || ""}`).join(" ");
+        const meta = [
+          path.length > 3 ? `+${path.length - 3} ${path.length - 3 === 1 ? "move" : "moves"}` : "",
+          notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : "",
+          subs ? `${subs} ${subs === 1 ? "line" : "lines"}` : "",
+        ].filter(Boolean).join(" · ");
+        return `<div class="sl-row">${toggle}<span class="sl-preview" data-line="${start.nid}">${escapeHtml(preview)}</span>` +
+          (meta ? `<span class="sl-meta">${meta}</span>` : "") + "</div>";
+      }
 
-        if (!primary) {
-          if (alts.length) {
-            for (const alt of alts) {
-              const cls = isMain && depth === 0 ? "sideline-block" : "sideline-inline";
-              html += `<span class="${cls}">( ${renderMoveSpan(alt, true, false)}${renderSeq(alt, false, depth + 1)} )</span>`;
-            }
-          }
-          break;
-        }
-
-        html += renderMoveSpan(primary, first, isMain);
-        first = false;
-
+      const note = (n) => {
+        if (!n.comment) return "";
+        hasNotes = true;
+        return `<span class="mv-comment" data-nid="${n.nid}" title="${escapeHtml(n.comment)}">${escapeHtml(firstLine(n.comment))}</span>`;
+      };
+      let html = moveBtn(start, false, numFor(start, true)) + note(start);
+      let force = Boolean(start.comment);
+      for (let cur = start; cur.children?.length;) {
+        const next = cur.children[0];
+        html += moveBtn(next, false, numFor(next, force)) + note(next);
+        force = Boolean(next.comment);
+        const alts = cur.children.slice(1);
         if (alts.length) {
-          for (const alt of alts) {
-            const cls = isMain && depth === 0 ? "sideline-block" : "sideline-inline";
-            html += `<span class="${cls}">( ${renderMoveSpan(alt, true, false)}${renderSeq(alt, false, depth + 1)} )</span>`;
-          }
-          first = true;
+          html += alts.map(sideLine).join("");
+          force = true;
         }
-        cur = primary;
+        cur = next;
       }
-      return html;
+      return `<div class="sl-row is-open">${toggle}<div class="sl-body">${html}</div></div>`;
     };
 
-    container.innerHTML = renderSeq(root, true, 0);
-    container.querySelectorAll(".mv-btn").forEach((el) => {
-      el.addEventListener("click", () => {
-        const nid = parseInt(el.dataset.nid, 10);
-        const node = this.nodeIndex.get(nid);
-        if (node) this.selectVariationNode(node, true);
-      });
+    // The main line as a score; `rowOpen` means a White move is waiting for Black's. Each row
+    // ends with a filler cell, so the move columns keep their width on a wide panel.
+    const cells = [];
+    let rowOpen = false;
+    const FILL = `<span class="mv-fill"></span>`;
+    const closeRow = (dots) => {
+      if (rowOpen) cells.push(`<span class="mv-empty">${dots ? "…" : ""}</span>`, FILL);
+      rowOpen = false;
+    };
+    for (let cur = root; ;) {
+      let next = getMainlineChild(cur);
+      if (next && !visible(next)) next = null;
+      const alts = getSidelines(cur).filter(visible);
+      if (!next) {
+        closeRow(alts.length > 0);
+        cells.push(...alts.map(sideLine));
+        break;
+      }
+      if (cur.turn === "w") {
+        closeRow(true);
+        cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, moveBtn(next, true));
+        rowOpen = true;
+      } else {
+        if (!rowOpen) cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, `<span class="mv-empty">…</span>`);
+        cells.push(moveBtn(next, true), FILL);
+        rowOpen = false;
+      }
+      if (next.comment || alts.length) {
+        closeRow(true);
+        if (next.comment) {
+          hasNotes = true;
+          cells.push(`<div class="mv-crow" data-nid="${next.nid}" title="${escapeHtml(next.comment)}">` +
+            `${escapeHtml(firstLine(next.comment))}</div>`);
+        }
+        cells.push(...alts.map(sideLine));
+      }
+      cur = next;
+    }
+    closeRow(false);
+
+    this._varHasNotes = hasNotes;
+    container.innerHTML = cells.length ? `<div class="mv-grid">${cells.join("")}</div>` : "";
+  }
+
+  // One click handler for the whole list (it is redrawn often): moves and comment rows select
+  // their move, a side line's chevron or preview opens or folds it
+  _bindVarTree(container) {
+    if (container.dataset.bound) return;
+    container.dataset.bound = "1";
+    container.addEventListener("click", (e) => {
+      const line = e.target.closest("[data-line]");
+      if (line && container.contains(line)) {
+        this._toggleVarLine(parseInt(line.dataset.line, 10));
+        return;
+      }
+      const mv = e.target.closest("[data-nid]");
+      if (!mv || !container.contains(mv)) return;
+      const node = this.nodeIndex.get(parseInt(mv.dataset.nid, 10));
+      if (node) this.selectVariationNode(node, true);
     });
+  }
+
+  _toggleVarLine(nid) {
+    if (!this._openLines) this._openLines = new Set();
+    if (this._openLines.has(nid)) this._openLines.delete(nid);
+    else this._openLines.add(nid);
+    this.renderVariationTree();
+    if (this.freePlayStack.length === 0) this._highlightVarNode(this.currentNode, false, false);
+  }
+
+  // Open every side line on the way to `node`; true if anything opened
+  _openLinesTo(node) {
+    if (!this._openLines) this._openLines = new Set();
+    let changed = false;
+    for (let n = node; n?._parent; n = n._parent) {
+      const p = n._parent;
+      const primary = p.is_mainline ? getMainlineChild(p) : (p.children?.[0] || null);
+      if (n !== primary && !this._openLines.has(n.nid)) {
+        this._openLines.add(n.nid);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  // The note panel: the selected move's comment in full (null: a free-play position)
+  _renderVarNote(node) {
+    const panel = document.getElementById("var-note");
+    const label = document.getElementById("var-note-label");
+    const text = document.getElementById("var-note-text");
+    panel.classList.toggle("hidden", !this._varHasNotes);
+    const isRoot = node && node === this.currentDetail?.tree;
+    label.textContent = !node ? "Free play" : isRoot ? "Start position" : node.move_label;
+    const note = (node?.comment || "").trim();
+    panel.classList.toggle("is-empty", !note);
+    text.textContent = note || (node ? "No note on this move." : "Your own moves have no notes.");
   }
 
   _activePosition() {
@@ -94,6 +217,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       const suffix = top.is_checkmate ? " · Checkmate" : top.is_stalemate ? " · Stalemate" : "";
       posLbl.textContent = `Free play: ${top.move_label}${suffix}`;
       posLbl.classList.add("free-play");
+      this._renderVarNote(null);
       retBtn?.classList.remove("hidden");
     } else {
       posLbl.classList.remove("free-play");
@@ -148,7 +272,11 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     this.selectVariationNode(this.currentNode, false);
   }
 
-  _highlightVarNode(node, scroll = true) {
+  // Show `node` as the selection in the explorer: open the side lines leading to it, highlight
+  // it and put its note in the note panel
+  _highlightVarNode(node, scroll = true, openLines = true) {
+    if (node && openLines && this._openLinesTo(node)) this.renderVariationTree();
+    this._renderVarNote(node);
     const treeEl = document.getElementById("var-tree");
     treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
     const activeEl = node ? treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`) : null;

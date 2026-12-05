@@ -300,8 +300,8 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.press("#game-start-move", "Enter");
   await page.waitForFunction(() => window.app.drillState === "guessing");
   const tree = page.locator("#var-tree");
-  await expect(tree).toContainText("14.Rd1");
-  await expect(tree).toContainText("4.d5"); // a side line from before the start
+  await expect(tree.locator(".mv-btn", { hasText: "Rd1" })).toBeVisible();
+  await expect(tree.locator(".sl-preview")).toContainText("4.d5 Nf6"); // a side line from before the start
   await expect(tree).not.toContainText("Bxf6"); // 15.Bxf6 branches off the move to guess
   await expect(tree).not.toContainText("Bxd7");
 
@@ -343,6 +343,29 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   expect(saves[0].start_ply).toBe(28);
   expect(saves[0].results.map((r) => r.result)).toEqual(["second", "missed", "first"]);
   await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("33%");
+
+  // The explorer: a comment row shows its first line, and selecting the move puts the whole note
+  // in the note panel
+  await tree.locator(".mv-crow", { hasText: "Hitting f7." }).click();
+  await expect(page.locator("#var-note-label")).toHaveText("6. Bc4");
+  await expect(page.locator("#var-note-text")).toHaveText("Hitting f7.");
+  await tree.locator(".mv-btn", { hasText: "Bc4" }).first().click();
+  await page.locator("#btn-var-fwd").click();
+  await expect(page.locator("#var-note")).toHaveClass(/is-empty/);
+
+  // Side lines start folded; the preview opens one, the chevron folds it again
+  const bxf6 = page.locator(".sl-row", { hasText: "15.Bxf6" });
+  await expect(bxf6).not.toHaveClass(/is-open/);
+  await bxf6.locator(".sl-preview").click();
+  await expect(page.locator(".sl-row.is-open .mv-btn", { hasText: "gxf6" })).toBeVisible();
+  await page.locator(".sl-row.is-open .sl-toggle").click();
+  await expect(page.locator(".sl-row.is-open")).toHaveCount(0);
+  // Stepping into a folded line opens it
+  await page.evaluate(() => {
+    const a = window.app;
+    a.selectVariationNode([...a.nodeIndex.values()].find((n) => n.san === "gxf6"));
+  });
+  await expect(page.locator(".sl-row.is-open .mv-btn.active")).toHaveText("gxf6");
 
   // Next opens the other game, set up for its winner (Black)
   await page.keyboard.press("Space");

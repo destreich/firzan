@@ -290,16 +290,15 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     return true;
   }
 
+  // Notes on the moves played show in the explorer's note panel, not in the feedback
   _gamePromptMove(opp) {
     const g = this.game;
-    const note = ((opp || g.live.ply > 0) ? (g.live.comment || "") : "").trim();
     const num = Math.min(g.results.length + 1, g.total);
     this.setFeedback(
       "neutral",
       opp ? `${opp.move_label} was played. Your move.` : `Your move as ${g.side}.`,
       `Move ${num} of ${g.total}: what did ${this._gamePlayerName(g.side)} play? ` +
-        "A miss gets one more try; S shows the game move.",
-      note
+        "A miss gets one more try; S shows the game move."
     );
     this._updateBoardFooter();
     this._updateActionButtons();
@@ -390,13 +389,11 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   _gameAfterYourMove(strong, kind) {
-    const node = this.game.live;
-    const note = (node.comment || "").trim();
-    if (!getMainlineChild(node)) {
-      this._gameFinish(note, strong.replace(/^[✓✗] /, ""));
+    if (!getMainlineChild(this.game.live)) {
+      this._gameFinish(strong.replace(/^[✓✗] /, ""));
       return;
     }
-    this._queueOpponentReply(strong, "", note, kind);
+    this._queueOpponentReply(strong, "", "", kind);
   }
 
   // Called by _playOpponentReply while guessing
@@ -405,12 +402,12 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     if (!g) return;
     const opp = getMainlineChild(g.live);
     if (!opp) {
-      this._gameFinish("", "");
+      this._gameFinish("");
       return;
     }
     this._gameAdvanceLive(opp, { playSound: true, follow: false });
     if (!getMainlineChild(opp)) {
-      this._gameFinish((opp.comment || "").trim(), `${opp.move_label} ended the game.`);
+      this._gameFinish(`${opp.move_label} ended the game.`);
       return;
     }
     this._gamePromptMove(opp);
@@ -419,8 +416,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       this.setFeedback(
         "neutral",
         `${opp.move_label} was played. Your move.`,
-        "Press Esc or click Back to game to return to the game position.",
-        (opp.comment || "").trim()
+        "Press Esc or click Back to game to return to the game position."
       );
     }
   }
@@ -436,7 +432,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   // lastText describes the final move (yours or the opponent's)
-  _gameFinish(note, lastText) {
+  _gameFinish(lastText) {
     const g = this.game;
     if (!g) return;
     this.sound.complete();
@@ -451,8 +447,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       s.pct >= 50 ? "good" : "warn",
       strong,
       `${parts.join(" · ")}. The whole game and its side lines are below. Press Space for the next game.`,
-      g.live,
-      note
+      g.live
     );
     this._gameShowMisses();
   }

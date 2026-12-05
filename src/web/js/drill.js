@@ -1023,6 +1023,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   _enterCompleted(kind, strongText, subText, selectNode, noteText = "") {
+    // The note panel shows the selected move's comment; don't repeat it in the feedback
+    if (noteText && selectNode && noteText.trim() === (selectNode.comment || "").trim()) noteText = "";
     this._setCoachComplete(true);
     this._clearTimers();
     this.awaitingReply = false;

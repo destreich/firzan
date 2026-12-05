@@ -16,7 +16,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
   - FEN-setup exercises that start directly at the puzzle position.
   - Full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers. One game can contain several diagrams (e.g. *300 Most Important Chess Positions*). The marker pattern is editable in Settings.
 - **Move 1 is graded:** `Clean` = Good, `Hint` = Hard, `Miss/Reveal` = Again. Then the opponent replies (automatically after a delay, or manually) and you play out the rest of the main line. Moves 2+ don't affect scheduling.
-- **Comments stay hidden while you solve.** Afterwards, the Variation & Comments Explorer shows the main line, sidelines, NAG symbols and book comments, and you can play free moves from any position.
+- **Comments stay hidden while you solve.** Afterwards, the explorer shows the main line, sidelines, NAG symbols and book comments, and you can play free moves from any position.
 - **Undo slip** reverses an accidental first move and restores the previous schedule.
 
 ### Opening repertoire trainer (Openings page)
@@ -30,9 +30,14 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **Annotated master games** come from the SCID databases in the master games folder (by default `SCID_Data\collections`), synced read-only like the others.
 - **Pick a side and a starting move.** The winner's side is chosen by default (White for a draw), from move 1. Moves before the start are played for you.
 - **Guess each move.** A match gets a ✓ and the annotator's comment, then the opponent replies when you press `Space`. Replies on this page are manual by default so you have time to read the note; the **Auto / Manual** button (or Settings) switches them for Games only. A miss gets one more try; after that, or when you press `S`, the game move is played with an arrow on it and the game carries on.
-- **The move list fills in as you go.** Each move shows ✓ (first try), amber ✓ (second try) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
+- **The move list fills in as you go**, with the note on the latest move in the note panel. Each move shows ✓ (first try), amber ✓ (second try) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
 - **At the end** you get your match rate (moves found on the first try), the whole game with every side line, and your misses as links. Each game's best result shows in the queue, and each collection's on the Databases page.
 - **Practice only:** attempts are kept in `data/guess_history.json` and never touch spaced repetition or the review log.
+
+### The explorer (all three pages)
+- **The main line reads as a score:** move numbers, then White's and Black's moves in two columns. A comment or a side line breaks in as a full-width row under its move, and the score carries on below.
+- **Side lines start folded** to a one-line preview (first moves, plus how many more moves, notes and sub-lines). Click the preview to open it and the chevron to fold it; lines inside it open one level at a time. Stepping into a folded line (with `↑` / `↓` or by selecting a move in it) opens it.
+- **The note panel** above the list shows the selected move's comment in full; the list itself shows only each comment's first line. Click a comment row to select its move.
 
 ### Daily queue
 - **"Due for review" order** serves items that are due first, then new items up to the daily limit (**New ex / day** and **New lines / day**, set separately for each mode).
