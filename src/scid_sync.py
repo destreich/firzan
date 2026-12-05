@@ -17,6 +17,7 @@ import time
 
 import common
 import exercises as ex_mod
+import games as games_mod
 import repertoire as rep_mod
 import settings as settings_mod
 
@@ -428,5 +429,71 @@ def sync_repertoires(
         "exported_dbs": exported_dbs,
         "new_line_ids": new_line_ids,
         "line_history": line_history,
+        "errors": errors,
+    }
+
+
+def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, force=False):
+    """Strictly read-only SCID sync for master game collections (guess-the-move).
+
+    Each database is exported to PGN only when it changed since the last sync, as for exercises
+    and repertoires. Returns {"games", "db_stats", "exported_dbs", "errors"}.
+    """
+    cache_dir = cache_dir or common.GAMES_CACHE_DIR
+    os.makedirs(cache_dir, exist_ok=True)
+    state = SyncState(sync_state_path or common.GAMES_SYNC_STATE_PATH)
+
+    all_games = []
+    db_stats = {}
+    exported_dbs = []
+    errors = []
+
+    for db in game_dbs:
+        name = db["name"]
+        pgn_path = os.path.join(cache_dir, f"{name}.pgn")
+        prev = state.get(name)
+        fp = db["fingerprint"]
+        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+
+        if needs_export:
+            try:
+                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                exported_dbs.append(name)
+            except Exception as exc:
+                errors.append((name, str(exc)))
+                if not os.path.isfile(pgn_path):
+                    continue
+
+        issues = []
+        try:
+            game_list, game_count = games_mod.load_games_pgn_file(pgn_path, db_name=name, issues=issues)
+        except Exception as exc:
+            errors.append((name, f"Failed to parse games PGN: {exc}"))
+            continue
+
+        for g in game_list:
+            g.db_label = db["display_name"]
+        now_ts = time.time()
+        state.update(name, fp, pgn_path, [g.id for g in game_list], game_count, now=now_ts)
+        db_stats[name] = {
+            "name": name,
+            "display_name": db["display_name"],
+            "si5_path": db["si5_path"],
+            "pgn_path": pgn_path,
+            "game_count": len(game_list),
+            "exported": name in exported_dbs,
+            "last_synced": now_ts,
+            "parse_issue_count": len(issues),
+            "parse_issues": issues[:MAX_REPORTED_ISSUES],
+        }
+        all_games.extend(game_list)
+
+    if game_dbs:
+        state.save()
+
+    return {
+        "games": all_games,
+        "db_stats": db_stats,
+        "exported_dbs": exported_dbs,
         "errors": errors,
     }

@@ -7,7 +7,7 @@ to stop the server cleanly, which also removes the data folder) or Ctrl+C.
 
 Creates a throwaway data folder with empty stand-in .si5 files and replaces the SCID export with a
 copy of the matching PGN from tests/e2e/fixtures, so syncing works anywhere. The daily new-exercise
-limit is 2 so the tests can reach it quickly.
+limit is 2 so the tests can reach it quickly. The games folder holds Master_Games (two short games).
 """
 import atexit
 import json
@@ -38,16 +38,20 @@ def main():
 
     ex_dir = os.path.join(tmp, "exercises")
     rep_dir = os.path.join(tmp, "repertoire")
+    games_dir = os.path.join(tmp, "collections")
     os.makedirs(ex_dir)
     os.makedirs(rep_dir)
+    os.makedirs(games_dir)
     open(os.path.join(ex_dir, "Endgames.si5"), "wb").close()
     open(os.path.join(rep_dir, "White_Repertoire.si5"), "wb").close()
+    open(os.path.join(games_dir, "Master_Games.si5"), "wb").close()
 
     settings_path = os.path.join(tmp, "settings.json")
     with open(settings_path, "w", encoding="utf-8") as f:
         json.dump({
             "exercises_dir": ex_dir,
             "repertoire_dir": rep_dir,
+            "games_dir": games_dir,
             "scid_dir": os.path.join(tmp, "no_scid"),
             "new_per_day": 2,
             "opening_new_per_day": 5,

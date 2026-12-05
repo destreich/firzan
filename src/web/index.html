@@ -45,6 +45,10 @@
           <span class="nav-label">Openings</span>
           <span class="nav-badge hidden" id="badge-openings-due">0</span>
         </button>
+        <button class="nav-item" data-page="games" id="nav-games" title="Guess the move in master games">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3 18h18"/><path d="M5 18 3.5 8l5 3.5L12 5l3.5 6.5 5-3.5L19 18"/></svg>
+          <span class="nav-label">Games</span>
+        </button>
         <button class="nav-item" data-page="stats" id="nav-stats" title="Study Stats &amp; FSRS Forecast">
           <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span class="nav-label">Stats</span>
@@ -95,10 +99,10 @@
             <span class="meta-summary" id="drill-summary-text"></span>
           </div>
           <div class="topbar-right">
-            <div class="today-pill" id="today-pill">
+            <div class="today-pill hide-in-games" id="today-pill">
               <span id="today-text">Loading…</span>
             </div>
-            <label class="cap-control" id="cap-control-wrap" title="Suggested daily cap of new exercises">
+            <label class="cap-control hide-in-games" id="cap-control-wrap" title="Suggested daily cap of new exercises">
               <span id="cap-control-label">New ex / day</span>
               <input type="number" id="input-new-cap" min="0" max="200" value="15">
             </label>
@@ -111,11 +115,11 @@
             <label for="filter-db" id="filter-db-label">Book</label>
             <select id="filter-db"></select>
           </div>
-          <div class="filter-group">
+          <div class="filter-group hide-in-games">
             <label for="filter-chapter">Chapter</label>
             <select id="filter-chapter"></select>
           </div>
-          <div class="filter-group">
+          <div class="filter-group hide-in-games">
             <label for="filter-status">Status</label>
             <select id="filter-status">
               <option value="all">All statuses</option>
@@ -129,7 +133,7 @@
               <option value="retired">Retired</option>
             </select>
           </div>
-          <div class="filter-group">
+          <div class="filter-group hide-in-games">
             <label for="filter-order">Order</label>
             <select id="filter-order">
               <option value="review">Due for review</option>
@@ -139,7 +143,7 @@
               <option value="random">Random</option>
             </select>
           </div>
-          <label class="toggle-chip">
+          <label class="toggle-chip hide-in-games">
             <input type="checkbox" id="filter-hide-retired" checked>
             <span>Hide retired</span>
           </label>
@@ -162,7 +166,7 @@
             <dt><kbd>H</kbd></dt><dd>Hint</dd>
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
             <dt><kbd>S</kbd></dt><dd>Show answer</dd>
-            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item (learning a new line: play your move, then drill it)</dd>
+            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item (learning a new line: play your move, then drill it; Games: start guessing)</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through the variation (or scroll over the board)</dd>
@@ -197,7 +201,7 @@
                   <span>Flip</span>
                 </button>
               </div>
-              <div class="srs-pill" id="srs-pill">SRS: —</div>
+              <div class="srs-pill hide-in-games" id="srs-pill">SRS: —</div>
             </div>
           </div>
 
@@ -216,6 +220,21 @@
               <!-- Pre-move / root prompt comment (shown only when present, no move spoilers) -->
               <div class="pre-prompt hidden" id="pre-prompt"></div>
 
+              <!-- Guess the move: choose a side and where to start (Games page) -->
+              <div class="game-setup hidden" id="game-setup">
+                <div class="game-setup-field">
+                  <span class="game-setup-label">Play as</span>
+                  <div class="scope-switcher" role="group" aria-label="Side to play">
+                    <button class="scope-btn" data-game-side="White">White</button>
+                    <button class="scope-btn" data-game-side="Black">Black</button>
+                  </div>
+                </div>
+                <label class="game-setup-field">
+                  <span class="game-setup-label">From move</span>
+                  <input type="number" id="game-start-move" min="1" value="1">
+                </label>
+              </div>
+
               <!-- Feedback Banner -->
               <div class="feedback-box neutral" id="feedback-box">
                 Syncing your selected SCID databases…
@@ -223,7 +242,7 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-secondary" id="btn-hint" title="Highlight piece to move (H)">
+                <button class="btn btn-secondary hide-in-games" id="btn-hint" title="Highlight piece to move (H)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
                   <span>Hint</span>
                 </button>
@@ -251,6 +270,10 @@
                   <span>Keep going</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
+                <button class="btn btn-primary hidden" id="btn-game-start" title="Start guessing (Space / Enter)">
+                  <span>Start</span>
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
                 <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill this line from memory (Space / Enter)">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
@@ -269,6 +292,7 @@
                   <span class="var-title">Solution &amp; Variations</span>
                   <span class="var-pos" id="var-pos-label">Start position</span>
                   <button class="btn btn-warn btn-xs hidden" id="btn-var-return" title="Return from free-play to the book variation tree">Back to book</button>
+                  <button class="btn btn-warn btn-xs hidden" id="btn-game-return" title="Back to the game position (Esc)">Back to game</button>
                 </div>
                 <div class="var-controls">
                   <button class="btn btn-ghost btn-xs" id="btn-open-lichess" title="Open full line on Lichess Analysis">
@@ -681,6 +705,14 @@
                 <button class="btn btn-secondary btn-sm" id="btn-browse-rep">Browse…</button>
               </div>
             </div>
+
+            <div class="form-row">
+              <label for="set-games-dir">SCID Master games folder (Games)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-games">Browse…</button>
+              </div>
+            </div>
           </div>
 
           <div class="settings-group">
@@ -720,6 +752,7 @@
   <script src="/static/js/queue.js"></script>
   <script src="/static/js/drill.js"></script>
   <script src="/static/js/explorer.js"></script>
+  <script src="/static/js/games.js"></script>
   <script src="/static/js/stats.js"></script>
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/main.js"></script>

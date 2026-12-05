@@ -1,6 +1,6 @@
 # SCID Drills
 
-Spaced-repetition chess trainer for exercises and opening repertoires stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases. Scheduling uses FSRS-5.
+Spaced-repetition chess trainer for exercises and opening repertoires stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases, plus guess-the-move practice on annotated master games. Scheduling uses FSRS-5.
 
 ## Features
 
@@ -25,6 +25,14 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, or press `Space` to have it played. The opponent replies and the SCID comments appear as you go. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
 - **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
 - **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
+
+### Guess the move (Games page)
+- **Annotated master games** come from the SCID databases in the master games folder (by default `SCID_Data\collections`), synced read-only like the others.
+- **Pick a side and a starting move.** The winner's side is chosen by default (White for a draw), from move 1. Moves before the start are played for you.
+- **Guess each move.** A match gets a ✓ and the annotator's comment, then the opponent replies (automatically or with `Space`, as in the other modes). A miss gets one more try; after that, or when you press `S`, the game move is played with an arrow on it and the game carries on.
+- **The move list fills in as you go.** Each move shows ✓ (first try), amber ✓ (second try) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
+- **At the end** you get your match rate (moves found on the first try), the whole game with every side line, and your misses as links. Each game's best result shows in the queue, and each collection's on the Databases page.
+- **Practice only:** attempts are kept in `data/guess_history.json` and never touch spaced repetition or the review log.
 
 ### Daily queue
 - **"Due for review" order** serves items that are due first, then new items up to the daily limit (**New ex / day** and **New lines / day**, set separately for each mode).
@@ -69,6 +77,7 @@ Set these in **Settings → Folders** (each has a Browse button; clearing a fiel
 | SCID 5 folder | `C:\Program Files\SCID 5.2` (or the newest `SCID*` install found under Program Files) |
 | Exercises folder | `%USERPROFILE%\SCID_Data\exercises` |
 | Repertoire folder | `%USERPROFILE%\SCID_Data\repertoire` |
+| Master games folder | `%USERPROFILE%\SCID_Data\collections` |
 
 ### Your data
 Everything the app writes lives in `data/` (git-ignored):
@@ -76,7 +85,8 @@ Everything the app writes lives in `data/` (git-ignored):
 - `backups/`: 10 rolling daily snapshots of each progress file.
 - `review_log.jsonl`: every review.
 - `repertoire_migrations.jsonl`: progress carried over to edited opening lines.
-- `pgn_cache/` and `repertoire_cache/`: exported PGNs.
+- `guess_history.json`: your guess-the-move attempts (up to 50 per game).
+- `pgn_cache/`, `repertoire_cache/` and `games_cache/`: exported PGNs.
 
 If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the newest valid backup is restored, and you get a warning on startup.
 
@@ -85,8 +95,9 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 |---|---|
 | `H` | Hint (highlights the piece to move) |
 | `R` | Restart the current item |
-| `S` | Show answer (main line, sidelines and comments) |
-| `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill |
+| `S` | Show answer (main line, sidelines and comments). Games: show the game move |
+| `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill. Games: start guessing |
+| `Esc` | Games: back to the game position after looking at earlier moves |
 | `F` | Flip board |
 | `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears) |
 | `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation |
@@ -101,7 +112,7 @@ python -m unittest discover -s tests -v
 Some tests use your real SCID install and databases (read-only) and are skipped if they aren't present.
 
 ### Browser tests
-[Playwright](https://playwright.dev/) runs the real frontend in headless Chromium. It solves exercises, hits the daily new limit and clicks **Keep going**, steps through Show answer, walks through a new opening line and then drills it, and opens the Stats, Databases and Settings pages. Any console error fails the test. Each test starts its own server on the sample databases in `tests/e2e/fixtures` (via `tests/e2e/serve_fixture.py`), so no SCID install is needed and your `data/` is never touched:
+[Playwright](https://playwright.dev/) runs the real frontend in headless Chromium. It solves exercises, hits the daily new limit and clicks **Keep going**, steps through Show answer, walks through a new opening line and then drills it, guesses the moves of a master game, and opens the Stats, Databases and Settings pages. Any console error fails the test. Each test starts its own server on the sample databases in `tests/e2e/fixtures` (via `tests/e2e/serve_fixture.py`), so no SCID install is needed and your `data/` is never touched:
 ```powershell
 npm install
 npx playwright install chromium
@@ -120,4 +131,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `stats.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

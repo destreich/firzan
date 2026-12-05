@@ -1,0 +1,253 @@
+"""Tests for games.py (master game parsing and guess history) and the Games API endpoints."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+
+import games  # noqa: E402
+import scid_sync  # noqa: E402
+import server  # noqa: E402
+
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e", "fixtures", "Master_Games.pgn")
+
+
+def _mainline(root):
+    out = []
+    cur = root.mainline_child
+    while cur is not None:
+        out.append(cur)
+        cur = cur.mainline_child
+    return out
+
+
+class TestParseGames(unittest.TestCase):
+    def setUp(self):
+        self.issues = []
+        self.games, self.count = games.load_games_pgn_file(FIXTURE, issues=self.issues)
+
+    def test_headers_and_counts(self):
+        self.assertEqual(self.count, 2)
+        self.assertEqual(len(self.games), 2)
+        self.assertEqual(self.issues, [])
+        opera, short = self.games
+        self.assertEqual(opera.db_name, "Master_Games")
+        self.assertEqual(opera.db_label, "Master Games")
+        self.assertEqual(opera.white, "Morphy, Paul")
+        self.assertEqual(opera.players, "Morphy, Paul – Duke Karl and Count Isouard")
+        self.assertEqual(opera.year, "1858")
+        self.assertEqual(opera.result, "1-0")
+        self.assertEqual(opera.eco, "C41")
+        self.assertEqual(opera.mainline_plies, 33)
+        self.assertEqual(opera.sideline_count, 2)
+        self.assertEqual(opera.comment_count, 5)
+        self.assertTrue(opera.intro_comment.startswith("Test fixture"))
+        self.assertEqual(short.result, "0-1")
+        self.assertEqual(short.mainline_plies, 4)
+        self.assertEqual(short.sideline_count, 0)
+
+    def test_tree_marks_only_the_main_line(self):
+        opera = self.games[0]
+        main = _mainline(opera.root)
+        self.assertTrue(all(n.is_mainline for n in main))
+        self.assertEqual([n.san for n in main[-3:]], ["Qb8+", "Nxb8", "Rd8#"])
+        # 4.d5 Nf6 branches off 4.dxe5; both of its moves are side-line nodes
+        after_bg4 = main[5]
+        self.assertEqual([c.san for c in after_bg4.children], ["dxe5", "d5"])
+        d5 = after_bg4.children[1]
+        self.assertFalse(d5.is_mainline)
+        self.assertFalse(d5.children[0].is_mainline)
+        self.assertEqual(d5.ply_from_start, 7)
+
+    def test_embedded_commands_are_removed_from_comments(self):
+        main = _mainline(self.games[0].root)
+        self.assertEqual(main[0].comment, "King's pawn.")
+        qb8 = next(n for n in main if n.san == "Qb8+")
+        self.assertEqual(qb8.comment, "The queen sacrifice.")
+        self.assertEqual(games.clean_comment("[%cal Ra1a8,Gb1c3] Look [%csl Rd4]here"), "Look here")
+
+    def test_ids_are_stable_and_duplicates_get_distinct_ids(self):
+        with open(FIXTURE, encoding="utf-8") as f:
+            text = f.read()
+        again, _ = games.load_games_pgn_text(text, "Master_Games")
+        self.assertEqual([g.id for g in again], [g.id for g in self.games])
+        self.assertTrue(all(g.id.startswith("game:") for g in again))
+        # Another collection with the same game is a different game
+        other, _ = games.load_games_pgn_text(text, "Other")
+        self.assertNotEqual(other[0].id, self.games[0].id)
+        # The same game twice in one collection
+        twice, _ = games.load_games_pgn_text(text + "\n" + text, "Master_Games")
+        ids = [g.id for g in twice]
+        self.assertEqual(len(set(ids)), 4)
+        self.assertEqual(ids[2], ids[0] + "~2")
+
+    def test_unreadable_moves_are_reported(self):
+        issues = []
+        bad = '[Event "Bad"]\n[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 2. Ke3 Nc6 *\n'
+        with self.assertLogs("chess.pgn", level="ERROR"):
+            found, count = games.load_games_pgn_text(bad, "Bad", issues=issues)
+        self.assertEqual(count, 1)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(found[0].mainline_plies, 2)
+
+    def test_game_without_moves_is_skipped(self):
+        found, count = games.load_games_pgn_text('[Event "Empty"]\n[Result "*"]\n\n*\n', "Empty")
+        self.assertEqual(count, 1)
+        self.assertEqual(found, [])
+
+
+class TestGuessHistory(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "guess_history.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_summary_of_results(self):
+        s = games.summarize_results([
+            {"ply": 1, "result": "first"},
+            {"ply": 3, "result": "second"},
+            {"ply": 5, "result": "missed"},
+            {"ply": 7, "result": "first"},
+        ])
+        self.assertEqual((s["guessed"], s["first"], s["second"], s["missed"]), (4, 2, 1, 1))
+        self.assertEqual(s["match_pct"], 50.0)
+        self.assertEqual(games.summarize_results([])["match_pct"], 0.0)
+
+    def test_record_cleans_input_and_persists(self):
+        hist = games.GuessHistory(self.path)
+        self.assertEqual(hist.summary("g1")["attempts"], 0)
+        attempt = hist.record("g1", "Black", "x", [
+            {"ply": 2, "result": "first"},
+            {"ply": "4", "result": "missed"},
+            {"ply": 6, "result": "bogus"},
+            {"result": "first"},
+            "junk",
+        ], now=100.0)
+        self.assertEqual(attempt["side"], "Black")
+        self.assertEqual(attempt["start_ply"], 0)
+        self.assertEqual(attempt["results"], [{"ply": 2, "result": "first"}, {"ply": 4, "result": "missed"}])
+        self.assertEqual(attempt["match_pct"], 50.0)
+
+        hist.record("g1", "White", 10, [{"ply": 10, "result": "first"}], now=200.0)
+        hist.record("g1", "White", 0, [{"ply": 0, "result": "missed"}], now=300.0)
+        reloaded = games.GuessHistory(self.path)
+        s = reloaded.summary("g1")
+        self.assertEqual(s["attempts"], 3)
+        self.assertEqual(s["best_pct"], 100.0)
+        self.assertEqual(s["best_side"], "White")
+        self.assertEqual(s["last_pct"], 0.0)
+        self.assertEqual(s["last_played"], 300.0)
+
+    def test_keeps_a_limited_number_of_attempts(self):
+        hist = games.GuessHistory(self.path)
+        for i in range(games.GuessHistory.MAX_ATTEMPTS_PER_GAME + 5):
+            hist.record("g1", "White", 0, [], now=float(i))
+        self.assertEqual(len(hist.data["g1"]), games.GuessHistory.MAX_ATTEMPTS_PER_GAME)
+        self.assertEqual(hist.data["g1"][0]["ts"], 5.0)
+
+    def test_unreadable_file_starts_empty(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.assertEqual(games.GuessHistory(self.path).data, {})
+
+
+class TestGamesApi(unittest.TestCase):
+    """A live server whose games folder holds the fixture collection (export faked by a copy)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        games_dir = os.path.join(self.tmp.name, "collections")
+        os.makedirs(games_dir)
+        open(os.path.join(games_dir, "Master_Games.si5"), "wb").close()
+        settings_path = os.path.join(self.tmp.name, "settings.json")
+        with open(settings_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "exercises_dir": os.path.join(self.tmp.name, "no_exercises"),
+                "repertoire_dir": os.path.join(self.tmp.name, "no_repertoire"),
+                "games_dir": games_dir,
+                "scid_dir": os.path.join(self.tmp.name, "no_scid"),
+            }, f)
+
+        self._real_export = scid_sync.export_scid_to_pgn
+        scid_sync.export_scid_to_pgn = lambda si5, out, scid_dir=None, timeout=None: shutil.copyfile(FIXTURE, out)
+        self.state = server.AppState(
+            settings_path=settings_path,
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+        self.summary = self.state.run_sync()
+        self.srv = server.DrillsServer(app_state=self.state, port=0)
+        self.url = self.srv.start().rstrip("/")
+
+    def tearDown(self):
+        scid_sync.export_scid_to_pgn = self._real_export
+        self.srv.stop()
+        self.tmp.cleanup()
+
+    def _get(self, path):
+        with urlopen(self.url + path) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _post(self, path, payload):
+        req = Request(self.url + path, data=json.dumps(payload).encode("utf-8"), method="POST",
+                      headers={"Content-Type": "application/json", "X-SCID-Token": self.srv.api_token})
+        with urlopen(req) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def test_state_detail_and_record(self):
+        self.assertEqual(self.summary["game_count"], 2)
+        st = self._get("/api/state")
+        self.assertEqual(len(st["games"]), 2)
+        row = st["games"][0]
+        self.assertEqual(row["kind"], "game")
+        self.assertEqual(row["moves"], 17)
+        self.assertEqual(row["attempts"], 0)
+        self.assertIsNone(row["best_pct"])
+        col = st["game_collections"][0]
+        self.assertEqual((col["name"], col["game_count"], col["played"], col["annotated"]), ("Master_Games", 2, 0, 1))
+        self.assertIn("games_dir", st["path_defaults"])
+
+        detail = self._get(f"/api/game/{row['id']}")
+        self.assertEqual(detail["tree"]["children"][0]["san"], "e4")
+        self.assertEqual(detail["tree"]["children"][0]["comment"], "King's pawn.")
+        self.assertIn("Bxf6", detail["pgn"])
+
+        res = self._post("/api/game/record", {
+            "game_id": row["id"],
+            "side": "White",
+            "start_ply": 28,
+            "results": [
+                {"ply": 29, "result": "second"},
+                {"ply": 31, "result": "missed"},
+                {"ply": 33, "result": "first"},
+            ],
+        })
+        self.assertAlmostEqual(res["attempt"]["match_pct"], 33.3)
+        self.assertEqual(res["game"]["attempts"], 1)
+        self.assertAlmostEqual(res["game"]["best_pct"], 33.3)
+        self.assertEqual(res["game_collections"][0]["played"], 1)
+
+        # Kept in its own file; spaced repetition and the review log are untouched
+        with open(os.path.join(self.tmp.name, "guess_history.json"), encoding="utf-8") as f:
+            self.assertIn(row["id"], json.load(f))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "review_log.jsonl")))
+
+    def test_unknown_game(self):
+        with self.assertRaises(HTTPError) as ctx:
+            self._get("/api/game/game:nope")
+        self.assertEqual(ctx.exception.code, 404)
+        with self.assertRaises(HTTPError) as ctx:
+            self._post("/api/game/record", {"game_id": "game:nope", "results": []})
+        self.assertEqual(ctx.exception.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

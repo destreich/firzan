@@ -273,3 +273,73 @@ test("queue search narrows the list, Enter opens a match, Escape clears it", asy
   await expect(page.locator("#queue-search")).toHaveValue("");
   await expect(page.locator("#queue-count")).toHaveText("4");
 });
+
+// Open the Games page and wait for the first game's setup screen
+async function openGames(page) {
+  await page.click("#nav-games");
+  await page.waitForFunction(() => {
+    const a = window.app;
+    return a.isGamesMode() && a.currentDetail?.kind === "game" && a.drillState === "game_setup";
+  });
+}
+
+test("games: guess the moves, side lines appear as the game reaches them", async ({ app: page }) => {
+  const saves = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/game/record")) saves.push(req.postDataJSON());
+  });
+  await openGames(page);
+  await expect(page.locator("#drill-summary-text")).toHaveText("2 games");
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
+  await expect(page.locator("#btn-hint")).toBeHidden();
+  // The winner's side is chosen by default
+  await expect(page.locator('[data-game-side="White"]')).toHaveClass(/active/);
+
+  // Start at move 15 as White: 15.Bxd7+ is the first move to guess
+  await page.fill("#game-start-move", "15");
+  await page.press("#game-start-move", "Enter");
+  await page.waitForFunction(() => window.app.drillState === "guessing");
+  const tree = page.locator("#var-tree");
+  await expect(tree).toContainText("14.Rd1");
+  await expect(tree).toContainText("4.d5"); // a side line from before the start
+  await expect(tree).not.toContainText("Bxf6"); // 15.Bxf6 branches off the move to guess
+  await expect(tree).not.toContainText("Bxd7");
+
+  // A miss, then the game move on the second try
+  await clickMove(page, "d1d2");
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await page.waitForFunction(() => window.app.board.interactive);
+  await clickMove(page, "b5d7");
+  await expect(tree).toContainText("Bxf6");
+  await expect(page.locator('#var-tree .mv-btn.mark-second')).toContainText("Bxd7+");
+
+  // While waiting, look back at an earlier move, then return to the game
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxd7");
+  await page.click("#btn-var-back");
+  await expect(page.locator("#btn-game-return")).toBeVisible();
+  expect(await page.evaluate(() => window.app.board.interactive)).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#btn-game-return")).toBeHidden();
+
+  // S shows the game move and plays it
+  await page.keyboard.press("s");
+  await expect(page.locator('#var-tree .mv-btn.mark-missed')).toContainText("Qb8+");
+
+  // The last move on the first try ends the game
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxb8");
+  await clickMove(page, "d1d8");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("33% match");
+  await expect(page.locator(".miss-chip")).toHaveText("16. Qb8+");
+  await expect(page.locator('#var-tree .mv-btn.mark-first')).toContainText("Rd8#");
+
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].start_ply).toBe(28);
+  expect(saves[0].results.map((r) => r.result)).toEqual(["second", "missed", "first"]);
+  await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("33%");
+
+  // Next opens the other game, set up for its winner (Black)
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.black === "Victor");
+  await expect(page.locator('[data-game-side="Black"]')).toHaveClass(/active/);
+});

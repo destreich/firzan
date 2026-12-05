@@ -24,6 +24,7 @@ import chess
 import chess.svg
 
 import common
+import games as games_mod
 import repertoire as rep_mod
 import scid_sync
 import settings as settings_mod
@@ -120,7 +121,7 @@ def step_board_move(fen, uci):
 
 
 # Changing any of these settings triggers a re-sync
-RESYNC_SETTINGS = ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern", "auto_import_new_dbs")
+RESYNC_SETTINGS = ("scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "marker_pattern", "auto_import_new_dbs")
 
 
 class AppState:
@@ -137,6 +138,9 @@ class AppState:
         rep_sync_state_path=None,
         rep_cache_dir=None,
         review_log_path=None,
+        games_cache_dir=None,
+        games_sync_state_path=None,
+        guess_history_path=None,
     ):
         self.settings_path = settings_path or common.SETTINGS_PATH
         self.progress_path = progress_path or common.PROGRESS_PATH
@@ -160,6 +164,17 @@ class AppState:
         )
         self.review_log_path = review_log_path or (
             common.REVIEW_LOG_PATH if progress_path is None else os.path.join(base_data_dir, "review_log.jsonl")
+        )
+        self.games_cache_dir = games_cache_dir or (
+            common.GAMES_CACHE_DIR if cache_dir is None else os.path.join(base_data_dir, "games_cache")
+        )
+        self.games_sync_state_path = games_sync_state_path or (
+            common.GAMES_SYNC_STATE_PATH
+            if sync_state_path is None
+            else os.path.join(base_data_dir, "games_sync_state.json")
+        )
+        self.guess_history_path = guess_history_path or (
+            common.GUESS_HISTORY_PATH if progress_path is None else os.path.join(base_data_dir, "guess_history.json")
         )
         self.rep_migration_log_path = (
             common.REPERTOIRE_MIGRATION_LOG_PATH if progress_path is None
@@ -203,6 +218,13 @@ class AppState:
         self.openings_by_id = {}
         self.last_rep_sync_summary = None
         self._last_opening_undo = None
+
+        # Master games (guess-the-move): practice only, never part of FSRS or the review log
+        self.discovered_games = []
+        self.game_stats = {}
+        self.games = []
+        self.games_by_id = {}
+        self.guess_history = games_mod.GuessHistory(self.guess_history_path)
 
         self.refresh_discovered_dbs()
 
@@ -249,6 +271,7 @@ class AppState:
                 self.cfg.get("repertoire_dir"),
             )
             self._apply_name_overrides(self.discovered_repertoires, "repertoire")
+            self.discovered_games = scid_sync.discover_databases(self.cfg.get("games_dir"))
             return list(self.discovered_dbs)
 
     def _name_overrides(self, kind):
@@ -319,6 +342,7 @@ class AppState:
             self._pending_new_dbs.clear()
             selected = self.selected_databases()
             repertoires = list(self.discovered_repertoires)
+            game_dbs = list(self.discovered_games)
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
 
@@ -359,14 +383,25 @@ class AppState:
                     force=force,
                 )
 
+            games_res = scid_sync.sync_games(
+                game_dbs,
+                scid_dir=scid_dir,
+                cache_dir=self.games_cache_dir,
+                sync_state_path=self.games_sync_state_path,
+                force=force,
+            )
+
             with self.lock:
+                self.games = games_res["games"]
+                self.games_by_id = {g.id: g for g in self.games}
+                self.game_stats = games_res["db_stats"]
                 self.exercises = res["exercises"]
                 self.exercises_by_id = {e.id: e for e in self.exercises}
                 self.db_stats = res["db_stats"]
                 self.openings = rep_res["lines"]
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
                 self.repertoire_stats = rep_res["db_stats"]
-                all_errs = list(res["errors"]) + list(rep_res["errors"])
+                all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
                     migrations = self._carry_over_opening_progress(rep_res.get("line_history") or {})
                 except OSError as exc:
@@ -398,7 +433,10 @@ class AppState:
                         "count": st.get("parse_issue_count", 0),
                         "samples": st.get("parse_issues") or [],
                     }
-                    for st in list(res["db_stats"].values()) + list(rep_res["db_stats"].values())
+                    for st in (
+                        list(res["db_stats"].values()) + list(rep_res["db_stats"].values())
+                        + list(games_res["db_stats"].values())
+                    )
                     if st.get("parse_issue_count")
                 ]
                 self.last_sync_summary = {
@@ -407,7 +445,8 @@ class AppState:
                     "db_count": len(res["db_stats"]),
                     "exercise_count": len(self.exercises),
                     "opening_count": len(self.openings),
-                    "exported_dbs": res["exported_dbs"] + rep_res["exported_dbs"],
+                    "game_count": len(self.games),
+                    "exported_dbs": res["exported_dbs"] + rep_res["exported_dbs"] + games_res["exported_dbs"],
                     "initial_dbs": res["initial_dbs"],
                     "new_dbs": new_dbs,
                     "new_count": len(all_new_ids),
@@ -557,6 +596,49 @@ class AppState:
             "solved_count": self.rep_progress.solved_count(ln.id),
         }
 
+    def _serialize_game_row(self, g):
+        hist = self.guess_history.summary(g.id)
+        return {
+            "id": g.id,
+            "kind": "game",
+            "db_name": g.db_name,
+            "db_label": g.db_label,
+            "game_index": g.game_index,
+            "order_index": g.game_index,
+            "white": g.white,
+            "black": g.black,
+            "players": g.players,
+            "event": g.event,
+            "site": g.site,
+            "date": g.date,
+            "year": g.year,
+            "result": g.result,
+            "eco": g.eco,
+            "annotator": g.annotator,
+            "intro_comment": g.intro_comment,
+            "mainline_plies": g.mainline_plies,
+            "moves": (g.mainline_plies + 1) // 2,
+            "comment_count": g.comment_count,
+            "sideline_count": g.sideline_count,
+            "fen": g.root.fen,
+            **hist,
+        }
+
+    def _game_collections_out(self):
+        out = []
+        for st in self.game_stats.values():
+            row = dict(st)
+            rows = [g for g in self.games if g.db_name == st.get("name")]
+            played = [self.guess_history.summary(g.id) for g in rows]
+            played = [p for p in played if p["attempts"]]
+            row["played"] = len(played)
+            row["annotated"] = sum(1 for g in rows if g.comment_count)
+            row["avg_best_pct"] = (
+                round(sum(p["best_pct"] or 0 for p in played) / len(played), 1) if played else None
+            )
+            out.append(row)
+        return out
+
     def get_state_payload(self):
         with self.lock:
             now = time.time()
@@ -613,12 +695,15 @@ class AppState:
                 "openings": [self._serialize_opening_row(ln, now) for ln in self.openings],
                 "opening_summary": op_summary,
                 "repertoires": self._repertoires_out(),
+                "games": [self._serialize_game_row(g) for g in self.games],
+                "game_collections": self._game_collections_out(),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing,
                 "path_defaults": {
                     "scid_dir": settings_mod.DEFAULTS["scid_dir"],
                     "exercises_dir": settings_mod.DEFAULTS["exercises_dir"],
                     "repertoire_dir": settings_mod.DEFAULTS["repertoire_dir"],
+                    "games_dir": settings_mod.DEFAULTS["games_dir"],
                 },
                 "warnings": [
                     w for w in (self.progress.load_warning, self.rep_progress.load_warning) if w
@@ -700,6 +785,29 @@ class AppState:
             row["pgn"] = ln.to_pgn()
             row["mainline_san"] = ln.mainline_san()
             return row
+
+    def get_game_detail(self, game_id):
+        with self.lock:
+            g = self.games_by_id.get(game_id)
+            if g is None:
+                return None
+            row = self._serialize_game_row(g)
+            row["tree"] = serialize_tree(g.root)
+            row["pgn"] = g.pgn
+            return row
+
+    def record_game_attempt(self, game_id, side, start_ply, results):
+        """Save one finished guess-the-move attempt; returns it and the game's updated row."""
+        with self.lock:
+            g = self.games_by_id.get(game_id)
+            if g is None:
+                return None
+            attempt = self.guess_history.record(game_id, side, start_ply, results)
+            return {
+                "attempt": attempt,
+                "game": self._serialize_game_row(g),
+                "game_collections": self._game_collections_out(),
+            }
 
     def record_opening_result(self, line_id, solved, hinted=False):
         with self.lock:
@@ -1044,7 +1152,8 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "repertoire_dir", "theme", "board_theme", "board_coords", "ui_scale",
+                "scid_dir", "exercises_dir", "repertoire_dir", "games_dir",
+                "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
                 "opponent_delay_ms", "auto_play_reply", "unmarked_sideline_mode", "opening_start_mode",
@@ -1107,7 +1216,7 @@ class AppState:
                     "opening_filter_side", "opening_filter_chapter", "opening_filter_status", "opening_filter_order",
                 ):
                     val = str(val).strip() or "__all__"
-                elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "marker_pattern"):
+                elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "marker_pattern"):
                     val = str(val).strip()
                     if not val:
                         # An emptied field means "use the default" (shown as the field placeholder)
@@ -1281,6 +1390,15 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                     self._send_json(detail)
                 return
 
+            if path.startswith("/api/game/"):
+                game_id = unquote(path[len("/api/game/"):])
+                detail = app_state.get_game_detail(game_id)
+                if detail is None:
+                    self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_json(detail)
+                return
+
             if path.startswith("/api/opening/"):
                 line_id = unquote(path[len("/api/opening/"):])
                 detail = app_state.get_opening_detail(line_id)
@@ -1384,6 +1502,19 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                     res = app_state.opening_action(body.get("line_id"), body.get("action"))
                     if res is None:
                         self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/game/record":
+                    res = app_state.record_game_attempt(
+                        body.get("game_id"),
+                        side=body.get("side"),
+                        start_ply=body.get("start_ply", 0),
+                        results=body.get("results") or [],
+                    )
+                    if res is None:
+                        self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
                     else:
                         self._send_json(res)
                     return

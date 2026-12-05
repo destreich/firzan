@@ -139,7 +139,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       `;
     }
 
-    container.innerHTML = exSectionHtml + repSectionHtml;
+    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml();
 
     container.querySelectorAll("[data-db-toggle]").forEach((cb) => {
       cb.addEventListener("change", () => {
@@ -149,6 +149,59 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     container.querySelectorAll("[data-db-rename]").forEach((btn) => {
       btn.addEventListener("click", () => this._startDbRename(btn));
     });
+  }
+
+  // Master game collections (the Games page): played, annotated and the average best match
+  _gameCollectionsHtml() {
+    const cols = this.state?.game_collections || [];
+    if (!cols.length) return "";
+    const cfg = this.state?.settings || {};
+    const totalGames = cols.reduce((acc, c) => acc + (c.game_count || 0), 0);
+    const rows = cols.map((c) => {
+      const total = c.game_count || 0;
+      const played = c.played || 0;
+      const pct = total > 0 ? Math.min(100, Math.round((played / total) * 100)) : 0;
+      const label = c.display_name || String(c.name || "").replace(/_/g, " ");
+      const match = c.avg_best_pct === null || c.avg_best_pct === undefined ? null : Math.round(c.avg_best_pct);
+      return `<tr class="db-row">
+        <td></td>
+        <td title="${escapeHtml(c.si5_path || label)}">
+          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span>${c.parse_issue_count > 0
+            ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
+            : ""}
+        </td>
+        <td class="num"><span class="prog-track"><span class="prog-fill game" style="width:${pct}%"></span></span><span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
+        <td class="num">${total}</td>
+        <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
+        <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best match">${match === null ? "·" : `${match}%`}</td>
+        <td class="num is-muted" title="${escapeHtml(formatTimestamp(c.last_synced))}">${escapeHtml(formatRelativeTime(c.last_synced))}</td>
+      </tr>`;
+    }).join("");
+    return `
+      <section class="stats-sheet-section db-rep-section">
+        <div class="stats-sheet-head">
+          <span class="stats-sheet-title">Master Games</span>
+          <span class="stats-sheet-meta">${cols.length} synced · ${totalGames} games · ${escapeHtml(cfg.games_dir || "")}</span>
+        </div>
+        <div class="stats-table-wrap db-table-wrap">
+          <table class="stats-table db-table">
+            ${DB_TABLE_COLS}
+            <thead>
+              <tr>
+                <th></th>
+                <th>Collection</th>
+                <th class="num">Played</th>
+                <th class="num">Games</th>
+                <th class="num" title="Games with comments on their moves">Notes</th>
+                <th class="num" title="Average best match: moves found on the first try">Match</th>
+                <th class="num">Last Synced</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
   }
 
   _dbNameTitle(db) {
@@ -272,7 +325,10 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const cfg = this.state?.settings || {};
     this.setSettingsTab(initialTab);
     const pathDefaults = this.state?.path_defaults || {};
-    for (const [id, key] of [["set-scid-dir", "scid_dir"], ["set-ex-dir", "exercises_dir"], ["set-rep-dir", "repertoire_dir"]]) {
+    for (const [id, key] of [
+      ["set-scid-dir", "scid_dir"], ["set-ex-dir", "exercises_dir"], ["set-rep-dir", "repertoire_dir"],
+      ["set-games-dir", "games_dir"],
+    ]) {
       const inp = document.getElementById(id);
       if (inp && pathDefaults[key]) inp.placeholder = `Default: ${pathDefaults[key]}`;
     }
@@ -280,6 +336,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
     const repInp = document.getElementById("set-rep-dir");
     if (repInp) repInp.value = cfg.repertoire_dir || "";
+    document.getElementById("set-games-dir").value = cfg.games_dir || "";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     const opCapInp = document.getElementById("set-opening-new-cap");
@@ -397,6 +454,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
+      games_dir: document.getElementById("set-games-dir").value.trim(),
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       opening_new_per_day: Number.isNaN(rawOpCap) ? 15 : Math.max(0, rawOpCap),
@@ -420,6 +478,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       payload.scid_dir !== (prev.scid_dir || "") ||
       payload.exercises_dir !== (prev.exercises_dir || "") ||
       payload.repertoire_dir !== (prev.repertoire_dir || "") ||
+      payload.games_dir !== (prev.games_dir || "") ||
       payload.marker_pattern !== (prev.marker_pattern || DEFAULT_MARKER_PATTERN) ||
       payload.auto_import_new_dbs !== (prev.auto_import_new_dbs !== false)
     );

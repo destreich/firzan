@@ -12,6 +12,11 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       return;
     }
 
+    // While guessing a game only the moves played so far show (see games.js)
+    const visible = (n) => this._varNodeVisible(n);
+    const MARK_GLYPHS = { first: "✓", second: "✓", missed: "✗" };
+    const MARK_TITLES = { first: "Found on the first try", second: "Found on the second try", missed: "Missed" };
+
     const renderMoveSpan = (node, forceNum, isMain) => {
       const parent = node._parent;
       let numHtml = "";
@@ -20,7 +25,10 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       const nag = node.nag_text ? ` ${node.nag_text}` : "";
       const badge = window.resolveNagBadge(node.nags);
       const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
-      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}" data-nid="${node.nid}">${numHtml}${escapeHtml(node.san + nag)}</span>`;
+      const mark = this._varMark(node);
+      const markCls = mark ? ` mark-${mark}` : "";
+      const markHtml = mark ? `<span class="mv-mark" title="${MARK_TITLES[mark]}">${MARK_GLYPHS[mark]}</span>` : "";
+      let html = `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}" data-nid="${node.nid}">${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
       if (node.comment) {
         html += `<span class="mv-comment">${escapeHtml(node.comment)}</span>`;
       }
@@ -32,8 +40,9 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       let cur = startNode;
       let first = true;
       while (cur) {
-        const primary = isMain ? getMainlineChild(cur) : (cur.children?.[0] || null);
-        const alts = isMain ? getSidelines(cur) : (cur.children?.slice(1) || []);
+        let primary = isMain ? getMainlineChild(cur) : (cur.children?.[0] || null);
+        if (primary && !visible(primary)) primary = null;
+        const alts = (isMain ? getSidelines(cur) : (cur.children?.slice(1) || [])).filter(visible);
 
         if (!primary) {
           if (alts.length) {
@@ -139,20 +148,27 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     this.selectVariationNode(this.currentNode, false);
   }
 
+  _highlightVarNode(node, scroll = true) {
+    const treeEl = document.getElementById("var-tree");
+    treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
+    const activeEl = node ? treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`) : null;
+    if (activeEl) {
+      activeEl.classList.add("active");
+      if (scroll) activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }
+
   selectVariationNode(node, playSound = false) {
     if (!node || !this.currentDetail) return;
+    if (this.drillState === "guessing") {
+      if (this._varNodeVisible(node)) this._gameShowNode(node, { playSound });
+      return;
+    }
     const prev = this.freePlayStack.length === 0 ? this.currentNode : null;
     this.freePlayStack = [];
     this.currentNode = node;
 
-    const treeEl = document.getElementById("var-tree");
-    treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
-    const activeEl = treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`);
-    if (activeEl) {
-      activeEl.classList.add("active");
-      activeEl.scrollIntoView({ block: "nearest" });
-    }
-
+    this._highlightVarNode(node);
     this._updateFreePlayIndicator();
 
     const animateFrom = (prev && node._parent === prev && node.uci)
@@ -195,15 +211,16 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     if (this.freePlayStack.length > 0) return;
     if (!this.currentNode) return;
     const nxt = getMainlineChild(this.currentNode) || (this.currentNode.children?.[0] || null);
-    if (nxt) this.selectVariationNode(nxt, true);
+    if (nxt && this._varNodeVisible(nxt)) this.selectVariationNode(nxt, true);
   }
   varGoEnd() {
     if (!this.currentNode) return;
+    if (this.gameReturnToLive()) return;
     this.freePlayStack = [];
     let cur = this.currentNode;
     while (true) {
       const nxt = getMainlineChild(cur) || (cur.children?.[0] || null);
-      if (!nxt) break;
+      if (!nxt || !this._varNodeVisible(nxt)) break;
       cur = nxt;
     }
     this.selectVariationNode(cur, false);
@@ -211,23 +228,21 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
   varCycleBranch(delta) {
     if (this.freePlayStack.length > 0 || !this.currentNode) return;
     const node = this.currentNode;
+    const go = (n) => {
+      if (!n || !this._varNodeVisible(n)) return false;
+      this.selectVariationNode(n, true);
+      return true;
+    };
     // 1. If current node has siblings under its immediate parent, switch among them
     if (node._parent && (node._parent.children?.length || 0) > 1) {
       const sibs = node._parent.children;
       const idx = sibs.indexOf(node);
       const nxtIdx = idx + delta;
-      if (nxtIdx >= 0 && nxtIdx < sibs.length) {
-        this.selectVariationNode(sibs[nxtIdx], true);
-        return;
-      }
+      if (nxtIdx >= 0 && nxtIdx < sibs.length && go(sibs[nxtIdx])) return;
     }
     // 2. If current node itself is a branch point (e.g. root or move before sidelines), enter mainline (up) or first sideline (down)
     if ((node.children?.length || 0) > 1) {
-      const target = delta > 0 ? node.children[1] : node.children[0];
-      if (target) {
-        this.selectVariationNode(target, true);
-        return;
-      }
+      if (go(delta > 0 ? node.children[1] : node.children[0])) return;
     }
     // 3. Otherwise walk up to the nearest ancestor that has a sibling in `delta` direction
     let cur = node._parent;
@@ -236,10 +251,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       if (sibs.length > 1) {
         const idx = sibs.indexOf(cur);
         const nxtIdx = idx + delta;
-        if (nxtIdx >= 0 && nxtIdx < sibs.length) {
-          this.selectVariationNode(sibs[nxtIdx], true);
-          return;
-        }
+        if (nxtIdx >= 0 && nxtIdx < sibs.length && go(sibs[nxtIdx])) return;
       }
       cur = cur._parent;
     }
@@ -255,7 +267,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
   async copyCurrentPgn() {
     if (!this.currentDetail) return;
     await navigator.clipboard.writeText(this.currentDetail.pgn);
-    this.showToast("Copied exercise PGN to clipboard.", "info", 2200);
+    this.showToast("Copied PGN to clipboard.", "info", 2200);
   }
 
   _isStandardStartFen(fen) {

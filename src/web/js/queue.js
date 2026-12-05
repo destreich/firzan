@@ -5,6 +5,7 @@
 mixinMethods(ScidDrillsApp, class QueueMethods {
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
+    if (this.isGamesMode()) return this._gameQueueRows();
     const isOp = this.isOpeningMode();
     const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const dbVal = document.getElementById("filter-db").value;
@@ -94,7 +95,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   _matchesSearch(ex, terms) {
-    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side].filter(Boolean).join(" ").toLowerCase();
+    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side, ex.year, ex.eco, ex.site]
+      .filter(Boolean).join(" ").toLowerCase();
     return terms.every((t) => hay.includes(t));
   }
 
@@ -170,6 +172,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   // order with the scheduling-oriented status filters. Explicit orders (book, random, hardest)
   // and targeted filters (failed, leeches, mastered, retired) keep plain list browsing.
   _usesDailyQueue() {
+    if (this.isGamesMode()) return false;
     const order = document.getElementById("filter-order").value;
     const status = document.getElementById("filter-status").value;
     return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status) &&
@@ -250,6 +253,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   renderSummary() {
+    if (this.isGamesMode()) {
+      const total = this.filtered.length;
+      const played = this.filtered.filter((g) => g.attempts > 0).length;
+      document.getElementById("drill-summary-text").textContent = total
+        ? `${total} ${total === 1 ? "game" : "games"}${played ? ` · ${played} played` : ""}`
+        : "";
+      return;
+    }
     const isOp = this.isOpeningMode();
     const list = this.filtered;
     const total = list.length;
@@ -300,8 +311,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     // Context-aware column visibility:
     // - Always drop redundant REPERTOIRE column on Openings (SIDE shows W/B)
     // - Hide filtered BOOK / CHAPTER / SIDE only on compact windowed widths (<= 1680px via CSS)
+    const games = this.isGamesMode();
+    this._setQueueHead(games);
     const qTable = document.getElementById("queue-table");
     if (qTable) {
+      qTable.classList.toggle("is-games", games);
       qTable.classList.toggle("hide-book", isOp);
       qTable.classList.toggle("is-op", isOp);
       qTable.classList.toggle("hide-book-filtered", !isOp && dbVal !== "__all__");
@@ -309,7 +323,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
     }
 
-    tbody.innerHTML = this.filtered.map((ex) => {
+    tbody.innerHTML = games ? this._gameQueueRowsHtml(activeId) : this.filtered.map((ex) => {
       const resHtml = ex.status === "solved"
         ? ICONS.resGood
         : ex.status === "failed"
@@ -355,7 +369,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     }).join("");
     const query = document.getElementById("queue-search")?.value.trim();
     if (!this.filtered.length && query) {
-      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">No ${isOp ? "lines" : "exercises"} match ` +
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
         `“${escapeHtml(query)}”. Press Escape to clear the search.</td></tr>`;
     }
 
@@ -404,12 +418,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   openContextMenu(x, y, ex) {
     const menu = document.getElementById("context-menu");
     const isRetired = ex.state === "retired";
-    const isOp = ex.kind === "opening" || this.isOpeningMode();
+    const isGame = ex.kind === "game";
+    const isOp = !isGame && (ex.kind === "opening" || this.isOpeningMode());
     const noun = isOp ? "line" : "exercise";
-    menu.innerHTML = `
+    const detailEp = isGame
+      ? `/api/game/${encodeURIComponent(ex.id)}`
+      : isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
+    menu.innerHTML = (isGame ? "" : `
       <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
       <button class="ctx-item" data-act="reset">Reset SRS progress</button>
-      <div class="ctx-sep"></div>
+      <div class="ctx-sep"></div>`) + `
       <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
       <button class="ctx-item" data-act="copy_pgn">Copy PGN</button>
@@ -430,16 +448,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           if (this.currentDetail && this.currentDetail.id === ex.id) {
             await this.openCurrentOnLichess();
           } else {
-            const ep = isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
-            const det = await apiGet(ep);
+            const det = await apiGet(detailEp);
             await this.openLichessForDetail(det);
           }
         } else if (act === "copy_fen") {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);
         } else if (act === "copy_pgn") {
-          const ep = isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
-          const det = await apiGet(ep);
+          const det = await apiGet(detailEp);
           await navigator.clipboard.writeText(det.pgn);
           this.showToast("Copied PGN.", "info", 2000);
         } else {

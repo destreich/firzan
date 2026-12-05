@@ -2789,6 +2789,82 @@ select:focus, input:focus {
 }
 
 /* ==========================================================================
+   Games page (guess the move in master games)
+   ========================================================================== */
+.mode-games .hide-in-games { display: none !important; }
+
+.game-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.4rem;
+  padding: 0.1rem 0;
+}
+.game-setup-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.game-setup-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.game-setup input[type="number"] {
+  width: 3.6rem;
+  text-align: center;
+  padding: 0.2rem 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+/* ✓ / ✗ after moves guessed in this attempt */
+.mv-mark {
+  margin-left: 0.16rem;
+  font-family: var(--sans);
+  font-weight: 700;
+}
+.mv-btn.mark-first .mv-mark { color: var(--good); }
+.mv-btn.mark-second .mv-mark { color: var(--warn); }
+.mv-btn.mark-missed .mv-mark { color: var(--bad); }
+.mv-btn.active .mv-mark { color: inherit; }
+
+.feedback-box .fb-misses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+.fb-misses-label {
+  font-size: 0.79rem;
+  color: var(--text-muted);
+  margin-right: 0.1rem;
+}
+.miss-chip {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.06rem 0.42rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+.miss-chip:hover { background: var(--surface-hover); }
+
+.queue-table.is-games .col-g-year { width: 3.4rem; }
+.queue-table.is-games .col-g-result { width: 3.7rem; text-align: center !important; }
+.queue-table.is-games .col-g-best { width: 3.6rem; text-align: right !important; }
+.queue-table.is-games td.col-g-game { color: var(--text-strong); max-width: none; }
+/* Narrow screens hide the exercise queue's 3rd and 7th cells; the games queue keeps them */
+.queue-table.is-games td:nth-child(3),
+.queue-table.is-games td:nth-child(7) { display: table-cell; }
+
+.kind-dot.game,
+.prog-fill.game { background: var(--accent); }
+
+/* ==========================================================================
    Responsive Breakpoints — Nothing cut off on small windows!
    ========================================================================== */
 

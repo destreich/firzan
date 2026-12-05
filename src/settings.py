@@ -9,6 +9,7 @@ DEFAULTS = {
     "scid_dir": common.DEFAULT_SCID_DIR,
     "exercises_dir": common.DEFAULT_EXERCISES_DIR,
     "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
+    "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
     "excluded_dbs": [],            # Databases explicitly toggled off by the user
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded

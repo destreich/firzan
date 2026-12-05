@@ -7,6 +7,7 @@
  * - playing_line:   Move 1 succeeded! Opponent auto-replies along the mainline; user plays moves 2+
  *                   without affecting the move-1 SRS grade.
  * - completed:      Mainline finished or revealed. Interactive Variation & Comments Explorer unlocks!
+ * Master games (game_setup, guessing) are in games.js.
  */
 
 mixinMethods(ScidDrillsApp, class DrillMethods {
@@ -38,6 +39,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.awaitingReply = false;
     this.canUndoSlip = false;
     this.freePlayStack = [];
+    this.game = null;
+    document.getElementById("game-setup").classList.add("hidden");
+    document.getElementById("btn-game-return").classList.add("hidden");
 
     this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
     document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
@@ -47,6 +51,20 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("variation-card").classList.add("hidden");
     document.getElementById("move-dots").innerHTML = "";
     document.getElementById("srs-pill").textContent = "SRS: —";
+
+    if (this.isGamesMode()) {
+      const any = (this.state?.games || []).length > 0;
+      document.getElementById("coach-title").textContent = any ? "No games match" : "No master games yet";
+      this.setFeedback(
+        "neutral",
+        any
+          ? "Try another collection, or clear the search."
+          : `No games found in ${this.state?.settings?.games_dir || "(unset)"}. ` +
+            "Put SCID databases of annotated master games there and sync, or pick a folder in Settings.",
+      );
+      this._updateActionButtons();
+      return;
+    }
 
     const isOp = this.isOpeningMode();
     let title = isOp ? "No opening lines available" : "No exercises available";
@@ -80,9 +98,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.board.lock();
     this._highlightQueueRow(row.id);
     const isOp = row.kind === "opening" || this.isOpeningMode();
-    const endpoint = isOp
+    let endpoint = isOp
       ? `/api/opening/${encodeURIComponent(row.id)}`
       : `/api/exercise/${encodeURIComponent(row.id)}`;
+    if (row.kind === "game") endpoint = `/api/game/${encodeURIComponent(row.id)}`;
 
     try {
       const detail = await apiGet(endpoint);
@@ -100,7 +119,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._drillToken++;
     const d = this.currentDetail;
     if (!d) return;
+    document.getElementById("game-setup").classList.add("hidden");
+    document.getElementById("btn-game-return").classList.add("hidden");
 
+    if (d.kind === "game") {
+      this._startGameSetup(d);
+      return;
+    }
+    this.game = null;
     if (d.kind === "opening" || this.isOpeningMode()) {
       this._startFreshOpeningDrill(d);
       return;
@@ -393,6 +419,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const d = this.currentDetail;
     const row = this.currentRow;
     if (!d || !row) return;
+    if (d.kind === "game") {
+      this._gameFooter();
+      return;
+    }
 
     const isOp = d.kind === "opening" || this.isOpeningMode();
     let total;
@@ -461,20 +491,27 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.drillState === "playing_opening"
     ) && !this.awaitingReply;
     const order = document.getElementById("filter-order").value;
+    const games = this.isGamesMode();
     let more;
     if (this._searchTerms().length) more = this._searchNextRow() !== null;
+    else if (games) more = this._neighbour(1) !== null;
     else if (order !== "review") more = this._neighbour(1) !== null;
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
     else more = this.filtered.length > 1;
 
     const learning = this._isLearning();
+    const setup = this.drillState === "game_setup";
     document.getElementById("btn-hint").disabled = !active;
     document.getElementById("btn-restart").disabled = !have;
-    document.getElementById("btn-answer").disabled = !have || this.drillState === "completed" || learning;
+    document.getElementById("btn-answer").disabled = games
+      ? !(this.game && this._gameCanGuessAt(this.game.live))
+      : !have || this.drillState === "completed" || learning;
     document.getElementById("btn-next").disabled = !more;
-    // During the learn step "Drill it" takes Next's place as the one primary action
-    document.getElementById("btn-next").classList.toggle("hidden", learning);
+    // During the learn step "Drill it" (and before a game, "Start") takes Next's place as the
+    // one primary action
+    document.getElementById("btn-next").classList.toggle("hidden", learning || setup);
     document.getElementById("btn-drill-now").classList.toggle("hidden", !learning);
+    document.getElementById("btn-game-start").classList.toggle("hidden", !setup);
     document.getElementById("btn-flip").disabled = !have;
 
     const replyBtn = document.getElementById("btn-reply");
@@ -647,6 +684,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
     if (this.drillState === "learning_opening") {
       this._handleLearnMove(uci, san);
+      return;
+    }
+    if (this.drillState === "guessing") {
+      this._handleGameMove(uci, san);
       return;
     }
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
@@ -893,6 +934,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async _playOpponentReply() {
     this.awaitingReply = false;
+    if (this.drillState === "guessing") {
+      this._gamePlayOpponent();
+      return;
+    }
     const isOp = this.drillState === "playing_opening";
     if ((this.drillState !== "playing_line" && !isOp) || !this.currentNode) return;
     const opp = getMainlineChild(this.currentNode);
@@ -1023,6 +1068,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async actionShowAnswer() {
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
+    if (this.currentDetail.kind === "game") {
+      if (this.drillState === "guessing") this.gameReveal();
+      return;
+    }
     this.canUndoSlip = false;
     const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
     let note = "";
@@ -1060,6 +1109,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let nxt;
     if (this._searchTerms().length) {
       nxt = this._searchNextRow();
+    } else if (this.isGamesMode()) {
+      nxt = this._neighbour(1);
     } else if (order === "review") {
       const curId = this.currentRow.id;
       this.filtered = this._computeFilteredQueue();

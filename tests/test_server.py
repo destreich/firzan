@@ -18,6 +18,9 @@ import server
 class TestServerAPI(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # Keep sync away from the real SCID_Data folders
+        with open(os.path.join(self.tmp.name, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"games_dir": os.path.join(self.tmp.name, "no_games")}, f)
         self.state = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
@@ -364,6 +367,7 @@ class _TempServerBase(unittest.TestCase):
             json.dump({
                 "exercises_dir": self.ex_dir,
                 "repertoire_dir": os.path.join(self.tmp.name, "no_repertoire"),
+                "games_dir": os.path.join(self.tmp.name, "no_games"),
                 "scid_dir": os.path.join(self.tmp.name, "no_scid"),
             }, f)
         self.state = server.AppState(
@@ -502,6 +506,7 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
             json.dump({
                 "exercises_dir": os.path.join(self.tmp.name, "no_exercises"),
                 "repertoire_dir": rep_dir,
+                "games_dir": os.path.join(self.tmp.name, "no_games"),
                 "scid_dir": os.path.join(self.tmp.name, "no_scid"),  # export fails -> cached PGN used
             }, f)
         self.state = server.AppState(

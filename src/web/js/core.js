@@ -8,7 +8,7 @@ class ScidDrillsApp {
     this.state = null;         // payload from /api/state
     this.filtered = [];        // filtered & ordered exercise or opening rows
     this.activePage = "drills";
-    this.trainerMode = "exercises"; // "exercises" | "openings"
+    this.trainerMode = "exercises"; // "exercises" | "openings" | "games"
     this.statsScope = "all";        // "all" | "exercises" | "openings"
     this.statsChSide = "all";       // "all" | "White" | "Black"
     this.statsChStartedOnly = false;
@@ -19,7 +19,9 @@ class ScidDrillsApp {
     this.currentDetail = null; // full payload from /api/exercise/<id> or /api/opening/<id>
     this.nodeIndex = new Map();
     this.currentNode = null;
-    this.drillState = "idle";  // idle | loading | awaiting_first | playing_line | playing_opening | learning_opening | learned_opening | completed
+    // idle | loading | awaiting_first | playing_line | playing_opening | learning_opening | learned_opening |
+    // game_setup | guessing | completed
+    this.drillState = "idle";
     this.awaitingReply = false;
     this.drillRecorded = false;
     this.drillGrade = null;    // "pass" | "miss" once the drill's FSRS grade is saved
@@ -28,6 +30,8 @@ class ScidDrillsApp {
     this.openingStartPly = 0;
     this.canUndoSlip = false;
     this.freePlayStack = [];
+    this.game = null;          // the guess-the-move attempt in progress (games.js)
+    this._gamePrefs = null;    // side and start move chosen for the game on the board
     this.statsData = null;
     this._timers = [];
     this._drillToken = 0;
@@ -65,7 +69,7 @@ class ScidDrillsApp {
 
   _updateBoardSize() {
     const grid = document.querySelector(".drill-grid");
-    if (!grid || (this.activePage !== "drills" && this.activePage !== "openings")) return;
+    if (!grid || !this._onTrainerPage()) return;
     const rect = grid.getBoundingClientRect();
     if (rect.width <= 0) return;
 
@@ -154,7 +158,7 @@ class ScidDrillsApp {
     const boardEl = document.getElementById("chess-board");
     let lastWheelAt = 0;
     boardEl?.addEventListener("wheel", (e) => {
-      if ((this.activePage !== "drills" && this.activePage !== "openings") || this.drillState !== "completed") return;
+      if (!this._onTrainerPage() || (this.drillState !== "completed" && this.drillState !== "guessing")) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!e.deltaY) return;
       e.preventDefault();
@@ -181,9 +185,12 @@ class ScidDrillsApp {
 
     // Filters (persisted to settings per mode so restart restores your exact set/filters)
     document.getElementById("filter-db").addEventListener("change", () => {
-      if (this.state) {
+      const dbVal = document.getElementById("filter-db").value;
+      if (this.isGamesMode()) {
+        this._gamesFilterDb = dbVal; // kept for this session only
+      } else if (this.state) {
         const key = this.isOpeningMode() ? "opening_filter_side" : "filter_db";
-        this.state.settings[key] = document.getElementById("filter-db").value;
+        this.state.settings[key] = dbVal;
       }
       this.refreshChapterOptions();
       this._persistFilters();
@@ -284,6 +291,7 @@ class ScidDrillsApp {
     document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
     document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
     document.getElementById("btn-browse-rep")?.addEventListener("click", () => this.browseFolder("set-rep-dir"));
+    document.getElementById("btn-browse-games").addEventListener("click", () => this.browseFolder("set-games-dir"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
     });
@@ -319,6 +327,8 @@ class ScidDrillsApp {
       this._toggleAllStatsGroups();
     });
 
+    this._bindGameControls();
+
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => this._onKeyDown(e));
   }
@@ -353,7 +363,7 @@ class ScidDrillsApp {
       if (e.key === "Escape") this.requestCloseSettings();
       return;
     }
-    if (this.activePage !== "drills" && this.activePage !== "openings") return;
+    if (!this._onTrainerPage()) return;
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
@@ -366,6 +376,7 @@ class ScidDrillsApp {
     if (k === "escape") {
       this.board._cancelPromotion();
       this.hideContextMenu();
+      this.gameReturnToLive();
       return;
     }
     if (this.awaitingReply && (k === " " || k === "enter" || e.key === "ArrowRight")) {
@@ -384,6 +395,11 @@ class ScidDrillsApp {
       this.actionDrillNow();
       return;
     }
+    if (this.drillState === "game_setup" && (k === " " || k === "enter")) {
+      e.preventDefault();
+      this.gameStart();
+      return;
+    }
     const canHint = this.drillState === "awaiting_first" || this.drillState === "playing_line" || this.drillState === "playing_opening";
     if ((k === " " || k === "enter") && this._queuePanel === "due") {
       e.preventDefault();
@@ -399,7 +415,7 @@ class ScidDrillsApp {
       this.actionShowAnswer();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();
-    } else if (this.drillState === "completed") {
+    } else if (this.drillState === "completed" || this.drillState === "guessing") {
       if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); this.varCycleBranch(-1); }
@@ -446,9 +462,14 @@ class ScidDrillsApp {
     } catch (_) {}
   }
 
-  // Focus the queue's search box (Drills and Openings pages, no dialog open)
+  // The Drills, Openings and Games pages share the board and queue
+  _onTrainerPage() {
+    return this.activePage === "drills" || this.activePage === "openings" || this.activePage === "games";
+  }
+
+  // Focus the queue's search box (trainer pages, no dialog open)
   _focusQueueSearch() {
-    if (this.activePage !== "drills" && this.activePage !== "openings") return false;
+    if (!this._onTrainerPage()) return false;
     if (!document.getElementById("settings-modal").classList.contains("hidden")) return false;
     const inp = document.getElementById("queue-search");
     inp.focus();
@@ -458,6 +479,23 @@ class ScidDrillsApp {
 
   _syncModeChrome() {
     const isOp = this.isOpeningMode();
+    const games = this.isGamesMode();
+    this._setQueueHead(games);
+    document.getElementById("page-drills").classList.toggle("mode-games", games);
+    document.querySelector("#btn-answer span").textContent = games ? "Show move" : "Show answer";
+    document.getElementById("btn-answer").title = games
+      ? "Show the game move and carry on (S)"
+      : "Reveal book solution, sidelines & comments (S)";
+    document.getElementById("btn-restart").title = games ? "Back to the start of this game (R)" : "Restart exercise from move 1 (R)";
+    document.querySelector("#variation-card .var-title").textContent = games ? "Moves & Annotations" : "Solution & Variations";
+    if (games) {
+      document.getElementById("queue-search").placeholder = "Search games";
+      document.getElementById("drills-page-title").textContent = "Master Games";
+      document.getElementById("filter-db-label").textContent = "Collection";
+      document.getElementById("queue-title").textContent = "Games";
+      this.refreshBookOptions();
+      return;
+    }
     document.getElementById("queue-search").placeholder = isOp ? "Search lines" : "Search exercises";
     document.getElementById("drills-page-title").textContent = isOp ? "Opening Repertoire" : "Exercise Drills";
     document.getElementById("filter-db-label").textContent = isOp ? "Side" : "Book";
@@ -501,12 +539,12 @@ class ScidDrillsApp {
 
   showPage(page, skipRebuild = false) {
     this.activePage = page;
-    const sectionId = (page === "openings") ? "page-drills" : `page-${page}`;
+    const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
 
-    if (page === "drills" || page === "openings") {
-      const nextMode = page === "openings" ? "openings" : "exercises";
+    if (this._onTrainerPage()) {
+      const nextMode = page === "openings" ? "openings" : page === "games" ? "games" : "exercises";
       const modeChanged = nextMode !== this.trainerMode;
       this.trainerMode = nextMode;
       if (modeChanged) {
@@ -756,7 +794,8 @@ class ScidDrillsApp {
         } else if (!startup) {
           const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
           const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
-          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart} (${note})`, "info", 3800);
+          const gamePart = sync.game_count ? ` · ${sync.game_count} master game${sync.game_count === 1 ? "" : "s"}` : "";
+          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart}${gamePart} (${note})`, "info", 3800);
         }
       }
     } catch (err) {
@@ -821,7 +860,7 @@ class ScidDrillsApp {
   }
 
   async _persistFilters() {
-    if (!this.state) return;
+    if (!this.state || this.isGamesMode()) return;
     const payload = this.isOpeningMode()
       ? {
           opening_filter_side: document.getElementById("filter-db").value || "__all__",
@@ -845,6 +884,16 @@ class ScidDrillsApp {
 
   refreshBookOptions() {
     const sel = document.getElementById("filter-db");
+    if (this.isGamesMode()) {
+      const desired = this._gamesFilterDb || "__all__";
+      const labels = [...new Set((this.state?.games || []).map((g) => g.db_label))].sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base" })
+      );
+      sel.innerHTML = `<option value="__all__">All collections</option>` +
+        labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+      sel.value = labels.includes(desired) ? desired : "__all__";
+      return;
+    }
     if (this.isOpeningMode()) {
       const desired = this.state?.settings?.opening_filter_side || sel.value || "__all__";
       sel.innerHTML = `<option value="__all__">All sides</option>` +
@@ -865,6 +914,7 @@ class ScidDrillsApp {
   }
 
   refreshChapterOptions() {
+    if (this.isGamesMode()) return;
     const dbVal = document.getElementById("filter-db").value;
     const sel = document.getElementById("filter-chapter");
     const isOp = this.isOpeningMode();
