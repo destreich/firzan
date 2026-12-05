@@ -3001,9 +3001,6 @@ select:focus, input:focus {
   stroke-width: 2.3;
   color: inherit;
 }
-/* ≈ is two wavy lines: a lighter stroke keeps them apart at this size */
-.icon-res.res-near,
-.mv-mark .icon-res.res-near { stroke-width: 2; }
 .mv-btn.mark-first .mv-mark { color: var(--good); }
 .mv-btn.mark-second .mv-mark { color: var(--warn); }
 .mv-btn.mark-better .mv-mark,
