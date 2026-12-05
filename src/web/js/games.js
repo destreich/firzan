@@ -410,7 +410,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const prev = this.freePlayStack.length === 0 ? this.currentNode : null;
     this.freePlayStack = [];
     this.currentNode = node;
-    this._highlightVarNode(node, true);
+    // The newest move: keep the end of the list in view as the game goes on
+    this._highlightVarNode(node, node === this.game?.live ? "end" : true);
     this._updateFreePlayIndicator();
     const animateFrom = (animate && prev && node._parent === prev && node.uci)
       ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) }

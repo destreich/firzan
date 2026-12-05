@@ -11,6 +11,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
   renderVariationTree() {
     const container = document.getElementById("var-tree");
     const root = this.currentDetail?.tree;
+    this._varTreeFollow = false; // a game following its newest move turns it back on
     this._bindVarTree(container);
     if (!root) {
       container.innerHTML = "";
@@ -234,16 +235,56 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     this.selectVariationNode(this.currentNode, false);
   }
 
-  // Show `node` as the selection in the explorer: highlight it and put its note in the note panel
+  // Show `node` as the selection in the explorer: highlight it and put its note in the note panel.
+  // scroll: true brings the move into view; "end" follows the newest move of a game (see below);
+  // false leaves the list where it is.
   _highlightVarNode(node, scroll = true) {
     this._renderVarNote(node);
     const treeEl = document.getElementById("var-tree");
     treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
     const activeEl = node ? treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`) : null;
-    if (activeEl) {
-      activeEl.classList.add("active");
-      if (scroll) activeEl.scrollIntoView({ block: "nearest" });
+    if (activeEl) activeEl.classList.add("active");
+    if (scroll === "end") {
+      this._followVarTreeEnd(true);
+    } else if (scroll) {
+      this._followVarTreeEnd(false);
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
     }
+  }
+
+  // While a game follows its newest move, the move list stays scrolled to the end: the move with
+  // its notes and side lines. It scrolls again whenever the list changes size, since the feedback
+  // above it often grows a moment after the move (the engine's line, a note). If that move's notes
+  // are taller than the list, the move itself stays at the top. Scrolling up stops the following
+  // until the next move.
+  _followVarTreeEnd(on) {
+    const tree = document.getElementById("var-tree");
+    this._varTreeFollow = on;
+    if (!this._varTreeObserver) {
+      this._varTreeObserver = new ResizeObserver(() => {
+        if (this._varTreeFollow) this._scrollVarTreeToEnd();
+      });
+      this._varTreeObserver.observe(tree);
+      // Only your own scrolling stops it (a scroll event can also come from the list resizing)
+      tree.addEventListener("wheel", (e) => {
+        if (e.deltaY < 0) this._varTreeFollow = false;
+      }, { passive: true });
+      tree.addEventListener("pointerdown", () => {
+        this._varTreeFollow = false;
+      });
+    }
+    if (on) this._scrollVarTreeToEnd();
+  }
+
+  _scrollVarTreeToEnd() {
+    const tree = document.getElementById("var-tree");
+    let top = tree.scrollHeight - tree.clientHeight;
+    const active = tree.querySelector(".mv-btn.active");
+    if (active) {
+      const activeTop = active.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop;
+      top = Math.min(top, activeTop - 4);
+    }
+    tree.scrollTop = Math.max(0, top);
   }
 
   selectVariationNode(node, playSound = false) {

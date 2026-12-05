@@ -622,6 +622,8 @@ test("games: filter by era and status, sort the list, and the choices are kept",
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "g4");
   await page.click("#btn-answer");
   await page.waitForFunction(() => window.app.drillState === "completed");
+  // The attempt is saved in the background; the list knows it's played once that returns
+  await page.waitForFunction(() => window.app.state.games.find((g) => g.white === "Patzer").attempts === 1);
 
   await choose("#filter-game-status", "played");
   expect(await names()).toEqual(["Patzer"]);
@@ -655,6 +657,44 @@ test("games: filter by era and status, sort the list, and the choices are kept",
   await expect(page.locator("#filter-game-status")).toHaveValue("all");
   await expect(page.locator("#filter-game-era")).toHaveValue("__all__");
   expect(await names()).toEqual(["Morphy", "Patzer"]); // still least recently played first
+});
+
+test("games: the move list keeps the newest move in view", async ({ app: page }) => {
+  // A short window, so the Opera Game's notes overflow the move list
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await openGames(page);
+  await page.keyboard.press("Space");
+  // The newest move sits inside the list's visible area
+  const newestInView = () => page.evaluate(() => {
+    const tree = document.getElementById("var-tree");
+    const btn = tree.querySelector(`.mv-btn[data-nid="${window.app.game.live.nid}"]`);
+    const t = tree.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    return { inView: b.top >= t.top - 1 && b.bottom <= t.bottom + 1, overflows: tree.scrollHeight > tree.clientHeight };
+  });
+  let overflowed = false;
+  // Show White's moves and step through Black's replies for the first 10 moves
+  for (let move = 1; move <= 10; move++) {
+    await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.turn === "w");
+    await page.click("#btn-answer");
+    await page.waitForFunction(() => window.app.game.live.turn === "b");
+    let pos = await newestInView();
+    expect(pos.inView, `White's move ${move}`).toBe(true);
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.app.game.live.turn === "w");
+    pos = await newestInView();
+    expect(pos.inView, `Black's move ${move}`).toBe(true);
+    overflowed ||= pos.overflows;
+  }
+  expect(overflowed, "the list overflowed, so it had to scroll").toBe(true);
+
+  // Scrolling up yourself isn't undone while you look
+  await page.locator("#var-tree").hover();
+  await page.mouse.wheel(0, -2000);
+  await page.waitForFunction(() => document.getElementById("var-tree").scrollTop === 0);
+  await page.evaluate(() => window.app.setFeedback("neutral", "A longer note", "that takes another line"));
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => document.getElementById("var-tree").scrollTop)).toBe(0);
 });
 
 test("games: start where your repertoire ends", async ({ app: page }) => {
