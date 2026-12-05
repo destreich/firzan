@@ -52,6 +52,10 @@ DEFAULTS = {
     "opening_filter_status": "all",
     "opening_filter_order": "review",
     "opening_filter_hide_retired": True,
+    "game_filter_db": "__all__",       # Games page: collection
+    "game_filter_era": "__all__",      # "__all__" | a decade ("1920") | "unknown" (no year)
+    "game_filter_status": "all",       # see games.GAME_FILTER_STATUSES
+    "game_filter_order": "collection",  # see games.GAME_FILTER_ORDERS
 }
 
 

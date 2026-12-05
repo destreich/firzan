@@ -2955,6 +2955,7 @@ select:focus, input:focus {
    Games page (guess the move in master games)
    ========================================================================== */
 .mode-games .hide-in-games { display: none !important; }
+#page-drills:not(.mode-games) .show-in-games { display: none !important; }
 
 .game-setup {
   display: flex;

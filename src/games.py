@@ -160,6 +160,10 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
 
 
 # ----------------------------------------------------------------- missed moves as exercise cards
+# Games page filters (the list itself is filtered and sorted in the browser)
+GAME_FILTER_STATUSES = ("all", "unplayed", "played", "improve")
+GAME_FILTER_ORDERS = ("collection", "oldest", "newest", "shortest", "annotated", "lowest", "stale", "random")
+
 MISSED_DB = "__missed_game_moves__"
 MISSED_LABEL = "Missed game moves"
 

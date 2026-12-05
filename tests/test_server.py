@@ -612,6 +612,30 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         st = self.state.update_settings({"opening_learn_new": "yes"})
         self.assertIs(st["settings"]["opening_learn_new"], True)
 
+    def test_game_filters_are_saved_and_checked(self):
+        cfg = self.state.cfg
+        self.assertEqual(
+            (cfg["game_filter_db"], cfg["game_filter_era"], cfg["game_filter_status"], cfg["game_filter_order"]),
+            ("__all__", "__all__", "all", "collection"),
+        )
+        st = self.state.update_settings({
+            "game_filter_db": "Classics", "game_filter_era": "1920",
+            "game_filter_status": "improve", "game_filter_order": "stale",
+        })
+        s = st["settings"]
+        self.assertEqual(
+            (s["game_filter_db"], s["game_filter_era"], s["game_filter_status"], s["game_filter_order"]),
+            ("Classics", "1920", "improve", "stale"),
+        )
+        self.assertEqual(self.state.update_settings({"game_filter_era": "unknown"})["settings"]["game_filter_era"], "unknown")
+        # Unknown values are ignored; an empty collection means all of them
+        for bad in ({"game_filter_era": "1925"}, {"game_filter_era": "20s"}, {"game_filter_status": "won"},
+                    {"game_filter_order": "elo"}):
+            s = self.state.update_settings(bad)["settings"]
+            self.assertEqual((s["game_filter_era"], s["game_filter_status"], s["game_filter_order"]),
+                             ("unknown", "improve", "stale"))
+        self.assertEqual(self.state.update_settings({"game_filter_db": " "})["settings"]["game_filter_db"], "__all__")
+
     def test_engine_settings_are_checked(self):
         self.assertEqual(
             (self.state.cfg["engine_think"], self.state.cfg["engine_threads"], self.state.cfg["engine_strictness"]),

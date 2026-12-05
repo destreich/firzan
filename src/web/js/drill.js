@@ -58,7 +58,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.setFeedback(
         "neutral",
         any
-          ? "Clear the search or pick another collection."
+          ? "Clear the search or change the filters."
           : `No SCID databases in ${this.state?.settings?.games_dir || "(unset)"}. The folder is set in Settings.`,
       );
       this._updateActionButtons();

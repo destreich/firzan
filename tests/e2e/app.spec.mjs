@@ -568,6 +568,95 @@ test("stats: the Games view, and a finished game on the All view's heatmap", asy
   await expect(page.locator("#stats-gm-timeline")).toBeHidden();
 });
 
+test("games: filter by era and status, sort the list, and the choices are kept", async ({ app: page }) => {
+  // The fixture: the Opera Game (Morphy, 1858, annotated) and a short 2001 game (Patzer - Victor)
+  const names = () => page.$$eval("#queue-body tr .col-g-game", (tds) => tds.map((td) => td.textContent.split(/[ ,]/)[0]));
+  const choose = async (id, value) => {
+    await page.selectOption(id, value);
+    await page.waitForFunction(([key, v]) => window.app.state.settings[key] === v,
+      [{ "#filter-db": "game_filter_db", "#filter-game-era": "game_filter_era", "#filter-game-status": "game_filter_status",
+        "#filter-game-order": "game_filter_order" }[id], value]);
+  };
+  await openGames(page);
+  await expect(page.locator("#drill-summary-text")).toHaveText("2 games");
+  // The Exercises page's own filters are hidden here, and these are hidden there
+  await expect(page.locator("#filter-status")).toBeHidden();
+  await expect(page.locator("#filter-game-order")).toBeVisible();
+
+  // Era: the decades the games come from
+  await expect(page.locator("#filter-game-era option")).toHaveText(["All eras", "1850s", "2000s"]);
+  await choose("#filter-game-era", "1850");
+  await expect(page.locator("#drill-summary-text")).toHaveText("1 game");
+  expect(await names()).toEqual(["Morphy"]);
+  await choose("#filter-game-era", "__all__");
+
+  // Order
+  expect(await names()).toEqual(["Morphy", "Patzer"]);
+  await choose("#filter-game-order", "newest");
+  expect(await names()).toEqual(["Patzer", "Morphy"]);
+  await choose("#filter-game-order", "oldest");
+  expect(await names()).toEqual(["Morphy", "Patzer"]);
+  await choose("#filter-game-order", "shortest");
+  expect(await names()).toEqual(["Patzer", "Morphy"]);
+  await choose("#filter-game-order", "annotated");
+  expect(await names()).toEqual(["Morphy", "Patzer"]);
+  // Random holds its order while you work through the list
+  await choose("#filter-game-order", "random");
+  const shuffled = await names();
+  await page.evaluate(() => window.app.rebuildQueueAndSelect());
+  expect(await names()).toEqual(shuffled);
+
+  // Nothing played yet
+  await choose("#filter-game-status", "played");
+  await expect(page.locator("#coach-title")).toHaveText("No games match");
+  await choose("#filter-game-status", "all");
+  await choose("#filter-game-order", "collection");
+
+  // Play the short game as Black and show both moves: played, with a best score of 0%
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "f3");
+  await page.click("#btn-answer");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "g4");
+  await page.click("#btn-answer");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+
+  await choose("#filter-game-status", "played");
+  expect(await names()).toEqual(["Patzer"]);
+  await choose("#filter-game-status", "improve");
+  expect(await names()).toEqual(["Patzer"]);
+  await choose("#filter-game-status", "unplayed");
+  expect(await names()).toEqual(["Morphy"]);
+  await choose("#filter-game-status", "all");
+  await choose("#filter-game-order", "lowest");
+  expect(await names()).toEqual(["Patzer", "Morphy"]); // played games first
+  await choose("#filter-game-order", "stale");
+  expect(await names()).toEqual(["Morphy", "Patzer"]); // never played first
+
+  // The choices survive a restart
+  await choose("#filter-game-era", "2000");
+  await choose("#filter-game-status", "played");
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await openGames(page);
+  await expect(page.locator("#filter-game-era")).toHaveValue("2000");
+  await expect(page.locator("#filter-game-status")).toHaveValue("played");
+  await expect(page.locator("#filter-game-order")).toHaveValue("stale");
+  expect(await names()).toEqual(["Patzer"]);
+
+  // Opening a game from Stats that the filters hide shows the whole list again
+  await choose("#filter-game-status", "unplayed");
+  await page.click("#nav-stats");
+  await page.click('[data-stats-scope="games"]');
+  await page.locator("#stats-gm-games-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.isGamesMode() && window.app.currentDetail?.white === "Patzer");
+  await expect(page.locator("#filter-game-status")).toHaveValue("all");
+  await expect(page.locator("#filter-game-era")).toHaveValue("__all__");
+  expect(await names()).toEqual(["Morphy", "Patzer"]); // still least recently played first
+});
+
 test("games: start where your repertoire ends", async ({ app: page }) => {
   await openGames(page);
   const rep = page.locator("#game-start-rep");

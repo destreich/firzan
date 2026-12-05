@@ -115,6 +115,32 @@
             <label for="filter-db" id="filter-db-label">Book</label>
             <select id="filter-db"></select>
           </div>
+          <div class="filter-group show-in-games">
+            <label for="filter-game-era">Era</label>
+            <select id="filter-game-era"></select>
+          </div>
+          <div class="filter-group show-in-games">
+            <label for="filter-game-status">Status</label>
+            <select id="filter-game-status">
+              <option value="all">All games</option>
+              <option value="unplayed">Not played yet</option>
+              <option value="played">Played</option>
+              <option value="improve" title="Played, best score under 75%">Worth another go</option>
+            </select>
+          </div>
+          <div class="filter-group show-in-games">
+            <label for="filter-game-order">Order</label>
+            <select id="filter-game-order">
+              <option value="collection">Collection order</option>
+              <option value="oldest">Oldest first</option>
+              <option value="newest">Newest first</option>
+              <option value="shortest">Shortest first</option>
+              <option value="annotated">Most annotated</option>
+              <option value="lowest">Lowest best score</option>
+              <option value="stale">Least recently played</option>
+              <option value="random">Random</option>
+            </select>
+          </div>
           <div class="filter-group hide-in-games">
             <label for="filter-chapter">Chapter</label>
             <select id="filter-chapter"></select>

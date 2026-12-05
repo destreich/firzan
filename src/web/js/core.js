@@ -187,7 +187,8 @@ class ScidDrillsApp {
     document.getElementById("filter-db").addEventListener("change", () => {
       const dbVal = document.getElementById("filter-db").value;
       if (this.isGamesMode()) {
-        this._gamesFilterDb = dbVal; // kept for this session only
+        if (this.state) this.state.settings.game_filter_db = dbVal;
+        this._refreshGameFilters(); // the Era choices follow the collection
       } else if (this.state) {
         const key = this.isOpeningMode() ? "opening_filter_side" : "filter_db";
         this.state.settings[key] = dbVal;
@@ -215,6 +216,14 @@ class ScidDrillsApp {
       this._persistFilters();
       this.rebuildQueueAndSelect();
     });
+    for (const id of ["filter-game-era", "filter-game-status", "filter-game-order"]) {
+      const sel = document.getElementById(id);
+      sel.addEventListener("change", () => {
+        if (id === "filter-game-order" && sel.value === "random") this._randomSeed = Math.floor(Math.random() * 1e9);
+        this._persistFilters();
+        this.rebuildQueueAndSelect();
+      });
+    }
 
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
     const search = document.getElementById("queue-search");
@@ -870,8 +879,15 @@ class ScidDrillsApp {
   }
 
   async _persistFilters() {
-    if (!this.state || this.isGamesMode()) return;
-    const payload = this.isOpeningMode()
+    if (!this.state) return;
+    const payload = this.isGamesMode()
+      ? {
+          game_filter_db: document.getElementById("filter-db").value || "__all__",
+          game_filter_era: document.getElementById("filter-game-era").value || "__all__",
+          game_filter_status: document.getElementById("filter-game-status").value || "all",
+          game_filter_order: document.getElementById("filter-game-order").value || "collection",
+        }
+      : this.isOpeningMode()
       ? {
           opening_filter_side: document.getElementById("filter-db").value || "__all__",
           opening_filter_chapter: document.getElementById("filter-chapter").value || "__all__",
@@ -895,13 +911,14 @@ class ScidDrillsApp {
   refreshBookOptions() {
     const sel = document.getElementById("filter-db");
     if (this.isGamesMode()) {
-      const desired = this._gamesFilterDb || "__all__";
+      const desired = this.state?.settings?.game_filter_db || "__all__";
       const labels = [...new Set((this.state?.games || []).map((g) => g.db_label))].sort((a, b) =>
         a.localeCompare(b, undefined, { sensitivity: "base" })
       );
       sel.innerHTML = `<option value="__all__">All collections</option>` +
         labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
       sel.value = labels.includes(desired) ? desired : "__all__";
+      this._refreshGameFilters();
       return;
     }
     if (this.isOpeningMode()) {

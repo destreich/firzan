@@ -29,6 +29,7 @@ const GAME_QUEUE_HEAD = `<tr>
 </tr>`;
 
 const GAME_TRIES = 2; // a miss gets one retry before the game move is shown
+const GAME_IMPROVE_PCT = 75; // Status "Worth another go": played, best score under this
 
 mixinMethods(ScidDrillsApp, class GameMethods {
   isGamesMode() {
@@ -58,10 +59,82 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   // ------------------------------------------------------------- queue
   _gameQueueRows() {
     const dbVal = document.getElementById("filter-db").value;
+    const era = document.getElementById("filter-game-era").value || "__all__";
+    const status = document.getElementById("filter-game-status").value || "all";
+    const order = document.getElementById("filter-game-order").value || "collection";
     const terms = this._searchTerms();
-    return (this.state?.games || [])
-      .filter((g) => (dbVal === "__all__" || g.db_label === dbVal) && (!terms.length || this._matchesSearch(g, terms)))
-      .sort((a, b) => a.db_name.localeCompare(b.db_name) || a.game_index - b.game_index);
+    const list = (this.state?.games || []).filter((g) => {
+      if (dbVal !== "__all__" && g.db_label !== dbVal) return false;
+      if (era !== "__all__" && this._gameDecade(g) !== era) return false;
+      const played = (g.attempts || 0) > 0;
+      if (status === "unplayed" && played) return false;
+      if (status === "played" && !played) return false;
+      if (status === "improve" && !(played && (g.best_pct ?? 0) < GAME_IMPROVE_PCT)) return false;
+      return !terms.length || this._matchesSearch(g, terms);
+    });
+    return this._sortGames(list, order);
+  }
+
+  _gameYear(g) {
+    const y = parseInt(g.year, 10);
+    return Number.isFinite(y) && y > 0 ? y : null;
+  }
+
+  // "1920" for the 1920s; "unknown" without a year
+  _gameDecade(g) {
+    const y = this._gameYear(g);
+    return y === null ? "unknown" : String(Math.floor(y / 10) * 10);
+  }
+
+  _sortGames(list, order) {
+    const base = (a, b) => a.db_name.localeCompare(b.db_name) || a.game_index - b.game_index;
+    list.sort(base);
+    if (order === "random") return this._seededShuffle(list, this._randomSeed);
+    // Sort on a key; games without one go last, in collection order
+    const by = (key, dir = 1) => (a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      if (ka === null || kb === null) return (ka === null) - (kb === null) || base(a, b);
+      return (ka < kb ? -dir : ka > kb ? dir : 0) || base(a, b);
+    };
+    const played = (g) => (g.attempts || 0) > 0;
+    // The full date when it has one ("1858.??.??" sorts after the dated games of 1858)
+    const when = (g) => {
+      const y = this._gameYear(g);
+      if (y === null) return null;
+      return /^\d{4}\./.test(g.date || "") ? g.date : `${String(y).padStart(4, "0")}.??.??`;
+    };
+    const keys = {
+      oldest: by(when),
+      newest: by(when, -1),
+      shortest: by((g) => g.mainline_plies ?? null),
+      annotated: by((g) => (g.comment_count || 0) + (g.sideline_count || 0), -1),
+      lowest: by((g) => (played(g) ? (g.best_pct ?? 0) : null)),
+      // Never played first (in collection order), then the longest ago
+      stale: by((g) => (played(g) ? (g.last_played || 0) : -1)),
+    };
+    return keys[order] ? list.sort(keys[order]) : list;
+  }
+
+  // The Games page filters, as saved in Settings. The Era choices are the decades the chosen
+  // collection's games come from, oldest first.
+  _refreshGameFilters() {
+    const cfg = this.state?.settings || {};
+    const dbVal = document.getElementById("filter-db").value;
+    const decades = new Set((this.state?.games || [])
+      .filter((g) => dbVal === "__all__" || g.db_label === dbVal)
+      .map((g) => this._gameDecade(g)));
+    const known = [...decades].filter((d) => d !== "unknown").sort((a, b) => a - b);
+    const eraSel = document.getElementById("filter-game-era");
+    eraSel.innerHTML = `<option value="__all__">All eras</option>` +
+      known.map((d) => `<option value="${d}">${d}s</option>`).join("") +
+      (decades.has("unknown") ? `<option value="unknown">Unknown year</option>` : "");
+    const pick = (sel, value, fallback) => {
+      sel.value = [...sel.options].some((o) => o.value === value) ? value : fallback;
+    };
+    pick(eraSel, cfg.game_filter_era || "__all__", "__all__");
+    pick(document.getElementById("filter-game-status"), cfg.game_filter_status || "all", "all");
+    pick(document.getElementById("filter-game-order"), cfg.game_filter_order || "collection", "collection");
   }
 
   _gameQueueRowsHtml(activeId) {

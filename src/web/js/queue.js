@@ -54,15 +54,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
       });
     } else if (orderVal === "random") {
-      let s = this._randomSeed;
-      const rand = () => {
-        s = (s * 1664525 + 1013904223) >>> 0;
-        return s / 4294967296;
-      };
-      for (let i = list.length - 1; i > 0; i--) {
-        const j = Math.floor(rand() * (i + 1));
-        [list[i], list[j]] = [list[j], list[i]];
-      }
+      this._seededShuffle(list, this._randomSeed);
     } else {
       // FSRS review queue: due (relearn first, then lowest retrievability) -> new -> later -> retired
       const rank = { due: 0, new: 1, later: 2, retired: 3 };
@@ -87,6 +79,21 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return list;
   }
 
+  // Shuffles the list in place. The same seed gives the same order, so a random queue holds still
+  // while you work through it; picking Random again draws a new seed.
+  _seededShuffle(list, seed) {
+    let s = seed >>> 0;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
   // ------------------------------------------------------------- search
   // The words typed in the queue's search box, lower case; a row has to match every one
   _searchTerms() {
@@ -95,7 +102,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   _matchesSearch(ex, terms) {
-    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side, ex.year, ex.eco, ex.site]
+    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side, ex.year, ex.eco, ex.site, ex.annotator,
+      ex.kind === "game" ? ex.result : ""]
       .filter(Boolean).join(" ").toLowerCase();
     return terms.every((t) => hay.includes(t));
   }

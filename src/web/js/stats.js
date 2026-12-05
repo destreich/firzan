@@ -265,9 +265,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const row = (this.state?.games || []).find((g) => g.id === gameId);
     if (!row) return;
     this.showPage("games", true);
-    document.getElementById("filter-db").value = "__all__";
     this.clearQueueSearch();
     this.filtered = this._computeFilteredQueue();
+    if (!this.filtered.some((g) => g.id === gameId)) {
+      // The filters hide it: show every game, keeping the order
+      Object.assign(this.state.settings, { game_filter_db: "__all__", game_filter_era: "__all__", game_filter_status: "all" });
+      this.refreshBookOptions();
+      this._persistFilters();
+      this.filtered = this._computeFilteredQueue();
+    }
     this.renderSummary();
     this.renderQueueTable();
     this.loadExercise(row);

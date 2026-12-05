@@ -1331,6 +1331,7 @@ class AppState:
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
                 "opening_filter_side", "opening_filter_chapter", "opening_filter_status",
                 "opening_filter_order", "opening_filter_hide_retired",
+                "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
             ):
                 if key not in payload:
                     continue
@@ -1385,8 +1386,18 @@ class AppState:
                 elif key in (
                     "filter_db", "filter_chapter", "filter_status", "filter_order",
                     "opening_filter_side", "opening_filter_chapter", "opening_filter_status", "opening_filter_order",
+                    "game_filter_db",
                 ):
                     val = str(val).strip() or "__all__"
+                elif key == "game_filter_era":
+                    val = str(val).strip()
+                    decade = len(val) == 4 and val.isdigit() and val.endswith("0")
+                    if val not in ("__all__", "unknown") and not decade:
+                        continue
+                elif key == "game_filter_status" and val not in games_mod.GAME_FILTER_STATUSES:
+                    continue
+                elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
+                    continue
                 elif key == "engine_path":
                     val = str(val or "").strip()  # empty: use the detected engine
                 elif key == "engine_think" and val not in engine_mod.THINK_TIMES:
