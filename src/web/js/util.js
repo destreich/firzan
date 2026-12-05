@@ -16,7 +16,7 @@ const ICONS = {
   manualReply: `<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>`,
   resGood: `<svg class="icon-res res-good" viewBox="0 0 16 16" aria-label="Solved"><polyline points="3.2 8.4 6.5 11.6 12.8 4.8"/></svg>`,
   resBetter: `<svg class="icon-res res-better" viewBox="0 0 16 16" aria-label="Better"><polyline points="1.8 9.2 4.8 12.2 10 5.8"/><line x1="12.6" y1="1.9" x2="12.6" y2="6.5"/><line x1="10.3" y1="4.2" x2="14.9" y2="4.2"/></svg>`,
-  resNear: `<svg class="icon-res res-near" viewBox="0 0 16 16" aria-label="Close"><path d="M3.2 6.3c1.5-1.3 3.1-1.3 4.8 0s3.3 1.3 4.8 0"/><path d="M3.2 10.5c1.5-1.3 3.1-1.3 4.8 0s3.3 1.3 4.8 0"/></svg>`,
+  resNear: `<svg class="icon-res res-near" viewBox="0 0 16 16" aria-label="Close"><path d="M2.8 5.6c1.7-1.1 3.5-1.1 5.2 0s3.5 1.1 5.2 0"/><path d="M2.8 10.6c1.7-1.1 3.5-1.1 5.2 0s3.5 1.1 5.2 0"/></svg>`,
   resBad: `<svg class="icon-res res-bad" viewBox="0 0 16 16" aria-label="Missed"><line x1="4.2" y1="4.2" x2="11.8" y2="11.8"/><line x1="11.8" y1="4.2" x2="4.2" y2="11.8"/></svg>`,
 };
 
