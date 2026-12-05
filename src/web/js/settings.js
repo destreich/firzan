@@ -2,6 +2,13 @@
  * SCID Drills: Databases page and the Settings modal.
  */
 
+// Both tables on the Databases page share these widths so their columns line up
+const DB_TABLE_COLS = `<colgroup>
+  <col class="db-col-first"><col><col class="db-col-solved">
+  <col class="db-col-count"><col class="db-col-count"><col class="db-col-count">
+  <col class="db-col-synced">
+</colgroup>`;
+
 mixinMethods(ScidDrillsApp, class SettingsMethods {
   // ------------------------------------------------------------- databases page
   renderDatabases() {
@@ -57,6 +64,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           </div>
           <div class="stats-table-wrap db-table-wrap">
             <table class="stats-table db-table">
+              ${DB_TABLE_COLS}
               <thead>
                 <tr>
                   <th class="db-col-toggle">Sync</th>
@@ -112,6 +120,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           </div>
           <div class="stats-table-wrap db-table-wrap">
             <table class="stats-table db-table">
+              ${DB_TABLE_COLS}
               <thead>
                 <tr>
                   <th class="db-col-side" title="The side this repertoire is played from. Every repertoire in the folder is synced automatically.">Side</th>

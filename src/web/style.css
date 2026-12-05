@@ -1647,10 +1647,16 @@ select:focus, input:focus {
   max-height: none;
 }
 
-.db-table .db-col-toggle {
-  width: 3.4rem;
-  padding-left: 0;
+.db-table {
+  table-layout: fixed;
 }
+.db-table col.db-col-first { width: 4.5rem; }
+.db-table col.db-col-solved { width: 9.5rem; }
+.db-table col.db-col-count { width: 5.5rem; }
+.db-table col.db-col-synced { width: 8rem; }
+.db-table td { max-width: none; }
+/* A fixed-width count keeps the progress bars in one column */
+.db-table .prog-track + span { display: inline-block; min-width: 7ch; }
 
 .db-row.is-unselected {
   opacity: 0.52;
