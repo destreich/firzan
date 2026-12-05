@@ -228,7 +228,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         : `${LABELS[p.phase]}: no moves guessed yet`;
       return `<div class="diff-row" title="${escapeHtml(tip)}">
         <span class="diff-lbl">${LABELS[p.phase]}</span>
-        <div class="diff-track">${has ? `<div class="diff-bar" style="width:${Math.max(2, p.score_pct)}%"></div>` : ""}</div>
+        <div class="diff-track">${has ? `<div class="diff-bar ${p.phase}" style="width:${Math.max(2, p.score_pct)}%"></div>` : ""}</div>
         <span class="diff-val ${has ? "" : "is-dim"}">${has ? `${Math.round(p.score_pct)}%` : "·"}</span>
       </div>`;
     }).join("");

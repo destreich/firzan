@@ -2074,7 +2074,10 @@ select:focus, input:focus {
   color: var(--text-muted);
 }
 .gm-timeline-empty { margin: auto; }
-.gm-phases .diff-bar { background: var(--accent); }
+/* One viridis step per phase, from the same per-theme steps as the difficulty bands */
+.gm-phases .diff-bar.opening { background: var(--diff-hard); }
+.gm-phases .diff-bar.middlegame { background: var(--diff-medium); }
+.gm-phases .diff-bar.endgame { background: var(--diff-easy); }
 .gm-phases .diff-val { min-width: 2.6rem; }
 .stats-table-games .col-side { width: 3.6rem; color: var(--text-muted); }
 /* Long player names give way to the numbers: cut short with an ellipsis */
