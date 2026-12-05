@@ -2904,11 +2904,18 @@ select:focus, input:focus {
   font-size: 0.8rem;
 }
 
-/* ✓ / ✗ after moves guessed in this attempt */
+/* Check / cross after moves guessed in this attempt (the queue's result icons) */
 .mv-mark {
-  margin-left: 0.16rem;
-  font-family: var(--sans);
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.22rem;
+  vertical-align: -0.08em;
+}
+.mv-mark .icon-res {
+  width: 0.8rem;
+  height: 0.8rem;
+  stroke-width: 2.3;
+  color: inherit;
 }
 .mv-btn.mark-first .mv-mark { color: var(--good); }
 .mv-btn.mark-second .mv-mark { color: var(--warn); }

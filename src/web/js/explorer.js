@@ -20,7 +20,8 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
 
     // While guessing a game only the moves played so far show (see games.js)
     const visible = (n) => this._varNodeVisible(n);
-    const MARK_GLYPHS = { first: "✓", second: "✓", missed: "✗" };
+    // The same check and cross as the queue's result column, coloured by the move's mark
+    const MARK_GLYPHS = { first: ICONS.resGood, second: ICONS.resGood, missed: ICONS.resBad };
     const MARK_TITLES = { first: "Found on the first try", second: "Found on the second try", missed: "Missed" };
     let hasNotes = Boolean(root.comment);
 
