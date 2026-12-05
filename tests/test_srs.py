@@ -202,24 +202,6 @@ class TestFSRS(unittest.TestCase):
         self.assertFalse(cal2["studied_today"])
         self.assertEqual(cal2["today_count"], 0)
 
-    def test_heatmap_levels_use_a_fixed_scale(self):
-        # 1-9 / 10-24 / 25-49 / 50+ reviews a day
-        self.assertEqual([srs.heatmap_level(c) for c in (0, 1, 9, 10, 24, 25, 49, 50, 300)],
-                         [0, 1, 1, 2, 2, 3, 3, 4, 4])
-
-    def test_activity_calendar_levels_and_legend_thresholds(self):
-        t_last = 1_700_200_000.0
-        per_day = [3, 12, 30]
-        for i, n in enumerate(per_day):
-            t = t_last - (len(per_day) - 1 - i) * srs.DAY
-            for j in range(n):
-                self.prog.record(f"d{i}_{j}", solved=True, now=t + j)
-
-        cal = self.prog.activity_calendar(weeks=8, now=t_last + 100)
-        self.assertEqual(cal["level_mins"], list(srs.HEATMAP_LEVEL_MINS))
-        by_count = {c["count"]: c["level"] for w in cal["weeks"] for c in w["days"] if c["count"]}
-        self.assertEqual(by_count, {3: 1, 12: 2, 30: 3})
-
     def test_shared_review_log_scoped_activity_and_chapter_stats(self):
         import repertoire
 

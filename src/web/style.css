@@ -72,6 +72,13 @@
   --diff-easy: #76cf55;
   --diff-medium: #22a486;
   --diff-hard: #2c748e;
+  /* Heatmap colour stops at 1, 10, 25, 50 and 200 reviews a day (viridis, then on to white).
+     A day's colour is mixed between the two stops around its count; see stats.js. */
+  --hm-s1: #2c748e;
+  --hm-s2: #22a486;
+  --hm-s3: #76cf55;
+  --hm-s4: #fde725;
+  --hm-s5: #ffffff;
   --good: #8ec669;
   --good-bg: rgba(142, 198, 105, 0.11);
   --bad: #e56b6f;
@@ -164,6 +171,12 @@
   --diff-easy: #228c5a;
   --diff-medium: #1f8a8a;
   --diff-hard: #31688e;
+  /* Light theme: more reviews = darker green, ending near black */
+  --hm-s1: #6cc093;
+  --hm-s2: #2fa36f;
+  --hm-s3: #138353;
+  --hm-s4: #0b5e37;
+  --hm-s5: #03200f;
   --good: #416a28;
   --good-bg: rgba(65, 106, 40, 0.09);
   --bad: #c92a2a;
@@ -2155,22 +2168,14 @@ select:focus, input:focus {
   display: block;
   border: 1px solid transparent;
 }
-/* Dark themes: the upper range of matplotlib's viridis (t = 0.38, 0.58, 0.79, 1.0), blue-teal to yellow.
-   The darkest quarter of viridis is skipped so a light day doesn't sink into the dark card: level 1 is
-   about 2.9:1 against an empty day in Dark and 2.2:1 in Solarized. Lightness rises steadily, so the
-   levels also stay in order for colour-blind readers. */
+/* A day with reviews gets an inline colour mixed from the --hm-s* stops (stats.js). The dark
+   stops are the upper range of matplotlib's viridis (t = 0.38, 0.58, 0.79, 1.0), blue-teal to
+   yellow, then on to white for very busy days. The darkest quarter of viridis is skipped so a
+   light day doesn't sink into the dark card. Lightness rises the whole way, so the scale stays in
+   order for colour-blind readers. */
 .hm-cell.lv-0 { background: #25252b; border-color: rgba(255, 255, 255, 0.05); }
-.hm-cell.lv-1 { background: #2c748e; }
-.hm-cell.lv-2 { background: #22a486; }
-.hm-cell.lv-3 { background: #76cf55; }
-.hm-cell.lv-4 { background: #fde725; }
 [data-theme="solarized"] .hm-cell.lv-0 { background: #0d3f4c; border-color: #0f4655; }
-
 [data-theme="light"] .hm-cell.lv-0 { background: #ece9e1; border-color: #ddd8cc; }
-[data-theme="light"] .hm-cell.lv-1 { background: #6cc093; }
-[data-theme="light"] .hm-cell.lv-2 { background: #2fa36f; }
-[data-theme="light"] .hm-cell.lv-3 { background: #138353; }
-[data-theme="light"] .hm-cell.lv-4 { background: #0b5e37; }
 
 .hm-cell.future { opacity: 0.25; }
 .hm-cell.today { outline: 1.5px solid var(--text-strong); outline-offset: 1px; }
@@ -2183,9 +2188,13 @@ select:focus, input:focus {
   font-family: var(--mono);
   font-size: 0.7rem;
   color: var(--text-muted);
-  opacity: 0.8;
   padding-top: 0.1rem;
   padding-right: 6px;
+}
+/* Soften the footer's text only; the legend squares keep their true colours */
+.heatmap-meta,
+.heatmap-legend > span:not(.hm-cell) {
+  opacity: 0.8;
 }
 
 .heatmap-legend {

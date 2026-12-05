@@ -138,19 +138,6 @@ def _apply_fuzz(interval_days, max_interval, rng=None):
     return r.randint(lo, hi)
 
 
-# The fewest reviews in a day for heatmap levels 1-4 (1-9 / 10-24 / 25-49 / 50+). The scale is
-# fixed, not relative to your own history, so a colour always means the same volume: the
-# Exercises and Openings views can be compared at a glance.
-HEATMAP_LEVEL_MINS = (1, 10, 25, 50)
-
-
-def heatmap_level(count, level_mins=HEATMAP_LEVEL_MINS):
-    """0 for no reviews, else the highest level (1-4) whose minimum the count reaches."""
-    if count <= 0:
-        return 0
-    return max(i + 1 for i, m in enumerate(level_mins) if count >= m)
-
-
 def format_due(due, now=None):
     """When an exercise is next due: 'new', 'now', '10 min', '5 h', '3 d'."""
     if due is None:
@@ -868,8 +855,6 @@ class Progress:
         end_sat = today_dt + datetime.timedelta(days=(6 - today_sun_idx))
         start_sun = end_sat - datetime.timedelta(days=weeks * 7 - 1)
 
-        _level = heatmap_level
-
         cols = []
         month_spans = []
         for w_idx in range(weeks):
@@ -896,7 +881,6 @@ class Progress:
                     "count": cnt,
                     "ex_count": 0 if future else ex_by_day.get(d_str, 0),
                     "op_count": 0 if future else op_by_day.get(d_str, 0),
-                    "level": 0 if future else _level(cnt),
                     "today": d_str == today_str,
                     "future": future,
                 })
@@ -936,8 +920,7 @@ class Progress:
                         "count": cnt,
                         "ex_count": 0 if future else ex_by_day.get(d_str, 0),
                         "op_count": 0 if future else op_by_day.get(d_str, 0),
-                        "level": 0 if future else _level(cnt),
-                        "today": d_str == today_str,
+                            "today": d_str == today_str,
                         "future": future,
                     })
                 m_cols.append({"days": col_days})
@@ -971,7 +954,6 @@ class Progress:
                 round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None
             ),
             "weeks": cols,
-            "level_mins": list(HEATMAP_LEVEL_MINS),
             "month_spans": spans_out,
             "months": months_out,
         }

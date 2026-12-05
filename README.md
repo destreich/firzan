@@ -34,7 +34,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **Search** the queue with the box above it (`/` or `Ctrl` `F`): every word you type has to match the book, chapter, number or line name, or the players. The list narrows as you type without changing the item on the board; `Enter` opens the first match, `Next` steps through the matches, and `Escape` clears the search.
 
 ### Stats page
-A 14-day review forecast, an activity heatmap with streaks (a fixed scale of 1–9, 10–24, 25–49 and 50+ reviews a day, so exercises and openings compare at a glance), a memory-maturity funnel, difficulty bands, a per-book / per-chapter breakdown, and your hardest items and leeches. You can view exercises, openings, or both.
+A 14-day review forecast, an activity heatmap with streaks (a fixed, smooth colour scale from 1 review a day up to 50, then brightening towards white at 200+, so exercises and openings compare at a glance), a memory-maturity funnel, difficulty bands, a per-book / per-chapter breakdown, and your hardest items and leeches. You can view exercises, openings, or both.
 
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).

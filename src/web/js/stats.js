@@ -2,6 +2,25 @@
  * SCID Drills: Stats page: forecast, activity, maturity, difficulty, per-book/chapter breakdowns.
  */
 
+// Heatmap colour: a fixed, continuous scale. Each stop is a review count and a theme colour
+// (--hm-s1 to --hm-s5 in style.css); a day between two stops gets a mix of them, measured on a log
+// scale so each doubling moves the colour about the same amount. From 200 a day it is the top colour.
+const HEATMAP_STOPS = [[1, "--hm-s1"], [10, "--hm-s2"], [25, "--hm-s3"], [50, "--hm-s4"], [200, "--hm-s5"]];
+const HEATMAP_LEGEND_COUNTS = [1, 10, 25, 50, 100, 200];
+
+function heatmapColor(count) {
+  if (!(count > 0)) return "";
+  const last = HEATMAP_STOPS[HEATMAP_STOPS.length - 1];
+  if (count >= last[0]) return `var(${last[1]})`;
+  let i = 0;
+  while (count >= HEATMAP_STOPS[i + 1][0]) i++;
+  const [lo, loVar] = HEATMAP_STOPS[i];
+  const [hi, hiVar] = HEATMAP_STOPS[i + 1];
+  const f = (Math.log(count) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
+  if (f <= 0) return `var(${loVar})`;
+  return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
+}
+
 mixinMethods(ScidDrillsApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
@@ -165,17 +184,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         : "";
       actFoot.textContent = `${todayCnt} today${todaySplit}`;
     }
-    // Legend: hovering a square shows its range of reviews per day
+    // Legend: sample squares along the scale; hovering one shows its count
     const legend = document.getElementById("stats-heatmap-legend");
     if (legend) {
-      const mins = act.level_mins || [1, 10, 25, 50];
-      const range = (lo, hi) => {
-        if (hi === null) return `${lo}+ reviews`;
-        return lo === hi ? `${lo} review${lo === 1 ? "" : "s"}` : `${lo}–${hi} reviews`;
-      };
-      legend.querySelectorAll(".hm-cell").forEach((cell, i) => {
-        cell.title = i === 0 ? "No reviews" : range(mins[i - 1], i < mins.length ? mins[i] - 1 : null);
-      });
+      const top = HEATMAP_LEGEND_COUNTS[HEATMAP_LEGEND_COUNTS.length - 1];
+      const cells = [`<span class="hm-cell lv-0" title="No reviews"></span>`].concat(HEATMAP_LEGEND_COUNTS.map((n) => {
+        const label = n >= top ? `${n}+ reviews` : `${n} review${n === 1 ? "" : "s"}`;
+        return `<span class="hm-cell" style="background:${heatmapColor(n)}" title="${label}"></span>`;
+      }));
+      legend.innerHTML = `<span>Less</span>${cells.join("")}<span>More</span>`;
       legend.title = "Reviews per day (a fixed scale, so views can be compared)";
     }
     const months = act.months || [];
@@ -207,13 +224,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
                 : "";
               title = `${day.date}: ${day.count} review${day.count === 1 ? "" : "s"}${split}`;
             }
+            const color = day.future ? "" : heatmapColor(day.count);
             const cls = [
               "hm-cell",
-              `lv-${day.level || 0}`,
+              color ? "" : "lv-0",
               day.today ? "today" : "",
               day.future ? "future" : "",
             ].filter(Boolean).join(" ");
-            html += `<span class="${cls}" title="${escapeHtml(title)}"></span>`;
+            const style = color ? ` style="background:${color}"` : "";
+            html += `<span class="${cls}"${style} title="${escapeHtml(title)}"></span>`;
           }
         }
         html += `</div></div>`;
