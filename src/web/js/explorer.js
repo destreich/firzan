@@ -59,7 +59,11 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       const markTitle = mark ? (this._varMarkTitle(node) || MARK_TITLES[mark]) : "";
       const markHtml = mark ? `<span class="mv-mark" title="${escapeHtml(markTitle)}">${MARK_GLYPHS[mark]}</span>` : "";
       const numHtml = num ? `<span class="mv-num">${num}</span>` : "";
-      return `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}" data-nid="${node.nid}">` +
+      // Games: a side-line move you guessed
+      const tried = this._varTried(node);
+      const triedAttr = tried ? ` title="You played this; the annotator looked at it too"` : "";
+      return `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}${tried ? " is-tried" : ""}" ` +
+        `data-nid="${node.nid}"${triedAttr}>` +
         `${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
     };
 

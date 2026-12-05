@@ -9,8 +9,12 @@
  *
  * With Stockfish available, a guess that isn't the game move is checked by the engine: one it
  * prefers to the game move, or rates as good, scores like it, a decent alternative scores half,
- * and the game carries on with the game move. Anything worse is a miss as before. The score is points per move; the match
- * rate (the game move on the first try) is kept alongside it.
+ * and the game carries on with the game move. Anything worse is a miss as before. The score is
+ * points per move; the match rate (the game move on the first try) is kept alongside it.
+ *
+ * A guess that starts one of the annotator's side lines is noted: once the move is settled the
+ * feedback shows that line and its comment (not before, as it could give the game move away),
+ * and the move is marked in the explorer as one you tried.
  */
 
 // Queue columns on the Games page (the exercise and opening queue share the other set)
@@ -254,6 +258,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       marks: new Map(),    // nid -> "first" | "second" | "better" | "equal" | "decent" | "missed"
       markInfo: new Map(), // nid -> { try, played, loss } for moves the engine gave credit
       checking: false,     // waiting for the engine's verdict on a guess
+      lineNotes: [],       // the annotator's notes on side lines you guessed this move
+      tried: new Set(),    // nids of side-line moves you guessed
       total: this._gameMovesToGuess(p.side, node),
       recorded: false,
     };
@@ -317,6 +323,11 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const g = this.game;
     if (!g || this.currentNode !== g.live || !this._gameCanGuessAt(g.live)) return;
     const expected = getMainlineChild(g.live);
+    const line = uci === expected.uci ? null : getSidelines(g.live).find((n) => n.uci === uci);
+    if (line && !g.tried.has(line.nid)) {
+      g.tried.add(line.nid);
+      g.lineNotes.push(this._gameLineNote(line));
+    }
     if (uci === expected.uci) {
       const result = g.tries === 0 ? "first" : "second";
       this._gameMark(expected, result);
@@ -336,6 +347,32 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       return;
     }
     this._gameMiss(uci, san, null);
+  }
+
+  // "The annotator considered 15. Bxf6 gxf6: <the first comment in that line>"
+  _gameLineNote(start) {
+    const moves = [];
+    let comment = "";
+    for (let n = start; n; n = n.children?.[0] || null) {
+      if (moves.length < 6) {
+        const white = n._parent.turn === "w";
+        const num = white ? `${n._parent.fullmove}. ` : moves.length === 0 ? `${n._parent.fullmove}… ` : "";
+        moves.push(`${num}${n.san}${n.nag_text || ""}`);
+      } else if (moves.length === 6) {
+        moves.push("…");
+      }
+      if (!comment && n.comment?.trim()) comment = n.comment.trim();
+    }
+    if (comment.length > 400) comment = `${comment.slice(0, 398).trimEnd()}…`;
+    return `The annotator considered ${moves.join(" ")}${comment ? `: ${comment}` : "."}`;
+  }
+
+  // The notes on side lines guessed this move, once (when the move is settled)
+  _gameTakeLineNotes() {
+    const g = this.game;
+    const text = (g?.lineNotes || []).join(" ");
+    if (g) g.lineNotes = [];
+    return text;
   }
 
   _engineReady() {
@@ -434,7 +471,14 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "wrong" }],
       });
     }
-    this.setFeedback("bad", `✗ ${san || uci} isn't the game move.`, `${engineText}One more try, or press S to see it.`);
+    const annotated = g.tried.has(getSidelines(g.live).find((n) => n.uci === uci)?.nid)
+      ? "The annotator looked at this move too: their note shows once this move is settled. "
+      : "";
+    this.setFeedback(
+      "bad",
+      `✗ ${san || uci} isn't the game move.`,
+      `${engineText}${annotated}One more try, or press S to see it.`
+    );
     this._updateActionButtons();
     const live = g.live;
     this._schedule(650, () => {
@@ -492,13 +536,15 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._updateBoardFooter();
   }
 
-  // `sub` (the engine's view, if any) leads the line under the headline
+  // `sub` (the engine's view, if any) leads the line under the headline; the annotator's notes on
+  // side lines you guessed show as the note
   _gameAfterYourMove(strong, kind, sub = "") {
+    const note = this._gameTakeLineNotes();
     if (!getMainlineChild(this.game.live)) {
-      this._gameFinish(strong.replace(/^[✓✗] /, ""));
+      this._gameFinish(strong.replace(/^[✓✗] /, ""), note);
       return;
     }
-    this._queueOpponentReply(strong, sub, "", kind);
+    this._queueOpponentReply(strong, sub, note, kind);
   }
 
   // Called by _playOpponentReply while guessing
@@ -552,8 +598,9 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     };
   }
 
-  // lastText describes the final move (yours or the opponent's)
-  _gameFinish(lastText) {
+  // lastText describes the final move (yours or the opponent's); note is the annotator's on a
+  // side line you guessed for it
+  _gameFinish(lastText, note = "") {
     const g = this.game;
     if (!g) return;
     this.sound.complete();
@@ -572,7 +619,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       s.score >= 50 ? "good" : "warn",
       strong,
       `${parts.join(" · ")}. The whole game and its side lines are below. Press Space for the next game.`,
-      g.live
+      g.live,
+      note
     );
     this._gameShowMisses();
   }
@@ -653,6 +701,12 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const g = this.game;
     if (!g || g.id !== this.currentDetail?.id) return null;
     return g.marks.get(node.nid) || null;
+  }
+
+  // Side-line moves you guessed in this attempt (the annotator had looked at them too)
+  _varTried(node) {
+    const g = this.game;
+    return Boolean(g && g.id === this.currentDetail?.id && g.tried.has(node.nid));
   }
 
   // The mark's tooltip, for moves the engine gave credit: what you played instead

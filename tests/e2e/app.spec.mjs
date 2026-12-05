@@ -308,13 +308,20 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await expect(tree).not.toContainText("Bxf6"); // 15.Bxf6 branches off the move to guess
   await expect(tree).not.toContainText("Bxd7");
 
-  // A miss, then the game move on the second try
-  await clickMove(page, "d1d2");
+  // A miss that the annotator looked at too: their note waits until the move is settled
+  await clickMove(page, "g5f6");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await expect(page.locator("#feedback-box")).toContainText("The annotator looked at this move too");
+  await expect(page.locator("#feedback-box")).not.toContainText("gives the black king air");
+  // Then the game move on the second try, and the annotator's note on the line you tried
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "b5d7");
   await expect(tree).toContainText("Bxf6");
   await expect(page.locator('#var-tree .mv-btn.mark-second')).toContainText("Bxd7+");
+  await expect(page.locator("#feedback-box .fb-note")).toHaveText(
+    "The annotator considered 15. Bxf6 gxf6: Taking the knight gives the black king air."
+  );
+  await expect(tree.locator(".sl-row .mv-btn.is-tried")).toHaveText("15.Bxf6");
 
   // Replies are manual on the Games page by default: the note stays up until Space. Reply is
   // the one primary action; Next only shows once the game is over.

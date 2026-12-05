@@ -2924,6 +2924,12 @@ select:focus, input:focus {
 .mv-btn.mark-decent .mv-mark { color: var(--warn); }
 .mv-btn.mark-missed .mv-mark { color: var(--bad); }
 .mv-btn.active .mv-mark { color: inherit; }
+/* Games: a side-line move you guessed */
+.mv-btn.is-tried {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 0.22em;
+}
 
 .feedback-box .fb-misses {
   display: flex;
