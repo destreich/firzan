@@ -11,6 +11,9 @@ DEFAULTS = {
     "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
     "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
     "engine_path": "",             # Stockfish (file or folder) for grading guesses; "" = detect it
+    "engine_think": "normal",      # "quick" | "normal" | "deep" | "thorough" (see engine.THINK_TIMES)
+    "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
+    "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
     "excluded_dbs": [],            # Databases explicitly toggled off by the user
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded

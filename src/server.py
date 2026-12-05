@@ -710,6 +710,7 @@ class AppState:
                 "engine": {
                     "path": engine_mod.resolve_engine(self.cfg.get("engine_path")),
                     "detected": engine_mod.DETECTED_ENGINE,
+                    "thread_choices": engine_mod.THREAD_CHOICES,
                 },
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
@@ -858,8 +859,10 @@ class AppState:
 
     def grade_guess(self, fen, move_uci, game_uci):
         """Engine verdict on a guess that isn't the game move (outside the app lock: it takes a
-        second, and the engine process is started and closed inside the grader)."""
-        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci)
+        second or more, and the engine process is started and closed inside the grader)."""
+        with self.lock:
+            options = engine_mod.Options.from_settings(self.cfg)
+        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options)
 
     def record_opening_result(self, line_id, solved, hinted=False):
         with self.lock:
@@ -1316,6 +1319,7 @@ class AppState:
         with self.lock:
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
+                "engine_think", "engine_threads", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1385,6 +1389,15 @@ class AppState:
                     val = str(val).strip() or "__all__"
                 elif key == "engine_path":
                     val = str(val or "").strip()  # empty: use the detected engine
+                elif key == "engine_think" and val not in engine_mod.THINK_TIMES:
+                    continue
+                elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
+                    continue
+                elif key == "engine_threads":
+                    try:
+                        val = max(1, min(engine_mod.MAX_THREADS, int(val)))
+                    except (TypeError, ValueError):
+                        continue
                 elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "marker_pattern"):
                     val = str(val).strip()
                     if not val:

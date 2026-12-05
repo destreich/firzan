@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import common
+import engine as engine_mod
 import scid_sync
 import server
 
@@ -610,6 +611,23 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.assertIs(st["settings"]["opening_learn_new"], False)
         st = self.state.update_settings({"opening_learn_new": "yes"})
         self.assertIs(st["settings"]["opening_learn_new"], True)
+
+    def test_engine_settings_are_checked(self):
+        self.assertEqual(
+            (self.state.cfg["engine_think"], self.state.cfg["engine_threads"], self.state.cfg["engine_strictness"]),
+            ("normal", 1, "normal"),
+        )
+        st = self.state.update_settings({"engine_think": "deep", "engine_threads": 10_000, "engine_strictness": "lenient"})
+        self.assertEqual(st["settings"]["engine_think"], "deep")
+        self.assertEqual(st["settings"]["engine_threads"], engine_mod.MAX_THREADS)
+        self.assertEqual(st["settings"]["engine_strictness"], "lenient")
+        self.assertEqual(st["engine"]["thread_choices"], engine_mod.THREAD_CHOICES)
+        # Unknown values are ignored
+        st = self.state.update_settings({"engine_think": "forever", "engine_threads": "x", "engine_strictness": "?"})
+        self.assertEqual(
+            (st["settings"]["engine_think"], st["settings"]["engine_threads"], st["settings"]["engine_strictness"]),
+            ("deep", engine_mod.MAX_THREADS, "lenient"),
+        )
 
     def test_sync_reports_games_with_unreadable_moves(self):
         os.makedirs(self.state.cache_dir, exist_ok=True)

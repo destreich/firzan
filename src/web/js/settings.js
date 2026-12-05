@@ -341,6 +341,12 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     engineInp.value = cfg.engine_path || "";
     const detected = this.state?.engine?.detected;
     engineInp.placeholder = detected ? `Found: ${detected}` : "Stockfish folder or .exe";
+    document.getElementById("set-engine-think").value = cfg.engine_think || "normal";
+    const choices = this.state?.engine?.thread_choices || [1];
+    const threadSel = document.getElementById("set-engine-threads");
+    threadSel.innerHTML = choices.map((n) => `<option value="${n}">${n}</option>`).join("");
+    threadSel.value = String(choices.includes(cfg.engine_threads) ? cfg.engine_threads : 1);
+    document.getElementById("set-engine-strictness").value = cfg.engine_strictness || "normal";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     const opCapInp = document.getElementById("set-opening-new-cap");
@@ -472,6 +478,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
       games_dir: document.getElementById("set-games-dir").value.trim(),
       engine_path: document.getElementById("set-engine-path").value.trim(),
+      engine_think: document.getElementById("set-engine-think").value || "normal",
+      engine_threads: parseInt(document.getElementById("set-engine-threads").value, 10) || 1,
+      engine_strictness: document.getElementById("set-engine-strictness").value || "normal",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       opening_new_per_day: Number.isNaN(rawOpCap) ? 15 : Math.max(0, rawOpCap),

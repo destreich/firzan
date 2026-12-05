@@ -197,9 +197,18 @@ test("settings: out-of-range numbers are refused, unsaved edits ask before closi
   await expect(page.locator("#settings-modal")).toBeVisible();
 
   await page.fill("#set-new-cap", "3");
+  // Stockfish: thinking time, threads (1 up to half the cores) and strictness
+  await page.click('[data-settings-tab="scid"]');
+  await expect(page.locator("#set-engine-think")).toHaveValue("normal");
+  await expect(page.locator("#set-engine-threads option").first()).toHaveText("1");
+  await page.selectOption("#set-engine-think", "deep");
+  await page.selectOption("#set-engine-strictness", "strict");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
-  await page.waitForFunction(() => window.app.state.settings.new_per_day === 3);
+  await page.waitForFunction(() => {
+    const s = window.app.state.settings;
+    return s.new_per_day === 3 && s.engine_think === "deep" && s.engine_strictness === "strict" && s.engine_threads === 1;
+  });
 });
 
 test("shortcuts popover opens and closes", async ({ app: page }) => {

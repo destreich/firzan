@@ -22,11 +22,14 @@ class FakeEngine:
         self.fail = fail
         self.quit_called = False
         self.closed = False
+        self.options = {}
+        self.limits = []
 
     def configure(self, options):
-        pass
+        self.options.update(options)
 
     def analyse(self, board, limit, multipv=None, root_moves=None):
+        self.limits.append(limit.time)
         if self.fail:
             raise chess.engine.EngineTerminatedError("crashed")
         moves = root_moves or [chess.Move.from_uci(max(self.table, key=self.table.get))]
@@ -111,6 +114,42 @@ class TestGrader(unittest.TestCase):
         first = grader.grade("sf", START, "d2d4", "e2e4")
         self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4"), first)
         self.assertEqual(len(made), 1)
+
+    def test_settings_set_the_search_and_the_strictness(self):
+        # d4 gives up about 5.5 win-% points next to e4: decent normally, as good when lenient
+        table = {"e2e4": 60, "d2d4": 0}
+        grader, made = self._grader(table)
+        res = grader.grade("sf", START, "d2d4", "e2e4")
+        self.assertEqual(res["verdict"], "decent")
+        self.assertEqual(made[0].options, {"Threads": 1, "Hash": 16})
+        self.assertEqual(made[0].limits, [0.35, 0.35])
+
+        # A new strictness reuses the cached search: no new engine
+        lenient = engine.Options(strictness="lenient")
+        self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4", lenient)["verdict"], "equal")
+        strict = engine.Options(strictness="strict")
+        self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4", strict)["verdict"], "decent")
+        self.assertEqual(len(made), 1)
+
+        # A longer search with more threads is a new search, with the bigger hash table
+        deep = engine.Options(think="deep", threads=engine.MAX_THREADS)
+        grader.grade("sf", START, "d2d4", "e2e4", deep)
+        self.assertEqual(len(made), 2)
+        self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": 64})
+        self.assertEqual(made[1].limits, [1.0, 1.0])
+        self.assertTrue(made[1].quit_called and made[1].closed)
+
+    def test_options_from_settings_are_checked(self):
+        opts = engine.Options.from_settings({"engine_think": "thorough", "engine_threads": "2", "engine_strictness": "strict"})
+        expected_threads = min(2, engine.MAX_THREADS)
+        self.assertEqual((opts.think, opts.threads, opts.strictness), ("thorough", expected_threads, "strict"))
+        self.assertEqual((opts.search_seconds, opts.hash_mb, opts.limits), (2.5, 128, (2.0, 6.0)))
+        bad = engine.Options.from_settings({"engine_think": "forever", "engine_threads": 999, "engine_strictness": "x"})
+        self.assertEqual((bad.think, bad.threads, bad.strictness), ("normal", engine.MAX_THREADS, "normal"))
+        self.assertEqual(engine.Options.from_settings({}), engine.Options())
+        self.assertEqual(engine.Options.from_settings({"engine_threads": "many"}).threads, 1)
+        self.assertEqual(engine.THREAD_CHOICES[0], 1)
+        self.assertLessEqual(engine.THREAD_CHOICES[-1], engine.MAX_THREADS)
 
     def test_a_crash_closes_the_engine_and_reports_it(self):
         grader, made = self._grader({}, fail=True)

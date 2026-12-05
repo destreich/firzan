@@ -15,17 +15,69 @@ import re
 import subprocess
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 
 import chess
 import chess.engine
 
-SEARCH_SECONDS = 0.35      # per search; a grade runs two
 OPEN_TIMEOUT = 10.0        # seconds for the engine to start and answer the UCI handshake
 EQUAL_LOSS = 4.0           # win-% points given up: up to this is "as good as the game move" (and
                            # a guess that gains more than this is "better")
 DECENT_LOSS = 10.0         # up to this is "a decent alternative"; more is a miss
 MATE_CP = 100_000
 CACHE_SIZE = 512
+
+# Settings (Settings > Folders > Stockfish). Thinking time: seconds per search (a grade runs two)
+# and the hash table (MB) for searches that long.
+THINK_TIMES = {
+    "quick": (0.2, 16),
+    "normal": (0.35, 16),
+    "deep": (1.0, 64),
+    "thorough": (2.5, 128),
+}
+# Strictness: the win-% points a move may give up and still count as "as good" / "decent"
+STRICTNESS = {
+    "strict": (2.0, 6.0),
+    "normal": (EQUAL_LOSS, DECENT_LOSS),
+    "lenient": (6.0, 15.0),
+}
+# Up to half the machine's cores, so the rest of the app (and the computer) stays responsive
+MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
+THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
+
+
+@dataclass(frozen=True)
+class Options:
+    """How hard Stockfish looks at a guess, and how close a move must be to count."""
+    think: str = "normal"
+    threads: int = 1
+    strictness: str = "normal"
+
+    @classmethod
+    def from_settings(cls, cfg):
+        think = cfg.get("engine_think")
+        strictness = cfg.get("engine_strictness")
+        try:
+            threads = int(cfg.get("engine_threads", 1))
+        except (TypeError, ValueError):
+            threads = 1
+        return cls(
+            think=think if think in THINK_TIMES else "normal",
+            threads=max(1, min(MAX_THREADS, threads)),
+            strictness=strictness if strictness in STRICTNESS else "normal",
+        )
+
+    @property
+    def search_seconds(self):
+        return THINK_TIMES[self.think][0]
+
+    @property
+    def hash_mb(self):
+        return THINK_TIMES[self.think][1]
+
+    @property
+    def limits(self):
+        return STRICTNESS[self.strictness]
 
 # A tampered setting must not be able to start an arbitrary program: only files named like
 # Stockfish are run
@@ -102,13 +154,13 @@ def win_pct(cp):
     return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp)) - 1)
 
 
-def classify(loss, gain=0.0):
+def classify(loss, gain=0.0, equal_loss=EQUAL_LOSS, decent_loss=DECENT_LOSS):
     """Verdict from the win % a guess gives up (loss) or gains (gain) next to the game move."""
-    if gain > EQUAL_LOSS:
+    if gain > equal_loss:
         return "better"
-    if loss <= EQUAL_LOSS:
+    if loss <= equal_loss:
         return "equal"
-    if loss <= DECENT_LOSS:
+    if loss <= decent_loss:
         return "decent"
     return "miss"
 
@@ -128,12 +180,7 @@ def _open_engine(path):
     if os.name == "nt":
         # No console window from the windowed app
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    eng = chess.engine.SimpleEngine.popen_uci(path, **kwargs)
-    try:
-        eng.configure({"Threads": 1, "Hash": 16})
-    except chess.engine.EngineError:
-        pass
-    return eng
+    return chess.engine.SimpleEngine.popen_uci(path, **kwargs)
 
 
 class Grader:
@@ -144,13 +191,15 @@ class Grader:
         self._lock = threading.Lock()
         self._cache = OrderedDict()
 
-    def grade(self, engine_path, fen, move_uci, game_uci):
+    def grade(self, engine_path, fen, move_uci, game_uci, options=None):
         """Grade `move_uci` against `game_uci` in the position `fen`.
 
         Returns {"available": False, ...} without an engine (or when it fails), else the verdict
         ("better" | "equal" | "decent" | "miss"), the win % given up or gained, both evaluations
-        and the engine's pick.
+        and the engine's pick. `options` (Options) sets the search and the strictness; searches
+        are cached by position and search settings, so a new strictness needs no new search.
         """
+        options = options or Options()
         # Bad input is refused whether or not there is an engine
         try:
             board = chess.Board(fen)
@@ -165,25 +214,31 @@ class Grader:
         if not engine_path:
             return {"available": False, "error": "No engine found"}
 
-        key = (engine_path, board.fen(), move.uci(), game.uci())
+        key = (engine_path, board.fen(), move.uci(), game.uci(), options.think, options.threads)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
-                return dict(self._cache[key])
-            try:
-                result = self._run(engine_path, board, move, game)
-            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
-                return {"available": False, "error": f"The engine failed: {exc}"}
-            self._cache[key] = result
-            while len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
-            return dict(result)
+                result, loss, gain = self._cache[key]
+            else:
+                try:
+                    result, loss, gain = self._run(engine_path, board, move, game, options)
+                except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
+                    return {"available": False, "error": f"The engine failed: {exc}"}
+                self._cache[key] = (result, loss, gain)
+                while len(self._cache) > CACHE_SIZE:
+                    self._cache.popitem(last=False)
+        return {**result, "verdict": classify(loss, gain, *options.limits)}
 
-    def _run(self, engine_path, board, move, game):
+    def _run(self, engine_path, board, move, game, options):
+        """The two searches: (the result without its verdict, win % lost, win % gained)."""
         turn = board.turn
-        limit = chess.engine.Limit(time=SEARCH_SECONDS)
+        limit = chess.engine.Limit(time=options.search_seconds)
         eng = self._open(engine_path)
         try:
+            try:
+                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+            except chess.engine.EngineError:
+                pass
             pair = eng.analyse(board, limit, multipv=2, root_moves=[move, game])
             best = eng.analyse(board, limit)
         finally:
@@ -206,12 +261,12 @@ class Grader:
         best_out = None
         if best_move is not None:
             best_out = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
-        return {
+        result = {
             "available": True,
-            "verdict": classify(loss, gain),
             "loss": round(loss, 1),
             "gain": round(gain, 1),
             "move": {"uci": move.uci(), "san": board.san(move), **mine},
             "game": {"uci": game.uci(), "san": board.san(game), **theirs},
             "best": best_out,
         }
+        return result, loss, gain

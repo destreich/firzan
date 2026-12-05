@@ -795,6 +795,30 @@
               </div>
               <div class="field-hint" id="engine-hint"></div>
             </div>
+            <div class="form-row three-col">
+              <div>
+                <label for="set-engine-think">Thinking time</label>
+                <select id="set-engine-think">
+                  <option value="quick">Quick (~0.7 s)</option>
+                  <option value="normal">Normal (~1 s)</option>
+                  <option value="deep">Deep (~2.5 s)</option>
+                  <option value="thorough">Thorough (~5.5 s)</option>
+                </select>
+              </div>
+              <div>
+                <label for="set-engine-threads">Threads</label>
+                <select id="set-engine-threads"></select>
+              </div>
+              <div>
+                <label for="set-engine-strictness">Strictness</label>
+                <select id="set-engine-strictness">
+                  <option value="strict">Strict (2 / 6)</option>
+                  <option value="normal">Normal (4 / 10)</option>
+                  <option value="lenient">Lenient (6 / 15)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-hint">Strictness: win-% points a move may give up and still be as good / decent.</div>
           </div>
 
           <div class="settings-group">
