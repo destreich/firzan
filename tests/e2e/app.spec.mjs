@@ -453,6 +453,76 @@ test("games: the engine gives credit for a move as good as the game move", async
   await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("75%");
 });
 
+test("games: missed moves become exercise cards, and a move as good as the game move passes", async ({ app: page }) => {
+  // Miss both of White's moves in the short game (1.f3 e5 2.g4 Qh4#): S shows each game move
+  await openGames(page);
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
+  await page.click('[data-game-side="White"]');
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "guessing" && window.app.board.interactive);
+  await page.keyboard.press("s");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "e5");
+  await page.keyboard.press("s");
+  // Black's reply, 2...Qh4#, ends the game
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#toast-stack")).toContainText('2 missed moves added to Exercises, in the book "Missed game moves".');
+
+  // The engine's verdicts are faked: as good as the game move, then only decent
+  const verdicts = ["equal", "decent"];
+  const sans = { d2d4: "d4", d2d3: "d3" };
+  await page.route("**/api/game/grade", (route) => {
+    const body = route.request().postDataJSON();
+    const game = { uci: body.game_move, san: "game", cp: 20, mate: null };
+    route.fulfill({
+      json: {
+        available: true,
+        verdict: verdicts.shift(),
+        loss: 2,
+        move: { uci: body.move, san: sans[body.move], cp: 10, mate: null },
+        game,
+        best: game,
+      },
+    });
+  });
+
+  // They're in their own book on the Exercises page, with one chapter per game
+  await page.click("#nav-drills");
+  await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
+  await page.selectOption("#filter-db", "Missed game moves");
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
+  await expect(page.locator("#filter-chapter")).toContainText("Patzer – Victor (2001)");
+
+  // Move 1: a move Stockfish rates as good as the game move passes, and the game move is shown
+  await page.locator("#queue-body tr", { hasText: "move 1" }).click();
+  await page.waitForFunction(() => window.app.currentDetail?.game_id && window.app.currentDetail.ref === "move 1" &&
+    window.app.drillState === "awaiting_first");
+  await expect(page.locator("#feedback-box")).toContainText("Find the game move for White.");
+  await expect(page.locator("#pre-prompt")).toHaveText("You missed this move in guess-the-move. Find the move Patzer played.");
+  await clickMove(page, "d2d4");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
+  await expect(page.locator("#feedback-box")).toContainText("d4 is as good as the game move, 1. f3.");
+  await expect(page.locator("#queue-body tr", { hasText: "move 1" })).not.toContainText("new");
+
+  // Move 2: only decent, so a miss with the engine's view; then the game move
+  await page.locator("#queue-body tr", { hasText: "move 2" }).click();
+  await page.waitForFunction(() => window.app.currentDetail?.ref === "move 2" && window.app.drillState === "awaiting_first");
+  await clickMove(page, "d2d3");
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await expect(page.locator("#feedback-box")).toContainText("d3 isn't the game move.");
+  // Only your move's evaluation: the game move is still to be found
+  await expect(page.locator("#feedback-box")).toContainText("Engine: d3 +0.1. Try again");
+  await expect(page.locator("#feedback-box")).not.toContainText("the game move game");
+  await page.waitForFunction(() => window.app.board.interactive);
+  await clickMove(page, "g2g4");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
+  expect(verdicts).toEqual([]);
+});
+
 test("stats: the Games view, and a finished game on the All view's heatmap", async ({ app: page }) => {
   // Finish the short game as Black, both moves on the first try (1...e5, 2...Qh4#)
   await openGames(page);

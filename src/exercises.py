@@ -92,6 +92,7 @@ class Exercise:
     mainline_plies: int
     solver_moves: int
     is_new: bool = False
+    game_id: str = ""             # Set on missed-move cards from guess-the-move (games.py)
 
     @property
     def players(self):

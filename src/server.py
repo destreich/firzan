@@ -226,6 +226,12 @@ class AppState:
         self.games = []
         self.games_by_id = {}
         self.guess_history = games_mod.GuessHistory(self.guess_history_path)
+        # Moves missed in finished games, drilled as exercises in the "Missed game moves" book
+        self.missed_moves = games_mod.MissedMoves(
+            os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "missed_moves.json"),
+            history=self.guess_history,
+        )
+        self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
         self._rep_index = None  # repertoire moves by position, built when first needed
 
@@ -399,7 +405,7 @@ class AppState:
                 self.games_by_id = {g.id: g for g in self.games}
                 self.game_stats = games_res["db_stats"]
                 self.exercises = res["exercises"]
-                self.exercises_by_id = {e.id: e for e in self.exercises}
+                self._apply_missed_cards()
                 self.db_stats = res["db_stats"]
                 self.openings = rep_res["lines"]
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
@@ -518,6 +524,13 @@ class AppState:
             pass
         return moves
 
+    def _apply_missed_cards(self):
+        """Rebuild the "Missed game moves" cards and put them after the synced exercises."""
+        base = [e for e in self.exercises if e.db_name != games_mod.MISSED_DB]
+        cards = self.missed_moves.build_cards(self.games_by_id, new_ids=self._missed_new_ids)
+        self.exercises = base + cards
+        self.exercises_by_id = {e.id: e for e in self.exercises}
+
     def _serialize_exercise_row(self, ex, now):
         st = self.progress.state(ex.id, now)
         due_ts = self.progress.due(ex.id)
@@ -545,6 +558,7 @@ class AppState:
             "solver_moves": ex.solver_moves,
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
+            "game_id": ex.game_id,
             "state": st,
             "status": self.progress.status(ex.id),
             "stability": round(stab, 2) if stab is not None else None,
@@ -816,11 +830,27 @@ class AppState:
             if g is None:
                 return None
             attempt = self.guess_history.record(game_id, side, start_ply, results)
-            return {
+            out = {
                 "attempt": attempt,
                 "game": self._serialize_game_row(g),
                 "game_collections": self._game_collections_out(),
+                "missed_cards": [],
             }
+            added = self.missed_moves.add_attempt(game_id, attempt["results"], now=attempt["ts"])
+            if added:
+                self._missed_new_ids.update(added)
+                self._apply_missed_cards()
+                now = time.time()
+                out["missed_cards"] = [
+                    self._serialize_exercise_row(self.exercises_by_id[i], now)
+                    for i in added if i in self.exercises_by_id
+                ]
+                new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+                summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+                summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+                summary["new_today"] = self.progress.new_today(now)
+                out["summary"] = summary
+            return out
 
     def engine_path(self):
         with self.lock:

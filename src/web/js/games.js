@@ -467,12 +467,15 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   // "Engine: Nf3 +0.3, Nc3 +0.4. Its pick: Bd3 (+0.9)." (evaluations from White's side)
-  _gameEngineText(res) {
+  // With yoursOnly, just your move's evaluation: a missed-move card is still waiting for the
+  // game move, so naming it (or the engine's pick) would give the answer away.
+  _gameEngineText(res, { yoursOnly = false } = {}) {
     const fmt = (s) => {
       if (s.mate !== null && s.mate !== undefined) return `#${s.mate}`;
       const cp = s.cp || 0;
       return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
     };
+    if (yoursOnly) return `Engine: ${res.move.san} ${fmt(res.move)}.`;
     let text = `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${res.game.san} ${fmt(res.game)}.`;
     const best = res.best;
     if (best && best.uci === res.move.uci) text += " Yours is its pick.";
@@ -714,11 +717,37 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         results: g.results,
       });
       this._patchGameRow(res.game, res.game_collections);
+      this._addMissedCards(res.missed_cards, res.summary);
       return res;
     } catch (err) {
       this.showToast(`Could not save the game result: ${err.message}`, "bad");
       return null;
     }
+  }
+
+  // New missed-move cards join the exercise list straight away
+  _addMissedCards(cards, summary) {
+    if (!this.state || !cards?.length) return;
+    const list = this.state.exercises || (this.state.exercises = []);
+    for (const card of cards) {
+      const idx = list.findIndex((e) => e.id === card.id);
+      if (idx >= 0) list[idx] = card;
+      else list.push(card);
+    }
+    if (summary) {
+      this.state.summary = summary;
+      const badge = document.getElementById("badge-due");
+      if (badge) {
+        badge.textContent = summary.due;
+        badge.classList.toggle("hidden", !(summary.due > 0));
+      }
+    }
+    const n = cards.length;
+    this.showToast(
+      `${n} missed ${n === 1 ? "move" : "moves"} added to Exercises, in the book "Missed game moves".`,
+      "info",
+      5000
+    );
   }
 
   _gameFooter() {

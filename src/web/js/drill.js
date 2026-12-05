@@ -174,11 +174,21 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
 
     const mvWord = d.solver_moves === 1 ? "move" : "moves";
-    this.setFeedback(
-      "neutral",
-      `Find the best first move for ${d.side}.`,
-      `Mainline length: ${d.solver_moves} ${mvWord} · Move 1 grades spaced repetition.`
-    );
+    if (d.game_id) {
+      this.setFeedback(
+        "neutral",
+        `Find the game move for ${d.side}.`,
+        this._engineReady()
+          ? "The game move passes, and so does a move Stockfish rates as good as it."
+          : "The game move passes. Set up Stockfish in Settings to also accept moves as good as it."
+      );
+    } else {
+      this.setFeedback(
+        "neutral",
+        `Find the best first move for ${d.side}.`,
+        `Mainline length: ${d.solver_moves} ${mvWord} · Move 1 grades spaced repetition.`
+      );
+    }
 
     this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
     this._updateBoardFooter();
@@ -677,6 +687,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async onUserMove(uci, san) {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
+    if (this._checkingMove === this._drillToken) return;  // Stockfish is checking the last move
 
     if (this.drillState === "completed") {
       await this._handleFreePlayMove(uci, san);
@@ -753,7 +764,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
             interactive: false,
             arrows: [{ from, to, kind: slKind === "good" ? "info" : "warn" }],
           });
-          if (slKind === "good") {
+          if (this.currentDetail.game_id) {
+            this.setFeedback(
+              "warn",
+              `The annotator considered ${slLabel}, but it isn't the game move.`,
+              "No SRS penalty. Find the move played in the game, press H for a hint, or S to show the answer."
+            );
+          } else if (slKind === "good") {
             this.setFeedback(
               "warn",
               `Good book alternative (${slLabel}) — try the mainline.`,
@@ -775,6 +792,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           return;
         }
 
+        // A missed-move card from guess-the-move: a move Stockfish rates as good as the game
+        // move passes too
+        let engineText = "";
+        if (this.currentDetail.game_id && this._engineReady()) {
+          const res = await this._checkCardMove(uci, san, expected);
+          if (!res) return;
+          if (res.available && (res.verdict === "equal" || res.verdict === "better")) {
+            await this._passCardMove(uci, san, expected, res);
+            return;
+          }
+          if (res.available) engineText = this._gameEngineText(res, { yoursOnly: true });
+        }
+
         this.sound.wrong();
         const wasUnrecorded = !this.drillRecorded;
         await this._recordMove1(false);
@@ -784,7 +814,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           interactive: false,
           arrows: [{ from, to, kind: "wrong" }],
         });
-        let headline = `✗ ${san || uci} isn't the book move.`;
+        let headline = this.currentDetail.game_id
+          ? `✗ ${san || uci} isn't the game move.`
+          : `✗ ${san || uci} isn't the book move.`;
         if (sideline) {
           const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
           headline = slKind === "bad"
@@ -795,7 +827,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         this.setFeedback(
           "bad",
           headline,
-          `Try again, press H for a hint, S to show the answer${undoHint}.`
+          `${engineText ? `${engineText} ` : ""}Try again, press H for a hint, S to show the answer${undoHint}.`
         );
         this._updateActionButtons();
         this._schedule(650, () => {
@@ -1009,6 +1041,55 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   // A drill already graded as a miss can still be played to the end. Its messages then say it
   // counted as a miss, in amber, instead of showing a green success tick.
+  // Ask Stockfish how a move on a missed-move card compares with the game move. Returns its
+  // verdict, or null if the drill moved on (restart, another item) while it was thinking.
+  async _checkCardMove(uci, san, expected) {
+    const node = this.currentNode;
+    const detail = this.currentDetail;
+    const token = this._drillToken;
+    this._checkingMove = token;
+    this._renderBoardForNode(node, {
+      interactive: false,
+      arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "info" }],
+    });
+    this.setFeedback("neutral", `${san || uci} isn't the game move. Checking with Stockfish…`, "");
+    let res;
+    try {
+      res = await apiPost("/api/game/grade", { fen: node.fen, move: uci, game_move: expected.uci });
+    } catch (err) {
+      res = { available: false, error: err.message };
+    }
+    if (this._checkingMove === token) this._checkingMove = null;
+    if (token !== this._drillToken || this.currentDetail !== detail || this.currentNode !== node ||
+        this.drillState !== "awaiting_first") return null;
+    if (!res.available && !this._engineWarned) {
+      this._engineWarned = true;
+      this.showToast(`${res.error || "The engine isn't available"}. Only the game move counts for now.`, "bad", 6000);
+    }
+    return res;
+  }
+
+  // A move as good as the game move (or better) solves the card; the game move is shown
+  async _passCardMove(uci, san, expected, res) {
+    this.canUndoSlip = false;
+    const rec = await this._recordMove1(true);
+    const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
+    const missed = this._gradedMiss();
+    this.sound.complete();
+    this.currentNode = expected;
+    const better = res.verdict === "better";
+    const strong = better
+      ? `${missed ? "" : "✓ "}${san || uci}: Stockfish prefers it to the game move, ${expected.move_label}.`
+      : `${missed ? "" : "✓ "}${san || uci} is as good as the game move, ${expected.move_label}.`;
+    this._enterCompleted(
+      missed ? "warn" : "good",
+      strong,
+      `${this._gameEngineText(res)} ${missed ? this._missNote() : `Next review in ${dueTxt}.`} ` +
+        "Explore sidelines, drag free-play moves, or press Space for Next.",
+      this.currentNode
+    );
+  }
+
   _gradedMiss() {
     return this.drillGrade === "miss";
   }

@@ -5,7 +5,8 @@ the annotator's side lines and comments) as exercises.MoveNode objects. Arrow an
 tags ([%cal ...], [%csl ...]) are removed from comment text.
 
 Guessing is practice, not spaced repetition: attempts are kept in their own small JSON file and
-never touch FSRS or the review log.
+never touch FSRS or the review log. Moves you miss do: each becomes a card in the exercise book
+"Missed game moves" (see MissedMoves), drilled and scheduled like any other exercise.
 """
 import hashlib
 import io
@@ -155,6 +156,149 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
         comment_count=sum(1 for n in mainline if n.comment),
         sideline_count=sideline_count,
         pgn=game.accept(exporter),
+    )
+
+
+# ----------------------------------------------------------------- missed moves as exercise cards
+MISSED_DB = "__missed_game_moves__"
+MISSED_LABEL = "Missed game moves"
+
+
+def missed_card_id(game_id, ply):
+    """Stable card id for the game move at `ply`, so review history survives re-syncs."""
+    return "missed:" + hashlib.sha1(f"{game_id}|{ply}".encode()).hexdigest()[:12]
+
+
+class MissedMoves:
+    """Game moves missed in finished guess-the-move attempts: {card_id: {game_id, ply, added}}.
+
+    A miss is a move graded "missed" (wrong on both tries and, with an engine, not close). The
+    first time the file is missing it is filled from the guess history, so earlier misses count.
+    """
+
+    def __init__(self, path, history=None):
+        self.path = path
+        self.data = {}
+        existed = os.path.exists(path)
+        try:
+            with open(path, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                self.data = {k: v for k, v in raw.items() if isinstance(v, dict) and v.get("game_id")}
+        except (OSError, ValueError):
+            pass
+        if not existed and history is not None:
+            for game_id, attempt in history.all_attempts():
+                self._add(game_id, attempt.get("results"), attempt.get("ts") or time.time())
+            if self.data:
+                self._save()
+
+    def _add(self, game_id, results, now):
+        added = []
+        for r in results or ():
+            if not isinstance(r, dict) or r.get("result") != "missed":
+                continue
+            try:
+                ply = int(r.get("ply"))
+            except (TypeError, ValueError):
+                continue
+            if ply < 1:
+                continue
+            card_id = missed_card_id(game_id, ply)
+            if card_id not in self.data:
+                self.data[card_id] = {"game_id": game_id, "ply": ply, "added": now}
+                added.append(card_id)
+        return added
+
+    def _save(self):
+        common.atomic_write_json(self.path, self.data)
+
+    def add_attempt(self, game_id, results, now=None):
+        """Add the misses of one finished attempt; returns the ids of new cards."""
+        added = self._add(game_id, results, now if now is not None else time.time())
+        if added:
+            self._save()
+        return added
+
+    def build_cards(self, games_by_id, new_ids=()):
+        """The cards as exercises, in collection and move order. Cards whose game is missing or
+        no longer has that move are left out (and kept in the file, with their history)."""
+        found = []
+        for card_id, entry in self.data.items():
+            game = games_by_id.get(entry.get("game_id"))
+            if game is None:
+                continue
+            card = build_missed_card(game, card_id, entry.get("ply"), is_new=card_id in new_ids)
+            if card is not None:
+                found.append(card)
+        found.sort(key=lambda c: (c.db_label.casefold(), c.event.casefold(), c.root.mainline_child.ply_from_start))
+        for i, card in enumerate(found):
+            card.order_index = i
+            card.db_label = MISSED_LABEL
+        return found
+
+
+def _copy_side_line(node, parent):
+    copy = ex_mod.MoveNode(
+        uci=node.uci, san=node.san, fen=node.fen, comment=node.comment, nags=node.nags,
+        parent=parent, ply_from_start=parent.ply_from_start + 1, is_mainline=False,
+    )
+    copy.children = [_copy_side_line(c, copy) for c in node.children]
+    return copy
+
+
+def build_missed_card(game, card_id, ply, is_new=False):
+    """One exercise for the game move at `ply`: the position before it, the game move as the only
+    main-line move (with its comment) and the annotator's side lines from that position."""
+    node = game.root
+    try:
+        ply = int(ply)
+    except (TypeError, ValueError):
+        return None
+    while node is not None and node.ply_from_start < ply:
+        node = node.mainline_child
+    if node is None or node.ply_from_start != ply or node.parent is None:
+        return None
+    pos = node.parent
+    board = chess.Board(pos.fen)
+    side = "White" if board.turn == chess.WHITE else "Black"
+    # Surname only: SCID stores "Morphy, Paul"
+    player = ((game.white if side == "White" else game.black) or side).split(",")[0].strip() or side
+    root = ex_mod.MoveNode(
+        uci="", san="", fen=pos.fen, comment="", nags=(), ply_from_start=0, is_mainline=True,
+    )
+    answer = ex_mod.MoveNode(
+        uci=node.uci, san=node.san, fen=node.fen, comment=node.comment, nags=node.nags,
+        parent=root, ply_from_start=1, is_mainline=True,
+    )
+    root.children = [answer] + [_copy_side_line(c, root) for c in pos.children if not c.is_mainline]
+    num = board.fullmove_number
+    chapter = game.players or game.db_label
+    if game.year:
+        chapter = f"{chapter} ({game.year})"
+    return ex_mod.Exercise(
+        id=card_id,
+        db_name=MISSED_DB,
+        db_label=game.db_label,   # for sorting; build_cards sets the book label
+        game_index=game.game_index,
+        order_index=0,
+        event=chapter,
+        site=game.site,
+        ref=f"move {num}{'' if side == 'White' else '…'}",
+        white=game.white,
+        black=game.black,
+        date=game.date,
+        fen=pos.fen,
+        fen4=ex_mod.fen4_key(pos.fen),
+        side=side,
+        last_move=pos.uci or None,
+        prompt=f"You missed this move in guess-the-move. Find the move {player} played.",
+        marker_label="",
+        root=root,
+        mainline_plies=1,
+        solver_moves=1,
+        is_new=is_new,
+        game_id=game.id,
     )
 
 

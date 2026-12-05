@@ -220,6 +220,80 @@ class TestRepertoireExitAndPhases(unittest.TestCase):
         self.assertEqual(fens[0], start)
 
 
+class TestMissedMoves(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.games, _ = games.load_games_pgn_file(FIXTURE)
+        self.opera = self.games[0]
+        self.by_id = {g.id: g for g in self.games}
+        self.path = os.path.join(self.tmp.name, "missed_moves.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_only_misses_become_cards_once_each(self):
+        mm = games.MissedMoves(self.path)
+        results = [
+            {"ply": 29, "result": "missed"},
+            {"ply": 31, "result": "equal", "try": 1, "loss": 1.0},
+            {"ply": 33, "result": "decent", "try": 1, "loss": 8.0},
+        ]
+        added = mm.add_attempt(self.opera.id, results, now=100)
+        self.assertEqual(added, [games.missed_card_id(self.opera.id, 29)])
+        # The same miss in a later attempt doesn't add a second card
+        self.assertEqual(mm.add_attempt(self.opera.id, results, now=200), [])
+        # Saved, and read back by a new store
+        self.assertEqual(list(games.MissedMoves(self.path).data), added)
+        # Ids depend only on the game and the move, so they survive a re-sync
+        self.assertEqual(games.missed_card_id(self.opera.id, 29), added[0])
+        self.assertNotEqual(games.missed_card_id(self.opera.id, 31), added[0])
+
+    def test_card_is_the_position_before_the_game_move(self):
+        mm = games.MissedMoves(self.path)
+        mm.add_attempt(self.opera.id, [{"ply": 29, "result": "missed"}])
+        (card,) = mm.build_cards(self.by_id, new_ids=set(mm.data))
+        self.assertEqual((card.db_name, card.db_label), (games.MISSED_DB, games.MISSED_LABEL))
+        self.assertEqual(card.game_id, self.opera.id)
+        self.assertEqual(card.side, "White")
+        self.assertEqual(card.ref, "move 15")
+        self.assertTrue(card.event.startswith("Morphy, Paul"))
+        self.assertTrue(card.event.endswith("(1858)"))
+        self.assertIn("Find the move Morphy played", card.prompt)
+        self.assertEqual(card.last_move, "e7e6")   # 14...e6, highlighted
+        self.assertTrue(card.is_new)
+        self.assertEqual((card.solver_moves, card.mainline_plies), (1, 1))
+        # The game move is the whole main line; the annotator's side line comes along
+        answer, side_line = card.root.children
+        self.assertEqual((answer.san, answer.is_mainline, answer.children), ("Bxd7+", True, []))
+        self.assertEqual((side_line.san, side_line.is_mainline), ("Bxf6", False))
+        self.assertEqual(side_line.children[0].comment, "Taking the knight gives the black king air.")
+        self.assertFalse(side_line.children[0].is_mainline)
+        # Copies: the game's own tree is unchanged
+        game_pos = games.mainline_fens(self.opera.root)
+        self.assertEqual(card.fen, game_pos[28])
+        self.assertIs(side_line.parent, card.root)
+
+    def test_cards_without_their_game_are_hidden_but_kept(self):
+        mm = games.MissedMoves(self.path)
+        mm.add_attempt(self.opera.id, [{"ply": 29, "result": "missed"}])
+        mm.add_attempt("game:gone", [{"ply": 3, "result": "missed"}])
+        # A ply past the end of the game
+        mm.add_attempt(self.opera.id, [{"ply": 99, "result": "missed"}])
+        self.assertEqual(len(mm.build_cards(self.by_id)), 1)
+        self.assertEqual(len(games.MissedMoves(self.path).data), 3)
+
+    def test_filled_from_earlier_attempts_the_first_time(self):
+        hist = games.GuessHistory(os.path.join(self.tmp.name, "guess_history.json"))
+        hist.record(self.opera.id, "White", 28, [{"ply": 29, "result": "missed"}, {"ply": 31, "result": "first"}])
+        mm = games.MissedMoves(self.path, history=hist)
+        self.assertEqual(list(mm.data), [games.missed_card_id(self.opera.id, 29)])
+        self.assertTrue(os.path.exists(self.path))
+        # Only the first time: a card retired by deleting it from the file isn't brought back
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        self.assertEqual(games.MissedMoves(self.path, history=hist).data, {})
+
+
 class TestGamesApi(unittest.TestCase):
     """A live server whose games folder holds the fixture collection (export faked by a copy)."""
 
@@ -320,6 +394,40 @@ class TestGamesApi(unittest.TestCase):
         with open(os.path.join(self.tmp.name, "guess_history.json"), encoding="utf-8") as f:
             self.assertIn(row["id"], json.load(f))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "review_log.jsonl")))
+
+        # The missed move (16. Qb8+) became an exercise card in its own book
+        (card,) = res["missed_cards"]
+        self.assertEqual((card["db_label"], card["ref"], card["game_id"]), ("Missed game moves", "move 16", row["id"]))
+        self.assertEqual(card["state"], "new")
+        self.assertEqual(res["summary"]["new"], 1)
+        st = self._get("/api/state")
+        self.assertEqual([e["id"] for e in st["exercises"]], [card["id"]])
+        # Not a SCID database
+        self.assertNotIn("Missed game moves", [d["display_name"] for d in st["databases"]])
+        ex = self._get(f"/api/exercise/{card['id']}")
+        self.assertEqual(ex["tree"]["children"][0]["san"], "Qb8+")
+        self.assertEqual(ex["tree"]["children"][0]["children"], [])
+        # Drilled like any exercise
+        rec = self._post("/api/record", {"exercise_id": card["id"], "solved": True})
+        self.assertNotEqual(rec["exercise"]["state"], "new")
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "review_log.jsonl")))
+
+        # Missing it again adds nothing; the card survives a re-sync and a restart
+        res2 = self._post("/api/game/record", {
+            "game_id": row["id"], "side": "White", "start_ply": 30, "results": [{"ply": 31, "result": "missed"}],
+        })
+        self.assertEqual(res2["missed_cards"], [])
+        self.state.run_sync(force=True)
+        self.assertIn(card["id"], self.state.exercises_by_id)
+        restarted = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
+            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
+        )
+        restarted.run_sync()
+        self.assertIn(card["id"], restarted.exercises_by_id)
+        self.assertEqual(restarted.progress.attempts(card["id"]), 1)
 
     def test_grade_endpoint(self):
         start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
