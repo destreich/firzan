@@ -45,7 +45,7 @@ class TestParseGames(unittest.TestCase):
         self.assertEqual(opera.eco, "C41")
         self.assertEqual(opera.mainline_plies, 33)
         self.assertEqual(opera.sideline_count, 2)
-        self.assertEqual(opera.comment_count, 5)
+        self.assertEqual(opera.comment_count, 5)  # main-line comments only
         self.assertTrue(opera.intro_comment.startswith("Test fixture"))
         self.assertEqual(short.result, "0-1")
         self.assertEqual(short.mainline_plies, 4)
@@ -271,13 +271,14 @@ class TestGamesApi(unittest.TestCase):
 
     def test_grade_endpoint(self):
         start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        # An illegal guess is refused
+        # No engine here, whatever is installed on this machine (CI has none)
+        self.state.cfg["engine_path"] = os.path.join(self.tmp.name, "no-such-engine")
+        # An illegal guess is refused, engine or not
         with self.assertRaises(HTTPError) as ctx:
             self._post("/api/game/grade", {"fen": start, "move": "e2e5", "game_move": "e2e4"})
         self.assertEqual(ctx.exception.code, 400)
         ctx.exception.close()
         # Without an engine the page is told so, and grades by the game move alone
-        self.state.cfg["engine_path"] = os.path.join(self.tmp.name, "no-such-engine")
         res = self._post("/api/game/grade", {"fen": start, "move": "d2d4", "game_move": "e2e4"})
         self.assertFalse(res["available"])
         self.assertIsNone(self._get("/api/state")["engine"]["path"])

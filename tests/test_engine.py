@@ -124,6 +124,8 @@ class TestGrader(unittest.TestCase):
         with self.assertRaises(ValueError):
             grader.grade("sf", START, "e2e5", "e2e4")
         with self.assertRaises(ValueError):
+            grader.grade(None, START, "e2e5", "e2e4")  # refused even without an engine
+        with self.assertRaises(ValueError):
             grader.grade("sf", "not a fen", "e2e4", "d2d4")
         with self.assertRaises(ValueError):
             grader.grade("sf", START, "e2e4", "e2e4")

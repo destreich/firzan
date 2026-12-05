@@ -151,8 +151,7 @@ class Grader:
         ("better" | "equal" | "decent" | "miss"), the win % given up or gained, both evaluations
         and the engine's pick.
         """
-        if not engine_path:
-            return {"available": False, "error": "No engine found"}
+        # Bad input is refused whether or not there is an engine
         try:
             board = chess.Board(fen)
             move = chess.Move.from_uci(move_uci)
@@ -163,6 +162,8 @@ class Grader:
             raise ValueError("Illegal move for this position")
         if move == game:
             raise ValueError("The guess is the game move")
+        if not engine_path:
+            return {"available": False, "error": "No engine found"}
 
         key = (engine_path, board.fen(), move.uci(), game.uci())
         with self._lock:
