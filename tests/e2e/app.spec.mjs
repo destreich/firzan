@@ -341,14 +341,15 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await clickMove(page, "d1d8");
   await page.waitForFunction(() => window.app.drillState === "completed");
   await expect(page.locator("#btn-next")).toBeVisible();
-  await expect(page.locator("#feedback-box")).toContainText("33% match");
+  // Points per move: second try ½, missed 0, first try 1
+  await expect(page.locator("#feedback-box")).toContainText("you scored 50%");
   await expect(page.locator(".miss-chip")).toHaveText("16. Qb8+");
   await expect(page.locator('#var-tree .mv-btn.mark-first')).toContainText("Rd8#");
 
   await expect.poll(() => saves.length).toBe(1);
   expect(saves[0].start_ply).toBe(28);
   expect(saves[0].results.map((r) => r.result)).toEqual(["second", "missed", "first"]);
-  await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("33%");
+  await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("50%");
 
   // The explorer: a comment row shows its first line, and selecting the move puts the whole note
   // in the note panel
@@ -367,6 +368,82 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.black === "Victor");
   await expect(page.locator('[data-game-side="Black"]')).toHaveClass(/active/);
+});
+
+test("games: the engine gives credit for a move as good as the game move", async ({ app: page }) => {
+  const saves = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/game/record")) saves.push(req.postDataJSON());
+  });
+  // The engine's verdicts are faked: better, as good, decent, then a miss
+  const verdicts = ["better", "equal", "decent", "miss"];
+  const sans = { h1e1: "Re1", d1d2: "Rd2", b3b5: "Qb5", d1e1: "Re1" };
+  await page.route("**/api/game/grade", (route) => {
+    const body = route.request().postDataJSON();
+    const game = { uci: body.game_move, san: "game", cp: 300, mate: null };
+    route.fulfill({
+      json: {
+        available: true,
+        verdict: verdicts.shift(),
+        loss: 2.5,
+        move: { uci: body.move, san: sans[body.move], cp: 250, mate: null },
+        game,
+        best: game,
+      },
+    });
+  });
+  await openGames(page);
+  await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
+  await page.fill("#game-start-move", "14");
+  await page.press("#game-start-move", "Enter");
+  await page.waitForFunction(() => window.app.drillState === "guessing");
+
+  // One the engine prefers to the game move: full credit (no bonus), and its own mark
+  await clickMove(page, "h1e1");
+  await expect(page.locator("#feedback-box")).toContainText("Re1: the engine prefers it to the game move, 14. Rd1");
+  const better = page.locator("#var-tree .mv-btn.mark-better");
+  await expect(better).toContainText("Rd1");
+  await expect(better.locator(".mv-mark")).toHaveAttribute("title", "You played Re1: the engine preferred it to the game move");
+  await page.keyboard.press("Space");
+
+  // As good as the game move: full credit, and the game move is played
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Qe6");
+  await clickMove(page, "d1d2");
+  await expect(page.locator("#feedback-box")).toContainText("Rd2 is as good as the game move, 15. Bxd7+");
+  await expect(page.locator("#feedback-box")).toContainText("Engine: Rd2 +2.5, the game move game +3.0.");
+  const equal = page.locator("#var-tree .mv-btn.mark-equal");
+  await expect(equal).toContainText("Bxd7+");
+  await expect(equal.locator(".mv-mark")).toHaveAttribute("title", "You played Rd2: as good as the game move");
+  await page.keyboard.press("Space");
+
+  // A decent alternative: half credit
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxd7");
+  await clickMove(page, "b3b5");
+  await expect(page.locator("#feedback-box")).toContainText("Qb5 is a decent alternative");
+  await expect(page.locator("#var-tree .mv-btn.mark-decent")).toContainText("Qb8+");
+  await page.keyboard.press("Space");
+
+  // Worse than that: a miss with the engine's view, then the game move on the second try
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxb8");
+  await clickMove(page, "d1e1");
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await expect(page.locator("#feedback-box")).toContainText("Engine: Re1");
+  await page.waitForFunction(() => window.app.board.interactive);
+  await clickMove(page, "d1d8");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  // (1 + 1 + ½ + ½) / 4
+  await expect(page.locator("#feedback-box")).toContainText("you scored 75% (0% the game move on the first try)");
+  await expect(page.locator("#feedback-box")).toContainText("1 the engine preferred");
+  await expect(page.locator("#feedback-box")).toContainText("1 as good as the game move");
+
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].results).toEqual([
+    { ply: 27, result: "better", try: 1, played: "Re1", loss: 2.5 },
+    { ply: 29, result: "equal", try: 1, played: "Rd2", loss: 2.5 },
+    { ply: 31, result: "decent", try: 1, played: "Qb5", loss: 2.5 },
+    { ply: 33, result: "second" },
+  ]);
+  await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("75%");
 });
 
 test("games: replies are manual by default, separately from the other modes", async ({ app: page }) => {

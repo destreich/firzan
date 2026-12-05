@@ -53,6 +53,8 @@ def main():
             "repertoire_dir": rep_dir,
             "games_dir": games_dir,
             "scid_dir": os.path.join(tmp, "no_scid"),
+            # No engine, so results don't depend on what's installed (tests fake its verdicts)
+            "engine_path": os.path.join(tmp, "no_engine"),
             "new_per_day": 2,
             "opening_new_per_day": 5,
             "opponent_delay_ms": 50,

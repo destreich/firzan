@@ -118,7 +118,34 @@ class TestGuessHistory(unittest.TestCase):
         ])
         self.assertEqual((s["guessed"], s["first"], s["second"], s["missed"]), (4, 2, 1, 1))
         self.assertEqual(s["match_pct"], 50.0)
+        self.assertEqual(s["score_pct"], 62.5)  # (1 + 0.5 + 0 + 1) / 4
         self.assertEqual(games.summarize_results([])["match_pct"], 0.0)
+
+    def test_engine_graded_results_score_points(self):
+        s = games.summarize_results([
+            {"ply": 1, "result": "equal", "try": 1},   # as good as the game move: 1
+            {"ply": 3, "result": "decent", "try": 1},  # a decent alternative: 0.5
+            {"ply": 5, "result": "equal", "try": 2},   # on the second try: half, 0.5
+            {"ply": 7, "result": "decent", "try": 2},  # 0.25
+            {"ply": 9, "result": "first"},             # 1
+            {"ply": 11, "result": "better", "try": 1}, # the engine prefers it: 1, no bonus
+            {"ply": 13, "result": "better", "try": 2}, # 0.5
+        ])
+        self.assertEqual((s["guessed"], s["better"], s["equal"], s["decent"], s["first"]), (7, 2, 2, 2, 1))
+        self.assertEqual(s["match_pct"], 14.3)
+        self.assertEqual(s["score_pct"], 67.9)  # 4.75 / 7
+
+    def test_record_keeps_what_you_played_for_alternatives(self):
+        hist = games.GuessHistory(self.path)
+        attempt = hist.record("g1", "White", 0, [
+            {"ply": 0, "result": "equal", "try": 1, "played": "Nf3", "loss": 1.23},
+            {"ply": 2, "result": "decent", "try": 7, "played": 5, "loss": "x"},
+        ])
+        self.assertEqual(attempt["results"], [
+            {"ply": 0, "result": "equal", "try": 1, "played": "Nf3", "loss": 1.2},
+            {"ply": 2, "result": "decent", "try": 1},
+        ])
+        self.assertEqual(attempt["score_pct"], 75.0)
 
     def test_record_cleans_input_and_persists(self):
         hist = games.GuessHistory(self.path)
@@ -232,13 +259,28 @@ class TestGamesApi(unittest.TestCase):
         })
         self.assertAlmostEqual(res["attempt"]["match_pct"], 33.3)
         self.assertEqual(res["game"]["attempts"], 1)
-        self.assertAlmostEqual(res["game"]["best_pct"], 33.3)
+        # "Best" is the score: points per move (second try 0.5, first try 1)
+        self.assertAlmostEqual(res["game"]["best_pct"], 50.0)
+        self.assertAlmostEqual(res["game"]["best_match_pct"], 33.3)
         self.assertEqual(res["game_collections"][0]["played"], 1)
 
         # Kept in its own file; spaced repetition and the review log are untouched
         with open(os.path.join(self.tmp.name, "guess_history.json"), encoding="utf-8") as f:
             self.assertIn(row["id"], json.load(f))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "review_log.jsonl")))
+
+    def test_grade_endpoint(self):
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        # An illegal guess is refused
+        with self.assertRaises(HTTPError) as ctx:
+            self._post("/api/game/grade", {"fen": start, "move": "e2e5", "game_move": "e2e4"})
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
+        # Without an engine the page is told so, and grades by the game move alone
+        self.state.cfg["engine_path"] = os.path.join(self.tmp.name, "no-such-engine")
+        res = self._post("/api/game/grade", {"fen": start, "move": "d2d4", "game_move": "e2e4"})
+        self.assertFalse(res["available"])
+        self.assertIsNone(self._get("/api/state")["engine"]["path"])
 
     def test_unknown_game(self):
         with self.assertRaises(HTTPError) as ctx:

@@ -24,6 +24,7 @@ import chess
 import chess.svg
 
 import common
+import engine as engine_mod
 import games as games_mod
 import repertoire as rep_mod
 import scid_sync
@@ -225,6 +226,7 @@ class AppState:
         self.games = []
         self.games_by_id = {}
         self.guess_history = games_mod.GuessHistory(self.guess_history_path)
+        self.grader = engine_mod.Grader()
 
         self.refresh_discovered_dbs()
 
@@ -689,6 +691,10 @@ class AppState:
             return {
                 "settings": dict(self.cfg),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
+                "engine": {
+                    "path": engine_mod.resolve_engine(self.cfg.get("engine_path")),
+                    "detected": engine_mod.DETECTED_ENGINE,
+                },
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
                 "summary": summary,
@@ -808,6 +814,15 @@ class AppState:
                 "game": self._serialize_game_row(g),
                 "game_collections": self._game_collections_out(),
             }
+
+    def engine_path(self):
+        with self.lock:
+            return engine_mod.resolve_engine(self.cfg.get("engine_path"))
+
+    def grade_guess(self, fen, move_uci, game_uci):
+        """Engine verdict on a guess that isn't the game move (outside the app lock: it takes a
+        second, and the engine process is started and closed inside the grader)."""
+        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci)
 
     def record_opening_result(self, line_id, solved, hinted=False):
         with self.lock:
@@ -1152,7 +1167,7 @@ class AppState:
         resync = False
         with self.lock:
             for key in (
-                "scid_dir", "exercises_dir", "repertoire_dir", "games_dir",
+                "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1218,6 +1233,8 @@ class AppState:
                     "opening_filter_side", "opening_filter_chapter", "opening_filter_status", "opening_filter_order",
                 ):
                     val = str(val).strip() or "__all__"
+                elif key == "engine_path":
+                    val = str(val or "").strip()  # empty: use the detected engine
                 elif key in ("scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "marker_pattern"):
                     val = str(val).strip()
                     if not val:
@@ -1519,6 +1536,15 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                         self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
                     else:
                         self._send_json(res)
+                    return
+
+                if path == "/api/game/grade":
+                    try:
+                        res = app_state.grade_guess(body.get("fen"), body.get("move"), body.get("game_move"))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    self._send_json(res)
                     return
 
                 if path == "/api/databases":

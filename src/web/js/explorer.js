@@ -21,8 +21,22 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     // While guessing a game only the moves played so far show (see games.js)
     const visible = (n) => this._varNodeVisible(n);
     // The same check and cross as the queue's result column, coloured by the move's mark
-    const MARK_GLYPHS = { first: ICONS.resGood, second: ICONS.resGood, missed: ICONS.resBad };
-    const MARK_TITLES = { first: "Found on the first try", second: "Found on the second try", missed: "Missed" };
+    const MARK_GLYPHS = {
+      first: ICONS.resGood,
+      second: ICONS.resGood,
+      better: ICONS.resBetter,
+      equal: ICONS.resNear,
+      decent: ICONS.resNear,
+      missed: ICONS.resBad,
+    };
+    const MARK_TITLES = {
+      first: "Found on the first try",
+      second: "Found on the second try",
+      better: "Another move, which the engine preferred to the game move",
+      equal: "Another move, as good as the game move",
+      decent: "Another move, a decent alternative",
+      missed: "Missed",
+    };
     let hasNotes = Boolean(root.comment);
 
     const numFor = (node, force) => {
@@ -42,7 +56,8 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
       const mark = this._varMark(node);
       const markCls = mark ? ` mark-${mark}` : "";
-      const markHtml = mark ? `<span class="mv-mark" title="${MARK_TITLES[mark]}">${MARK_GLYPHS[mark]}</span>` : "";
+      const markTitle = mark ? (this._varMarkTitle(node) || MARK_TITLES[mark]) : "";
+      const markHtml = mark ? `<span class="mv-mark" title="${escapeHtml(markTitle)}">${MARK_GLYPHS[mark]}</span>` : "";
       const numHtml = num ? `<span class="mv-num">${num}</span>` : "";
       return `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}" data-nid="${node.nid}">` +
         `${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;

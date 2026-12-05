@@ -292,6 +292,7 @@ class ScidDrillsApp {
     document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
     document.getElementById("btn-browse-rep")?.addEventListener("click", () => this.browseFolder("set-rep-dir"));
     document.getElementById("btn-browse-games").addEventListener("click", () => this.browseFolder("set-games-dir"));
+    document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
     });

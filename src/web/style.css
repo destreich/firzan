@@ -2919,6 +2919,9 @@ select:focus, input:focus {
 }
 .mv-btn.mark-first .mv-mark { color: var(--good); }
 .mv-btn.mark-second .mv-mark { color: var(--warn); }
+.mv-btn.mark-better .mv-mark,
+.mv-btn.mark-equal .mv-mark { color: var(--good); }
+.mv-btn.mark-decent .mv-mark { color: var(--warn); }
 .mv-btn.mark-missed .mv-mark { color: var(--bad); }
 .mv-btn.active .mv-mark { color: inherit; }
 

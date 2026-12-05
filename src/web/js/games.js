@@ -6,6 +6,11 @@
  * comments and the annotator's side lines up to there: a side line appears once the move it
  * branches from has been played or revealed. You can click back through them while the game
  * waits at the live position. Finished attempts go to the guess history, never to FSRS.
+ *
+ * With Stockfish available, a guess that isn't the game move is checked by the engine: one it
+ * prefers to the game move, or rates as good, scores like it, a decent alternative scores half,
+ * and the game carries on with the game move. Anything worse is a miss as before. The score is points per move; the match
+ * rate (the game move on the first try) is kept alongside it.
  */
 
 // Queue columns on the Games page (the exercise and opening queue share the other set)
@@ -15,7 +20,7 @@ const GAME_QUEUE_HEAD = `<tr>
   <th class="col-g-year">Year</th>
   <th class="col-g-result">Result</th>
   <th class="col-moves">Moves</th>
-  <th class="col-g-best" title="Best match: moves found on the first try">Best</th>
+  <th class="col-g-best" title="Best score: points per move (the game move or a move as good: 1, a decent alternative or the second try: ½)">Best</th>
   <th class="col-menu"></th>
 </tr>`;
 
@@ -59,7 +64,9 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       const played = (g.attempts || 0) > 0;
       const best = played && g.best_pct !== null && g.best_pct !== undefined ? `${Math.round(g.best_pct)}%` : "·";
       const bestTitle = played
-        ? `Best ${best} as ${g.best_side || "?"} · ${g.attempts} attempt${g.attempts === 1 ? "" : "s"}`
+        ? `Best score ${best} as ${g.best_side || "?"}` +
+          (g.best_match_pct !== null && g.best_match_pct !== undefined ? ` (${Math.round(g.best_match_pct)}% the game move)` : "") +
+          ` · ${g.attempts} attempt${g.attempts === 1 ? "" : "s"}`
         : "Not played yet";
       const game = g.players || g.event || `Game ${g.game_index}`;
       const title = [g.players, g.event, g.date, g.eco].filter(Boolean).join(" · ");
@@ -243,8 +250,10 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       startPly: node.ply,
       live: node,
       tries: 0,
-      results: [],         // [{ ply, result }] in play order
-      marks: new Map(),    // nid -> "first" | "second" | "missed"
+      results: [],         // [{ ply, result, try?, played?, loss? }] in play order
+      marks: new Map(),    // nid -> "first" | "second" | "better" | "equal" | "decent" | "missed"
+      markInfo: new Map(), // nid -> { try, played, loss } for moves the engine gave credit
+      checking: false,     // waiting for the engine's verdict on a guess
       total: this._gameMovesToGuess(p.side, node),
       recorded: false,
     };
@@ -260,7 +269,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   _gameCanGuessAt(node) {
     const g = this.game;
     return this.drillState === "guessing" && Boolean(g) && node === g.live && node.turn === g.turn &&
-      !this.awaitingReply && Boolean(getMainlineChild(node));
+      !this.awaitingReply && !g.checking && Boolean(getMainlineChild(node));
   }
 
   // Show a node of the game on the board while guessing: the live position takes your move,
@@ -322,17 +331,110 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       return;
     }
 
+    if (this._engineReady()) {
+      this._gameGradeGuess(uci, san, expected);
+      return;
+    }
+    this._gameMiss(uci, san, null);
+  }
+
+  _engineReady() {
+    return Boolean(this.state?.engine?.path);
+  }
+
+  // Ask the engine about a guess that isn't the game move; the board waits meanwhile
+  async _gameGradeGuess(uci, san, expected) {
+    const g = this.game;
+    const live = g.live;
+    const token = this._drillToken;
+    g.checking = true;
+    this._renderBoardForNode(live, {
+      interactive: false,
+      arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "info" }],
+    });
+    this.setFeedback("neutral", `${san || uci} isn't the game move. Asking the engine how it compares…`, "");
+    this._updateActionButtons();
+    let res;
+    try {
+      res = await apiPost("/api/game/grade", { fen: live.fen, move: uci, game_move: expected.uci });
+    } catch (err) {
+      res = { available: false, error: err.message };
+    }
+    // The game moved on (restart, another game) while the engine was thinking
+    if (token !== this._drillToken || this.game !== g || g.live !== live || this.drillState !== "guessing") return;
+    g.checking = false;
+    if (!res.available) {
+      if (!this._engineWarned) {
+        this._engineWarned = true;
+        this.showToast(`${res.error || "The engine isn't available"}. Only the game move counts for now.`, "bad", 6000);
+      }
+      this._gameMiss(uci, san, null);
+      return;
+    }
+    if (res.verdict === "miss") this._gameMiss(uci, san, res);
+    else this._gameCredit(uci, san, expected, res);
+  }
+
+  // "Engine: Nf3 +0.3, Nc3 +0.4. Its pick: Bd3 (+0.9)." (evaluations from White's side)
+  _gameEngineText(res) {
+    const fmt = (s) => {
+      if (s.mate !== null && s.mate !== undefined) return `#${s.mate}`;
+      const cp = s.cp || 0;
+      return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
+    };
+    let text = `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${res.game.san} ${fmt(res.game)}.`;
+    const best = res.best;
+    if (best && best.uci === res.move.uci) text += " Yours is its pick.";
+    else if (best && best.uci !== res.game.uci) text += ` Its pick: ${best.san} (${fmt(best)}).`;
+    return text;
+  }
+
+  // A move the engine prefers to the game move, rates as good, or calls a decent alternative:
+  // credit, then the game move is played and the game carries on
+  _gameCredit(uci, san, expected, res) {
+    const g = this.game;
+    const equal = res.verdict === "equal" || res.verdict === "better";
+    const played = san || uci;
+    this._gameMark(expected, res.verdict, { try: g.tries + 1, played, loss: res.loss });
+    if (equal) this.sound.correct();
+    this._gameAdvanceLive(expected, {
+      arrows: [
+        { from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "info" },
+        { from: expected.uci.slice(0, 2), to: expected.uci.slice(2, 4), kind: "best" },
+      ],
+      playSound: !equal,
+      fromLive: true,
+    });
+    const HEADLINES = {
+      // "Prefers", not "better": a short search can misjudge a master's deeper idea
+      better: `✓ ${played}: the engine prefers it to the game move, ${expected.move_label}.`,
+      equal: `✓ ${played} is as good as the game move, ${expected.move_label}.`,
+      decent: `${played} is a decent alternative. The game move was ${expected.move_label}.`,
+    };
+    this._gameAfterYourMove(
+      HEADLINES[res.verdict],
+      equal ? "good" : "warn",
+      `${this._gameEngineText(res)} `
+    );
+  }
+
+  // Not the game move, and not close enough to it: one more try, then the game move is shown
+  _gameMiss(uci, san, res) {
+    const g = this.game;
+    const engineText = res ? `${this._gameEngineText(res)} ` : "";
     g.tries += 1;
     this.sound.wrong();
     if (g.tries >= GAME_TRIES) {
-      this.gameReveal(san || uci);
+      this.gameReveal(san || uci, engineText);
       return;
     }
-    this._renderBoardForNode(g.live, {
-      interactive: false,
-      arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "wrong" }],
-    });
-    this.setFeedback("bad", `✗ ${san || uci} isn't the game move.`, "One more try, or press S to see it.");
+    if (this.currentNode === g.live) {
+      this._renderBoardForNode(g.live, {
+        interactive: false,
+        arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "wrong" }],
+      });
+    }
+    this.setFeedback("bad", `✗ ${san || uci} isn't the game move.`, `${engineText}One more try, or press S to see it.`);
     this._updateActionButtons();
     const live = g.live;
     this._schedule(650, () => {
@@ -343,9 +445,9 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   // S, or a second miss: play the game move with an arrow on it and carry on
-  gameReveal(wrongSan = "") {
+  gameReveal(wrongSan = "", engineText = "") {
     const g = this.game;
-    if (this.drillState !== "guessing" || !g || this.awaitingReply || g.live.turn !== g.turn) return;
+    if (this.drillState !== "guessing" || !g || this.awaitingReply || g.checking || g.live.turn !== g.turn) return;
     const mv = getMainlineChild(g.live);
     if (!mv) return;
     this._clearTimers();
@@ -359,13 +461,15 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       wrongSan
         ? `✗ ${wrongSan} isn't it either. The game move was ${mv.move_label}.`
         : `The game move was ${mv.move_label}.`,
-      "warn"
+      "warn",
+      engineText
     );
   }
 
-  _gameMark(node, result) {
-    this.game.results.push({ ply: node.ply, result });
+  _gameMark(node, result, info = null) {
+    this.game.results.push({ ply: node.ply, result, ...(info || {}) });
     this.game.marks.set(node.nid, result);
+    if (info) this.game.markInfo.set(node.nid, info);
   }
 
   // Move the game on to `node`. Your own moves always bring the board back to the game; the
@@ -388,12 +492,13 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._updateBoardFooter();
   }
 
-  _gameAfterYourMove(strong, kind) {
+  // `sub` (the engine's view, if any) leads the line under the headline
+  _gameAfterYourMove(strong, kind, sub = "") {
     if (!getMainlineChild(this.game.live)) {
       this._gameFinish(strong.replace(/^[✓✗] /, ""));
       return;
     }
-    this._queueOpponentReply(strong, "", "", kind);
+    this._queueOpponentReply(strong, sub, "", kind);
   }
 
   // Called by _playOpponentReply while guessing
@@ -421,14 +526,30 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     }
   }
 
+  // Points per move, as games.py counts them: the game move or a move as good (or better), 1; a
+  // decent alternative or the game move on the second try, ½; a second-try alternative, half that
   _gameSummary() {
     const results = this.game?.results || [];
     const count = (k) => results.filter((r) => r.result === k).length;
+    const POINTS = { first: 1, second: 0.5, better: 1, equal: 1, decent: 0.5, missed: 0 };
+    const engineKinds = ["better", "equal", "decent"];
+    const points = results.reduce((acc, r) => {
+      const p = POINTS[r.result] || 0;
+      return acc + (engineKinds.includes(r.result) && r.try === 2 ? p / 2 : p);
+    }, 0);
+    const guessed = results.length;
     const first = count("first");
-    const second = count("second");
-    const missed = count("missed");
-    const guessed = first + second + missed;
-    return { first, second, missed, guessed, pct: guessed ? Math.round((100 * first) / guessed) : 0 };
+    return {
+      first,
+      second: count("second"),
+      better: count("better"),
+      equal: count("equal"),
+      decent: count("decent"),
+      missed: count("missed"),
+      guessed,
+      match: guessed ? Math.round((100 * first) / guessed) : 0,
+      score: guessed ? Math.round((100 * points) / guessed) : 0,
+    };
   }
 
   // lastText describes the final move (yours or the opponent's)
@@ -438,13 +559,17 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this.sound.complete();
     this._pendingSave = this._recordGameAttempt();
     const s = this._gameSummary();
-    const strong = `${s.pct >= 50 ? "✓ " : ""}${lastText ? `${lastText} ` : ""}Game over: ${s.pct}% match.`;
+    const strong = `${s.score >= 50 ? "✓ " : ""}${lastText ? `${lastText} ` : ""}Game over: you scored ${s.score}%` +
+      (s.better || s.equal || s.decent ? ` (${s.match}% the game move on the first try).` : ".");
     const parts = [`${s.first} first try`];
     if (s.second) parts.push(`${s.second} on the second try`);
+    if (s.better) parts.push(`${s.better} the engine preferred`);
+    if (s.equal) parts.push(`${s.equal} as good as the game move`);
+    if (s.decent) parts.push(`${s.decent} decent ${s.decent === 1 ? "alternative" : "alternatives"}`);
     parts.push(`${s.missed} missed`);
     document.getElementById("btn-game-return").classList.add("hidden");
     this._enterCompleted(
-      s.pct >= 50 ? "good" : "warn",
+      s.score >= 50 ? "good" : "warn",
       strong,
       `${parts.join(" · ")}. The whole game and its side lines are below. Press Space for the next game.`,
       g.live
@@ -504,7 +629,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       text = `${n} ${n === 1 ? "move" : "moves"} to guess`;
     } else {
       const s = this._gameSummary();
-      text = `Guessed ${s.guessed} of ${g.total}` + (s.guessed ? ` · ${s.first} first try (${s.pct}%)` : "");
+      text = `Guessed ${s.guessed} of ${g.total}` + (s.guessed ? ` · score ${s.score}%` : "");
     }
     el.innerHTML = `<span class="move-dot-label">${escapeHtml(text)}</span>`;
   }
@@ -523,10 +648,22 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     return anchor <= this.game.live.ply;
   }
 
-  // ✓ / ✗ for moves guessed in this game's attempt
+  // The mark (check, check with a plus, ≈ or cross) for moves guessed in this game's attempt
   _varMark(node) {
     const g = this.game;
     if (!g || g.id !== this.currentDetail?.id) return null;
     return g.marks.get(node.nid) || null;
+  }
+
+  // The mark's tooltip, for moves the engine gave credit: what you played instead
+  _varMarkTitle(node) {
+    const info = this.game?.markInfo?.get(node.nid);
+    if (!info) return null;
+    const KINDS = {
+      better: "the engine preferred it to the game move",
+      equal: "as good as the game move",
+      decent: "a decent alternative",
+    };
+    return `You played ${info.played}: ${KINDS[this.game.marks.get(node.nid)]}${info.try === 2 ? " (second try)" : ""}`;
   }
 });

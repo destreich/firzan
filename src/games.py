@@ -185,21 +185,32 @@ def load_games_pgn_file(pgn_path, db_name=None, issues=None):
 
 
 # ----------------------------------------------------------------- attempt history
-RESULT_KINDS = ("first", "second", "missed")
+# first / second: the game move on the first or second try. better / equal / decent: another
+# move the engine prefers to the game move, rates as good, or calls a decent alternative ("try"
+# says on which try).
+RESULT_KINDS = ("first", "second", "better", "equal", "decent", "missed")
+ENGINE_KINDS = ("better", "equal", "decent")
+RESULT_POINTS = {"first": 1.0, "second": 0.5, "better": 1.0, "equal": 1.0, "decent": 0.5, "missed": 0.0}
+
+
+def result_points(r):
+    """Points for one move: a second-try alternative earns half of what it would on the first."""
+    pts = RESULT_POINTS.get(r.get("result"), 0.0)
+    if r.get("result") in ENGINE_KINDS and r.get("try") == 2:
+        pts /= 2
+    return pts
 
 
 def summarize_results(results):
-    """Counts and match rate for one attempt's per-move results."""
-    first = sum(1 for r in results if r.get("result") == "first")
-    second = sum(1 for r in results if r.get("result") == "second")
-    missed = sum(1 for r in results if r.get("result") == "missed")
-    guessed = first + second + missed
+    """Counts, match rate (the game move on the first try) and score (points per move)."""
+    counts = {k: sum(1 for r in results if r.get("result") == k) for k in RESULT_KINDS}
+    guessed = sum(counts.values())
+    points = sum(result_points(r) for r in results)
     return {
         "guessed": guessed,
-        "first": first,
-        "second": second,
-        "missed": missed,
-        "match_pct": round(100.0 * first / guessed, 1) if guessed else 0.0,
+        **counts,
+        "match_pct": round(100.0 * counts["first"] / guessed, 1) if guessed else 0.0,
+        "score_pct": round(100.0 * points / guessed, 1) if guessed else 0.0,
     }
 
 
@@ -228,8 +239,19 @@ class GuessHistory:
             except (TypeError, ValueError, AttributeError):
                 continue
             kind = r.get("result")
-            if kind in RESULT_KINDS:
-                clean.append({"ply": ply, "result": kind})
+            if kind not in RESULT_KINDS:
+                continue
+            item = {"ply": ply, "result": kind}
+            if kind in ENGINE_KINDS:
+                item["try"] = 2 if r.get("try") == 2 else 1
+                played = r.get("played")
+                if isinstance(played, str) and played.strip():
+                    item["played"] = played.strip()[:12]
+                try:
+                    item["loss"] = round(max(0.0, float(r.get("loss"))), 1)
+                except (TypeError, ValueError):
+                    pass
+            clean.append(item)
         try:
             start_ply = max(0, int(start_ply or 0))
         except (TypeError, ValueError):
@@ -248,16 +270,21 @@ class GuessHistory:
         return attempt
 
     def summary(self, game_id):
-        """Attempts, best and last match rate for one game (None values if never played)."""
+        """Attempts, best and last score for one game (None values if never played).
+
+        Scores are worked out again from each attempt's moves, so attempts saved before scoring
+        existed (only first / second / missed) count the same way as new ones.
+        """
         attempts = self.data.get(game_id) or []
         if not attempts:
-            return {"attempts": 0, "best_pct": None, "last_pct": None, "last_played": None}
-        best = max(attempts, key=lambda a: (a.get("match_pct", 0), a.get("guessed", 0)))
-        last = attempts[-1]
+            return {"attempts": 0, "best_pct": None, "best_match_pct": None, "last_pct": None, "last_played": None}
+        scored = [(a, summarize_results(a.get("results") or [])) for a in attempts]
+        best, best_s = max(scored, key=lambda p: (p[1]["score_pct"], p[1]["guessed"]))
         return {
             "attempts": len(attempts),
-            "best_pct": best.get("match_pct"),
+            "best_pct": best_s["score_pct"],
+            "best_match_pct": best_s["match_pct"],
             "best_side": best.get("side"),
-            "last_pct": last.get("match_pct"),
-            "last_played": last.get("ts"),
+            "last_pct": scored[-1][1]["score_pct"],
+            "last_played": attempts[-1].get("ts"),
         }

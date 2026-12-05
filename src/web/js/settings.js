@@ -151,7 +151,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     });
   }
 
-  // Master game collections (the Games page): played, annotated and the average best match
+  // Master game collections (the Games page): played, annotated and the average best score
   _gameCollectionsHtml() {
     const cols = this.state?.game_collections || [];
     if (!cols.length) return "";
@@ -173,7 +173,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         <td class="num"><span class="prog-track"><span class="prog-fill game" style="width:${pct}%"></span></span><span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
         <td class="num">${total}</td>
         <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
-        <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best match">${match === null ? "·" : `${match}%`}</td>
+        <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best score">${match === null ? "·" : `${match}%`}</td>
         <td class="num is-muted" title="${escapeHtml(formatTimestamp(c.last_synced))}">${escapeHtml(formatRelativeTime(c.last_synced))}</td>
       </tr>`;
     }).join("");
@@ -193,7 +193,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                 <th class="num">Played</th>
                 <th class="num">Games</th>
                 <th class="num" title="Games with comments on their moves">Notes</th>
-                <th class="num" title="Average best match: moves found on the first try">Match</th>
+                <th class="num" title="Average best score: points per move (the game move or one as good: 1, a decent alternative or the second try: ½)">Score</th>
                 <th class="num">Last Synced</th>
               </tr>
             </thead>
@@ -337,6 +337,10 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const repInp = document.getElementById("set-rep-dir");
     if (repInp) repInp.value = cfg.repertoire_dir || "";
     document.getElementById("set-games-dir").value = cfg.games_dir || "";
+    const engineInp = document.getElementById("set-engine-path");
+    engineInp.value = cfg.engine_path || "";
+    const detected = this.state?.engine?.detected;
+    engineInp.placeholder = detected ? `Found: ${detected}` : "Stockfish folder or .exe";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     const opCapInp = document.getElementById("set-opening-new-cap");
@@ -386,6 +390,17 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     } else {
       hint.innerHTML = `<span class="hint-inline">${ICONS.resBad}<span>scid.exe not found in this folder</span></span>`;
       hint.className = "field-hint err";
+    }
+    const engineHint = document.getElementById("engine-hint");
+    const enginePath = this.state?.engine?.path;
+    if (enginePath) {
+      engineHint.innerHTML = `<span class="hint-inline">${ICONS.resGood}<span>Using ${escapeHtml(enginePath)}</span></span>`;
+      engineHint.className = "field-hint ok";
+    } else {
+      engineHint.innerHTML = `<span class="hint-inline">${ICONS.resBad}<span>${cfg.engine_path
+        ? "No Stockfish there (the file's name must start with “stockfish”)"
+        : "Stockfish not found: only the game move counts on the Games page"}</span></span>`;
+      engineHint.className = "field-hint err";
     }
     document.getElementById("settings-modal").classList.remove("hidden");
     this._settingsSnapshot = this._readSettingsForm();
@@ -456,6 +471,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
       games_dir: document.getElementById("set-games-dir").value.trim(),
+      engine_path: document.getElementById("set-engine-path").value.trim(),
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       opening_new_per_day: Number.isNaN(rawOpCap) ? 15 : Math.max(0, rawOpCap),
