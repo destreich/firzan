@@ -468,7 +468,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   // Black's reply, 2...Qh4#, ends the game
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.app.drillState === "completed");
-  await expect(page.locator("#toast-stack")).toContainText('2 missed moves added to Exercises, in the book "Missed game moves".');
+  await expect(page.locator("#toast-stack")).toContainText('2 missed moves added to the "Missed game moves" book.');
 
   // The engine's verdicts are faked: as good as the game move, then only decent
   const verdicts = ["equal", "decent"];
@@ -514,7 +514,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
   await expect(page.locator("#feedback-box")).toContainText("d3 isn't the game move.");
   // Only your move's evaluation: the game move is still to be found
-  await expect(page.locator("#feedback-box")).toContainText("Engine: d3 +0.1. Try again");
+  await expect(page.locator("#feedback-box")).toHaveText(/d3 isn't the game move\.\s*Engine: d3 \+0\.1\.$/);
   await expect(page.locator("#feedback-box")).not.toContainText("the game move game");
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "g2g4");
@@ -568,7 +568,7 @@ test("games: start where your repertoire ends", async ({ app: page }) => {
   await rep.click();
   await expect(rep).toHaveClass(/active/);
   await expect(page.locator("#game-start-move")).toHaveValue("3");
-  await expect(page.locator("#feedback-box")).toContainText("Your repertoire covers the first 2 of White's moves");
+  await expect(page.locator("#feedback-box")).toContainText("2 moves from your repertoire played for you. 15 moves to guess from move 3.");
   // No Black repertoire: nothing to skip
   await page.click('[data-game-side="Black"]');
   await expect(rep).toBeDisabled();

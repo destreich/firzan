@@ -272,20 +272,19 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this.currentNode = node || d.tree;
     this._renderBoardForNode(this.currentNode, { interactive: false, clearDrawings });
     if (!node) {
-      this.setFeedback("neutral", `${p.side} has no moves to guess in this game.`, "Choose the other side.");
+      this.setFeedback("neutral", `${p.side} has no moves to guess in this game.`);
     } else {
       const count = this._gameMovesToGuess(p.side, node);
       let repText = "";
       if (fromRep) {
         repText = rep.covered
-          ? `Your repertoire covers the first ${rep.covered} of ${p.side}'s ${rep.covered === 1 ? "move" : "moves"}; they're played for you. `
+          ? `${rep.covered} ${rep.covered === 1 ? "move" : "moves"} from your repertoire played for you. `
           : "The game leaves your repertoire at once. ";
       }
       this.setFeedback(
         "neutral",
         `Guess ${this._gamePlayerName(p.side)}'s moves as ${p.side}.`,
-        `${repText}${count} ${count === 1 ? "move" : "moves"} to guess from move ${node.fullmove}. ` +
-          "Press Space or Start when you're ready."
+        `${repText}${count} ${count === 1 ? "move" : "moves"} to guess from move ${node.fullmove}.`
       );
     }
     this._updateBoardFooter();
@@ -366,8 +365,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this.setFeedback(
       "neutral",
       opp ? `${opp.move_label} was played. Your move.` : `Your move as ${g.side}.`,
-      `Move ${num} of ${g.total}: what did ${this._gamePlayerName(g.side)} play? ` +
-        "A miss gets one more try; S shows the game move."
+      `Move ${num} of ${g.total}.`
     );
     this._updateBoardFooter();
     this._updateActionButtons();
@@ -389,7 +387,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       this._gameAdvanceLive(expected);
       this._gameAfterYourMove(
         result === "first"
-          ? `✓ ${expected.move_label}: that's the game move!`
+          ? `✓ ${expected.move_label}: the game move.`
           : `✓ ${expected.move_label}: found on the second try.`,
         result === "first" ? "good" : "warn"
       );
@@ -443,7 +441,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       interactive: false,
       arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "info" }],
     });
-    this.setFeedback("neutral", `${san || uci} isn't the game move. Asking the engine how it compares…`, "");
+    this.setFeedback("neutral", `${san || uci} isn't the game move. Checking with Stockfish…`, "");
     this._updateActionButtons();
     let res;
     try {
@@ -529,12 +527,12 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       });
     }
     const annotated = g.tried.has(getSidelines(g.live).find((n) => n.uci === uci)?.nid)
-      ? "The annotator looked at this move too: their note shows once this move is settled. "
+      ? "The annotator looked at this move too. "
       : "";
     this.setFeedback(
       "bad",
       `✗ ${san || uci} isn't the game move.`,
-      `${engineText}${annotated}One more try, or press S to see it.`
+      `${engineText}${annotated}One more try.`
     );
     this._updateActionButtons();
     const live = g.live;
@@ -621,11 +619,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._gamePromptMove(opp);
     if (this.currentNode !== g.live) {
       // Looking at an earlier move: say how to get back
-      this.setFeedback(
-        "neutral",
-        `${opp.move_label} was played. Your move.`,
-        "Press Esc or click Back to game to return to the game position."
-      );
+      this.setFeedback("neutral", `${opp.move_label} was played. Your move.`);
     }
   }
 
@@ -675,7 +669,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._enterCompleted(
       s.score >= 50 ? "good" : "warn",
       strong,
-      `${parts.join(" · ")}. The whole game and its side lines are below. Press Space for the next game.`,
+      `${parts.join(" · ")}.`,
       g.live,
       note
     );
@@ -744,7 +738,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     }
     const n = cards.length;
     this.showToast(
-      `${n} missed ${n === 1 ? "move" : "moves"} added to Exercises, in the book "Missed game moves".`,
+      `${n} missed ${n === 1 ? "move" : "moves"} added to the "Missed game moves" book.`,
       "info",
       5000
     );

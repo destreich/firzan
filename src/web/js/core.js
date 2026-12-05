@@ -270,7 +270,7 @@ class ScidDrillsApp {
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
     // Stats page controls
-    document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats(true));
+    document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats());
     document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
       btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
@@ -446,8 +446,8 @@ class ScidDrillsApp {
     if (span) span.textContent = fromBranch ? "From branch" : "From move 1";
     btn.classList.toggle("manual", !fromBranch);
     btn.title = fromBranch
-      ? "Starts at each line's branch point (click to play from move 1)"
-      : "Playing every line from move 1 (click to start from branch point)";
+      ? "Starts at each line's branch point. Click for move 1."
+      : "Starts every line at move 1. Click for the branch point.";
   }
 
   async toggleOpeningStartMode() {
@@ -485,9 +485,9 @@ class ScidDrillsApp {
     document.getElementById("page-drills").classList.toggle("mode-games", games);
     document.querySelector("#btn-answer span").textContent = games ? "Show move" : "Show answer";
     document.getElementById("btn-answer").title = games
-      ? "Show the game move and carry on (S)"
-      : "Reveal book solution, sidelines & comments (S)";
-    document.getElementById("btn-restart").title = games ? "Back to the start of this game (R)" : "Restart exercise from move 1 (R)";
+      ? "Show the game move (S)"
+      : "Show answer (S)";
+    document.getElementById("btn-restart").title = games ? "Restart the game (R)" : "Restart (R)";
     document.querySelector("#variation-card .var-title").textContent = games ? "Moves & Annotations" : "Solution & Variations";
     if (games) {
       document.getElementById("queue-search").placeholder = "Search games";
@@ -508,8 +508,8 @@ class ScidDrillsApp {
     const capWrap = document.getElementById("cap-control-wrap");
     if (capWrap) {
       capWrap.title = isOp
-        ? "Daily cap of new opening lines (independent of exercises)"
-        : "Daily cap of new exercises (independent of openings)";
+        ? "New opening lines per day"
+        : "New exercises per day";
     }
     const cfg = this.state?.settings || {};
     document.getElementById("input-new-cap").value = isOp
@@ -561,7 +561,7 @@ class ScidDrillsApp {
     } else if (page === "databases") {
       this.renderDatabases();
     } else if (page === "stats") {
-      this.loadStats(false);
+      this.loadStats();
     }
   }
 
@@ -653,8 +653,8 @@ class ScidDrillsApp {
     btn.classList.toggle("manual", !auto);
     const delay = this.state?.settings?.opponent_delay_ms ?? 800;
     btn.title = auto
-      ? `Opponent replies automatically after ${delay} ms (click to switch to Manual)`
-      : "Manual mode: press Space / Enter or click Reply to play opponent's move (click to switch to Auto)";
+      ? `Opponent replies after ${delay} ms. Click for Manual.`
+      : "You play the opponent's reply (Space). Click for Auto.";
   }
 
   async toggleReplyMode() {
@@ -669,8 +669,8 @@ class ScidDrillsApp {
         this._clearTimers();
         this.setFeedback(
           "good",
-          `✓ ${this.currentNode?.move_label || "Good"} — Manual reply mode.`,
-          "Press Space / Enter / → or click Reply ▶ for opponent's move."
+          `✓ ${this.currentNode?.move_label || "Good"}`,
+          ""
         );
         this._updateActionButtons();
       }
@@ -780,7 +780,7 @@ class ScidDrillsApp {
           const detail = sync.parse_issues
             .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
             .join(", ");
-          this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). See Databases for details.`, "bad", 9000);
+          this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Databases page.`, "bad", 9000);
         }
         if (sync.errors && sync.errors.length) {
           const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");

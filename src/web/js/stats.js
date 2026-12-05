@@ -29,15 +29,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
     });
-    this.loadStats(false);
+    this.loadStats();
   }
 
-  async loadStats(notify = false) {
+  async loadStats() {
     try {
       const data = await apiGet(`/api/stats?scope=${encodeURIComponent(this.statsScope)}`);
       this.statsData = data;
       this.renderStats();
-      if (notify) this.showToast("Stats refreshed.", "info", 1600);
     } catch (err) {
       this.showToast(`Could not load stats: ${err.message}`, "bad");
     }
@@ -96,8 +95,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       }));
       legend.innerHTML = `<span>Less</span>${cells.join("")}<span>More</span>`;
       legend.title = games
-        ? "Finished games per day (the same fixed scale as the other views)"
-        : "Reviews per day, plus finished games in the All view (a fixed scale, so views can be compared)";
+        ? "Finished games per day"
+        : "Reviews per day, plus finished games in the All view";
     }
     const months = act.months || [];
     const actTitle = document.getElementById("stats-activity-title");
@@ -189,7 +188,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-value ${gm.games_played ? "" : "is-dim"}">${gm.games_played || 0} <span class="kpi-unit">of ${gm.games_total || 0}</span></div>
         <div class="kpi-sub">${attempts} ${attempts === 1 ? "attempt" : "attempts"}</div>
       </div>
-      <div class="kpi-card" title="Days in a row with a finished game (the All view's streak counts every kind of study)">
+      <div class="kpi-card" title="Days in a row with a finished game">
         <div class="kpi-label">Momentum</div>
         <div class="kpi-value ${streak > 0 ? "" : "is-dim"}">${streak}d</div>
         <div class="kpi-sub">${act.today_count || 0} today · ${week} this week</div>

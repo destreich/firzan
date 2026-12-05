@@ -211,7 +211,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       this.setFeedback(
         "neutral",
         `${what} due for review now.`,
-        "Press Review now (or Space / Enter) when you're ready."
+        ""
       );
       document.getElementById("btn-review-now").classList.remove("hidden");
     } else if (pick.capReached) {
@@ -225,7 +225,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         "good",
         strong,
         [
-          `${pick.newRemaining} more new ${noun} are waiting. Keep going to study past today's limit, or come back tomorrow.`,
+          `${pick.newRemaining} more new ${noun} waiting.`,
           nextDue,
         ].filter(Boolean).join(" ")
       );
@@ -235,7 +235,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       this.setFeedback(
         "good",
         `✓ Nothing is due right now.`,
-        [nextDue, `Click any item in the queue to practise ahead.`].filter(Boolean).join(" ")
+        nextDue
       );
     }
     this._updateActionButtons();

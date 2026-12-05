@@ -63,13 +63,13 @@
       <div class="sidebar-spacer"></div>
 
       <div class="sidebar-footer">
-        <button class="btn btn-secondary btn-full" id="btn-sync-side" title="Scan selected SCID databases for new or updated exercises (read-only)">
+        <button class="btn btn-secondary btn-full" id="btn-sync-side" title="Sync SCID databases (read-only)">
           <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           <span class="sync-label" id="sync-label-side">Sync SCID</span>
         </button>
 
         <div class="sidebar-row">
-          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Configure SCID paths, board style, scale &amp; options">
+          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Settings">
             <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="btn-label">Settings</span>
           </button>
@@ -166,10 +166,10 @@
             <dt><kbd>H</kbd></dt><dd>Hint</dd>
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
             <dt><kbd>S</kbd></dt><dd>Show answer</dd>
-            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Opponent reply / next item (learning a new line: play your move, then drill it; Games: start guessing)</dd>
+            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, start or next</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
-            <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through the variation (or scroll over the board)</dd>
+            <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
             <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
             <dt>Right-drag</dt><dd>Arrows and circles (<kbd>Shift</kbd> red, <kbd>Alt</kbd> blue, <kbd>Ctrl</kbd> amber)</dd>
             <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in / out / reset</dd>
@@ -188,7 +188,7 @@
             <div class="board-footer">
               <div class="move-dots" id="move-dots" title="Variation progress"></div>
               <div class="board-tools">
-                <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Toggle between starting at the branch divergence point or from move 1">
+                <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Start from the branch point or from move 1">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
                   <span>From branch</span>
                 </button>
@@ -243,27 +243,27 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-secondary hide-in-games" id="btn-hint" title="Highlight piece to move (H)">
+                <button class="btn btn-secondary hide-in-games" id="btn-hint" title="Hint (H)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
                   <span>Hint</span>
                 </button>
-                <button class="btn btn-secondary" id="btn-restart" title="Restart exercise from move 1 (R)">
+                <button class="btn btn-secondary" id="btn-restart" title="Restart (R)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
                   <span>Restart</span>
                 </button>
-                <button class="btn btn-secondary" id="btn-answer" title="Reveal book solution, sidelines &amp; comments (S)">
+                <button class="btn btn-secondary" id="btn-answer" title="Show answer (S)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                   <span>Show answer</span>
                 </button>
-                <button class="btn btn-warn hidden" id="btn-undo-slip" title="Undo accidental move-1 mouse slip and restore prior FSRS state">
+                <button class="btn btn-warn hidden" id="btn-undo-slip" title="Undo a mis-click on the first move">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
                   <span>Undo slip</span>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-reply" title="Play opponent's mainline reply (Space / Enter / →)">
+                <button class="btn btn-primary hidden" id="btn-reply" title="Play the opponent's reply (Space)">
                   <span>Reply</span>
                   <svg class="icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-review-now" title="Start the reviews that just became due (Space / Enter)">
+                <button class="btn btn-primary hidden" id="btn-review-now" title="Start the due reviews (Space)">
                   <span>Review now</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -271,15 +271,15 @@
                   <span>Keep going</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-game-start" title="Start guessing (Space / Enter)">
+                <button class="btn btn-primary hidden" id="btn-game-start" title="Start (Space)">
                   <span>Start</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill this line from memory (Space / Enter)">
+                <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill it (Space)">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary" id="btn-next" title="Advance to next exercise (Space / Enter)">
+                <button class="btn btn-primary" id="btn-next" title="Next (Space)">
                   <span>Next</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -292,11 +292,11 @@
                 <div class="var-head-left">
                   <span class="var-title">Solution &amp; Variations</span>
                   <span class="var-pos" id="var-pos-label">Start position</span>
-                  <button class="btn btn-warn btn-xs hidden" id="btn-var-return" title="Return from free-play to the book variation tree">Back to book</button>
+                  <button class="btn btn-warn btn-xs hidden" id="btn-var-return" title="Back to the book line">Back to book</button>
                   <button class="btn btn-warn btn-xs hidden" id="btn-game-return" title="Back to the game position (Esc)">Back to game</button>
                 </div>
                 <div class="var-controls">
-                  <button class="btn btn-ghost btn-xs" id="btn-open-lichess" title="Open full line on Lichess Analysis">
+                  <button class="btn btn-ghost btn-xs" id="btn-open-lichess" title="Open on Lichess">
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                     <span>Lichess</span>
                   </button>
@@ -585,7 +585,7 @@
               <span>Add external .si5…</span>
             </button>
           </div>
-          <span class="db-readonly-note" title="Selected .si5 / .sg5 / .sn5 files are copied into an isolated temporary folder before SCID exports them to cached PGNs. Your original SCID databases are never modified or locked.">
+          <span class="db-readonly-note" title="Databases are copied to a temporary folder before export, so SCID's own files are never modified or locked.">
             <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
             <span>Read-only sync · originals never modified</span>
           </span>
@@ -652,14 +652,14 @@
                 </select>
               </div>
             </div>
-            <div class="field-hint">In Drills, good sidelines (! / !! / !?) allow free retry; mistake sidelines (? / ?? / ?!) count as a miss. In Openings, every player move in the line is graded.</div>
+            <div class="field-hint">Sidelines marked ! / !! / !? always retry; ? / ?? / ?! always count as a miss.</div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-reply">
-              <span>Auto-play opponent replies after delay (off = manual advance)</span>
+              <span>Opponent replies automatically</span>
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="set-game-auto-reply">
-              <span>Auto-play opponent replies in Games too (off by default, so there's time to read the notes)</span>
+              <span>Opponent replies automatically in Games</span>
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="set-opening-learn">
@@ -688,9 +688,9 @@
             </div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-fsrs-fuzz" checked>
-              <span>Spread review dates (±5% fuzz on 7d+ intervals to avoid clumps)</span>
+              <span>Spread review dates (±5% on intervals of a week or more)</span>
             </label>
-            <div class="field-hint">Move 1 grades FSRS automatically: Clean = Good · Hint = Hard · Miss/Reveal = Again. Moves 2+ are ungraded.</div>
+            <div class="field-hint">Drills grade the first move: clean = Good, hint = Hard, miss or answer = Again.</div>
           </div>
         </div>
 
@@ -727,7 +727,7 @@
               <span>Interface</span>
             </div>
             <div class="form-row">
-              <label for="set-ui-scale">UI Scale (or press Ctrl + / − / 0 anytime)</label>
+              <label for="set-ui-scale">UI scale (Ctrl + / − / 0)</label>
               <select id="set-ui-scale">
                 <option value="0.85">85% (Compact)</option>
                 <option value="0.95">95%</option>
@@ -745,7 +745,6 @@
                 <option value="light">Warm Paper (light)</option>
               </select>
             </div>
-            <div class="field-hint">The theme can also be switched from the buttons at the bottom of the sidebar, and sound with the speaker button.</div>
           </div>
         </div>
 
@@ -789,7 +788,7 @@
             </div>
 
             <div class="form-row">
-              <label for="set-engine-path">Stockfish (Games: grades moves that aren't the game move)</label>
+              <label for="set-engine-path">Stockfish (Games)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-engine-path" placeholder="Stockfish folder or .exe (empty: find it)">
                 <button class="btn btn-secondary btn-sm" id="btn-browse-engine">Browse…</button>
@@ -811,13 +810,13 @@
             </div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-sync">
-              <span>Automatically scan &amp; sync selected SCID databases on startup (read-only)</span>
+              <span>Sync on startup</span>
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-import">
-              <span>Automatically import newly created <code>.si5</code> databases in the exercises folder</span>
+              <span>Add new databases in the exercises folder automatically</span>
             </label>
-            <div class="field-hint">Automatic daily rolling backups of your FSRS progress (last 10 days) are kept in <code>data/backups/</code>.</div>
+            <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
           </div>
         </div>
       </div>

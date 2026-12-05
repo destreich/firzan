@@ -123,7 +123,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               ${DB_TABLE_COLS}
               <thead>
                 <tr>
-                  <th class="db-col-side" title="The side this repertoire is played from. Every repertoire in the folder is synced automatically.">Side</th>
+                  <th class="db-col-side" title="The side this repertoire is played from">Side</th>
                   <th>Repertoire</th>
                   <th class="num">Solved</th>
                   <th class="num">Due</th>
@@ -506,7 +506,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const st = await apiPost("/api/settings", payload);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
-      if (this.activePage === "stats") this.loadStats(false);
+      if (this.activePage === "stats") this.loadStats();
       this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");
     } catch (err) {
       this.showToast(`Failed to save settings: ${err.message}`, "bad");

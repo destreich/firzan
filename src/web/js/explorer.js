@@ -44,6 +44,9 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       if (p.turn === "w") return `${p.fullmove}.`;
       return force ? `${p.fullmove}…` : "";
     };
+    // Main-line comment rows: the whole comment on one line, cut by CSS where the row ends
+    const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+    // Notes inside side lines wrap with the moves, so they stay short
     const firstLine = (text) => {
       const line = text.split("\n")[0].trim();
       if (line.length > 90) return `${line.slice(0, 88).trimEnd()}…`;
@@ -123,7 +126,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
         if (next.comment) {
           hasNotes = true;
           cells.push(`<div class="mv-crow" data-nid="${next.nid}" title="${escapeHtml(next.comment)}">` +
-            `${escapeHtml(firstLine(next.comment))}</div>`);
+            `${escapeHtml(oneLine(next.comment))}</div>`);
         }
         cells.push(...alts.map(sideLine));
       }
@@ -346,13 +349,13 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     const pos = this._activePosition();
     if (!pos) return;
     await navigator.clipboard.writeText(pos.fen);
-    this.showToast("Copied position FEN to clipboard.", "info", 2200);
+    this.showToast("Copied FEN.", "info", 2200);
   }
 
   async copyCurrentPgn() {
     if (!this.currentDetail) return;
     await navigator.clipboard.writeText(this.currentDetail.pgn);
-    this.showToast("Copied PGN to clipboard.", "info", 2200);
+    this.showToast("Copied PGN.", "info", 2200);
   }
 
   _isStandardStartFen(fen) {
