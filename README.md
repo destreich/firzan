@@ -36,7 +36,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 
 ### The explorer (all three pages)
 - **The main line reads as a score:** move numbers, then White's and Black's moves in two columns. A comment or a side line breaks in as a full-width row under its move, and the score carries on below.
-- **Side lines start folded** to a one-line preview (first moves, plus how many more moves, notes and sub-lines). Click the preview to open it and the chevron to fold it; lines inside it open one level at a time. Stepping into a folded line (with `↑` / `↓` or by selecting a move in it) opens it.
+- **Every side line is shown in full**, indented under the move it branches from; lines inside it are indented one step further.
 - **The note panel** above the list shows the selected move's comment in full; the list itself shows only each comment's first line. Click a comment row to select its move.
 
 ### Daily queue
@@ -45,6 +45,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **When nothing is left,** you see *All done for today* with the next due time. Items that aren't due yet are never served automatically, but you can click any row in the queue to practise ahead.
 - **Other orders** (book, newly added, hardest, random) and the targeted filters (failed, leeches, mastered, retired) browse the list as-is, without the limit.
 - **Search** the queue with the box above it (`/` or `Ctrl` `F`): every word you type has to match the book, chapter, number or line name, or the players. The list narrows as you type without changing the item on the board; `Enter` opens the first match, `Next` steps through the matches, and `Escape` clears the search.
+- **Next only shows between items**: once an exercise, opening line or game is over, never while one is under way (in manual reply mode, Reply is the only button for moving on). The queue still lets you switch at any time.
 
 ### Stats page
 A 14-day review forecast, an activity heatmap with streaks (a fixed, smooth colour scale from 1 review a day up to 50, then brightening towards white at 200+, so exercises and openings compare at a glance), a memory-maturity funnel, difficulty bands, a per-book / per-chapter breakdown, and your hardest items and leeches. You can view exercises, openings, or both.

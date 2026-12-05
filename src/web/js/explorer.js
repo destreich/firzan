@@ -5,10 +5,9 @@
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // ------------------------------------------------------------- variation explorer
   // The main line is a two-column score (White | Black). A comment or a side line breaks in as a
-  // full-width row under its move, then the score carries on. Side lines start folded to a
-  // one-line preview and open on click; the one holding the selected move opens by itself, and
-  // lines inside it open one level at a time. Comments in the list show their first line only:
-  // the note panel above the list shows the selected move's note in full.
+  // full-width row under its move, then the score carries on; every side line is shown, indented
+  // under its move. Comments in the list show their first line only: the note panel above the
+  // list shows the selected move's note in full.
   renderVariationTree() {
     const container = document.getElementById("var-tree");
     const root = this.currentDetail?.tree;
@@ -17,10 +16,6 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       container.innerHTML = "";
       this._varHasNotes = false;
       return;
-    }
-    if (this._varTreeFor !== this.currentDetail.id) {
-      this._varTreeFor = this.currentDetail.id;
-      this._openLines = new Set();
     }
 
     // While guessing a game only the moves played so far show (see games.js)
@@ -52,37 +47,9 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
         `${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
     };
 
-    // A side line: folded to a preview, or open with its moves in a row and its own side lines
-    // (folded) underneath the move they branch from
+    // A side line: its moves in a row, indented under the move it branches from, with its own
+    // side lines indented again underneath the move they branch from
     const sideLine = (start) => {
-      if (start.comment) hasNotes = true;
-      const open = this._openLines.has(start.nid);
-      const toggle = `<button type="button" class="sl-toggle" data-line="${start.nid}" aria-expanded="${open}" ` +
-        `title="${open ? "Fold" : "Open"} this side line"><span class="sl-chev" aria-hidden="true">›</span></button>`;
-      if (!open) {
-        const path = [];
-        for (let n = start; n; n = n.children?.[0] || null) path.push(n);
-        let notes = 0;
-        let subs = 0;
-        const walk = (n) => {
-          if (n.comment) notes++;
-          (n.children || []).forEach((c, i) => {
-            if (i > 0) subs++;
-            walk(c);
-          });
-        };
-        walk(start);
-        if (notes) hasNotes = true;
-        const preview = path.slice(0, 3).map((n, i) => `${numFor(n, i === 0)}${n.san}${n.nag_text || ""}`).join(" ");
-        const meta = [
-          path.length > 3 ? `+${path.length - 3} ${path.length - 3 === 1 ? "move" : "moves"}` : "",
-          notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : "",
-          subs ? `${subs} ${subs === 1 ? "line" : "lines"}` : "",
-        ].filter(Boolean).join(" · ");
-        return `<div class="sl-row">${toggle}<span class="sl-preview" data-line="${start.nid}">${escapeHtml(preview)}</span>` +
-          (meta ? `<span class="sl-meta">${meta}</span>` : "") + "</div>";
-      }
-
       const note = (n) => {
         if (!n.comment) return "";
         hasNotes = true;
@@ -101,7 +68,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
         }
         cur = next;
       }
-      return `<div class="sl-row is-open">${toggle}<div class="sl-body">${html}</div></div>`;
+      return `<div class="sl-row"><div class="sl-body">${html}</div></div>`;
     };
 
     // The main line as a score; `rowOpen` means a White move is waiting for Black's. Each row
@@ -149,44 +116,16 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
   }
 
   // One click handler for the whole list (it is redrawn often): moves and comment rows select
-  // their move, a side line's chevron or preview opens or folds it
+  // their move
   _bindVarTree(container) {
     if (container.dataset.bound) return;
     container.dataset.bound = "1";
     container.addEventListener("click", (e) => {
-      const line = e.target.closest("[data-line]");
-      if (line && container.contains(line)) {
-        this._toggleVarLine(parseInt(line.dataset.line, 10));
-        return;
-      }
       const mv = e.target.closest("[data-nid]");
       if (!mv || !container.contains(mv)) return;
       const node = this.nodeIndex.get(parseInt(mv.dataset.nid, 10));
       if (node) this.selectVariationNode(node, true);
     });
-  }
-
-  _toggleVarLine(nid) {
-    if (!this._openLines) this._openLines = new Set();
-    if (this._openLines.has(nid)) this._openLines.delete(nid);
-    else this._openLines.add(nid);
-    this.renderVariationTree();
-    if (this.freePlayStack.length === 0) this._highlightVarNode(this.currentNode, false, false);
-  }
-
-  // Open every side line on the way to `node`; true if anything opened
-  _openLinesTo(node) {
-    if (!this._openLines) this._openLines = new Set();
-    let changed = false;
-    for (let n = node; n?._parent; n = n._parent) {
-      const p = n._parent;
-      const primary = p.is_mainline ? getMainlineChild(p) : (p.children?.[0] || null);
-      if (n !== primary && !this._openLines.has(n.nid)) {
-        this._openLines.add(n.nid);
-        changed = true;
-      }
-    }
-    return changed;
   }
 
   // The note panel: the selected move's comment in full (null: a free-play position)
@@ -272,10 +211,8 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     this.selectVariationNode(this.currentNode, false);
   }
 
-  // Show `node` as the selection in the explorer: open the side lines leading to it, highlight
-  // it and put its note in the note panel
-  _highlightVarNode(node, scroll = true, openLines = true) {
-    if (node && openLines && this._openLinesTo(node)) this.renderVariationTree();
+  // Show `node` as the selection in the explorer: highlight it and put its note in the note panel
+  _highlightVarNode(node, scroll = true) {
     this._renderVarNote(node);
     const treeEl = document.getElementById("var-tree");
     treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));

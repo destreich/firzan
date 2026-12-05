@@ -6,7 +6,9 @@ test("exercises: solve, reach the daily new limit, keep going", async ({ app: pa
   await expect(page.locator("#drill-summary-text")).toContainText("4 exercises");
 
   const first = await currentId(page);
+  await expect(page.locator("#btn-next")).toBeHidden(); // Next only shows between items
   await solveCurrent(page);
+  await expect(page.locator("#btn-next")).toBeVisible();
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
 
   await page.click("#btn-next");
@@ -114,11 +116,12 @@ test("openings: a new line is walked through once, ungraded, before it is drille
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.app.drillState === "playing_opening");
   await expect(page.locator("#btn-drill-now")).toBeHidden();
-  await expect(page.locator("#btn-next")).toBeVisible();
+  await expect(page.locator("#btn-next")).toBeHidden(); // only between items, not mid-drill
   await page.click("#btn-restart");
   expect(await page.evaluate(() => window.app.drillState)).toBe("playing_opening");
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
+  await expect(page.locator("#btn-next")).toBeVisible();
   expect(saves.length).toBe(1);
 });
 
@@ -301,7 +304,7 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.waitForFunction(() => window.app.drillState === "guessing");
   const tree = page.locator("#var-tree");
   await expect(tree.locator(".mv-btn", { hasText: "Rd1" })).toBeVisible();
-  await expect(tree.locator(".sl-preview")).toContainText("4.d5 Nf6"); // a side line from before the start
+  await expect(tree.locator(".sl-row")).toContainText("4.d5Nf6"); // a side line from before the start
   await expect(tree).not.toContainText("Bxf6"); // 15.Bxf6 branches off the move to guess
   await expect(tree).not.toContainText("Bxd7");
 
@@ -313,9 +316,11 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await expect(tree).toContainText("Bxf6");
   await expect(page.locator('#var-tree .mv-btn.mark-second')).toContainText("Bxd7+");
 
-  // Replies are manual on the Games page by default: the note stays up until Space
+  // Replies are manual on the Games page by default: the note stays up until Space. Reply is
+  // the one primary action; Next only shows once the game is over.
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
   await expect(page.locator("#btn-reply")).toBeVisible();
+  await expect(page.locator("#btn-next")).toBeHidden();
   await page.keyboard.press("Space");
 
   // While waiting, look back at an earlier move, then return to the game
@@ -335,6 +340,7 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxb8");
   await clickMove(page, "d1d8");
   await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#btn-next")).toBeVisible();
   await expect(page.locator("#feedback-box")).toContainText("33% match");
   await expect(page.locator(".miss-chip")).toHaveText("16. Qb8+");
   await expect(page.locator('#var-tree .mv-btn.mark-first')).toContainText("Rd8#");
@@ -353,19 +359,9 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await page.locator("#btn-var-fwd").click();
   await expect(page.locator("#var-note")).toHaveClass(/is-empty/);
 
-  // Side lines start folded; the preview opens one, the chevron folds it again
-  const bxf6 = page.locator(".sl-row", { hasText: "15.Bxf6" });
-  await expect(bxf6).not.toHaveClass(/is-open/);
-  await bxf6.locator(".sl-preview").click();
-  await expect(page.locator(".sl-row.is-open .mv-btn", { hasText: "gxf6" })).toBeVisible();
-  await page.locator(".sl-row.is-open .sl-toggle").click();
-  await expect(page.locator(".sl-row.is-open")).toHaveCount(0);
-  // Stepping into a folded line opens it
-  await page.evaluate(() => {
-    const a = window.app;
-    a.selectVariationNode([...a.nodeIndex.values()].find((n) => n.san === "gxf6"));
-  });
-  await expect(page.locator(".sl-row.is-open .mv-btn.active")).toHaveText("gxf6");
+  // Every side line shows without opening anything, and its moves can be selected
+  await tree.locator(".sl-row .mv-btn", { hasText: "gxf6" }).click();
+  await expect(tree.locator(".sl-row .mv-btn.active")).toHaveText("gxf6");
 
   // Next opens the other game, set up for its winner (Black)
   await page.keyboard.press("Space");

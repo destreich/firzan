@@ -501,6 +501,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     const learning = this._isLearning();
     const setup = this.drillState === "game_setup";
+    // Next only shows between items: never while one is loading or under way (the queue still
+    // lets you switch)
+    const underWay = ["loading", "awaiting_first", "playing_line", "playing_opening", "guessing"]
+      .includes(this.drillState);
     document.getElementById("btn-hint").disabled = !active;
     document.getElementById("btn-restart").disabled = !have;
     document.getElementById("btn-answer").disabled = games
@@ -509,7 +513,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-next").disabled = !more;
     // During the learn step "Drill it" (and before a game, "Start") takes Next's place as the
     // one primary action
-    document.getElementById("btn-next").classList.toggle("hidden", learning || setup);
+    document.getElementById("btn-next").classList.toggle("hidden", learning || setup || underWay);
     document.getElementById("btn-drill-now").classList.toggle("hidden", !learning);
     document.getElementById("btn-game-start").classList.toggle("hidden", !setup);
     document.getElementById("btn-flip").disabled = !have;
