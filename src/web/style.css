@@ -1595,6 +1595,13 @@ select:focus, input:focus {
 /* ==========================================================================
    Databases Page — Precision Print Sheet (Flat Ledger × Hairline Toolbar)
    ========================================================================== */
+/* On wide screens the page is a centred column, so names and numbers stay close together */
+#page-databases > * {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
 #page-databases .topbar {
   padding-bottom: 0.72rem;
   margin-bottom: 0;
