@@ -335,6 +335,37 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   await expect(page.locator('.queue-view-btn[data-queue-view="grid"]')).toHaveAttribute("aria-pressed", "true");
 });
 
+test("queue grid: the item Next opens is scrolled into view, clear of the book name", async ({ app: page }) => {
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await page.selectOption("#filter-order", "book");
+  // A short grid, so only one chapter's tiles fit under the pinned book name
+  await page.evaluate(() => Object.assign(document.getElementById("queue-grid").style, { flex: "none", height: "90px" }));
+  const activeTileShows = () => page.evaluate(() => {
+    const grid = document.getElementById("queue-grid");
+    const g = grid.getBoundingClientRect();
+    const t = grid.querySelector(".qg-tile.active").getBoundingClientRect();
+    const head = grid.querySelector(".qg-book-head").getBoundingClientRect();
+    return t.top >= head.bottom - 0.5 && t.bottom <= g.bottom + 0.5;
+  });
+  expect(await activeTileShows()).toBe(true);
+
+  // Down the list with Next
+  for (let i = 0; i < 2; i++) {
+    const before = await currentId(page);
+    await page.click("#btn-answer");
+    await page.waitForFunction(() => window.app.drillState === "completed");
+    await page.click("#btn-next");
+    await waitForNewDrill(page, before);
+    expect(await activeTileShows()).toBe(true);
+  }
+
+  // Back up (the review order can do this, e.g. when an earlier item comes due)
+  const before = await currentId(page);
+  await page.evaluate(() => window.app.loadExercise(window.app.filtered[0]));
+  await waitForNewDrill(page, before);
+  expect(await activeTileShows()).toBe(true);
+});
+
 // Open the Games page and wait for the first game's setup screen
 async function openGames(page) {
   await page.click("#nav-games");

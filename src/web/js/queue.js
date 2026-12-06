@@ -573,11 +573,25 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (ex) this.openContextMenu(e.clientX, e.clientY, ex);
   }
 
+  // Bring a tile into view when it isn't fully visible: centred, so the tiles around it show
+  // too, and never left underneath its book's pinned name
+  _scrollTileIntoView(tile) {
+    const grid = document.getElementById("queue-grid");
+    if (!grid.clientHeight) return; // the grid is hidden (list view)
+    const g = grid.getBoundingClientRect();
+    const t = tile.getBoundingClientRect();
+    const head = tile.closest(".qg-book")?.querySelector(".qg-book-head");
+    const top = g.top + (head?.offsetHeight || 0);
+    if (t.top >= top && t.bottom <= g.bottom) return;
+    const mid = (top + g.bottom) / 2;
+    grid.scrollTop += (t.top + t.bottom) / 2 - mid;
+  }
+
   _highlightQueueRow(exId) {
     document.querySelectorAll("#queue-grid .qg-tile").forEach((t) => {
       const on = t.dataset.id === exId;
       t.classList.toggle("active", on);
-      if (on) t.scrollIntoView({ block: "nearest" });
+      if (on) this._scrollTileIntoView(t);
     });
     const tbody = document.getElementById("queue-body");
     // The column headers are sticky: pad the scroll area by their height so scrolling a row into
