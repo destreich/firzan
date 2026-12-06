@@ -331,6 +331,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
     }
 
+    const view = this._queueView();
+    this._syncQueueViewSwitch(view);
+    if (view === "grid") {
+      this._renderQueueGrid(activeId);
+      tbody.innerHTML = "";
+      return;
+    }
+
     tbody.innerHTML = games ? this._gameQueueRowsHtml(activeId) : this.filtered.map((ex) => {
       const resHtml = ex.status === "solved"
         ? ICONS.resGood
@@ -408,7 +416,169 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     });
   }
 
+  // ------------------------------------------------------------- grid view
+  // Exercises and opening lines can be shown as a list (the table) or as a grid of tiles grouped
+  // by book (or side) and chapter. The choice is kept separately for each; Games is always a list.
+  _queueViewKey() {
+    return this.isOpeningMode() ? "opening_queue_view" : "queue_view";
+  }
+
+  _queueView() {
+    if (this.isGamesMode()) return "list";
+    return this.state?.settings?.[this._queueViewKey()] === "grid" ? "grid" : "list";
+  }
+
+  async setQueueView(view) {
+    if (this.isGamesMode() || !this.state || this._queueView() === view) return;
+    const key = this._queueViewKey();
+    this.state.settings[key] = view;
+    this.renderQueueTable();
+    if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
+    try {
+      await apiPost("/api/settings", { [key]: view });
+    } catch (_) {}
+  }
+
+  _syncQueueViewSwitch(view) {
+    const games = this.isGamesMode();
+    document.getElementById("queue-view-switch").classList.toggle("hidden", games);
+    document.querySelectorAll(".queue-view-btn").forEach((b) => {
+      const on = b.dataset.queueView === view;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    document.getElementById("queue-grid").classList.toggle("hidden", view !== "grid");
+    document.querySelector(".queue-table-wrap").classList.toggle("hidden", view === "grid");
+  }
+
+  // A tile's look: failed (last try missed) > due > new > mastered > learning; retired is dimmed
+  _queueTileState(ex) {
+    if (ex.state === "retired") return "retired";
+    if (ex.status === "failed") return "failed";
+    if (ex.state === "due") return "due";
+    if (ex.state === "new") return "new";
+    return ex.mastered ? "mastered" : "later";
+  }
+
+  _queueTileTitle(ex, isOp) {
+    const att = ex.attempts || 0;
+    const due = ex.state === "due" ? "Due now"
+      : ex.state === "new" ? (ex.is_new ? "New (just added)" : "New")
+        : ex.state === "retired" ? "Retired" : `Due in ${ex.due_text}`;
+    const moves = isOp
+      ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+      : ex.solver_moves;
+    const parts = [
+      `${due} · ${moves} move${moves === 1 ? "" : "s"}`,
+      att ? `${ex.solved_count || 0}/${att} passed${ex.status === "failed" ? " · last try missed" : ""}` : "Not attempted yet",
+    ];
+    if (ex.stability_text && ex.stability_text !== "—") {
+      parts.push(`Stability ${ex.stability_text}${ex.mastered ? " (mastered)" : ""}`);
+    }
+    return `${ex.event || "(No chapter)"} · ${ex.ref}\n${parts.join("\n")}`;
+  }
+
+  _renderQueueGrid(activeId) {
+    const grid = document.getElementById("queue-grid");
+    const isOp = this.isOpeningMode();
+    const noun = isOp ? "lines" : "exercises";
+    if (!this.filtered.length) {
+      const query = document.getElementById("queue-search")?.value.trim();
+      grid.innerHTML = `<div class="qg-empty">${query
+        ? `No ${noun} match “${escapeHtml(query)}”. Press Escape to clear the search.`
+        : `No ${noun} in view.`}</div>`;
+      return;
+    }
+
+    // Tiles are numbered by their place in the chapter, counted over every item (not just the
+    // ones in view) so a number stays put while you filter. Exercises keep their book number
+    // instead when every one in the chapter has a short one ("12", "4-5a").
+    const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+    const bookOrder = (a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+    const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
+    const shortRef = (ex) => {
+      const m = String(ex.ref || "").match(/^([^\s(#]{1,4})(?:\s|$)/);
+      return m ? m[1] : null;
+    };
+    const ordinal = new Map();
+    const counter = new Map();
+    const useRef = new Map();
+    for (const ex of [...all].sort(bookOrder)) {
+      const k = chKey(ex);
+      const n = (counter.get(k) || 0) + 1;
+      counter.set(k, n);
+      ordinal.set(ex.id, n);
+      useRef.set(k, (useRef.get(k) ?? true) && !isOp && shortRef(ex) !== null);
+    }
+
+    const books = new Map();
+    for (const ex of [...this.filtered].sort(bookOrder)) {
+      let book = books.get(ex.db_name);
+      if (!book) {
+        book = { label: ex.db_label, items: [], chapters: new Map() };
+        books.set(ex.db_name, book);
+      }
+      book.items.push(ex);
+      const ch = ex.event || "(No chapter)";
+      if (!book.chapters.has(ch)) book.chapters.set(ch, []);
+      book.chapters.get(ch).push(ex);
+    }
+
+    const counts = (items) => {
+      const due = items.filter((e) => e.state === "due").length;
+      const fresh = items.filter((e) => e.state === "new").length;
+      return (due ? `<span class="qg-count due">${due} due</span>` : "") +
+        (fresh ? `<span class="qg-count new">${fresh} new</span>` : "") +
+        `<span class="qg-count total">${items.length}</span>`;
+    };
+    const seen = new Set();
+    let html = "";
+    for (const book of books.values()) {
+      html += `<div class="qg-book"><div class="qg-book-head"><span class="qg-book-name">${escapeHtml(book.label)}</span>` +
+        `<span class="qg-counts">${counts(book.items)}</span></div>`;
+      for (const [ch, items] of book.chapters) {
+        const tiles = items.map((ex) => {
+          const st = this._queueTileState(ex);
+          seen.add(st);
+          const label = useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? "");
+          const cls = `qg-tile is-${st}${ex.is_new && st === "new" ? " is-added" : ""}${ex.id === activeId ? " active" : ""}`;
+          return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
+            `title="${escapeHtml(this._queueTileTitle(ex, isOp))}">${escapeHtml(label)}</button>`;
+        }).join("");
+        html += `<div class="qg-chapter"><div class="qg-ch-name" title="${escapeHtml(ch)}">${escapeHtml(ch)}</div>` +
+          `<div class="qg-tiles">${tiles}</div></div>`;
+      }
+      html += "</div>";
+    }
+    const legend = [["failed", "Missed last time"], ["due", "Due"], ["new", "New"], ["later", "Learning"],
+      ["mastered", "Mastered"], ["retired", "Retired"]]
+      .filter(([st]) => seen.has(st))
+      .map(([st, text]) => `<span class="qg-key"><span class="qg-swatch is-${st}"></span>${text}</span>`)
+      .join("");
+    grid.innerHTML = `${html}<div class="qg-legend">${legend}</div>`;
+  }
+
+  _onQueueGridClick(e) {
+    const tile = e.target.closest(".qg-tile");
+    if (!tile) return;
+    const ex = this.filtered.find((x) => x.id === tile.dataset.id);
+    if (ex && ex.id !== this.currentRow?.id) this.loadExercise(ex);
+  }
+
+  _onQueueGridContextMenu(e) {
+    const tile = e.target.closest(".qg-tile");
+    if (!tile) return;
+    e.preventDefault();
+    const ex = this.filtered.find((x) => x.id === tile.dataset.id);
+    if (ex) this.openContextMenu(e.clientX, e.clientY, ex);
+  }
+
   _highlightQueueRow(exId) {
+    document.querySelectorAll("#queue-grid .qg-tile").forEach((t) => {
+      const on = t.dataset.id === exId;
+      t.classList.toggle("active", on);
+      if (on) t.scrollIntoView({ block: "nearest" });
+    });
     const tbody = document.getElementById("queue-body");
     // The column headers are sticky: pad the scroll area by their height so scrolling a row into
     // view doesn't leave it underneath them.

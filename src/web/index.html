@@ -364,8 +364,20 @@
                 <input type="search" class="queue-search" id="queue-search" placeholder="Search exercises"
                   autocomplete="off" spellcheck="false" aria-label="Search the queue"
                   title="Search by book, chapter, number or players (/ or Ctrl+F). Enter opens the first match, Escape clears.">
+                <div class="queue-view-switch" id="queue-view-switch" role="group" aria-label="Queue view">
+                  <button class="queue-view-btn active" data-queue-view="list" title="List: one row per item, with its details"
+                    aria-label="List view" aria-pressed="true">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3"/></svg>
+                  </button>
+                  <button class="queue-view-btn" data-queue-view="grid" title="Grid: every item as a tile, grouped by chapter"
+                    aria-label="Grid view" aria-pressed="false">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></svg>
+                  </button>
+                </div>
                 <span class="queue-count" id="queue-count">0</span>
               </div>
+              <!-- Grid view: the same items as tiles, grouped by book (or side) and chapter -->
+              <div class="queue-grid hidden" id="queue-grid"></div>
               <div class="queue-table-wrap">
                 <table class="queue-table" id="queue-table">
                   <thead>

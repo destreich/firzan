@@ -1558,6 +1558,132 @@ select:focus, input:focus {
   font-size: 0.74rem;
 }
 
+/* List / grid switch in the queue header */
+.queue-view-switch {
+  display: inline-flex;
+  gap: 1px;
+  margin-right: 0.7rem;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.queue-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.3rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.queue-view-btn:hover { color: var(--text-strong); }
+.queue-view-btn.active { background: var(--accent-soft); color: var(--text-strong); }
+
+/* Grid view: one tile per item, grouped by book and chapter. Tile colours come from the theme's
+   own due/new/maturity colours so all three themes read the same way. */
+.queue-grid {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-bottom: 0.4rem;
+  font-size: 0.8rem;
+}
+.qg-book-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.5rem 1.05rem 0.4rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.qg-book-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qg-counts { margin-left: auto; display: flex; gap: 0.55rem; font-family: var(--mono); font-size: 0.72rem; font-weight: 500; white-space: nowrap; }
+.qg-count.due { color: var(--due-now); }
+.qg-count.new { color: var(--due-new); }
+.qg-count.total { color: var(--text-muted); }
+.qg-chapter {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 34%) minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+  padding: 0.32rem 1.05rem;
+}
+.qg-chapter + .qg-chapter { border-top: 1px solid var(--border-subtle); }
+/* Long chapter names (repertoire chapters especially) wrap to a second line, then cut off */
+.qg-ch-name {
+  padding-top: 0.22rem;
+  color: var(--text);
+  line-height: 1.3;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.qg-tiles { display: flex; flex-wrap: wrap; gap: 3px; }
+.qg-tile,
+.qg-swatch {
+  --tile: var(--text-muted);
+  border: 1px solid color-mix(in srgb, var(--tile) 55%, transparent);
+  background: color-mix(in srgb, var(--tile) 24%, transparent);
+  border-radius: var(--radius-sm);
+}
+.qg-tile {
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.28rem;
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 90ms ease, border-color 90ms ease;
+}
+.qg-tile:hover { background: color-mix(in srgb, var(--tile) 42%, transparent); border-color: var(--tile); }
+.qg-tile.active { outline: 2px solid var(--text-strong); outline-offset: 1px; }
+.qg-tile.is-later,
+.qg-swatch.is-later { --tile: var(--text-muted); }
+.qg-tile.is-later { color: var(--text); }
+/* Due is what to do next, so it's the one solid tile */
+.qg-tile.is-due,
+.qg-swatch.is-due { --tile: var(--accent); background: var(--accent); border-color: var(--accent); }
+.qg-tile.is-due { color: var(--accent-fg); }
+.qg-tile.is-due:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.qg-tile.is-failed,
+.qg-swatch.is-failed { --tile: var(--bad); background: color-mix(in srgb, var(--bad) 40%, transparent); }
+.qg-tile.is-mastered,
+.qg-swatch.is-mastered { --tile: var(--mat-mastered); }
+.qg-tile.is-new,
+.qg-swatch.is-new { --tile: var(--due-new); background: transparent; }
+.qg-tile.is-new { color: var(--due-new); }
+.qg-tile.is-new:hover { background: color-mix(in srgb, var(--tile) 16%, transparent); }
+.qg-tile.is-added { font-weight: 700; border-width: 2px; }
+.qg-tile.is-retired,
+.qg-swatch.is-retired { --tile: var(--text-muted); background: transparent; border-style: dashed; }
+.qg-tile.is-retired { color: var(--text-muted); opacity: 0.6; }
+.qg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  padding: 0.7rem 1.05rem 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+.qg-key { display: inline-flex; align-items: center; gap: 0.35rem; }
+.qg-swatch { display: inline-block; width: 0.7rem; height: 0.7rem; }
+.qg-empty { padding: 1.2rem 1.05rem; color: var(--text-muted); text-align: center; }
+
 .queue-table-wrap {
   flex: 1;
   overflow: auto;

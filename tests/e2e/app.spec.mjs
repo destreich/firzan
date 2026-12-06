@@ -286,6 +286,55 @@ test("queue search narrows the list, Enter opens a match, Escape clears it", asy
   await expect(page.locator("#queue-count")).toHaveText("4");
 });
 
+test("queue grid: tiles by chapter, open one, search, and the choice is kept per page", async ({ app: page }) => {
+  const tile = (id) => page.locator(`#queue-grid .qg-tile[data-id="${id}"]`);
+  await expect(page.locator("#queue-grid")).toBeHidden();
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await expect(page.locator("#queue-grid")).toBeVisible();
+  await expect(page.locator(".queue-table-wrap")).toBeHidden();
+  await expect(page.locator("#queue-grid .qg-tile")).toHaveCount(4);
+  await expect(page.locator("#queue-grid .qg-chapter")).toHaveCount(4); // one exercise per chapter
+  await expect(page.locator("#queue-grid .qg-book-name")).toHaveText(["Endgames"]);
+
+  // The item on the board is the active tile; solving it turns its tile from new to learning
+  const first = await currentId(page);
+  await expect(tile(first)).toHaveClass(/\bactive\b/);
+  await expect(tile(first)).toHaveClass(/\bis-new\b/);
+  await solveCurrent(page);
+  await expect(tile(first)).toHaveClass(/\bis-later\b/);
+
+  // Clicking another tile opens it
+  const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");
+  await tile(other).click();
+  await waitForNewDrill(page, first);
+  expect(await currentId(page)).toBe(other);
+  await expect(tile(other)).toHaveClass(/\bactive\b/);
+  await expect(tile(first)).not.toHaveClass(/\bactive\b/);
+
+  // Search narrows the tiles too
+  await page.fill("#queue-search", "queen");
+  await expect(page.locator("#queue-grid .qg-tile")).toHaveCount(1);
+  await expect(page.locator("#queue-grid .qg-ch-name")).toHaveText(["Queen and king"]);
+  await page.fill("#queue-search", "queen rank");
+  await expect(page.locator("#queue-grid")).toContainText("No exercises match");
+  await page.locator("#queue-search").press("Escape");
+  await expect(page.locator("#queue-grid .qg-tile")).toHaveCount(4);
+
+  // Openings keeps its own choice (still the list); Games is always a list
+  await openOpenings(page);
+  await expect(page.locator(".queue-table-wrap")).toBeVisible();
+  await expect(page.locator("#queue-grid")).toBeHidden();
+  await page.click("#nav-games");
+  await expect(page.locator("#queue-view-switch")).toBeHidden();
+  await expect(page.locator(".queue-table-wrap")).toBeVisible();
+
+  // The grid is still there after a restart
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await expect(page.locator("#queue-grid .qg-tile")).toHaveCount(4);
+  await expect(page.locator('.queue-view-btn[data-queue-view="grid"]')).toHaveAttribute("aria-pressed", "true");
+});
+
 // Open the Games page and wait for the first game's setup screen
 async function openGames(page) {
   await page.click("#nav-games");

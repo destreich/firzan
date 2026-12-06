@@ -225,6 +225,14 @@ class ScidDrillsApp {
       });
     }
 
+    // Queue: list or grid, and the grid's tiles
+    document.querySelectorAll(".queue-view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => this.setQueueView(btn.dataset.queueView));
+    });
+    const grid = document.getElementById("queue-grid");
+    grid.addEventListener("click", (e) => this._onQueueGridClick(e));
+    grid.addEventListener("contextmenu", (e) => this._onQueueGridContextMenu(e));
+
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
     const search = document.getElementById("queue-search");
     search.addEventListener("input", () => this.onQueueSearch());

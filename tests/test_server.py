@@ -612,6 +612,14 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         st = self.state.update_settings({"opening_learn_new": "yes"})
         self.assertIs(st["settings"]["opening_learn_new"], True)
 
+    def test_queue_view_is_saved_per_page_and_checked(self):
+        cfg = self.state.cfg
+        self.assertEqual((cfg["queue_view"], cfg["opening_queue_view"]), ("list", "list"))
+        st = self.state.update_settings({"queue_view": "grid"})
+        self.assertEqual((st["settings"]["queue_view"], st["settings"]["opening_queue_view"]), ("grid", "list"))
+        st = self.state.update_settings({"queue_view": "tiles", "opening_queue_view": "grid"})
+        self.assertEqual((st["settings"]["queue_view"], st["settings"]["opening_queue_view"]), ("grid", "grid"))
+
     def test_game_filters_are_saved_and_checked(self):
         cfg = self.state.cfg
         self.assertEqual(
