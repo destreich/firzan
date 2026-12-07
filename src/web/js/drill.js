@@ -33,6 +33,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._queuePanel = null;
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
+    document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = null;
     this.currentDetail = null;
     this.currentNode = null;
@@ -91,6 +92,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._queuePanel = null;
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
+    document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = row;
     // Until the new item arrives, the board still shows the previous one: lock it so a move
     // can't be graded against the old position and saved under the new item's id.
@@ -526,6 +528,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-next").classList.toggle("hidden", learning || setup || underWay);
     document.getElementById("btn-drill-now").classList.toggle("hidden", !learning);
     document.getElementById("btn-game-start").classList.toggle("hidden", !setup);
+    document.getElementById("btn-game-review").classList.toggle("hidden", !(setup && this.currentDetail?.last_attempt));
     document.getElementById("btn-flip").disabled = !have;
 
     const replyBtn = document.getElementById("btn-reply");

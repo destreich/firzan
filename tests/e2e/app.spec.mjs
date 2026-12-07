@@ -593,6 +593,22 @@ test("review due: one button shows every due card, whatever the filters, and sta
   await expect(page.locator("#queue-body tr")).toHaveCount(due.length);
   await page.waitForFunction((ids) => ids.includes(window.app.currentRow?.id) && window.app.currentDetail, due);
 
+  // The last due card done (its next review pushed back), Next says so instead of "all done"
+  await page.evaluate((ids) => {
+    for (const ex of window.app.state.exercises) if (ids.includes(ex.id)) ex.state = "later";
+    window.app.state.summary.due = 0;
+  }, due);
+  await page.evaluate(() => window.app.actionNext());
+  await expect(page.locator("#coach-title")).toHaveText("All due reviews done");
+  await expect(page.locator("#feedback-box")).toContainText("You've reviewed everything that was due.");
+  const showAll = page.locator("#btn-show-all-statuses");
+  await expect(showAll).toBeVisible();
+  // Space (or the button) goes back to every status and on with the queue
+  await page.keyboard.press("Space");
+  await expect(page.locator("#filter-status")).toHaveValue("all");
+  await expect(showAll).toBeHidden();
+  await page.waitForFunction(() => window.app.currentDetail && window.app.drillState !== "idle");
+
   // Games have no review queue, so no button
   await page.click("#nav-games");
   await expect(btn).toBeHidden();
@@ -918,6 +934,34 @@ test("games: after a game, the evaluation graph fills in, marks the misses and m
   // The arrow keys move the line too
   await page.keyboard.press("Home");
   await expect.poll(cursorX).toBeLessThan(5);
+
+  // Restart: the setup screen, no graph (it would give the game away), and a way back to it
+  const review = page.locator("#btn-game-review");
+  await page.click("#btn-restart");
+  await page.waitForFunction(() => window.app.drillState === "game_setup");
+  await expect(graph).toBeHidden();
+  await expect(review).toBeVisible();
+  await review.click();
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("Your last attempt (just now), as White: you scored 0%.");
+  await expect(page.locator("#feedback-box .miss-chip")).toHaveCount(2);
+  await expect(graph).toBeVisible();
+  await expect(graph.locator("circle.eg-mark.missed")).toHaveCount(2);
+  await expect(page.locator("#var-tree .mv-btn.mark-missed")).toHaveCount(2);
+  await expect(review).toBeHidden();
+  // Starting a new attempt from there: no graph while guessing
+  await page.click("#btn-restart");
+  await page.waitForFunction(() => window.app.drillState === "game_setup");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "guessing");
+  await expect(graph).toBeHidden();
+  await page.keyboard.press("s");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "e5");
+  await page.keyboard.press("s");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(graph).toBeVisible();
 
   // Leaving the game while it's still being analysed stops the engine
   await page.evaluate(() => { window.app._evalGraph.done = false; });

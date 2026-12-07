@@ -204,7 +204,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   showQueueDonePanel(pick) {
     this.showEmptyState();
-    this._queuePanel = pick.dueNow ? "due" : (pick.capReached ? "cap" : "done");
+    // The Due filter (Review due sets it) ran out: say so, rather than "all done for today"
+    const dueOnly = !pick.dueNow && document.getElementById("filter-status").value === "due";
+    this._queuePanel = pick.dueNow ? "due" : (dueOnly ? "due_done" : (pick.capReached ? "cap" : "done"));
     const isOp = this.isOpeningMode();
     const noun = isOp ? "lines" : "exercises";
     const summ = isOp ? this.state?.opening_summary : this.state?.summary;
@@ -237,6 +239,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         ].filter(Boolean).join(" ")
       );
       document.getElementById("btn-keep-going").classList.remove("hidden");
+    } else if (dueOnly) {
+      document.getElementById("coach-title").textContent = "All due reviews done";
+      const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+      const fresh = all.filter((e) => e.state === "new").length;
+      const info = this._newCapInfo();
+      const waiting = fresh && (info.left > 0 || info.overridden)
+        ? `${fresh} new ${fresh === 1 ? noun.slice(0, -1) : noun} waiting.`
+        : "";
+      this.setFeedback("good", "✓ You've reviewed everything that was due.", [waiting, nextDue].filter(Boolean).join(" "));
+      document.getElementById("btn-show-all-statuses").classList.remove("hidden");
     } else {
       document.getElementById("coach-title").textContent = "All done for today";
       this.setFeedback(
@@ -249,6 +261,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   actionReviewNow() {
+    this.rebuildQueueAndSelect(false);
+  }
+
+  // From the "all due reviews done" panel: back to every status, and on with the queue
+  actionShowAllStatuses() {
+    document.getElementById("filter-status").value = "all";
+    this._refreshChapterKeepingPick();
+    this._persistFilters();
     this.rebuildQueueAndSelect(false);
   }
 

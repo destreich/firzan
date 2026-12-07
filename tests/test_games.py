@@ -356,6 +356,7 @@ class TestGamesApi(unittest.TestCase):
         self.assertEqual(detail["tree"]["children"][0]["san"], "e4")
         self.assertEqual(detail["tree"]["children"][0]["comment"], "King's pawn.")
         self.assertIn("Bxf6", detail["pgn"])
+        self.assertIsNone(detail["last_attempt"])  # not played yet
 
         # No repertoire synced here: nothing to skip for either side
         self.assertEqual(detail["repertoire_exit"], {"White": None, "Black": None})
@@ -371,6 +372,10 @@ class TestGamesApi(unittest.TestCase):
             ],
         })
         self.assertAlmostEqual(res["attempt"]["match_pct"], 33.3)
+        # The game's details now carry it, for "Review last attempt"
+        last = self._get(f"/api/game/{row['id']}")["last_attempt"]
+        self.assertEqual((last["side"], last["start_ply"]), ("White", 28))
+        self.assertEqual([r["result"] for r in last["results"]], ["second", "missed", "first"])
         self.assertEqual(res["game"]["attempts"], 1)
         # "Best" is the score: points per move (second try 0.5, first try 1)
         self.assertAlmostEqual(res["game"]["best_pct"], 50.0)

@@ -822,6 +822,8 @@ class AppState:
             row = self._serialize_game_row(g)
             row["tree"] = serialize_tree(g.root)
             row["pgn"] = g.pgn
+            # For "Review last attempt": its moves' results, to show again with the evaluation graph
+            row["last_attempt"] = self.guess_history.last(game_id)
             if self._rep_index is None:
                 self._rep_index = games_mod.build_repertoire_index(self.openings)
             row["repertoire_exit"] = {

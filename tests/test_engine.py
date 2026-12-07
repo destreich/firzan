@@ -328,7 +328,10 @@ class TestRealEngine(unittest.TestCase):
             return engines[-1]
 
         grader = engine.Grader(open_engine=open_engine)
-        res = grader.grade(engine.DETECTED_ENGINE, START, "g2g4", "e2e4")
+        # 1.e4 e5 2.Nf3 Qh4??: taking the queen (the game move) against a3, which leaves it be. A
+        # margin no search can miss (1.g4 against 1.e4 was sometimes only "decent" in 0.35 s).
+        hung_queen = "rnb1kbnr/pppp1ppp/8/4p3/4P2q/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        res = grader.grade(engine.DETECTED_ENGINE, hung_queen, "a2a3", "f3h4")
         self.assertTrue(res["available"])
         self.assertEqual(res["verdict"], "miss")
         # The process is gone once the grade is back

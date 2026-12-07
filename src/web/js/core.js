@@ -39,7 +39,9 @@ class ScidDrillsApp {
     this._randomSeed = Math.floor(Math.random() * 1e9);
     // Per-mode "Keep going" override of the daily new-item cap, keyed by local date
     this._newCapOverride = { exercises: null, openings: null };
-    this._queuePanel = null; // null | "cap" | "done" | "due" while the end-of-queue panel is shown
+    // null | "cap" | "done" | "due" | "due_done" (the Due filter ran out) while the end-of-queue
+    // panel is shown
+    this._queuePanel = null;
 
     this.sound = new window.SoundFX();
     this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
@@ -284,6 +286,7 @@ class ScidDrillsApp {
     document.getElementById("btn-drill-now").addEventListener("click", () => this.actionDrillNow());
     document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
     document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
+    document.getElementById("btn-show-all-statuses").addEventListener("click", () => this.actionShowAllStatuses());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
     // Variation stepping & free-play / Lichess
@@ -432,6 +435,9 @@ class ScidDrillsApp {
     if ((k === " " || k === "enter") && this._queuePanel === "due") {
       e.preventDefault();
       this.actionReviewNow();
+    } else if ((k === " " || k === "enter") && this._queuePanel === "due_done") {
+      e.preventDefault();
+      this.actionShowAllStatuses();
     } else if ((k === " " || k === "enter") && this.drillState === "completed") {
       e.preventDefault();
       this.actionNext();

@@ -487,6 +487,12 @@ class GuessHistory:
         common.atomic_write_json(self.path, self.data)
         return attempt
 
+    def last(self, game_id):
+        """The latest finished attempt at a game (a copy), or None."""
+        attempts = self.data.get(game_id) or []
+        last = attempts[-1] if attempts else None
+        return dict(last) if isinstance(last, dict) else None
+
     def all_attempts(self):
         """Every attempt as (game_id, attempt), oldest first."""
         out = [(gid, a) for gid, attempts in self.data.items() for a in attempts if isinstance(a, dict)]

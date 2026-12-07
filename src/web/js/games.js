@@ -52,6 +52,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       }
     });
     document.getElementById("btn-game-start").addEventListener("click", () => this.gameStart());
+    document.getElementById("btn-game-review").addEventListener("click", () => this.gameReviewLast());
     document.getElementById("game-start-rep").addEventListener("click", () => this._gameToggleRepStart());
     document.getElementById("btn-game-return").addEventListener("click", () => this.gameReturnToLive());
   }
@@ -398,6 +399,46 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._gamePromptMove(null);
   }
 
+  // From the setup screen of a game you've played: your last attempt as it ended (results, marks,
+  // missed moves and the evaluation graph), without starting a new one. Restart goes back to
+  // the setup screen, and the graph goes until that attempt is over.
+  gameReviewLast() {
+    const d = this.currentDetail;
+    const a = d?.last_attempt;
+    if (this.drillState !== "game_setup" || !a) return;
+    this._clearTimers();
+    this._drillToken++;
+    let end = d.tree;
+    while (getMainlineChild(end)) end = getMainlineChild(end);
+    const side = a.side === "Black" ? "Black" : "White";
+    const startNode = getNodeAtPly(d.tree, a.start_ply || 0);
+    this.game = {
+      id: d.id, side, turn: this._gameUserTurn(side), startPly: a.start_ply || 0, live: end,
+      tries: 0, results: [], marks: new Map(), markInfo: new Map(), checking: false,
+      lineNotes: [], tried: new Set(), total: this._gameMovesToGuess(side, startNode),
+      recorded: true, review: true,
+    };
+    for (const r of a.results || []) {
+      const node = getNodeAtPly(d.tree, r.ply);
+      if (!node || node.ply !== r.ply) continue;
+      const info = r.try || r.played || r.loss !== undefined
+        ? { try: r.try, played: r.played, loss: r.loss }
+        : null;
+      this._gameMark(node, r.result, info);
+    }
+    document.getElementById("game-setup").classList.add("hidden");
+    const s = this._gameSummary();
+    const when = a.ts ? ` (${formatRelativeTime(a.ts)})` : "";
+    this._enterCompleted(
+      s.score >= 50 ? "good" : "warn",
+      `Your last attempt${when}, as ${side}: you scored ${s.score}%.`,
+      this._gameSummaryParts(s),
+      end
+    );
+    this._gameShowMisses();
+    this._evalGraphStart();
+  }
+
   _gameCanGuessAt(node) {
     const g = this.game;
     return this.drillState === "guessing" && Boolean(g) && node === g.live && node.turn === g.turn &&
@@ -727,6 +768,17 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     };
   }
 
+  // "3 first try · 1 on the second try · 2 missed."
+  _gameSummaryParts(s) {
+    const parts = [`${s.first} first try`];
+    if (s.second) parts.push(`${s.second} on the second try`);
+    if (s.better) parts.push(`${s.better} the engine preferred`);
+    if (s.equal) parts.push(`${s.equal} as good as the game move`);
+    if (s.decent) parts.push(`${s.decent} decent ${s.decent === 1 ? "alternative" : "alternatives"}`);
+    parts.push(`${s.missed} missed`);
+    return `${parts.join(" · ")}.`;
+  }
+
   // lastText describes the final move (yours or the opponent's); note is the annotator's on a
   // side line you guessed for it
   _gameFinish(lastText, note = "") {
@@ -737,17 +789,11 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const s = this._gameSummary();
     const strong = `${s.score >= 50 ? "✓ " : ""}${lastText ? `${lastText} ` : ""}Game over: you scored ${s.score}%` +
       (s.better || s.equal || s.decent ? ` (${s.match}% the game move on the first try).` : ".");
-    const parts = [`${s.first} first try`];
-    if (s.second) parts.push(`${s.second} on the second try`);
-    if (s.better) parts.push(`${s.better} the engine preferred`);
-    if (s.equal) parts.push(`${s.equal} as good as the game move`);
-    if (s.decent) parts.push(`${s.decent} decent ${s.decent === 1 ? "alternative" : "alternatives"}`);
-    parts.push(`${s.missed} missed`);
     document.getElementById("btn-game-return").classList.add("hidden");
     this._enterCompleted(
       s.score >= 50 ? "good" : "warn",
       strong,
-      `${parts.join(" · ")}.`,
+      this._gameSummaryParts(s),
       g.live,
       note
     );
@@ -790,6 +836,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         results: g.results,
       });
       this._patchGameRow(res.game, res.game_collections);
+      // Restart, then "Review last attempt", shows this one
+      if (this.currentDetail?.id === g.id && res.attempt) this.currentDetail.last_attempt = res.attempt;
       this._addMissedCards(res.missed_cards, res.summary);
       return res;
     } catch (err) {
