@@ -445,6 +445,50 @@ class TestGamesApi(unittest.TestCase):
         self.assertFalse(res["available"])
         self.assertIsNone(self._get("/api/state")["engine"]["path"])
 
+    def test_analysis_endpoint(self):
+        import time
+
+        import chess.engine
+
+        import engine
+
+        class Fake:
+            def configure(self, options):
+                pass
+
+            def analyse(self, board, limit):
+                return {"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE)}
+
+            def quit(self):
+                pass
+
+            def close(self):
+                pass
+
+        fake_sf = os.path.join(self.tmp.name, "stockfish.exe")
+        open(fake_sf, "wb").close()
+        self.state.cfg["engine_path"] = fake_sf
+        self.state.analyzer = engine.GameAnalyzer(os.path.join(self.tmp.name, "analysis.json"),
+                                                  open_engine=lambda path: Fake())
+        row = self._get("/api/state")["games"][0]
+        plies = self._get(f"/api/game/{row['id']}")["mainline_plies"]
+        res = self._post("/api/game/analysis", {"game_id": row["id"]})
+        self.assertTrue(res["available"])
+        self.assertEqual(res["total"], plies + 1)  # the start, then after every move
+        deadline = time.monotonic() + 5
+        while not res["done"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+            res = self._post("/api/game/analysis", {"game_id": row["id"]})
+        self.assertTrue(res["done"])
+        self.assertEqual(len(res["evals"]), plies + 1)
+        self.assertEqual(res["evals"][0]["cp"], 20)
+        # Nothing running now; an unknown game is refused
+        self.assertEqual(self._post("/api/game/analysis/stop", {"game_id": row["id"]}), {"stopped": False})
+        with self.assertRaises(HTTPError) as ctx:
+            self._post("/api/game/analysis", {"game_id": "game:nope"})
+        self.assertEqual(ctx.exception.code, 404)
+        ctx.exception.close()
+
     def test_unknown_game(self):
         with self.assertRaises(HTTPError) as ctx:
             self._get("/api/game/game:nope")

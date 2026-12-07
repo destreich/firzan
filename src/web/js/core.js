@@ -76,6 +76,9 @@ class ScidDrillsApp {
     const stacked = window.innerWidth <= 900;
     const footer = document.querySelector(".board-footer");
     const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
+    // The evaluation graph after a game takes its height from the board while it's shown
+    const graph = document.getElementById("eval-graph");
+    const graphH = graph && !graph.classList.contains("hidden") ? graph.getBoundingClientRect().height + 10 : 0;
     const outerExtra = document.documentElement.dataset.coords === "outside" ? 22 : 0;
     const framePad = 14 + outerExtra;
 
@@ -85,7 +88,7 @@ class ScidDrillsApp {
       const maxH = Math.max(300, window.innerHeight * 0.56);
       raw = Math.max(256, Math.min(maxW, maxH, 584));
     } else {
-      const availH = Math.max(264, rect.height - footerH - framePad);
+      const availH = Math.max(264, rect.height - footerH - graphH - framePad);
       // Keep generous breathing room for the right column while letting the board dominate large screens
       const minCoachW = Math.max(350, Math.min(620, rect.width * 0.43));
       const availW = Math.max(264, rect.width - minCoachW - 22 - framePad);
@@ -237,6 +240,7 @@ class ScidDrillsApp {
     grid.addEventListener("keydown", (e) => this._onQueueGridKeydown(e));
 
     document.getElementById("btn-review-due").addEventListener("click", () => this.reviewDue());
+    this._bindEvalGraph();
 
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
     const search = document.getElementById("queue-search");

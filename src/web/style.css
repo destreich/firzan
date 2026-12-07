@@ -857,6 +857,44 @@ select:focus, input:focus {
   padding: 0 0.1rem;
 }
 
+/* The evaluation graph under the board after a guess-the-move game (evalgraph.js). The plot keeps
+   its own dark ground in every theme: the light area is White's share, as on a Lichess graph. */
+.eval-graph {
+  width: var(--board-size);
+  margin-top: 0.55rem;
+  padding: 0.45rem 0.55rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.eval-graph-head, .eval-graph-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.eval-graph-head { margin-bottom: 0.3rem; }
+.eval-graph-foot { margin-top: 0.3rem; }
+.eval-graph-title { font-weight: 600; }
+.eval-graph-readout { margin-left: auto; font-family: var(--mono); color: var(--text-strong); white-space: pre; }
+.eval-graph-status { margin-left: auto; font-family: var(--mono); }
+.eval-graph-status.is-error { color: var(--bad); font-family: inherit; }
+.eval-graph-key { display: inline-flex; align-items: center; gap: 0.3rem; }
+.eval-graph-svg { display: block; width: 100%; cursor: crosshair; }
+.eg-bg { fill: #2b2f36; }
+.eg-area { fill: #e6e8ea; }
+.eg-line { fill: none; stroke: #9aa0a6; stroke-width: 1.5; stroke-linejoin: round; }
+.eg-zero { stroke: #888780; stroke-width: 1; stroke-dasharray: 2 3; }
+.eg-cursor { stroke: #378add; stroke-width: 2; }
+.eg-hover { stroke: #378add; stroke-width: 1; opacity: 0.55; }
+.eg-mark { stroke: #2b2f36; stroke-width: 2; }
+.eg-mark.missed, .eg-swatch.missed { fill: #ec4647; background: #ec4647; }
+.eg-mark.decent, .eg-swatch.decent { fill: #f2a600; background: #f2a600; }
+.eg-swatch { width: 8px; height: 8px; display: inline-block; }
+.eg-swatch.missed { border-radius: 50%; }
+.eg-swatch.decent { border-radius: 2px; }
+
 /* Board toggles (opening start point, auto reply, flip) between the move dots and the FSRS pill */
 .board-tools {
   display: flex;

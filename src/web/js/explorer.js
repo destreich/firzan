@@ -240,6 +240,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // false leaves the list where it is.
   _highlightVarNode(node, scroll = true) {
     this._renderVarNote(node);
+    this._evalGraphFollow();
     const treeEl = document.getElementById("var-tree");
     treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
     const activeEl = node ? treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`) : null;

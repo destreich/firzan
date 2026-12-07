@@ -2,6 +2,8 @@
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 import chess
@@ -171,6 +173,151 @@ class TestGrader(unittest.TestCase):
         self.assertEqual(made, [])
 
 
+def _scholars_mate_fens():
+    board = chess.Board()
+    fens = [board.fen()]
+    for san in ["e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6", "Qxf7#"]:
+        board.push_san(san)
+        fens.append(board.fen())
+    return fens
+
+
+class GatedEngine:
+    """Stands in for SimpleEngine in whole-game analysis: every position is +0.5 for the side to
+    move. With a gate, each search waits for the test to let it through."""
+
+    def __init__(self, gate=None):
+        self.gate = gate
+        self.searches = 0
+        self.closed = False
+
+    def configure(self, options):
+        pass
+
+    def analyse(self, board, limit):
+        if self.gate is not None and not self.gate.acquire(timeout=5):
+            raise TimeoutError("the test never let the search through")
+        self.searches += 1
+        return {"score": chess.engine.PovScore(chess.engine.Cp(50), board.turn)}
+
+    def quit(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class TestGameAnalyzer(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = os.path.join(self.tmp.name, "game_analysis.json")
+        self.fens = _scholars_mate_fens()
+
+    def _analyzer(self, gate=None, idle_stop=engine.ANALYSIS_IDLE_STOP):
+        made = []
+
+        def open_engine(path):
+            made.append(GatedEngine(gate))
+            return made[-1]
+
+        return engine.GameAnalyzer(self.store, open_engine=open_engine, idle_stop=idle_stop), made
+
+    def _join(self, analyzer):
+        analyzer._job["thread"].join(5)
+        self.assertFalse(analyzer.running())
+
+    def test_every_position_from_whites_side_then_saved(self):
+        analyzer, made = self._analyzer()
+        analyzer.request("g1", self.fens, "sf")
+        self._join(analyzer)
+        res = analyzer.request("g1", self.fens, "sf")
+        self.assertTrue(res["done"])
+        self.assertEqual(res["total"], 8)
+        evals = res["evals"]
+        self.assertEqual(len(evals), 8)
+        # +0.5 for the side to move is +0.5 for White, then -0.5 with Black to move
+        self.assertEqual((evals[0]["cp"], evals[1]["cp"]), (50, -50))
+        # The mate is read off the board, with no search
+        self.assertEqual(evals[-1], {"cp": engine.MATE_CP, "mate": None, "over": "1-0"})
+        self.assertEqual(made[0].searches, 7)
+        self.assertTrue(made[0].closed)
+
+        # Saved: another analyzer (the app restarted) answers without an engine
+        again, made_again = self._analyzer()
+        res = again.request("g1", self.fens, None)
+        self.assertTrue(res["done"])
+        self.assertEqual(res["evals"], evals)
+        self.assertEqual(made_again, [])
+
+    def test_stopped_part_way_then_resumed(self):
+        gate = threading.Semaphore(0)
+        analyzer, made = self._analyzer(gate)
+        res = analyzer.request("g1", self.fens, "sf")
+        self.assertFalse(res["done"])
+        gate.release(2)
+        while len(analyzer.request("g1", self.fens, "sf")["evals"]) < 2:
+            time.sleep(0.01)
+        self.assertTrue(analyzer.stop("g2") is False)  # another game's: nothing to stop
+        self.assertTrue(analyzer.stop("g1"))
+        gate.release(1)  # the search under way finishes, then it stops
+        self._join(analyzer)
+        self.assertTrue(made[0].closed)
+        kept = len(analyzer._job["evals"])
+        self.assertIn(kept, (2, 3))
+
+        # Asked again, it carries on from there in a new process
+        gate.release(10)
+        analyzer.request("g1", self.fens, "sf")
+        self._join(analyzer)
+        res = analyzer.request("g1", self.fens, "sf")
+        self.assertTrue(res["done"])
+        self.assertEqual(len(made), 2)
+        self.assertEqual(made[1].searches, 7 - kept)
+        self.assertTrue(made[1].closed)
+
+    def test_gives_up_when_nobody_asks_and_on_another_game(self):
+        gate = threading.Semaphore(0)
+        analyzer, made = self._analyzer(gate, idle_stop=0.05)
+        analyzer.request("g1", self.fens, "sf")
+        time.sleep(0.15)
+        gate.release(1)
+        self._join(analyzer)
+        self.assertTrue(made[0].closed)
+        self.assertFalse(analyzer._job["done"])
+
+        # A request for another game stops the one running
+        analyzer, made = self._analyzer(gate)
+        analyzer.request("g1", self.fens, "sf")
+        first = analyzer._job
+        analyzer.request("g2", self.fens, "sf")
+        gate.release(20)
+        first["thread"].join(5)
+        self._join(analyzer)
+        self.assertTrue(all(e.closed for e in made))
+        self.assertFalse(first["done"])
+        self.assertTrue(analyzer.request("g2", self.fens, "sf")["done"])
+
+    def test_no_engine_or_a_broken_one(self):
+        analyzer, _ = self._analyzer()
+        res = analyzer.request("g1", self.fens, None)
+        self.assertFalse(res["available"])
+        opened = []
+
+        def broken(path):
+            opened.append(path)
+            raise OSError("no such file")
+
+        analyzer = engine.GameAnalyzer(self.store, open_engine=broken)
+        analyzer.request("g1", self.fens, "sf")
+        self._join(analyzer)
+        res = analyzer.request("g1", self.fens, "sf")
+        self.assertFalse(res["available"])
+        self.assertIn("no such file", res["error"])
+        analyzer.request("g1", self.fens, "sf")
+        self.assertEqual(len(opened), 1)  # not retried on every request
+
+
 @unittest.skipUnless(engine.DETECTED_ENGINE, "Stockfish is not installed")
 class TestRealEngine(unittest.TestCase):
     def test_grades_and_the_process_exits(self):
@@ -188,6 +335,33 @@ class TestRealEngine(unittest.TestCase):
         self.assertEqual(len(engines), 1)
         rc = engines[0].protocol.returncode
         self.assertTrue(rc.done())
+
+    def test_game_analysis_closes_the_process_when_done_or_stopped(self):
+        engines = []
+
+        def open_engine(path):
+            engines.append(engine._open_engine(path))
+            return engines[-1]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            analyzer = engine.GameAnalyzer(os.path.join(tmp, "a.json"), open_engine=open_engine)
+            quick = engine.Options(think="quick")
+            fens = _scholars_mate_fens()
+            analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
+            analyzer._job["thread"].join(30)
+            res = analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
+            self.assertTrue(res["done"])
+            self.assertEqual(res["evals"][6], {"cp": None, "mate": 1})  # Qxf7# is next
+            self.assertEqual(res["evals"][7]["over"], "1-0")
+
+            # Stopped part way (as when the app closes): the process is gone too
+            analyzer.request("stopped", fens, engine.DETECTED_ENGINE, engine.Options(think="thorough"))
+            time.sleep(0.5)
+            self.assertTrue(analyzer.stop(wait=10))
+            self.assertFalse(analyzer.running())
+            self.assertEqual(len(engines), 2)
+            for eng in engines:
+                self.assertTrue(eng.protocol.returncode.done())
 
 
 if __name__ == "__main__":

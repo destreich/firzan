@@ -9,16 +9,20 @@ next to the game move (the win % curve Lichess uses), so being "0.5 worse" count
 position that is already won than in a level one. A guess that does clearly better than the game
 move is "better": the engine prefers it (a short search can still misjudge a deep idea).
 """
+import json
 import math
 import os
 import re
 import subprocess
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
 import chess
 import chess.engine
+
+import common
 
 OPEN_TIMEOUT = 10.0        # seconds for the engine to start and answer the UCI handshake
 EQUAL_LOSS = 4.0           # win-% points given up: up to this is "as good as the game move" (and
@@ -270,3 +274,149 @@ class Grader:
             "best": best_out,
         }
         return result, loss, gain
+
+
+# ------------------------------------------------------------------ whole-game analysis
+ANALYSIS_IDLE_STOP = 15.0   # seconds without a progress request before an analysis gives up
+ANALYSIS_ERRORS = (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError)
+
+
+def position_eval(board, info=None):
+    """A position's evaluation from White's side: {"cp", "mate"}, plus "over" ("1-0", "0-1" or
+    "1/2-1/2") when the game is over there. `info` is the engine's analysis, if it ran."""
+    if board.is_checkmate():
+        winner = not board.turn
+        return {"cp": MATE_CP if winner == chess.WHITE else -MATE_CP, "mate": None,
+                "over": "1-0" if winner == chess.WHITE else "0-1"}
+    if board.is_stalemate() or board.is_insufficient_material():
+        return {"cp": 0, "mate": None, "over": "1/2-1/2"}
+    white = info["score"].white()
+    return {"cp": white.score(), "mate": white.mate()}
+
+
+class GameAnalyzer:
+    """Evaluates every main-line position of a game in the background, for the graph shown after
+    guess the move.
+
+    One analysis runs at a time, in one engine process that is closed when it finishes, fails or
+    is stopped. Asking about another game stops the running one, and so does stop() or the page
+    no longer asking for progress (`idle_stop` seconds: the tab was closed). A stopped analysis
+    keeps what it found, and carries on from there if it's asked for again. Finished ones are
+    saved, so a game is analysed once.
+    """
+
+    def __init__(self, store_path=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP):
+        self._open = open_engine
+        self._idle_stop = idle_stop
+        self._store_path = store_path
+        self._lock = threading.Lock()
+        self._job = None
+        self._partial = {}    # game_id -> evaluations of an analysis that was stopped part way
+        self._store = None    # game_id -> {"evals": [...]}, read from store_path when first needed
+
+    def _saved(self):
+        if self._store is None:
+            self._store = {}
+            if self._store_path:
+                try:
+                    with open(self._store_path, encoding="utf-8") as f:
+                        raw = json.load(f)
+                    if isinstance(raw, dict):
+                        self._store = {k: v for k, v in raw.items()
+                                       if isinstance(v, dict) and isinstance(v.get("evals"), list)}
+                except (OSError, ValueError):
+                    pass
+        return self._store
+
+    def request(self, game_id, fens, engine_path, options=None):
+        """Progress of `game_id`'s analysis, starting (or resuming) it if it isn't running:
+        {"available", "done", "total", "evals" (by ply, from White's side), "error"?}."""
+        options = options or Options()
+        total = len(fens)
+        with self._lock:
+            saved = self._saved().get(game_id)
+            if saved and len(saved["evals"]) == total:
+                return {"available": True, "done": True, "total": total, "evals": saved["evals"]}
+            job = self._job
+            same = bool(job and job["game_id"] == game_id and job["total"] == total)
+            # Still running, or failed (asking again doesn't retry a broken engine)
+            if same and (job["error"] or not job["stop"].is_set()):
+                job["last_request"] = time.monotonic()
+                return self._progress(job)
+            if not engine_path:
+                return {"available": False, "done": False, "total": total, "evals": [],
+                        "error": "No engine found"}
+            if job:
+                job["stop"].set()
+            known = job["evals"] if same else self._partial.pop(game_id, [])
+            job = {
+                "game_id": game_id, "total": total, "evals": list(known[:total]), "error": None,
+                "done": False, "stop": threading.Event(), "last_request": time.monotonic(),
+            }
+            job["thread"] = threading.Thread(
+                target=self._run, args=(job, list(fens), engine_path, options), daemon=True,
+                name=f"analysis-{game_id[:8]}",
+            )
+            self._job = job
+            job["thread"].start()
+            return self._progress(job)
+
+    def stop(self, game_id=None, wait=0.0):
+        """Stop the running analysis (only if it's `game_id`'s, when given). `wait` seconds for
+        its engine to close, for shutting down."""
+        with self._lock:
+            job = self._job
+            if not job or not job["thread"].is_alive() or (game_id is not None and job["game_id"] != game_id):
+                return False
+            job["stop"].set()
+        if wait:
+            job["thread"].join(wait)
+        return True
+
+    def running(self):
+        with self._lock:
+            return bool(self._job and self._job["thread"].is_alive())
+
+    def _progress(self, job):
+        out = {"available": True, "done": job["done"], "total": job["total"], "evals": list(job["evals"])}
+        if job["error"]:
+            out.update(available=False, error=job["error"])
+        return out
+
+    def _run(self, job, fens, engine_path, options):
+        eng = None
+        try:
+            eng = self._open(engine_path)
+            try:
+                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+            except chess.engine.EngineError:
+                pass
+            limit = chess.engine.Limit(time=options.search_seconds)
+            for fen in fens[len(job["evals"]):]:
+                if job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop:
+                    return
+                board = chess.Board(fen)
+                info = None if board.is_game_over() else eng.analyse(board, limit)
+                ev = position_eval(board, info)
+                with self._lock:
+                    job["evals"].append(ev)
+            with self._lock:
+                job["done"] = True
+                self._saved()[job["game_id"]] = {"evals": job["evals"]}
+                if self._store_path:
+                    common.atomic_write_json(self._store_path, self._store)
+        except (*ANALYSIS_ERRORS, ValueError) as exc:
+            with self._lock:
+                job["error"] = f"The engine failed: {exc}"
+        finally:
+            if eng is not None:
+                try:
+                    eng.quit()
+                except ANALYSIS_ERRORS:
+                    pass
+                eng.close()
+            with self._lock:
+                job["stop"].set()
+                # Only the latest stopped analysis is kept, to resume
+                if not job["done"] and not job["error"] and job["evals"]:
+                    self._partial = {job["game_id"]: job["evals"]}

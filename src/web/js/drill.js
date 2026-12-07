@@ -27,6 +27,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   showEmptyState() {
+    this._evalGraphHide();
     this._clearTimers();
     this._drillToken++;
     this._queuePanel = null;
@@ -84,6 +85,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async loadExercise(row) {
+    this._evalGraphHide();
     this._clearTimers();
     const tok = ++this._drillToken;
     this._queuePanel = null;
@@ -114,6 +116,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   startFreshDrill() {
+    this._evalGraphHide();
     this._clearTimers();
     this._drillToken++;
     const d = this.currentDetail;

@@ -809,6 +809,76 @@ test("games: the engine gives credit for a move as good as the game move", async
   await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("75%");
 });
 
+test("games: after a game, the evaluation graph fills in, marks the misses and moves the board", async ({ app: page }) => {
+  // The engine's look at the game is faked: two positions first, then all five (1.f3 e5 2.g4 Qh4#)
+  const evals = [
+    { cp: 20, mate: null }, { cp: -60, mate: null }, { cp: -50, mate: null },
+    { cp: null, mate: -1 }, { cp: -100000, mate: null, over: "0-1" },
+  ];
+  let asked = 0;
+  await page.route("**/api/game/analysis", (route) => {
+    asked += 1;
+    const n = asked === 1 ? 2 : evals.length;
+    route.fulfill({ json: { available: true, done: n === evals.length, total: evals.length, evals: evals.slice(0, n) } });
+  });
+  const stops = [];
+  await page.route("**/api/game/analysis/stop", (route) => {
+    stops.push(route.request().postDataJSON());
+    route.fulfill({ json: { stopped: true } });
+  });
+  const graph = page.locator("#eval-graph");
+
+  await openGames(page);
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
+  await page.click('[data-game-side="White"]');
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "guessing" && window.app.board.interactive);
+  await page.keyboard.press("s");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "e5");
+  await page.keyboard.press("s");
+  // No graph while guessing: it would give away the positions still to come
+  await expect(graph).toBeHidden();
+  expect(asked).toBe(0);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+
+  await expect(graph).toBeVisible();
+  await expect(page.locator("#eval-graph-status")).toHaveText("");
+  await expect(graph.locator(".eg-area")).toHaveCount(1);
+  // Both misses (1.f3 and 2.g4) are marked
+  await expect(graph.locator("circle.eg-mark.missed")).toHaveCount(2);
+  // The board is on the last move: the line is at the right end, and the readout has the result
+  await expect(page.locator("#eval-graph-readout")).toContainText("0–1");
+  const svg = page.locator("#eval-graph-svg");
+  const box = await svg.boundingBox();
+  const cursorX = () => graph.locator(".eg-cursor").getAttribute("x1").then(Number);
+  expect(Math.abs(await cursorX() - (box.width - 4))).toBeLessThan(1.5);
+
+  // Plotted as White's winning chances (Lichess's curve), not centipawns: -0.6 sits well inside
+  const yOf = (cp) => 42 - ((2 / (1 + Math.exp(-0.00368208 * cp)) - 1) / 1.05) * 42;
+  const points = await graph.locator(".eg-line").getAttribute("points");
+  const ys = points.split(" ").map((p) => Number(p.split(",")[1]));
+  expect(Math.abs(ys[1] - yOf(-60))).toBeLessThan(0.2);
+  expect(Math.abs(ys[3] - yOf(-1000))).toBeLessThan(0.2); // mate: the 1000 cap, like Lichess
+
+  // Clicking the graph goes to that move
+  await svg.click({ position: { x: 4 + (box.width - 8) / 4, y: 20 } });
+  await page.waitForFunction(() => window.app.currentNode?.ply === 1);
+  await expect(page.locator("#eval-graph-readout")).toContainText("−0.6 · missed");
+  expect(Math.abs(await cursorX() - (4 + (box.width - 8) / 4))).toBeLessThan(1.5);
+  // The arrow keys move the line too
+  await page.keyboard.press("Home");
+  await expect.poll(cursorX).toBeLessThan(5);
+
+  // Leaving the game while it's still being analysed stops the engine
+  await page.evaluate(() => { window.app._evalGraph.done = false; });
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).locator("xpath=following-sibling::tr[1] | preceding-sibling::tr[1]").first().click();
+  await expect(graph).toBeHidden();
+  await expect.poll(() => stops.length).toBe(1);
+});
+
 test("games: missed moves become exercise cards, and a move as good as the game move passes", async ({ app: page }) => {
   // Miss both of White's moves in the short game (1.f3 e5 2.g4 Qh4#): S shows each game move
   await openGames(page);

@@ -233,6 +233,10 @@ class AppState:
         )
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
+        # The evaluation graph after guess the move: every position of a game, in the background
+        self.analyzer = engine_mod.GameAnalyzer(
+            os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "game_analysis.json")
+        )
         self._rep_index = None  # repertoire moves by position, built when first needed
 
         self.refresh_discovered_dbs()
@@ -864,6 +868,20 @@ class AppState:
         with self.lock:
             options = engine_mod.Options.from_settings(self.cfg)
         return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options)
+
+    def game_analysis(self, game_id):
+        """Progress of the engine's look at every position of a game (started if need be), for the
+        graph after guess the move; None for an unknown game."""
+        with self.lock:
+            g = self.games_by_id.get(game_id)
+            if g is None:
+                return None
+            fens = games_mod.mainline_fens(g.root)
+            options = engine_mod.Options.from_settings(self.cfg)
+        return self.analyzer.request(game_id, fens, self.engine_path(), options)
+
+    def stop_game_analysis(self, game_id=None):
+        return self.analyzer.stop(game_id or None)
 
     def record_opening_result(self, line_id, solved, hinted=False):
         with self.lock:
@@ -1716,6 +1734,18 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                         self._send_json(res)
                     return
 
+                if path == "/api/game/analysis":
+                    res = app_state.game_analysis(body.get("game_id"))
+                    if res is None:
+                        self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/game/analysis/stop":
+                    self._send_json({"stopped": app_state.stop_game_analysis(body.get("game_id"))})
+                    return
+
                 if path == "/api/game/grade":
                     try:
                         res = app_state.grade_guess(body.get("fen"), body.get("move"), body.get("game_move"))
@@ -1788,3 +1818,5 @@ class DrillsServer:
     def stop(self):
         self.httpd.shutdown()
         self.httpd.server_close()
+        # No engine left running behind the app
+        self.app_state.analyzer.stop(wait=5.0)

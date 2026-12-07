@@ -752,6 +752,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       note
     );
     this._gameShowMisses();
+    this._evalGraphStart();
   }
 
   // Missed moves as links under the summary; each jumps to that move in the explorer
