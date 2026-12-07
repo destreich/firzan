@@ -139,7 +139,7 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   await expect(page.locator("#page-stats")).toBeVisible();
   await expect(page.locator("#stats-kpi-grid")).not.toBeEmpty();
   await expect(page.locator("#stats-forecast-chart")).not.toBeEmpty();
-  // The heatmap legend samples the smooth scale: 1 review is the first stop, 200+ is white
+  // The heatmap legend samples the smooth scale: 1 review is the first stop, 250+ is white
   const legend = page.locator("#stats-heatmap-legend .hm-cell");
   await expect(legend).toHaveCount(7);
   const bg = (i) => legend.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);

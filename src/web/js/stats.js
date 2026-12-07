@@ -4,9 +4,10 @@
 
 // Heatmap colour: a fixed, continuous scale. Each stop is a review count and a theme colour
 // (--hm-s1 to --hm-s5 in style.css); a day between two stops gets a mix of them, measured on a log
-// scale so each doubling moves the colour about the same amount. From 200 a day it is the top colour.
-const HEATMAP_STOPS = [[1, "--hm-s1"], [10, "--hm-s2"], [25, "--hm-s3"], [50, "--hm-s4"], [200, "--hm-s5"]];
-const HEATMAP_LEGEND_COUNTS = [1, 10, 25, 50, 100, 200];
+// scale so each doubling moves the colour about the same amount. From 250 a day it is the top colour.
+// A busy day of 50-60 reviews sits a little past the middle stop, leaving room above it.
+const HEATMAP_STOPS = [[1, "--hm-s1"], [15, "--hm-s2"], [40, "--hm-s3"], [100, "--hm-s4"], [250, "--hm-s5"]];
+const HEATMAP_LEGEND_COUNTS = [1, 15, 40, 70, 100, 250];
 
 function heatmapColor(count) {
   if (!(count > 0)) return "";
