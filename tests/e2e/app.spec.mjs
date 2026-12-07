@@ -470,6 +470,52 @@ test("openings grid: a chapter name picks its whole opening family, then just it
   await expect(chapterSel).toHaveValue("__all__");
   await chapterSel.selectOption({ label: "Ruy Lopez - Main Line" });
   await expect(tiles).toHaveCount(1);
+  // A family of one is one chapter, so the list drops its Chapter column
+  await page.click('.queue-view-btn[data-queue-view="list"]');
+  await expect(page.locator("#queue-table")).toHaveClass(/hide-ch-filtered/);
+});
+
+test("exercises: the chapter dropdown lists chapters under their book", async ({ app: page }) => {
+  const chapterSel = page.locator("#filter-chapter");
+  await expect(chapterSel.locator("optgroup")).toHaveCount(1);
+  await expect(chapterSel.locator("optgroup[label=Endgames] option"))
+    .toHaveText(["Back rank", "Sicilian development", "Queen and king", "Open file"]);
+  await chapterSel.selectOption("Queen and king");
+  await expect(page.locator("#queue-table")).toHaveClass(/hide-ch-filtered/);
+});
+
+test("stats: an opening family's row filters the queue to all its chapters", async ({ app: page }) => {
+  await openOpenings(page);
+  await page.evaluate(() => {
+    const [a, b] = window.app.state.openings;
+    a.event = "W1 Ruy Lopez - Main Line";
+    b.event = "W2 Ruy Lopez - Berlin";
+  });
+  await page.click("#nav-stats");
+  // Two chapters of one family and one of their own, as the breakdown lists them
+  await page.evaluate(() => {
+    const row = (chapter, tried, due) => ({
+      side: "White", db_label: "White Repertoire", chapter, total: 2, tried, mastered: 0, due,
+      attempts: tried, passed: tried, accuracy: tried ? 100 : null, avg_stability: tried ? 2 : null,
+      avg_stability_text: tried ? "2d" : "—",
+    });
+    window.app.statsExpandedGroups = new Set(["W:E"]);
+    window.app._renderGroupedOpeningChapters(document.getElementById("stats-books-body"), [
+      row("W1 Ruy Lopez - Main Line", 1, 1), row("W2 Ruy Lopez - Berlin", 1, 0), row("W3 Four Knights", 0, 0),
+    ]);
+  });
+  const famRow = page.locator("#stats-books-body .stats-fam-row");
+  await expect(famRow).toHaveCount(1);
+  await expect(famRow.locator("td").first()).toHaveText("Ruy Lopez2 ch");
+  await expect(famRow.locator("td").nth(1)).toHaveText("2/4");
+  await expect(page.locator("#stats-books-body .stats-ch-row.in-fam")).toHaveCount(2);
+  await expect(page.locator("#stats-books-body .stats-ch-row:not(.in-fam)")).toHaveText(/W3 Four Knights/);
+
+  await famRow.click();
+  await expect(page.locator("#filter-chapter")).toBeVisible();
+  await expect(page.locator("#filter-chapter")).toHaveValue("family::White::Ruy Lopez");
+  await expect(page.locator("#filter-db")).toHaveValue("White");
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
 });
 
 // Open the Games page and wait for the first game's setup screen

@@ -961,20 +961,27 @@ class ScidDrillsApp {
       this._refreshFamilyOptions(sel, dbVal, desired);
       return;
     }
-    const source = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
-    const seen = new Set();
-    const chapters = [];
-    for (const item of source) {
+    // Exercises: chapters under their book, in source order
+    const books = new Map();
+    for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
+      const book = item.db_label || "(No book)";
       const ch = item.event || "(No chapter)";
-      if (!seen.has(ch)) {
-        seen.add(ch);
-        chapters.push(ch);
-      }
+      if (!books.has(book)) books.set(book, []);
+      if (!books.get(book).includes(ch)) books.get(book).push(ch);
     }
-    sel.innerHTML = `<option value="__all__">All chapters</option>` +
-      chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-    sel.value = chapters.includes(desired) ? desired : "__all__";
+    const values = new Set(["__all__"]);
+    let html = `<option value="__all__">All chapters</option>`;
+    for (const [book, chapters] of books) {
+      html += `<optgroup label="${escapeHtml(book)}">`;
+      for (const ch of chapters) {
+        values.add(ch);
+        html += `<option value="${escapeHtml(ch)}">${escapeHtml(ch)}</option>`;
+      }
+      html += `</optgroup>`;
+    }
+    sel.innerHTML = html;
+    sel.value = values.has(desired) ? desired : "__all__";
   }
 
   // The Openings Chapter list: opening families grouped by side (White, then Black), in chapter

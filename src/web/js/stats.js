@@ -730,6 +730,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
     const chapterLookup = [];
+    const familyLookup = [];
     const htmlParts = [];
 
     for (const g of groups) {
@@ -756,24 +757,33 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         </tr>
       `);
       if (open) {
-        for (const b of g.items) {
-          const idx = chapterLookup.length;
-          chapterLookup.push(b);
-          const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
-          const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-          const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
-          const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
-          const untouched = !(b.tried > 0 || b.due > 0);
-          htmlParts.push(`
-            <tr class="clickable-row stats-ch-row ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
-              <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
-              <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
-              <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
-              <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
-              <td class="num ${bAccCls}">${bAcc}</td>
-              <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
-            </tr>
-          `);
+        // Chapters of one opening family sit under a row that filters the queue to all of them
+        for (const [key, chapters] of this._statsFamilies(g.items)) {
+          const inFam = chapters.length > 1;
+          if (inFam) {
+            const idx = familyLookup.length;
+            familyLookup.push({ side: g.side, key });
+            htmlParts.push(this._statsFamilyRow(idx, key, chapters));
+          }
+          for (const b of chapters) {
+            const idx = chapterLookup.length;
+            chapterLookup.push(b);
+            const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+            const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+            const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
+            const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+            const untouched = !(b.tried > 0 || b.due > 0);
+            htmlParts.push(`
+              <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
+                <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
+                <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
+                <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+                <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+                <td class="num ${bAccCls}">${bAcc}</td>
+                <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+              </tr>
+            `);
+          }
         }
       }
     }
@@ -790,14 +800,59 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     booksBody.querySelectorAll("[data-ch-idx]").forEach((tr) => {
       tr.addEventListener("click", () => {
         const b = chapterLookup[parseInt(tr.dataset.chIdx, 10)];
-        if (!b) return;
-        this.showPage("openings", true);
-        document.getElementById("filter-db").value = b.side;
-        this.refreshChapterOptions(b.chapter);
-        document.getElementById("filter-status").value = "all";
-        this._persistFilters();
-        this.rebuildQueueAndSelect(false);
+        if (b) this._openOpeningsFiltered(b.side, b.chapter);
       });
     });
+    booksBody.querySelectorAll("[data-fam-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const f = familyLookup[parseInt(tr.dataset.famIdx, 10)];
+        if (f) this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key));
+      });
+    });
+  }
+
+  // Go to Openings with the queue narrowed to one side and a chapter or family
+  _openOpeningsFiltered(side, chapterFilter) {
+    this.showPage("openings", true);
+    document.getElementById("filter-db").value = side;
+    this.refreshChapterOptions(chapterFilter);
+    document.getElementById("filter-status").value = "all";
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
+  }
+
+  // Chapter rows by opening family, in order of first appearance
+  _statsFamilies(rows) {
+    const families = new Map();
+    for (const r of rows) {
+      const key = familyKey(r.chapter);
+      if (!families.has(key)) families.set(key, []);
+      families.get(key).push(r);
+    }
+    return families;
+  }
+
+  _statsFamilyRow(idx, key, chapters) {
+    const sum = (f) => chapters.reduce((n, r) => n + (r[f] || 0), 0);
+    const total = sum("total"), tried = sum("tried"), mastered = sum("mastered"), due = sum("due");
+    const attempts = sum("attempts"), passed = sum("passed");
+    const acc = attempts > 0 ? Math.round((100 * passed) / attempts) : null;
+    let stabSum = 0, stabCnt = 0;
+    for (const r of chapters) {
+      if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
+        stabSum += r.avg_stability * r.tried;
+        stabCnt += r.tried;
+      }
+    }
+    return `
+      <tr class="clickable-row stats-fam-row" data-fam-idx="${idx}" title="Show the ${escapeHtml(key)} chapters in the queue">
+        <td>${escapeHtml(key)}<span class="grp-count">${chapters.length} ch</span></td>
+        <td class="num ${tried > 0 ? "" : "is-dim"}">${tried}/${total}</td>
+        <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
+        <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
+        <td class="num ${acc === null ? "is-dim" : (acc < 50 ? "warn" : "")}">${acc === null ? "·" : `${acc}%`}</td>
+        <td class="num ${stabCnt > 0 ? "" : "is-dim"}">${stabCnt > 0 ? `${(stabSum / stabCnt).toFixed(1)}d` : "·"}</td>
+      </tr>
+    `;
   }
 });

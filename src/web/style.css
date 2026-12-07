@@ -2818,8 +2818,16 @@ select:focus, input:focus {
   opacity: 0.75;
   margin-left: 0.42rem;
 }
-.stats-ch-row td:first-child {
+.stats-ch-row td:first-child,
+.stats-fam-row td:first-child {
   padding-left: 1.55rem;
+}
+.stats-fam-row td:first-child {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.stats-ch-row.in-fam td:first-child {
+  padding-left: 2.45rem;
 }
 .stats-table tr.is-untouched .src-name {
   color: var(--text-muted);

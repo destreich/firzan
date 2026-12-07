@@ -307,6 +307,19 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     }
   }
 
+  // Does the Chapter filter cover a single chapter (a chapter, or a family of one)?
+  _chapterFilterIsSingle(chVal) {
+    if (!chVal || chVal === "__all__") return false;
+    const fam = parseFamilyFilter(chVal);
+    if (!fam) return true;
+    const chapters = new Set();
+    for (const item of this.state?.openings || []) {
+      if (itemInChapterFilter(item, chVal)) chapters.add(item.event || "(No chapter)");
+      if (chapters.size > 1) return false;
+    }
+    return true;
+  }
+
   renderQueueTable() {
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
@@ -326,8 +339,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       qTable.classList.toggle("hide-book", isOp);
       qTable.classList.toggle("is-op", isOp);
       qTable.classList.toggle("hide-book-filtered", !isOp && dbVal !== "__all__");
-      // One chapter in view: its column says nothing (a family still has several)
-      qTable.classList.toggle("hide-ch-filtered", chVal !== "__all__" && !chVal.startsWith(FAMILY_FILTER_PREFIX));
+      // One chapter in view: its column says nothing (a family of several still needs it)
+      qTable.classList.toggle("hide-ch-filtered", this._chapterFilterIsSingle(chVal));
       qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
     }
 
