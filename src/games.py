@@ -238,6 +238,7 @@ class MissedMoves:
         found.sort(key=lambda c: (c.db_label.casefold(), c.event.casefold(), c.root.mainline_child.ply_from_start))
         for i, card in enumerate(found):
             card.order_index = i
+            card.source_label = card.db_label
             card.db_label = MISSED_LABEL
         return found
 

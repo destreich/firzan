@@ -559,6 +559,7 @@ class AppState:
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
             "game_id": ex.game_id,
+            "source_label": ex.source_label,
             "state": st,
             "status": self.progress.status(ex.id),
             "stability": round(stab, 2) if stab is not None else None,

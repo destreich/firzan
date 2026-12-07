@@ -760,7 +760,10 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
   await page.selectOption("#filter-db", "Missed game moves");
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
-  await expect(page.locator("#filter-chapter")).toContainText("Patzer – Victor (2001)");
+  // The chapter dropdown files each game under the collection it came from
+  await expect(page.locator("#filter-chapter optgroup")).toHaveCount(1);
+  await expect(page.locator('#filter-chapter optgroup[label="Missed game moves · Master Games"] option'))
+    .toHaveText(["Patzer – Victor (2001)"]);
 
   // Move 1: a move Stockfish rates as good as the game move passes, and the game move is shown
   await page.locator("#queue-body tr", { hasText: "move 1" }).click();

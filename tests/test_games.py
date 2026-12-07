@@ -253,6 +253,7 @@ class TestMissedMoves(unittest.TestCase):
         mm.add_attempt(self.opera.id, [{"ply": 29, "result": "missed"}])
         (card,) = mm.build_cards(self.by_id, new_ids=set(mm.data))
         self.assertEqual((card.db_name, card.db_label), (games.MISSED_DB, games.MISSED_LABEL))
+        self.assertEqual(card.source_label, self.opera.db_label)
         self.assertEqual(card.game_id, self.opera.id)
         self.assertEqual(card.side, "White")
         self.assertEqual(card.ref, "move 15")
@@ -398,6 +399,7 @@ class TestGamesApi(unittest.TestCase):
         # The missed move (16. Qb8+) became an exercise card in its own book
         (card,) = res["missed_cards"]
         self.assertEqual((card["db_label"], card["ref"], card["game_id"]), ("Missed game moves", "move 16", row["id"]))
+        self.assertEqual(card["source_label"], "Master Games")
         self.assertEqual(card["state"], "new")
         self.assertEqual(res["summary"]["new"], 1)
         st = self._get("/api/state")

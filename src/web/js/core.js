@@ -973,12 +973,15 @@ class ScidDrillsApp {
       this._refreshFamilyOptions(sel, dbVal, desired, listed);
       return;
     }
-    // Exercises: chapters under their book, in source order
+    // Exercises: chapters under their book, in source order; missed game moves (a chapter per
+    // game) under the collection each game came from
     const books = new Map();
     for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
       if (!listed(item)) continue;
-      const book = item.db_label || "(No book)";
+      const book = item.source_label
+        ? `${item.db_label} · ${item.source_label}`
+        : (item.db_label || "(No book)");
       const ch = item.event || "(No chapter)";
       if (!books.has(book)) books.set(book, []);
       if (!books.get(book).includes(ch)) books.get(book).push(ch);
