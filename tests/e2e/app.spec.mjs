@@ -300,8 +300,12 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   const first = await currentId(page);
   await expect(tile(first)).toHaveClass(/\bactive\b/);
   await expect(tile(first)).toHaveClass(/\bis-new\b/);
+  // Each chapter shows its due and new counts; once solved, nothing is left to count
+  const firstChapter = page.locator("#queue-grid .qg-chapter", { has: page.locator(`.qg-tile[data-id="${first}"]`) });
+  await expect(firstChapter.locator(".qg-ch-counts")).toHaveText("1 new");
   await solveCurrent(page);
   await expect(tile(first)).toHaveClass(/\bis-later\b/);
+  await expect(firstChapter.locator(".qg-ch-counts")).toHaveCount(0);
 
   // Clicking another tile opens it
   const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");

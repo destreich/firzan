@@ -526,12 +526,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       book.chapters.get(ch).push(ex);
     }
 
-    const counts = (items) => {
+    // Due and new counts of the items in view; a book also shows its total (a chapter's tiles do)
+    const counts = (items, withTotal = true) => {
       const due = items.filter((e) => e.state === "due").length;
       const fresh = items.filter((e) => e.state === "new").length;
       return (due ? `<span class="qg-count due">${due} due</span>` : "") +
         (fresh ? `<span class="qg-count new">${fresh} new</span>` : "") +
-        `<span class="qg-count total">${items.length}</span>`;
+        (withTotal ? `<span class="qg-count total">${items.length}</span>` : "");
     };
     // Book and chapter names are filters: click one to show only it, again to show everything
     const dbVal = document.getElementById("filter-db").value;
@@ -594,9 +595,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           title = famVal ? `Show all of ${fam} (${famN} chapters)` : `${ch}: show only this chapter`;
         }
         const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
-        html += `<div class="qg-chapter"><div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>` +
-          `${escapeHtml(ch)}</div>` +
-          `<div class="qg-tiles">${tiles}</div></div>`;
+        const chCounts = counts(items, false);
+        html += `<div class="qg-chapter"><div class="qg-ch-side">` +
+          `<div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>${escapeHtml(ch)}</div>` +
+          (chCounts ? `<div class="qg-ch-counts">${chCounts}</div>` : "") +
+          `</div><div class="qg-tiles">${tiles}</div></div>`;
       }
       html += "</div>";
     }
