@@ -240,6 +240,7 @@ class ScidDrillsApp {
     grid.addEventListener("keydown", (e) => this._onQueueGridKeydown(e));
 
     document.getElementById("btn-review-due").addEventListener("click", () => this.reviewDue());
+    document.getElementById("btn-reset-filters").addEventListener("click", () => this.resetFilters());
     this._bindEvalGraph();
 
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears

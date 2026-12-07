@@ -598,6 +598,53 @@ test("review due: one button shows every due card, whatever the filters, and sta
   await expect(btn).toBeHidden();
 });
 
+test("reset filters: every filter back to All and the default order, on all three pages", async ({ app: page }) => {
+  const reset = page.locator("#btn-reset-filters");
+  const val = (id) => page.locator(`#${id}`);
+  const total = await page.evaluate(() => window.app.state.exercises.filter((e) => e.state !== "retired").length);
+
+  // Drills
+  await val("filter-db").selectOption("Endgames");
+  await val("filter-chapter").selectOption("Back rank");
+  await val("filter-status").selectOption("due_new");
+  await val("filter-order").selectOption("random");
+  await val("filter-hide-retired").uncheck();
+  await page.fill("#queue-search", "zzz");
+  await reset.click();
+  await expect(val("filter-db")).toHaveValue("__all__");
+  await expect(val("filter-chapter")).toHaveValue("__all__");
+  await expect(val("filter-status")).toHaveValue("all");
+  await expect(val("filter-order")).toHaveValue("review");
+  await expect(val("filter-hide-retired")).toBeChecked();
+  await expect(val("queue-search")).toHaveValue("");
+  await expect(page.locator("#queue-body tr")).toHaveCount(total);
+  // Kept: the page opens with them next time
+  expect(await page.evaluate(() => window.app.state.settings.filter_order)).toBe("review");
+
+  // Openings
+  await openOpenings(page);
+  await val("filter-db").selectOption("White");
+  await val("filter-status").selectOption("new");
+  await val("filter-order").selectOption("book");
+  await reset.click();
+  await expect(val("filter-db")).toHaveValue("__all__");
+  await expect(val("filter-chapter")).toHaveValue("__all__");
+  await expect(val("filter-status")).toHaveValue("all");
+  await expect(val("filter-order")).toHaveValue("review");
+
+  // Games: no review order there, so its own default
+  await openGames(page);
+  await val("filter-game-status").selectOption("played");
+  await val("filter-game-order").selectOption("newest");
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expect(val("filter-db")).toHaveValue("__all__");
+  await expect(val("filter-game-era")).toHaveValue("__all__");
+  await expect(val("filter-game-status")).toHaveValue("all");
+  await expect(val("filter-game-order")).toHaveValue("collection");
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
+});
+
 test("stats: an opening family's row filters the queue to all its chapters", async ({ app: page }) => {
   await openOpenings(page);
   await page.evaluate(() => {

@@ -275,6 +275,30 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.rebuildQueueAndSelect(false);
   }
 
+  // Every filter on this page back to its default (All, the default order, retired hidden) and
+  // the search cleared; the item on the board stays if it's still in the queue
+  resetFilters() {
+    if (!this.state) return;
+    const defaults = this.isGamesMode()
+      ? { game_filter_db: "__all__", game_filter_era: "__all__", game_filter_status: "all", game_filter_order: "collection" }
+      : this.isOpeningMode()
+      ? {
+          opening_filter_side: "__all__", opening_filter_chapter: "__all__", opening_filter_status: "all",
+          opening_filter_order: "review", opening_filter_hide_retired: true,
+        }
+      : {
+          filter_db: "__all__", filter_chapter: "__all__", filter_status: "all",
+          filter_order: "review", filter_hide_retired: true,
+        };
+    Object.assign(this.state.settings, defaults);
+    document.getElementById("queue-search").value = "";
+    // Both rebuild the dropdowns from the settings (the Book list, then its Chapter or Era list)
+    if (this.isGamesMode()) this.refreshBookOptions();
+    else this._restoreModeFiltersFromSettings();
+    this._persistFilters();
+    this.rebuildQueueAndSelect();
+  }
+
   _updateReviewDueButton() {
     const btn = document.getElementById("btn-review-due");
     if (!btn) return;

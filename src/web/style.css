@@ -699,6 +699,8 @@ select:focus, input:focus {
   white-space: nowrap;
 }
 .toggle-chip:hover { color: var(--text-strong); background: var(--surface-hi); }
+.btn-reset-filters { color: var(--text-muted); font-weight: 500; }
+.btn-reset-filters:hover:not(:disabled) { color: var(--text-strong); }
 
 .shortcuts-hint {
   margin-left: auto;
