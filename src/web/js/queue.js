@@ -259,7 +259,36 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.rebuildQueueAndSelect(false);
   }
 
+  // Review due: every due card on this page (as the sidebar badge counts them), whatever the
+  // filters were, most urgent first; the first one opens on the board
+  reviewDue() {
+    if (!this.state || this.isGamesMode()) return;
+    const isOp = this.isOpeningMode();
+    const search = document.getElementById("queue-search");
+    if (search.value) search.value = "";
+    document.getElementById("filter-db").value = "__all__";
+    this.state.settings[isOp ? "opening_filter_side" : "filter_db"] = "__all__";
+    this.refreshChapterOptions("__all__");
+    document.getElementById("filter-status").value = "due";
+    document.getElementById("filter-order").value = "review";
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
+  }
+
+  _updateReviewDueButton() {
+    const btn = document.getElementById("btn-review-due");
+    if (!btn) return;
+    const summ = this.isOpeningMode() ? this.state?.opening_summary : this.state?.summary;
+    const due = summ?.due || 0;
+    btn.disabled = due === 0;
+    document.getElementById("review-due-text").textContent = due ? `Review ${due} due` : "Nothing due";
+    btn.title = due
+      ? `Show the ${due} ${this.isOpeningMode() ? "lines" : "exercises"} due for review, most urgent first, and start the first`
+      : "Nothing is due for review right now";
+  }
+
   renderSummary() {
+    this._updateReviewDueButton();
     if (this.isGamesMode()) {
       const total = this.filtered.length;
       const played = this.filtered.filter((g) => g.attempts > 0).length;

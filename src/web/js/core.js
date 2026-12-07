@@ -236,6 +236,8 @@ class ScidDrillsApp {
     grid.addEventListener("contextmenu", (e) => this._onQueueGridContextMenu(e));
     grid.addEventListener("keydown", (e) => this._onQueueGridKeydown(e));
 
+    document.getElementById("btn-review-due").addEventListener("click", () => this.reviewDue());
+
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
     const search = document.getElementById("queue-search");
     search.addEventListener("input", () => this.onQueueSearch());
@@ -973,31 +975,38 @@ class ScidDrillsApp {
       this._refreshFamilyOptions(sel, dbVal, desired, listed);
       return;
     }
-    // Exercises: chapters under their book, in source order; missed game moves (a chapter per
-    // game) under the collection each game came from, which can be picked as a whole
+    // Exercises: chapters under their book, in source order. Missed game moves (a chapter per game)
+    // list the collections the games came from instead, each picking all of its games; a game
+    // picked on its own (from the grid) shows under its collection while it's the filter.
     const books = new Map();
     for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
       if (!listed(item)) continue;
-      const coll = item.source_label || "";
-      const book = coll ? `${item.db_label} · ${coll}` : (item.db_label || "(No book)");
+      const label = item.db_label || "(No book)";
       const ch = item.event || "(No chapter)";
-      if (!books.has(book)) books.set(book, { coll, chapters: [] });
-      if (!books.get(book).chapters.includes(ch)) books.get(book).chapters.push(ch);
+      if (!books.has(label)) books.set(label, []);
+      const entries = books.get(label);
+      const key = item.source_label ? collectionFilterValue(item.source_label) : ch;
+      let entry = entries.find((e) => e.key === key);
+      if (!entry) {
+        entry = { key, coll: item.source_label || "", chapters: [] };
+        entries.push(entry);
+      }
+      if (!entry.chapters.includes(ch)) entry.chapters.push(ch);
     }
     const values = new Set(["__all__"]);
     let html = `<option value="__all__">All chapters</option>`;
-    for (const [book, { coll, chapters }] of books) {
-      html += `<optgroup label="${escapeHtml(book)}">`;
-      if (coll) {
-        const value = collectionFilterValue(coll);
-        values.add(value);
+    for (const [label, entries] of books) {
+      html += `<optgroup label="${escapeHtml(label)}">`;
+      for (const { key, coll, chapters } of entries) {
+        values.add(key);
         const n = chapters.length;
-        html += `<option value="${escapeHtml(value)}">All games from ${escapeHtml(coll)} (${n} ${n === 1 ? "game" : "games"})</option>`;
-      }
-      for (const ch of chapters) {
-        values.add(ch);
-        html += `<option value="${escapeHtml(ch)}">${escapeHtml(ch)}</option>`;
+        const text = coll ? `${coll} (${n} ${n === 1 ? "game" : "games"})` : key;
+        html += `<option value="${escapeHtml(key)}">${escapeHtml(text)}</option>`;
+        if (coll && chapters.includes(desired)) {
+          values.add(desired);
+          html += `<option value="${escapeHtml(desired)}">↳ ${escapeHtml(desired)}</option>`;
+        }
       }
       html += `</optgroup>`;
     }

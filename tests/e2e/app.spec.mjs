@@ -527,9 +527,10 @@ test("exercises: missed game moves can be filtered to one collection", async ({ 
     return { Classics: n("Classics"), Moderns: n("Moderns") };
   });
   const chapterSel = page.locator("#filter-chapter");
-  await expect(chapterSel.locator("optgroup")).toHaveCount(2);
-  await expect(chapterSel.locator('optgroup[label="Missed game moves · Classics"] option'))
-    .toHaveText(["All games from Classics (2 games)", "Back rank", "Sicilian development"]);
+  // Like a book's chapters, the collections are listed, each with its number of games, not the games
+  await expect(chapterSel.locator("optgroup")).toHaveCount(1);
+  await expect(chapterSel.locator('optgroup[label="Missed game moves"] option'))
+    .toHaveText(["Classics (2 games)", "Moderns (2 games)"]);
 
   // The dropdown's collection entry filters the queue
   await chapterSel.selectOption("collection::Moderns");
@@ -550,12 +551,51 @@ test("exercises: missed game moves can be filtered to one collection", async ({ 
   // A game narrows to itself, and clicking it again goes back to its collection
   await chapter("Back rank").click();
   await expect(chapterSel).toHaveValue("Back rank");
+  await expect(chapterSel.locator("option:checked")).toHaveText("↳ Back rank");
   await chapter("Back rank").click();
   await expect(chapterSel).toHaveValue("collection::Classics");
+  await expect(chapterSel.locator("option[value='Back rank']")).toHaveCount(0);
   // The collection in use, clicked again, shows everything
   await coll("Classics").click();
   await expect(chapterSel).toHaveValue("__all__");
   await expect(tiles).toHaveCount(perCollection.Classics + perCollection.Moderns);
+});
+
+test("review due: one button shows every due card, whatever the filters, and starts the first", async ({ app: page }) => {
+  const btn = page.locator("#btn-review-due");
+  // Nothing due in the fixture yet
+  await page.evaluate(() => {
+    for (const ex of window.app.state.exercises) if (ex.state === "due") ex.state = "later";
+    window.app.state.summary.due = 0;
+    window.app.rebuildQueueAndSelect();
+  });
+  await expect(btn).toBeDisabled();
+  await expect(btn).toHaveText("Nothing due");
+
+  // Two due cards, in a different chapter from the one being looked at, while searching
+  const due = await page.evaluate(() => {
+    const app = window.app;
+    const picks = app.state.exercises.filter((e) => e.event === "Open file").slice(0, 2);
+    for (const ex of picks) ex.state = "due";
+    app.state.summary.due = picks.length;
+    return picks.map((e) => e.id);
+  });
+  await page.locator("#filter-chapter").selectOption("Back rank");
+  await page.fill("#queue-search", "zzz");
+  await expect(btn).toHaveText(`Review ${due.length} due`);
+  await btn.click();
+
+  await expect(page.locator("#queue-search")).toHaveValue("");
+  await expect(page.locator("#filter-db")).toHaveValue("__all__");
+  await expect(page.locator("#filter-chapter")).toHaveValue("__all__");
+  await expect(page.locator("#filter-status")).toHaveValue("due");
+  await expect(page.locator("#filter-order")).toHaveValue("review");
+  await expect(page.locator("#queue-body tr")).toHaveCount(due.length);
+  await page.waitForFunction((ids) => ids.includes(window.app.currentRow?.id) && window.app.currentDetail, due);
+
+  // Games have no review queue, so no button
+  await page.click("#nav-games");
+  await expect(btn).toBeHidden();
 });
 
 test("stats: an opening family's row filters the queue to all its chapters", async ({ app: page }) => {
@@ -809,10 +849,10 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
   await page.selectOption("#filter-db", "Missed game moves");
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
-  // The chapter dropdown files each game under the collection it came from
+  // The chapter dropdown lists the collection the game came from, not the game
   await expect(page.locator("#filter-chapter optgroup")).toHaveCount(1);
-  await expect(page.locator('#filter-chapter optgroup[label="Missed game moves · Master Games"] option'))
-    .toHaveText(["All games from Master Games (1 game)", "Patzer – Victor (2001)"]);
+  await expect(page.locator('#filter-chapter optgroup[label="Missed game moves"] option'))
+    .toHaveText(["Master Games (1 game)"]);
 
   // Move 1: a move Stockfish rates as good as the game move passes, and the game move is shown
   await page.locator("#queue-body tr", { hasText: "move 1" }).click();
