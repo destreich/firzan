@@ -80,7 +80,7 @@ class OpeningLine:
         if start_board.fen() != chess.STARTING_FEN:
             game.setup(start_board)
         if self.intro_comment:
-            game.comment = self.intro_comment
+            game.comments = [self.intro_comment]
 
         def _attach(pgn_parent, move_node):
             for child in move_node.children:
@@ -144,7 +144,7 @@ def _build_trap_subtree(pgn_node, parent_move_node, board):
         uci=move.uci(),
         san=san,
         fen=next_board.fen(),
-        comment=ex_mod._unwrap_comment(pgn_node.comment),
+        comment=ex_mod._unwrap_comment(common.pgn_comment(pgn_node)),
         nags=tuple(sorted(pgn_node.nags)),
         parent=parent_move_node,
         ply_from_start=parent_move_node.ply_from_start + 1,
@@ -184,7 +184,7 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
     rep_color = chess.WHITE if side == "White" else chess.BLACK
     chapter = ex_mod._clean_header(game.headers.get("Event")) or f"Chapter {game_index}"
     db_label = common.pretty_db_name(db_name)
-    intro_comment = ex_mod._unwrap_comment(game.comment)
+    intro_comment = ex_mod._unwrap_comment(common.pgn_comment(game))
     start_board = game.board()
 
     # Collect every playable root-to-leaf path:
@@ -244,7 +244,7 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
                 uci=move.uci(),
                 san=san,
                 fen=next_board.fen(),
-                comment=ex_mod._unwrap_comment(pgn_child.comment),
+                comment=ex_mod._unwrap_comment(common.pgn_comment(pgn_child)),
                 nags=tuple(sorted(pgn_child.nags)),
                 parent=cur_node,
                 ply_from_start=ply_i,

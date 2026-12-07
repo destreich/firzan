@@ -66,6 +66,12 @@ def atomic_write_json(path, payload):
     os.replace(tmp, path)
 
 
+def pgn_comment(node):
+    """A python-chess node's comment as one string. python-chess 2 keeps each {...} comment
+    separately (node.comments); they are joined with a space, as python-chess 1 did."""
+    return " ".join(c for c in node.comments if c)
+
+
 def format_nags(nags):
     """Turn iterable of integer PGN NAGs into standard glyph string (e.g. '! +-')."""
     if not nags:

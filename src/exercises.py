@@ -149,7 +149,7 @@ class Exercise:
         game.headers["Result"] = "*"
         game.setup(chess.Board(self.fen))
         if self.prompt:
-            game.comment = self.prompt
+            game.comments = [self.prompt]
 
         def _attach(pgn_parent, move_node):
             for child in move_node.children:
@@ -294,7 +294,8 @@ def _find_marker_nodes(game, marker_re):
     found = []
 
     def _walk(node):
-        if node.comment and marker_re.search(node.comment):
+        comment = common.pgn_comment(node)
+        if comment and marker_re.search(comment):
             found.append(node)
         for child in node.variations:
             _walk(child)
@@ -322,7 +323,8 @@ def _build_tree(start_pgn_node, solver_color, prompt_text, marker_re, stop_at_ma
             if move is None or move not in board.legal_moves:
                 continue
             child_is_main = is_main_branch and idx == 0
-            has_marker = bool(stop_at_markers and child_pgn.comment and marker_re.search(child_pgn.comment))
+            child_text = common.pgn_comment(child_pgn)
+            has_marker = bool(stop_at_markers and child_text and marker_re.search(child_text))
 
             if has_marker and child_is_main:
                 # Hit the next diagram marker along the mainline!
@@ -350,7 +352,7 @@ def _build_tree(start_pgn_node, solver_color, prompt_text, marker_re, stop_at_ma
             san = board.san(move)
             next_board = board.copy(stack=False)
             next_board.push(move)
-            child_comment = "" if has_marker else _unwrap_comment(child_pgn.comment)
+            child_comment = "" if has_marker else _unwrap_comment(child_text)
             child_node = MoveNode(
                 uci=move.uci(),
                 san=san,
@@ -407,10 +409,10 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
         board = start_node.board()
         solver_color = board.turn
         if is_marker:
-            marker_label, prompt = parse_marker_comment(start_node.comment, marker_re)
+            marker_label, prompt = parse_marker_comment(common.pgn_comment(start_node), marker_re)
         else:
             marker_label = ""
-            prompt = _unwrap_comment(start_node.comment)
+            prompt = _unwrap_comment(common.pgn_comment(start_node))
 
         root = _build_tree(
             start_node,

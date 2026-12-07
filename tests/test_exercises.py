@@ -1,10 +1,14 @@
 """Tests for exercises.py: FEN puzzles, multi-diagram games, markers, sidelines, and stable IDs."""
+import io
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import chess.pgn
+
+import common
 import exercises
 
 SAMPLE_MULTI_DIAGRAM_PGN = """
@@ -125,6 +129,15 @@ class TestExercises(unittest.TestCase):
         self.assertIn("[FEN ", pgn_out)
         self.assertIn("1. Rc7", pgn_out)
         self.assertIn("5. Rxa7+", pgn_out)
+
+
+class TestPgnComments(unittest.TestCase):
+    def test_separate_comments_on_one_move_are_joined_with_a_space(self):
+        game = chess.pgn.read_game(io.StringIO('{Intro.} 1. e4 {Best by test.} {Fischer} e5 {} *'))
+        self.assertEqual(common.pgn_comment(game), "Intro.")
+        e4 = game.next()
+        self.assertEqual(common.pgn_comment(e4), "Best by test. Fischer")
+        self.assertEqual(common.pgn_comment(e4.next()), "")
 
 
 class TestParseIssues(unittest.TestCase):
