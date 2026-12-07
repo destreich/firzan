@@ -510,6 +510,54 @@ test("exercises: with Hide retired ticked, a chapter that is all retired leaves 
   await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king"]);
 });
 
+test("exercises: missed game moves can be filtered to one collection", async ({ app: page }) => {
+  // Make the fixture's book look like missed moves from two collections, two games each
+  const perCollection = await page.evaluate(() => {
+    const app = window.app;
+    const classics = new Set(["Back rank", "Sicilian development"]);
+    for (const ex of app.state.exercises) {
+      ex.db_label = "Missed game moves";
+      ex.source_label = classics.has(ex.event) ? "Classics" : "Moderns";
+    }
+    app.state.settings.filter_db = "__all__";
+    app.state.settings.filter_chapter = "__all__";
+    app.refreshBookOptions();
+    app.rebuildQueueAndSelect();
+    const n = (c) => app.state.exercises.filter((e) => e.source_label === c).length;
+    return { Classics: n("Classics"), Moderns: n("Moderns") };
+  });
+  const chapterSel = page.locator("#filter-chapter");
+  await expect(chapterSel.locator("optgroup")).toHaveCount(2);
+  await expect(chapterSel.locator('optgroup[label="Missed game moves · Classics"] option'))
+    .toHaveText(["All games from Classics (2 games)", "Back rank", "Sicilian development"]);
+
+  // The dropdown's collection entry filters the queue
+  await chapterSel.selectOption("collection::Moderns");
+  await expect(page.locator("#queue-body tr")).toHaveCount(perCollection.Moderns);
+  await expect(page.locator("#queue-table")).not.toHaveClass(/hide-ch-filtered/);
+
+  // The grid has a heading per collection, and it filters too
+  await chapterSel.selectOption("__all__");
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  const coll = (name) => page.locator("#queue-grid .qg-coll-name", { hasText: name });
+  const chapter = (name) => page.locator("#queue-grid .qg-ch-name", { hasText: name });
+  const tiles = page.locator("#queue-grid .qg-tile");
+  await expect(page.locator("#queue-grid .qg-coll-name")).toHaveText(["Classics", "Moderns"]);
+  await coll("Classics").click();
+  await expect(chapterSel).toHaveValue("collection::Classics");
+  await expect(tiles).toHaveCount(perCollection.Classics);
+  await expect(coll("Classics")).toHaveAttribute("aria-pressed", "true");
+  // A game narrows to itself, and clicking it again goes back to its collection
+  await chapter("Back rank").click();
+  await expect(chapterSel).toHaveValue("Back rank");
+  await chapter("Back rank").click();
+  await expect(chapterSel).toHaveValue("collection::Classics");
+  // The collection in use, clicked again, shows everything
+  await coll("Classics").click();
+  await expect(chapterSel).toHaveValue("__all__");
+  await expect(tiles).toHaveCount(perCollection.Classics + perCollection.Moderns);
+});
+
 test("stats: an opening family's row filters the queue to all its chapters", async ({ app: page }) => {
   await openOpenings(page);
   await page.evaluate(() => {
@@ -701,7 +749,8 @@ test("games: the engine gives credit for a move as good as the game move", async
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Nxb8");
   await clickMove(page, "d1e1");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
-  await expect(page.locator("#feedback-box")).toContainText("Engine: Re1");
+  // Both evaluations, but not the game move's name: it's still to be found
+  await expect(page.locator("#feedback-box")).toContainText("Engine: Re1 +2.5, the game move +3.0.");
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "d1d8");
   await page.waitForFunction(() => window.app.drillState === "completed");
@@ -763,7 +812,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   // The chapter dropdown files each game under the collection it came from
   await expect(page.locator("#filter-chapter optgroup")).toHaveCount(1);
   await expect(page.locator('#filter-chapter optgroup[label="Missed game moves · Master Games"] option'))
-    .toHaveText(["Patzer – Victor (2001)"]);
+    .toHaveText(["All games from Master Games (1 game)", "Patzer – Victor (2001)"]);
 
   // Move 1: a move Stockfish rates as good as the game move passes, and the game move is shown
   await page.locator("#queue-body tr", { hasText: "move 1" }).click();

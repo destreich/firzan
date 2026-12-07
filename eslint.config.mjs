@@ -12,6 +12,7 @@ const UTIL = [
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
   "parseFamilyFilter", "itemInChapterFilter",
+  "COLLECTION_FILTER_PREFIX", "collectionFilterValue", "parseCollectionFilter",
 ];
 
 export default [

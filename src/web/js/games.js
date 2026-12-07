@@ -539,15 +539,17 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   // "Engine: Nf3 +0.3, Nc3 +0.4. Its pick: Bd3 (+0.9)." (evaluations from White's side)
-  // With yoursOnly, just your move's evaluation: a missed-move card is still waiting for the
-  // game move, so naming it (or the engine's pick) would give the answer away.
-  _gameEngineText(res, { yoursOnly = false } = {}) {
+  // While the game move is still to be found, naming it (or the engine's pick) would give the
+  // answer away: hideGame gives the two evaluations without the game move's name, and yoursOnly
+  // (a missed-move card) just your move's.
+  _gameEngineText(res, { yoursOnly = false, hideGame = false } = {}) {
     const fmt = (s) => {
       if (s.mate !== null && s.mate !== undefined) return `#${s.mate}`;
       const cp = s.cp || 0;
       return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
     };
     if (yoursOnly) return `Engine: ${res.move.san} ${fmt(res.move)}.`;
+    if (hideGame) return `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${fmt(res.game)}.`;
     let text = `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${res.game.san} ${fmt(res.game)}.`;
     const best = res.best;
     if (best && best.uci === res.move.uci) text += " Yours is its pick.";
@@ -587,10 +589,12 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   // Not the game move, and not close enough to it: one more try, then the game move is shown
   _gameMiss(uci, san, res) {
     const g = this.game;
-    const engineText = res ? `${this._gameEngineText(res)} ` : "";
     g.tries += 1;
     this.sound.wrong();
-    if (g.tries >= GAME_TRIES) {
+    // The last try shows the game move anyway; before it, keep the game move's name hidden
+    const last = g.tries >= GAME_TRIES;
+    const engineText = res ? `${this._gameEngineText(res, { hideGame: !last })} ` : "";
+    if (last) {
       this.gameReveal(san || uci, engineText);
       return;
     }

@@ -307,13 +307,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     }
   }
 
-  // Does the Chapter filter cover a single chapter (a chapter, or a family of one)?
+  // Does the Chapter filter cover a single chapter (a chapter, or a family or collection of one)?
   _chapterFilterIsSingle(chVal) {
     if (!chVal || chVal === "__all__") return false;
-    const fam = parseFamilyFilter(chVal);
-    if (!fam) return true;
+    if (!parseFamilyFilter(chVal) && parseCollectionFilter(chVal) === null) return true;
     const chapters = new Set();
-    for (const item of this.state?.openings || []) {
+    const all = this.isOpeningMode() ? (this.state?.openings || []) : (this.state?.exercises || []);
+    for (const item of all) {
       if (itemInChapterFilter(item, chVal)) chapters.add(item.event || "(No chapter)");
       if (chapters.size > 1) return false;
     }
@@ -509,8 +509,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const bookOrder = (a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
     const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
+    // A missed game move's ref is "move 16" (White) or "move 16…" (Black): its tile shows "16" / "16…"
     const shortRef = (ex) => {
-      const m = String(ex.ref || "").match(/^([^\s(#]{1,4})(?:\s|$)/);
+      const m = String(ex.ref || "").replace(/^move\s+/, "").match(/^([^\s(#]{1,4})(?:\s|$)/);
       return m ? m[1] : null;
     };
     const ordinal = new Map();
@@ -574,7 +575,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       html += `<div class="qg-book"><div class="qg-book-head">` +
         `<span class="qg-book-name qg-filter${bookOn ? " on" : ""}" ${bookAttrs}>${escapeHtml(book.label)}</span>` +
         `<span class="qg-counts">${counts(book.items)}</span></div>`;
+      // Missed game moves come in runs of one collection: each run gets a heading that filters to it
+      let lastColl = null;
       for (const [ch, items] of book.chapters) {
+        const coll = items[0].source_label || "";
+        const collVal = coll ? collectionFilterValue(coll) : null;
+        if (coll && coll !== lastColl) {
+          const collOn = chVal === collVal;
+          const collItems = book.items.filter((e) => e.source_label === coll);
+          const collAttrs = filterAttrs(book.filterVal, collOn ? "__all__" : collVal, collOn,
+            collOn ? `${coll}: click to show the whole book again` : `Show only the games from ${coll}`);
+          html += `<div class="qg-coll"><span class="qg-coll-name qg-filter${collOn ? " on" : ""}" ${collAttrs}>` +
+            `${escapeHtml(coll)}</span><span class="qg-counts">${counts(collItems)}</span></div>`;
+        }
+        lastColl = coll;
         const tiles = items.map((ex) => {
           const st = this._queueTileState(ex);
           seen.add(st);
@@ -595,8 +609,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         let chOn = false;
         if (chVal === ch) {
           chOn = true;
-          target = fam ? famVal : "__all__";
-          title = fam ? `${ch}: click to show all of ${fam} again` : back;
+          target = fam ? famVal : (collVal || "__all__");
+          title = fam ? `${ch}: click to show all of ${fam} again`
+            : collVal ? `${ch}: click to show all the games from ${coll} again` : back;
         } else if (famVal && chVal === famVal) {
           chOn = true;
           target = fam ? ch : "__all__";

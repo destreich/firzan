@@ -974,22 +974,27 @@ class ScidDrillsApp {
       return;
     }
     // Exercises: chapters under their book, in source order; missed game moves (a chapter per
-    // game) under the collection each game came from
+    // game) under the collection each game came from, which can be picked as a whole
     const books = new Map();
     for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
       if (!listed(item)) continue;
-      const book = item.source_label
-        ? `${item.db_label} · ${item.source_label}`
-        : (item.db_label || "(No book)");
+      const coll = item.source_label || "";
+      const book = coll ? `${item.db_label} · ${coll}` : (item.db_label || "(No book)");
       const ch = item.event || "(No chapter)";
-      if (!books.has(book)) books.set(book, []);
-      if (!books.get(book).includes(ch)) books.get(book).push(ch);
+      if (!books.has(book)) books.set(book, { coll, chapters: [] });
+      if (!books.get(book).chapters.includes(ch)) books.get(book).chapters.push(ch);
     }
     const values = new Set(["__all__"]);
     let html = `<option value="__all__">All chapters</option>`;
-    for (const [book, chapters] of books) {
+    for (const [book, { coll, chapters }] of books) {
       html += `<optgroup label="${escapeHtml(book)}">`;
+      if (coll) {
+        const value = collectionFilterValue(coll);
+        values.add(value);
+        const n = chapters.length;
+        html += `<option value="${escapeHtml(value)}">All games from ${escapeHtml(coll)} (${n} ${n === 1 ? "game" : "games"})</option>`;
+      }
       for (const ch of chapters) {
         values.add(ch);
         html += `<option value="${escapeHtml(ch)}">${escapeHtml(ch)}</option>`;

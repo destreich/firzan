@@ -130,12 +130,26 @@ function parseFamilyFilter(chVal) {
   return i < 0 ? null : { side: rest.slice(0, i), key: rest.slice(i + 2) };
 }
 
+// Missed game moves have a chapter per game; the Chapter filter can also hold every game from one
+// collection: COLLECTION_FILTER_PREFIX + the collection (each card's source_label)
+const COLLECTION_FILTER_PREFIX = "collection::";
+
+function collectionFilterValue(label) {
+  return `${COLLECTION_FILTER_PREFIX}${label}`;
+}
+
+function parseCollectionFilter(chVal) {
+  return chVal && chVal.startsWith(COLLECTION_FILTER_PREFIX) ? chVal.slice(COLLECTION_FILTER_PREFIX.length) : null;
+}
+
 // Does an exercise or opening line pass the Chapter filter?
 function itemInChapterFilter(item, chVal) {
   if (!chVal || chVal === "__all__") return true;
   const ch = item.event || "(No chapter)";
   const fam = parseFamilyFilter(chVal);
   if (fam) return item.side === fam.side && familyKey(ch) === fam.key;
+  const coll = parseCollectionFilter(chVal);
+  if (coll !== null) return !!item.source_label && item.source_label === coll;
   return ch === chVal;
 }
 
