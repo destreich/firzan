@@ -949,45 +949,76 @@ class ScidDrillsApp {
     this.refreshChapterOptions();
   }
 
-  refreshChapterOptions() {
+  // `wanted` picks the chapter (or family) to select; by default the saved one
+  refreshChapterOptions(wanted = null) {
     if (this.isGamesMode()) return;
     const dbVal = document.getElementById("filter-db").value;
     const sel = document.getElementById("filter-chapter");
     const isOp = this.isOpeningMode();
-    const desired = (isOp ? this.state?.settings?.opening_filter_chapter : this.state?.settings?.filter_chapter) || sel.value || "__all__";
+    const desired = wanted ||
+      (isOp ? this.state?.settings?.opening_filter_chapter : this.state?.settings?.filter_chapter) || sel.value || "__all__";
+    if (isOp) {
+      this._refreshFamilyOptions(sel, dbVal, desired);
+      return;
+    }
     const source = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const seen = new Set();
     const chapters = [];
     for (const item of source) {
-      if (isOp) {
-        if (dbVal !== "__all__" && item.side !== dbVal) continue;
-      } else {
-        if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
-      }
+      if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
       const ch = item.event || "(No chapter)";
       if (!seen.has(ch)) {
         seen.add(ch);
         chapters.push(ch);
       }
     }
-    // Openings: whole opening families (2+ chapters) can be picked too, listed first
-    const families = new Map();
-    if (isOp) {
-      for (const ch of chapters) {
-        const fam = openingFamily(ch);
-        if (fam) families.set(fam, (families.get(fam) || 0) + 1);
-      }
-      for (const [fam, n] of families) if (n < 2) families.delete(fam);
+    sel.innerHTML = `<option value="__all__">All chapters</option>` +
+      chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    sel.value = chapters.includes(desired) ? desired : "__all__";
+  }
+
+  // The Openings Chapter list: opening families grouped by side (White, then Black), in chapter
+  // order. A family of several chapters reads "Ruy Lopez (3 chapters)"; one of a single chapter
+  // shows that chapter's name without its code. One chapter picked in the grid or on the Stats
+  // page is listed under its family while it's the filter, so the list can show it.
+  _refreshFamilyOptions(sel, sideVal, desired) {
+    const sides = new Map([["White", new Map()], ["Black", new Map()]]);
+    for (const item of this.state?.openings || []) {
+      if (sideVal !== "__all__" && item.side !== sideVal) continue;
+      if (!sides.has(item.side)) sides.set(item.side, new Map());
+      const ch = item.event || "(No chapter)";
+      const families = sides.get(item.side);
+      const key = familyKey(ch);
+      if (!families.has(key)) families.set(key, []);
+      if (!families.get(key).includes(ch)) families.get(key).push(ch);
     }
-    const chapterOpts = chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-    const familyOpts = [...families].map(([fam, n]) =>
-      `<option value="${escapeHtml(FAMILY_FILTER_PREFIX + fam)}">${escapeHtml(fam)} (${n} chapters)</option>`).join("");
-    sel.innerHTML = `<option value="__all__">All chapters</option>` + (familyOpts
-      ? `<optgroup label="Openings">${familyOpts}</optgroup><optgroup label="Chapters">${chapterOpts}</optgroup>`
-      : chapterOpts);
-    const valid = chapters.includes(desired) ||
-      (desired.startsWith(FAMILY_FILTER_PREFIX) && families.has(desired.slice(FAMILY_FILTER_PREFIX.length)));
-    sel.value = valid ? desired : "__all__";
+    const values = new Set(["__all__"]);
+    let html = `<option value="__all__">All chapters</option>`;
+    for (const [side, families] of sides) {
+      if (!families.size) continue;
+      html += `<optgroup label="${escapeHtml(side)}">`;
+      for (const [key, chapters] of families) {
+        const value = familyFilterValue(side, key);
+        values.add(value);
+        const label = chapters.length > 1 ? `${key} (${chapters.length} chapters)` : chapterTitle(chapters[0]);
+        html += `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+        if (chapters.length > 1 && chapters.includes(desired)) {
+          values.add(desired);
+          html += `<option value="${escapeHtml(desired)}">↳ ${escapeHtml(chapterTitle(desired))}</option>`;
+        }
+      }
+      html += `</optgroup>`;
+    }
+    sel.innerHTML = html;
+    // A lone chapter picked by name is its own family's entry
+    let value = desired;
+    if (!values.has(value) && !parseFamilyFilter(value)) {
+      for (const [side, families] of sides) {
+        const fam = families.get(familyKey(value));
+        if (fam && fam.length === 1 && fam[0] === value) value = familyFilterValue(side, familyKey(value));
+      }
+    }
+    sel.value = values.has(value) ? value : "__all__";
   }
 
   // ------------------------------------------------------------- toasts

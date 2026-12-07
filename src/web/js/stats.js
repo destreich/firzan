@@ -793,8 +793,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         if (!b) return;
         this.showPage("openings", true);
         document.getElementById("filter-db").value = b.side;
-        this.refreshChapterOptions();
-        document.getElementById("filter-chapter").value = b.chapter;
+        this.refreshChapterOptions(b.chapter);
         document.getElementById("filter-status").value = "all";
         this._persistFilters();
         this.rebuildQueueAndSelect(false);

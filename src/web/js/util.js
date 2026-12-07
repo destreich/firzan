@@ -97,20 +97,46 @@ function formatRelativeTime(ts, now = Date.now() / 1000) {
 
 // Opening families. Repertoire chapters are named "<code> <opening> - <variation>", e.g.
 // "E1 Ruy Lopez - Neo-Arkhangelsk (5.O-O)": the family is the opening between the optional code
-// and the " - " ("Ruy Lopez"). A chapter without " - " is a family of its own. The Chapter filter
-// holds a family as FAMILY_FILTER_PREFIX + the family's name.
+// and the " - " ("Ruy Lopez"). A chapter without " - " is a family of its own, keyed by its whole
+// name. Families belong to a side, so the Chapter filter holds one as
+// FAMILY_FILTER_PREFIX + side + "::" + key (see familyFilterValue). It can also hold one chapter
+// (from the grid or the Stats page) or "__all__".
 const FAMILY_FILTER_PREFIX = "family::";
+const CHAPTER_CODE_RE = /^\s*[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+/;
 
 function openingFamily(chapter) {
   const m = String(chapter || "").match(/^\s*(?:[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+)?(.+?)\s+[-–—]\s+\S/);
   return m ? m[1].trim() : null;
 }
 
-// Does a chapter pass the Chapter filter (a chapter, a family, or "__all__")?
-function chapterInFilter(chapter, chVal) {
+// The family a chapter belongs to: its opening, or the chapter itself when it names none
+function familyKey(chapter) {
+  return openingFamily(chapter) || chapter;
+}
+
+// A chapter's name without its code ("E8 Four Knights (3.Nc3 Nf6)" -> "Four Knights (3.Nc3 Nf6)")
+function chapterTitle(chapter) {
+  return String(chapter || "").replace(CHAPTER_CODE_RE, "") || chapter;
+}
+
+function familyFilterValue(side, key) {
+  return `${FAMILY_FILTER_PREFIX}${side}::${key}`;
+}
+
+function parseFamilyFilter(chVal) {
+  if (!chVal || !chVal.startsWith(FAMILY_FILTER_PREFIX)) return null;
+  const rest = chVal.slice(FAMILY_FILTER_PREFIX.length);
+  const i = rest.indexOf("::");
+  return i < 0 ? null : { side: rest.slice(0, i), key: rest.slice(i + 2) };
+}
+
+// Does an exercise or opening line pass the Chapter filter?
+function itemInChapterFilter(item, chVal) {
   if (!chVal || chVal === "__all__") return true;
-  if (chVal.startsWith(FAMILY_FILTER_PREFIX)) return openingFamily(chapter) === chVal.slice(FAMILY_FILTER_PREFIX.length);
-  return chapter === chVal;
+  const ch = item.event || "(No chapter)";
+  const fam = parseFamilyFilter(chVal);
+  if (fam) return item.side === fam.side && familyKey(ch) === fam.key;
+  return ch === chVal;
 }
 
 function getMainlineChild(node) {

@@ -10,7 +10,8 @@ const UTIL = [
   "API_TOKEN", "DEFAULT_MARKER_PATTERN", "ICONS", "BOARD_PALETTES", "apiGet", "apiPost",
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
-  "FAMILY_FILTER_PREFIX", "openingFamily", "chapterInFilter",
+  "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
+  "parseFamilyFilter", "itemInChapterFilter",
 ];
 
 export default [

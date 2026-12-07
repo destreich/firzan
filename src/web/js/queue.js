@@ -22,8 +22,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       } else {
         if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
       }
-      const ch = ex.event || "(No chapter)";
-      if (!chapterInFilter(ch, chVal)) return false;
+      if (!itemInChapterFilter(ex, chVal)) return false;
       if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
       if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
       if (statusVal === "due" && ex.state !== "due") return false;
@@ -540,16 +539,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const filterAttrs = (db, ch, on, title) =>
       `role="button" tabindex="0" data-filter-db="${escapeHtml(db)}" data-filter-ch="${escapeHtml(ch)}" ` +
       `aria-pressed="${on}" title="${escapeHtml(title)}"`;
-    // On Openings a chapter name picks its whole opening family when the family has 2+ chapters
-    // on that side (see openingFamily); counted over every line, not just the ones in view
+    // On Openings a chapter name picks its whole opening family on that side (see familyKey);
+    // family sizes count every line, not just the ones in view
     const familySize = new Map();
     if (isOp) {
       const chaptersOf = new Map();
       for (const ex of all) {
         const ch = ex.event || "(No chapter)";
-        const fam = openingFamily(ch);
-        if (!fam) continue;
-        const key = `${ex.side}\u0000${fam}`;
+        const key = familyFilterValue(ex.side, familyKey(ch));
         if (!chaptersOf.has(key)) chaptersOf.set(key, new Set());
         chaptersOf.get(key).add(ch);
       }
@@ -575,24 +572,25 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         }).join("");
         // Clicking narrows one step (everything, then the family, then the chapter); clicking the
         // chapter in use widens one step back
-        const fam = isOp ? openingFamily(ch) : null;
-        const famN = fam ? (familySize.get(`${book.filterVal}\u0000${fam}`) || 0) : 0;
-        const famVal = famN > 1 ? FAMILY_FILTER_PREFIX + fam : null;
+        const famVal = isOp ? familyFilterValue(book.filterVal, familyKey(ch)) : null;
+        const famN = famVal ? (familySize.get(famVal) || 0) : 0;
+        const fam = famN > 1 ? familyKey(ch) : null; // a family of several chapters
         const whole = isOp ? "side" : "book";
+        const back = `${ch}: click to show the whole ${whole} again`;
         let target;
         let title;
         let chOn = false;
         if (chVal === ch) {
           chOn = true;
-          target = famVal || "__all__";
-          title = famVal ? `${ch}: click to show all of ${fam} again` : `${ch}: click to show the whole ${whole} again`;
+          target = fam ? famVal : "__all__";
+          title = fam ? `${ch}: click to show all of ${fam} again` : back;
         } else if (famVal && chVal === famVal) {
           chOn = true;
-          target = ch;
-          title = `${ch}: show only this chapter`;
+          target = fam ? ch : "__all__";
+          title = fam ? `${ch}: show only this chapter` : back;
         } else {
           target = famVal || ch;
-          title = famVal ? `Show all of ${fam} (${famN} chapters)` : `${ch}: show only this chapter`;
+          title = fam ? `Show all of ${fam} (${famN} chapters)` : `${ch}: show only this chapter`;
         }
         const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
         const chCounts = counts(items, false);

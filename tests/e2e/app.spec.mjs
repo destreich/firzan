@@ -428,10 +428,13 @@ test("openings grid: a chapter name picks its whole opening family, then just it
   const tiles = page.locator("#queue-grid .qg-tile");
   const chapter = (name) => page.locator("#queue-grid .qg-ch-name", { hasText: name });
   const chapterSel = page.locator("#filter-chapter");
-  await expect(chapterSel.locator("optgroup[label=Openings] option")).toHaveText(["Ruy Lopez (2 chapters)"]);
+  // The dropdown lists families by side, never individual chapters
+  await expect(chapterSel.locator("optgroup")).toHaveCount(1);
+  await expect(chapterSel.locator("optgroup[label=White] option")).toHaveText(["Ruy Lopez (2 chapters)"]);
+  await expect(chapterSel.locator("option[value='W1 Ruy Lopez - Main Line']")).toHaveCount(0);
 
   await chapter("Main Line").click();
-  await expect(chapterSel).toHaveValue("family::Ruy Lopez");
+  await expect(chapterSel).toHaveValue("family::White::Ruy Lopez");
   await expect(page.locator("#filter-db")).toHaveValue("White");
   await expect(tiles).toHaveCount(2);
   await expect(chapter("Main Line")).toHaveAttribute("aria-pressed", "true");
@@ -440,15 +443,33 @@ test("openings grid: a chapter name picks its whole opening family, then just it
   // Inside the family, a chapter narrows to itself; clicking it again goes back to the family
   await chapter("Berlin").click();
   await expect(chapterSel).toHaveValue("W2 Ruy Lopez - Berlin");
+  await expect(chapterSel.locator("option:checked")).toHaveText("↳ Ruy Lopez - Berlin");
   await expect(tiles).toHaveCount(1);
   await chapter("Berlin").click();
-  await expect(chapterSel).toHaveValue("family::Ruy Lopez");
+  await expect(chapterSel).toHaveValue("family::White::Ruy Lopez");
+  await expect(chapterSel.locator("option[value='W2 Ruy Lopez - Berlin']")).toHaveCount(0);
   await expect(tiles).toHaveCount(2);
 
   // The list keeps its Chapter column for a family (it hides it for one chapter)
   await page.click('.queue-view-btn[data-queue-view="list"]');
   await expect(page.locator("#queue-table")).not.toHaveClass(/hide-ch-filtered/);
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+
+  // A chapter with no family of its own is listed as a family of one, and picks itself
+  await page.evaluate(() => {
+    window.app.state.openings[1].event = "W3 Four Knights";
+    window.app.refreshChapterOptions("__all__");
+    window.app.rebuildQueueAndSelect();
+  });
+  await expect(chapterSel.locator("optgroup[label=White] option")).toHaveText(["Ruy Lopez - Main Line", "Four Knights"]);
+  await chapter("Four Knights").click();
+  await expect(chapterSel).toHaveValue("family::White::W3 Four Knights");
+  await expect(tiles).toHaveCount(1);
+  await chapter("Four Knights").click();
+  await expect(chapterSel).toHaveValue("__all__");
+  await chapterSel.selectOption({ label: "Ruy Lopez - Main Line" });
+  await expect(tiles).toHaveCount(1);
 });
 
 // Open the Games page and wait for the first game's setup screen
