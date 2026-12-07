@@ -970,9 +970,24 @@ class ScidDrillsApp {
         chapters.push(ch);
       }
     }
-    sel.innerHTML = `<option value="__all__">All chapters</option>` +
-      chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-    sel.value = chapters.includes(desired) ? desired : "__all__";
+    // Openings: whole opening families (2+ chapters) can be picked too, listed first
+    const families = new Map();
+    if (isOp) {
+      for (const ch of chapters) {
+        const fam = openingFamily(ch);
+        if (fam) families.set(fam, (families.get(fam) || 0) + 1);
+      }
+      for (const [fam, n] of families) if (n < 2) families.delete(fam);
+    }
+    const chapterOpts = chapters.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    const familyOpts = [...families].map(([fam, n]) =>
+      `<option value="${escapeHtml(FAMILY_FILTER_PREFIX + fam)}">${escapeHtml(fam)} (${n} chapters)</option>`).join("");
+    sel.innerHTML = `<option value="__all__">All chapters</option>` + (familyOpts
+      ? `<optgroup label="Openings">${familyOpts}</optgroup><optgroup label="Chapters">${chapterOpts}</optgroup>`
+      : chapterOpts);
+    const valid = chapters.includes(desired) ||
+      (desired.startsWith(FAMILY_FILTER_PREFIX) && families.has(desired.slice(FAMILY_FILTER_PREFIX.length)));
+    sel.value = valid ? desired : "__all__";
   }
 
   // ------------------------------------------------------------- toasts

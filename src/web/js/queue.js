@@ -23,7 +23,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
       }
       const ch = ex.event || "(No chapter)";
-      if (chVal !== "__all__" && ch !== chVal) return false;
+      if (!chapterInFilter(ch, chVal)) return false;
       if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
       if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
       if (statusVal === "due" && ex.state !== "due") return false;
@@ -327,7 +327,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       qTable.classList.toggle("hide-book", isOp);
       qTable.classList.toggle("is-op", isOp);
       qTable.classList.toggle("hide-book-filtered", !isOp && dbVal !== "__all__");
-      qTable.classList.toggle("hide-ch-filtered", chVal !== "__all__");
+      // One chapter in view: its column says nothing (a family still has several)
+      qTable.classList.toggle("hide-ch-filtered", chVal !== "__all__" && !chVal.startsWith(FAMILY_FILTER_PREFIX));
       qTable.classList.toggle("hide-side-filtered", isOp && dbVal !== "__all__");
     }
 
@@ -538,6 +539,21 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const filterAttrs = (db, ch, on, title) =>
       `role="button" tabindex="0" data-filter-db="${escapeHtml(db)}" data-filter-ch="${escapeHtml(ch)}" ` +
       `aria-pressed="${on}" title="${escapeHtml(title)}"`;
+    // On Openings a chapter name picks its whole opening family when the family has 2+ chapters
+    // on that side (see openingFamily); counted over every line, not just the ones in view
+    const familySize = new Map();
+    if (isOp) {
+      const chaptersOf = new Map();
+      for (const ex of all) {
+        const ch = ex.event || "(No chapter)";
+        const fam = openingFamily(ch);
+        if (!fam) continue;
+        const key = `${ex.side}\u0000${fam}`;
+        if (!chaptersOf.has(key)) chaptersOf.set(key, new Set());
+        chaptersOf.get(key).add(ch);
+      }
+      for (const [key, chs] of chaptersOf) familySize.set(key, chs.size);
+    }
     const seen = new Set();
     let html = "";
     for (const book of books.values()) {
@@ -556,9 +572,28 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
             `title="${escapeHtml(this._queueTileTitle(ex, isOp))}">${escapeHtml(label)}</button>`;
         }).join("");
-        const chOn = chVal === ch;
-        const chAttrs = filterAttrs(book.filterVal, chOn ? "__all__" : ch, chOn,
-          chOn ? `${ch}: click to show the whole ${isOp ? "side" : "book"} again` : `${ch}: show only this chapter`);
+        // Clicking narrows one step (everything, then the family, then the chapter); clicking the
+        // chapter in use widens one step back
+        const fam = isOp ? openingFamily(ch) : null;
+        const famN = fam ? (familySize.get(`${book.filterVal}\u0000${fam}`) || 0) : 0;
+        const famVal = famN > 1 ? FAMILY_FILTER_PREFIX + fam : null;
+        const whole = isOp ? "side" : "book";
+        let target;
+        let title;
+        let chOn = false;
+        if (chVal === ch) {
+          chOn = true;
+          target = famVal || "__all__";
+          title = famVal ? `${ch}: click to show all of ${fam} again` : `${ch}: click to show the whole ${whole} again`;
+        } else if (famVal && chVal === famVal) {
+          chOn = true;
+          target = ch;
+          title = `${ch}: show only this chapter`;
+        } else {
+          target = famVal || ch;
+          title = famVal ? `Show all of ${fam} (${famN} chapters)` : `${ch}: show only this chapter`;
+        }
+        const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
         html += `<div class="qg-chapter"><div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>` +
           `${escapeHtml(ch)}</div>` +
           `<div class="qg-tiles">${tiles}</div></div>`;

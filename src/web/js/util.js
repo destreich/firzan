@@ -95,6 +95,24 @@ function formatRelativeTime(ts, now = Date.now() / 1000) {
   return formatTimestamp(ts).slice(0, 10);
 }
 
+// Opening families. Repertoire chapters are named "<code> <opening> - <variation>", e.g.
+// "E1 Ruy Lopez - Neo-Arkhangelsk (5.O-O)": the family is the opening between the optional code
+// and the " - " ("Ruy Lopez"). A chapter without " - " is a family of its own. The Chapter filter
+// holds a family as FAMILY_FILTER_PREFIX + the family's name.
+const FAMILY_FILTER_PREFIX = "family::";
+
+function openingFamily(chapter) {
+  const m = String(chapter || "").match(/^\s*(?:[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+)?(.+?)\s+[-–—]\s+\S/);
+  return m ? m[1].trim() : null;
+}
+
+// Does a chapter pass the Chapter filter (a chapter, a family, or "__all__")?
+function chapterInFilter(chapter, chVal) {
+  if (!chVal || chVal === "__all__") return true;
+  if (chVal.startsWith(FAMILY_FILTER_PREFIX)) return openingFamily(chapter) === chVal.slice(FAMILY_FILTER_PREFIX.length);
+  return chapter === chVal;
+}
+
 function getMainlineChild(node) {
   if (node && node.children && node.children.length > 0 && node.children[0].is_mainline) {
     return node.children[0];

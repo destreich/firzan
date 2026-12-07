@@ -403,6 +403,50 @@ test("queue grid: book and chapter names filter the queue, and clicking again wi
   await expect(tiles).toHaveCount(1);
 });
 
+test("openings grid: a chapter name picks its whole opening family, then just itself", async ({ app: page }) => {
+  // The family is the opening between the chapter code and " - "; no " - " means no family
+  const families = await page.evaluate(() => [
+    "E1 Ruy Lopez - Neo-Arkhangelsk (5.O-O)", "C2 Caro-Kann - Karpov (4...Nd7)", "Ruy Lopez - Exchange",
+    "12. Queen endings - Basics", "E8 Four Knights (3.Nc3 Nf6)", "",
+  ].map(openingFamily));
+  expect(families).toEqual(["Ruy Lopez", "Caro-Kann", "Ruy Lopez", "Queen endings", null, null]);
+
+  // The fixture's two lines share a chapter: give them a chapter each in one family
+  await openOpenings(page);
+  await page.evaluate(() => {
+    const [a, b] = window.app.state.openings;
+    a.event = "W1 Ruy Lopez - Main Line";
+    b.event = "W2 Ruy Lopez - Berlin";
+    window.app.refreshChapterOptions();
+    window.app.rebuildQueueAndSelect();
+  });
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  const tiles = page.locator("#queue-grid .qg-tile");
+  const chapter = (name) => page.locator("#queue-grid .qg-ch-name", { hasText: name });
+  const chapterSel = page.locator("#filter-chapter");
+  await expect(chapterSel.locator("optgroup[label=Openings] option")).toHaveText(["Ruy Lopez (2 chapters)"]);
+
+  await chapter("Main Line").click();
+  await expect(chapterSel).toHaveValue("family::Ruy Lopez");
+  await expect(page.locator("#filter-db")).toHaveValue("White");
+  await expect(tiles).toHaveCount(2);
+  await expect(chapter("Main Line")).toHaveAttribute("aria-pressed", "true");
+  await expect(chapter("Berlin")).toHaveAttribute("aria-pressed", "true");
+
+  // Inside the family, a chapter narrows to itself; clicking it again goes back to the family
+  await chapter("Berlin").click();
+  await expect(chapterSel).toHaveValue("W2 Ruy Lopez - Berlin");
+  await expect(tiles).toHaveCount(1);
+  await chapter("Berlin").click();
+  await expect(chapterSel).toHaveValue("family::Ruy Lopez");
+  await expect(tiles).toHaveCount(2);
+
+  // The list keeps its Chapter column for a family (it hides it for one chapter)
+  await page.click('.queue-view-btn[data-queue-view="list"]');
+  await expect(page.locator("#queue-table")).not.toHaveClass(/hide-ch-filtered/);
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
+});
+
 // Open the Games page and wait for the first game's setup screen
 async function openGames(page) {
   await page.click("#nav-games");
