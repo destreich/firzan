@@ -232,6 +232,7 @@ class ScidDrillsApp {
     const grid = document.getElementById("queue-grid");
     grid.addEventListener("click", (e) => this._onQueueGridClick(e));
     grid.addEventListener("contextmenu", (e) => this._onQueueGridContextMenu(e));
+    grid.addEventListener("keydown", (e) => this._onQueueGridKeydown(e));
 
     // Queue search: narrows the list as you type; Enter opens the first match, Escape clears
     const search = document.getElementById("queue-search");

@@ -366,6 +366,43 @@ test("queue grid: the item Next opens is scrolled into view, clear of the book n
   expect(await activeTileShows()).toBe(true);
 });
 
+test("queue grid: book and chapter names filter the queue, and clicking again widens it", async ({ app: page }) => {
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  const tiles = page.locator("#queue-grid .qg-tile");
+  const chapter = (name) => page.locator("#queue-grid .qg-ch-name", { hasText: name });
+  const book = page.locator("#queue-grid .qg-book-name");
+  await expect(tiles).toHaveCount(4);
+
+  // A chapter name: only that chapter, with the dropdowns to match
+  await chapter("Queen and king").click();
+  await expect(tiles).toHaveCount(1);
+  await expect(page.locator("#filter-db")).toHaveValue("Endgames");
+  await expect(page.locator("#filter-chapter")).toHaveValue("Queen and king");
+  await expect(chapter("Queen and king")).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => window.app.currentRow.event)).toBe("Queen and king");
+
+  // Again: back to the whole book
+  await chapter("Queen and king").click();
+  await expect(tiles).toHaveCount(4);
+  await expect(page.locator("#filter-chapter")).toHaveValue("__all__");
+  await expect(page.locator("#filter-db")).toHaveValue("Endgames");
+  await expect(book).toHaveAttribute("aria-pressed", "true");
+
+  // The book name in use widens to every book; the keyboard works too
+  await book.click();
+  await expect(page.locator("#filter-db")).toHaveValue("__all__");
+  await chapter("Back rank").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#filter-chapter")).toHaveValue("Back rank");
+  await expect(tiles).toHaveCount(1);
+
+  // The choice is saved like the dropdowns
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await expect(page.locator("#filter-chapter")).toHaveValue("Back rank");
+  await expect(tiles).toHaveCount(1);
+});
+
 // Open the Games page and wait for the first game's setup screen
 async function openGames(page) {
   await page.click("#nav-games");

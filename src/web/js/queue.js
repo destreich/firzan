@@ -515,7 +515,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     for (const ex of [...this.filtered].sort(bookOrder)) {
       let book = books.get(ex.db_name);
       if (!book) {
-        book = { label: ex.db_label, items: [], chapters: new Map() };
+        // The Book filter's value for this group: the book name, or the side on Openings
+        book = { label: ex.db_label, filterVal: isOp ? ex.side : ex.db_label, items: [], chapters: new Map() };
         books.set(ex.db_name, book);
       }
       book.items.push(ex);
@@ -531,10 +532,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         (fresh ? `<span class="qg-count new">${fresh} new</span>` : "") +
         `<span class="qg-count total">${items.length}</span>`;
     };
+    // Book and chapter names are filters: click one to show only it, again to show everything
+    const dbVal = document.getElementById("filter-db").value;
+    const chVal = document.getElementById("filter-chapter").value;
+    const filterAttrs = (db, ch, on, title) =>
+      `role="button" tabindex="0" data-filter-db="${escapeHtml(db)}" data-filter-ch="${escapeHtml(ch)}" ` +
+      `aria-pressed="${on}" title="${escapeHtml(title)}"`;
     const seen = new Set();
     let html = "";
     for (const book of books.values()) {
-      html += `<div class="qg-book"><div class="qg-book-head"><span class="qg-book-name">${escapeHtml(book.label)}</span>` +
+      const bookOn = dbVal === book.filterVal && chVal === "__all__";
+      const bookAttrs = filterAttrs(book.filterVal, "__all__", bookOn,
+        bookOn ? `${book.label}: click to show every ${isOp ? "side" : "book"} again` : `Show only ${book.label}`);
+      html += `<div class="qg-book"><div class="qg-book-head">` +
+        `<span class="qg-book-name qg-filter${bookOn ? " on" : ""}" ${bookAttrs}>${escapeHtml(book.label)}</span>` +
         `<span class="qg-counts">${counts(book.items)}</span></div>`;
       for (const [ch, items] of book.chapters) {
         const tiles = items.map((ex) => {
@@ -545,7 +556,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
             `title="${escapeHtml(this._queueTileTitle(ex, isOp))}">${escapeHtml(label)}</button>`;
         }).join("");
-        html += `<div class="qg-chapter"><div class="qg-ch-name" title="${escapeHtml(ch)}">${escapeHtml(ch)}</div>` +
+        const chOn = chVal === ch;
+        const chAttrs = filterAttrs(book.filterVal, chOn ? "__all__" : ch, chOn,
+          chOn ? `${ch}: click to show the whole ${isOp ? "side" : "book"} again` : `${ch}: show only this chapter`);
+        html += `<div class="qg-chapter"><div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>` +
+          `${escapeHtml(ch)}</div>` +
           `<div class="qg-tiles">${tiles}</div></div>`;
       }
       html += "</div>";
@@ -559,10 +574,40 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   _onQueueGridClick(e) {
+    const filter = e.target.closest(".qg-filter");
+    if (filter) {
+      this._applyGridFilter(filter);
+      return;
+    }
     const tile = e.target.closest(".qg-tile");
     if (!tile) return;
     const ex = this.filtered.find((x) => x.id === tile.dataset.id);
     if (ex && ex.id !== this.currentRow?.id) this.loadExercise(ex);
+  }
+
+  _onQueueGridKeydown(e) {
+    const filter = e.target.closest(".qg-filter");
+    if (!filter || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    this._applyGridFilter(filter);
+  }
+
+  // A book or chapter name in the grid sets the Book and Chapter filters, the same as picking them
+  // in the dropdowns. The data attributes hold the values to switch to: clicking the name that's
+  // already the filter widens it again (a chapter back to its book, a book back to everything).
+  _applyGridFilter(el) {
+    if (!this.state) return;
+    const isOp = this.isOpeningMode();
+    const pressed = el.getAttribute("aria-pressed") === "true";
+    const isBook = el.classList.contains("qg-book-name");
+    const db = isBook && pressed ? "__all__" : el.dataset.filterDb;
+    const ch = el.dataset.filterCh;
+    document.getElementById("filter-db").value = db;
+    this.state.settings[isOp ? "opening_filter_side" : "filter_db"] = db;
+    this.state.settings[isOp ? "opening_filter_chapter" : "filter_chapter"] = ch;
+    this.refreshChapterOptions();
+    this._persistFilters();
+    this.rebuildQueueAndSelect();
   }
 
   _onQueueGridContextMenu(e) {

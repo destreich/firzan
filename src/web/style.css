@@ -1631,6 +1631,11 @@ select:focus, input:focus {
   overflow-wrap: anywhere;
 }
 .qg-tiles { display: flex; flex-wrap: wrap; gap: 3px; }
+/* Book and chapter names filter the queue to themselves; the one in use is underlined in the accent */
+.qg-filter { cursor: pointer; border-radius: var(--radius-sm); }
+.qg-filter:hover { color: var(--text-strong); text-decoration: underline; text-underline-offset: 3px; }
+.qg-filter:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+.qg-filter.on { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-text); text-underline-offset: 3px; }
 .qg-tile,
 .qg-swatch {
   --tile: var(--text-muted);
