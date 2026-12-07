@@ -202,6 +202,7 @@ class ScidDrillsApp {
       this.rebuildQueueAndSelect();
     });
     document.getElementById("filter-status").addEventListener("change", () => {
+      this._refreshChapterKeepingPick();
       this._persistFilters();
       this.rebuildQueueAndSelect();
     });
@@ -213,6 +214,7 @@ class ScidDrillsApp {
       this.rebuildQueueAndSelect();
     });
     document.getElementById("filter-hide-retired").addEventListener("change", () => {
+      this._refreshChapterKeepingPick();
       this._persistFilters();
       this.rebuildQueueAndSelect();
     });
@@ -949,6 +951,11 @@ class ScidDrillsApp {
     this.refreshChapterOptions();
   }
 
+  // Rebuild the Chapter list (which chapters show can change) without losing the current pick
+  _refreshChapterKeepingPick() {
+    this.refreshChapterOptions(document.getElementById("filter-chapter").value);
+  }
+
   // `wanted` picks the chapter (or family) to select; by default the saved one
   refreshChapterOptions(wanted = null) {
     if (this.isGamesMode()) return;
@@ -957,14 +964,20 @@ class ScidDrillsApp {
     const isOp = this.isOpeningMode();
     const desired = wanted ||
       (isOp ? this.state?.settings?.opening_filter_chapter : this.state?.settings?.filter_chapter) || sel.value || "__all__";
+    // With "Hide retired" ticked, chapters that are all retired are left out, unless picked
+    const hideRetired = document.getElementById("filter-hide-retired").checked &&
+      document.getElementById("filter-status").value !== "retired";
+    const listed = (item) => !hideRetired || item.state !== "retired" ||
+      (desired !== "__all__" && itemInChapterFilter(item, desired));
     if (isOp) {
-      this._refreshFamilyOptions(sel, dbVal, desired);
+      this._refreshFamilyOptions(sel, dbVal, desired, listed);
       return;
     }
     // Exercises: chapters under their book, in source order
     const books = new Map();
     for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
+      if (!listed(item)) continue;
       const book = item.db_label || "(No book)";
       const ch = item.event || "(No chapter)";
       if (!books.has(book)) books.set(book, []);
@@ -988,10 +1001,11 @@ class ScidDrillsApp {
   // order. A family of several chapters reads "Ruy Lopez (3 chapters)"; one of a single chapter
   // shows that chapter's name without its code. One chapter picked in the grid or on the Stats
   // page is listed under its family while it's the filter, so the list can show it.
-  _refreshFamilyOptions(sel, sideVal, desired) {
+  _refreshFamilyOptions(sel, sideVal, desired, listed) {
     const sides = new Map([["White", new Map()], ["Black", new Map()]]);
     for (const item of this.state?.openings || []) {
       if (sideVal !== "__all__" && item.side !== sideVal) continue;
+      if (!listed(item)) continue;
       if (!sides.has(item.side)) sides.set(item.side, new Map());
       const ch = item.event || "(No chapter)";
       const families = sides.get(item.side);

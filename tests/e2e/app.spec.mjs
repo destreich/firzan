@@ -484,6 +484,32 @@ test("exercises: the chapter dropdown lists chapters under their book", async ({
   await expect(page.locator("#queue-table")).toHaveClass(/hide-ch-filtered/);
 });
 
+test("exercises: with Hide retired ticked, a chapter that is all retired leaves the chapter dropdown", async ({ app: page }) => {
+  const chapterSel = page.locator("#filter-chapter");
+  const hide = page.locator("#filter-hide-retired");
+  const options = chapterSel.locator("optgroup[label=Endgames] option");
+  await expect(hide).toBeChecked();
+  await page.evaluate(() => {
+    for (const ex of window.app.state.exercises) if (ex.event === "Open file") ex.state = "retired";
+    window.app._refreshChapterKeepingPick();
+  });
+  await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king"]);
+
+  // Unticked, or browsing retired cards, it is listed again
+  await hide.uncheck();
+  await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king", "Open file"]);
+  await chapterSel.selectOption("Open file");
+  // The chapter being looked at stays picked when the box is ticked again
+  await hide.check();
+  await expect(chapterSel).toHaveValue("Open file");
+  await chapterSel.selectOption("__all__");
+  await expect(options).toHaveCount(4); // still listed until the list is rebuilt
+  await page.locator("#filter-status").selectOption("retired");
+  await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king", "Open file"]);
+  await page.locator("#filter-status").selectOption("all");
+  await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king"]);
+});
+
 test("stats: an opening family's row filters the queue to all its chapters", async ({ app: page }) => {
   await openOpenings(page);
   await page.evaluate(() => {

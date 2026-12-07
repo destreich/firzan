@@ -758,6 +758,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
               ? await apiPost("/api/opening/action", { line_id: ex.id, action: act })
               : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
             this.applyServerState(st);
+            this._refreshChapterKeepingPick(); // retiring can empty a chapter, or unretiring refill one
             this.rebuildQueueAndSelect();
             if (act === "reset") this.showToast(`Progress reset for ${name}.`, "info", 3000);
           } catch (err) {
