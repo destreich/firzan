@@ -22,6 +22,72 @@ function heatmapColor(count) {
   return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
 }
 
+// Up Next: rows shown, and how close together two cards of one chapter must come due to share a row
+const UPNEXT_ROWS = 10;
+const UPNEXT_MERGE_SECS = 30 * 60;
+const UPNEXT_TICK_MS = 30 * 1000;
+
+// Time until a card comes due: "now", "47 min", "1 h 05", "14 h", "1 d 3 h", "9 d"
+function untilText(secs) {
+  if (secs <= 0) return "now";
+  const mins = Math.ceil(secs / 60);
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 10) {
+    const m = mins % 60;
+    return m ? `${hours} h ${String(m).padStart(2, "0")}` : `${hours} h`;
+  }
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days < 7 && hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
+}
+
+// Whole calendar days from today to ts (0 today, 1 tomorrow)
+function dayOffset(ts, nowTs) {
+  const a = new Date(nowTs * 1000);
+  const b = new Date(ts * 1000);
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((day(b) - day(a)) / 86400000);
+}
+
+// When a card comes due: the time today, the weekday and time this week, else the date
+function timeText(ts) {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function clockText(ts, nowTs) {
+  const d = new Date(ts * 1000);
+  const time = timeText(ts);
+  const off = dayOffset(ts, nowTs);
+  if (off === 0) return time;
+  if (off < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function upNextDayHeading(off, ts) {
+  if (off === 0) return "Later today";
+  if (off === 1) return "Tomorrow";
+  const d = new Date(ts * 1000);
+  return off < 7
+    ? d.toLocaleDateString([], { weekday: "long" })
+    : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+// Consecutive cards of one chapter coming due close together share a row
+function groupUpcoming(upcoming) {
+  const groups = [];
+  for (const item of upcoming) {
+    const g = groups[groups.length - 1];
+    if (g && g.kind === item.kind && g.event === item.event && g.side === item.side
+        && item.due - g.due <= UPNEXT_MERGE_SECS) {
+      g.items.push(item);
+    } else {
+      groups.push({ kind: item.kind, event: item.event, side: item.side, due: item.due, items: [item] });
+    }
+  }
+  return groups;
+}
+
 mixinMethods(ScidDrillsApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
@@ -289,7 +355,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games));
     document.querySelectorAll("[data-stats-games]").forEach((el) => el.classList.toggle("hidden", !games));
     document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games);
+    document.getElementById("stats-kpi-grid").classList.toggle("kpi-6", !games);
     if (games) {
+      this._stopUpNextTick();
       this._renderGameStats(st);
       return;
     }
@@ -363,7 +431,24 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       ? `+${laterToday} later today · ${next7d} next 7d`
       : `${next7d} next 7d · ${leechHtml}`;
 
-    // 5. Momentum (Streak + Today + 7d Avg Pace)
+    // 5. Next due: the soonest card that isn't due yet
+    const upcoming = st.upcoming || [];
+    const nowTs = Date.now() / 1000;
+    const nextUp = upcoming[0];
+    let nextHtml = `<div class="kpi-value is-dim">—</div><div class="kpi-sub">nothing scheduled</div>`;
+    let nextTip = "No card is waiting to come due: drill some new ones to schedule them";
+    if (nextUp) {
+      const within2h = upcoming.filter((u) => u.due - nextUp.due <= 2 * 3600).length;
+      const then = within2h > 1
+        ? ` · ${within2h} within 2 h`
+        : (upcoming[1] ? ` · then ${clockText(upcoming[1].due, nowTs)}` : "");
+      nextHtml = `<div class="kpi-value" data-until="${nextUp.due}">${untilText(nextUp.due - nowTs)}</div>
+        <div class="kpi-sub">${escapeHtml(clockText(nextUp.due, nowTs) + then)}</div>`;
+      nextTip = `The next card comes due ${new Date(nextUp.due * 1000).toLocaleString()}` +
+        (within2h > 1 ? ` · ${within2h} cards come due in the 2 hours from then` : "");
+    }
+
+    // 6. Momentum (Streak + Today + 7d Avg Pace)
     const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
 
     document.getElementById("stats-kpi-grid").innerHTML = `
@@ -386,6 +471,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-label">Workload</div>
         <div class="kpi-value ${dueCnt > 0 ? "" : "is-dim"}">${dueCnt} <span class="kpi-unit">due now</span></div>
         <div class="kpi-sub">${workSub}</div>
+      </div>
+      <div class="kpi-card" id="kpi-next-due" title="${escapeHtml(nextTip)}">
+        <div class="kpi-label">Next Due</div>
+        ${nextHtml}
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
         <div class="kpi-label">Momentum</div>
@@ -592,15 +681,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
         const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
         const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
-        const isOp = item.kind === "opening";
         const sub = [item.event, item.ref].filter(Boolean).join(" · ");
-        const dot = scope === "all"
-          ? `<span class="kind-dot ${isOp ? "op" : "ex"}" title="${isOp ? "Opening" : "Exercise"}"></span>`
-          : "";
-        const sideChar = (item.side || (/black/i.test(item.db_label) ? "Black" : "White"))[0];
-        const posHtml = isOp
-          ? `${dot}<span class="hard-side">${sideChar}</span><span class="src-name">${escapeHtml(item.event || item.db_label)}</span>${item.ref ? ` <span class="stats-row-sub">· ${escapeHtml(item.ref)}</span>` : ""}`
-          : `${dot}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span>`;
+        const posHtml = this._statsItemPosHtml(item, scope);
         const laps = item.lapses || 0;
         const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
         const dueTxt = item.due_text || "·";
@@ -615,26 +697,139 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         </tr>`;
       }).join("");
       hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
-        tr.addEventListener("click", () => {
-          const item = hardest[parseInt(tr.dataset.hardIdx, 10)];
-          if (!item) return;
-          const isOp = item.kind === "opening";
-          const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
-          const row = sourceArr.find((e) => e.id === item.id);
-          if (!row) return;
-          this.showPage(isOp ? "openings" : "drills", true);
-          document.getElementById("filter-db").value = "__all__";
-          this.refreshChapterOptions();
-          document.getElementById("filter-chapter").value = "__all__";
-          document.getElementById("filter-status").value = "all";
-          this._persistFilters();
-          this.filtered = this._computeFilteredQueue();
-          this.renderSummary();
-          this.renderQueueTable();
-          this.loadExercise(row);
-        });
+        tr.addEventListener("click", () => this._openStatsItem(hardest[parseInt(tr.dataset.hardIdx, 10)]));
       });
     }
+
+    this._renderUpNext(st, scope);
+  }
+
+  // A card's name in the Stats tables: side and chapter for an opening, book and chapter for an
+  // exercise; count > 1 for a row standing for several cards of one chapter (no single ref then)
+  _statsItemPosHtml(item, scope, count = 1) {
+    const isOp = item.kind === "opening";
+    const dot = scope === "all"
+      ? `<span class="kind-dot ${isOp ? "op" : "ex"}" title="${isOp ? "Opening" : "Exercise"}"></span>`
+      : "";
+    const many = count > 1 ? `<span class="upnext-count">${count} cards</span>` : "";
+    const ref = count > 1 ? "" : item.ref;
+    if (isOp) {
+      const sideChar = (item.side || (/black/i.test(item.db_label) ? "Black" : "White"))[0];
+      return `${dot}<span class="hard-side">${sideChar}</span>${many}<span class="src-name">${escapeHtml(item.event || item.db_label)}</span>${ref ? ` <span class="stats-row-sub">· ${escapeHtml(ref)}</span>` : ""}`;
+    }
+    const sub = [item.event, ref].filter(Boolean).join(" · ");
+    return `${dot}${many}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span>`;
+  }
+
+  // Open a card from a Stats table on its trainer page, with the filters cleared so it is in the list
+  _openStatsItem(item) {
+    if (!item) return;
+    const isOp = item.kind === "opening";
+    const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
+    const row = sourceArr.find((e) => e.id === item.id);
+    if (!row) return;
+    this.showPage(isOp ? "openings" : "drills", true);
+    document.getElementById("filter-db").value = "__all__";
+    this.refreshChapterOptions();
+    document.getElementById("filter-chapter").value = "__all__";
+    document.getElementById("filter-status").value = "all";
+    this._persistFilters();
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    this.loadExercise(row);
+  }
+
+  // Up Next: what's due now, then the cards that come due next, by day
+  _renderUpNext(st, scope) {
+    const body = document.getElementById("stats-upnext-body");
+    const laterEl = document.getElementById("stats-upnext-later");
+    const metaEl = document.getElementById("stats-upnext-meta");
+    const s = st.summary || {};
+    const nowTs = Date.now() / 1000;
+    const upcoming = st.upcoming || [];
+    const forecast = st.forecast || [];
+    const dueNow = s.due || 0;
+    const laterToday = Math.max(0, ((forecast[0] || {}).count || 0) - dueNow);
+    metaEl.textContent = upcoming.length || dueNow
+      ? `${laterToday} later today · click to drill early`
+      : "";
+
+    const groups = groupUpcoming(upcoming);
+    const shown = groups.slice(0, UPNEXT_ROWS);
+    const rows = [];
+    if (dueNow > 0) {
+      rows.push(`<tr class="clickable-row" data-upnext-now="1" title="Review the cards due now">
+        <td class="num due-now">now</td><td class="num is-dim">·</td>
+        <td><span class="src-name">${dueNow} due now</span> <span class="stats-row-sub">· review them</span></td>
+      </tr>`);
+    }
+    let lastOff = -1;
+    shown.forEach((g, idx) => {
+      const off = dayOffset(g.due, nowTs);
+      if (off !== lastOff) {
+        rows.push(`<tr class="upnext-day"><td colspan="3">${escapeHtml(upNextDayHeading(off, g.due))}</td></tr>`);
+        lastOff = off;
+      }
+      rows.push(`<tr class="clickable-row" data-upnext-idx="${idx}">
+        <td class="num" data-until="${g.due}">${untilText(g.due - nowTs)}</td>
+        <td class="num upnext-at">${escapeHtml(off < 7 ? timeText(g.due) : clockText(g.due, nowTs))}</td>
+        <td>${this._statsItemPosHtml(g.items[0], scope, g.items.length)}</td>
+      </tr>`);
+    });
+    // The rest of the last day shown, then the days after it from the forecast
+    if (shown.length) {
+      const rest = groups.slice(UPNEXT_ROWS).filter((g) => dayOffset(g.due, nowTs) === lastOff)
+        .reduce((n, g) => n + g.items.length, 0);
+      if (rest > 0) {
+        rows.push(`<tr class="upnext-more"><td></td><td></td><td>+${rest} more ${lastOff === 0 ? "later today" : lastOff === 1 ? "tomorrow" : "that day"}</td></tr>`);
+      }
+    }
+    if (!rows.length) {
+      rows.push(`<tr><td colspan="3" class="stats-empty">Nothing scheduled: cards get a due time once you've drilled them.</td></tr>`);
+    }
+    body.innerHTML = rows.join("");
+
+    const later = forecast.filter((d) => d.day_offset > lastOff && d.count > 0 && lastOff >= 0);
+    laterEl.innerHTML = later.length
+      ? `<span class="upnext-later-lbl">Then</span>${later.map((d) => `<span class="upnext-later-day"><span>${escapeHtml(d.label)}</span> ${d.count}</span>`).join("")}`
+      : "";
+
+    body.querySelector("[data-upnext-now]")?.addEventListener("click", () => {
+      const toOpenings = scope === "openings" || (scope === "all" && !(s.ex_due > 0));
+      this.showPage(toOpenings ? "openings" : "drills");
+      this.reviewDue();
+    });
+    body.querySelectorAll("[data-upnext-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => this._openStatsItem(shown[parseInt(tr.dataset.upnextIdx, 10)]?.items[0]));
+    });
+    this._startUpNextTick(upcoming[0]?.due);
+  }
+
+  // Keep the countdowns current while the Stats page is open; reload once a card comes due
+  _startUpNextTick(firstDue) {
+    this._stopUpNextTick();
+    if (firstDue == null) return;
+    this._upNextTimer = setInterval(() => {
+      if (this.activePage !== "stats") {
+        this._stopUpNextTick();
+        return;
+      }
+      const nowTs = Date.now() / 1000;
+      if (nowTs >= firstDue) {
+        this._stopUpNextTick();
+        this.loadStats();
+        return;
+      }
+      document.querySelectorAll("#page-stats [data-until]").forEach((el) => {
+        el.textContent = untilText(Number(el.dataset.until) - nowTs);
+      });
+    }, UPNEXT_TICK_MS);
+  }
+
+  _stopUpNextTick() {
+    if (this._upNextTimer) clearInterval(this._upNextTimer);
+    this._upNextTimer = null;
   }
 
   _classifyOpeningGroup(row) {

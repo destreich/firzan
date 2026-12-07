@@ -33,6 +33,7 @@ import srs
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 MAX_BODY_BYTES = 1 << 20  # Local JSON API payloads are tiny; cap reads at 1 MiB
+UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
 _PIECES_CACHE = None
 
 # Ensure modern font MIME types are always registered on Windows
@@ -1180,6 +1181,24 @@ class AppState:
             )[:12]
             leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
 
+            # The cards that come due next (not those due now), soonest first
+            upcoming = sorted(
+                (
+                    {
+                        "id": obj.id,
+                        "kind": "opening" if p is self.rep_progress else "exercise",
+                        "db_label": obj.db_label,
+                        "event": getattr(obj, "chapter", None) or getattr(obj, "event", ""),
+                        "ref": obj.ref,
+                        "side": obj.side,
+                        "due": p.due(obj.id),
+                    }
+                    for obj, p, _ in item_pairs
+                    if p.state(obj.id, now) == "later"
+                ),
+                key=lambda r: r["due"],
+            )[:UPCOMING_LIMIT]
+
             # Memory maturity funnel (excluding retired items)
             mat_mastered = mat_young = mat_learning = mat_unseen = 0
             for obj, p, _ in item_pairs:
@@ -1236,6 +1255,7 @@ class AppState:
                 "breakdown": breakdown,
                 "books": ex_books,
                 "hardest": [ser(obj, now) for obj, _, ser in hardest_sorted],
+                "upcoming": upcoming,
                 "total_attempts": total_attempts,
                 "total_passed": total_passed,
                 "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,

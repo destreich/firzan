@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -12,6 +13,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import common
 import engine as engine_mod
+import exercises as exercises_mod
+import repertoire as repertoire_mod
 import scid_sync
 import server
 
@@ -161,6 +164,36 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(stats["maturity"]["total"], stats["summary"]["total"] - stats["summary"].get("retired", 0))
         self.assertIn("books", stats)
         self.assertIn("hardest", stats)
+        self.assertEqual(stats["upcoming"], [])
+
+    def test_stats_upcoming_lists_cards_not_yet_due_soonest_first(self):
+        fixtures = os.path.join(os.path.dirname(__file__), "e2e", "fixtures")
+        exs = exercises_mod.load_pgn_file(os.path.join(fixtures, "Endgames.pgn"))[0]
+        lines = repertoire_mod.load_repertoire_pgn_file(os.path.join(fixtures, "White_Repertoire.pgn"))[0]
+        self.assertGreaterEqual(len(exs), 4)
+        self.state.exercises, self.state.openings = exs, lines
+        now = time.time()
+
+        def seen(progress, item_id, due, **extra):
+            progress.data[item_id] = {"last": "solved", "seen": now - 3600, "due": due,
+                                      "stability": 1.0, "difficulty": 5.0, **extra}
+
+        seen(self.state.progress, exs[0].id, now - 60)                  # due now: not upcoming
+        seen(self.state.progress, exs[1].id, now + 7200)
+        seen(self.state.progress, exs[2].id, now + 600)
+        seen(self.state.progress, exs[3].id, now + 300, retired=True)   # retired: left out
+        seen(self.state.rep_progress, lines[0].id, now + 1800)
+
+        ex_up = self.state.get_stats_payload("exercises")["upcoming"]
+        self.assertEqual([u["id"] for u in ex_up], [exs[2].id, exs[1].id])
+        self.assertEqual(ex_up[0]["kind"], "exercise")
+        self.assertEqual(ex_up[0]["event"], exs[2].event)
+
+        all_up = self.state.get_stats_payload("all")["upcoming"]
+        self.assertEqual([u["id"] for u in all_up], [exs[2].id, lines[0].id, exs[1].id])
+        op = all_up[1]
+        self.assertEqual((op["kind"], op["event"], op["side"]), ("opening", lines[0].chapter, "White"))
+        self.assertEqual([u["id"] for u in self.state.get_stats_payload("openings")["upcoming"]], [lines[0].id])
 
     def test_auto_import_new_db_respects_excluded(self):
         if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):

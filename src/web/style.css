@@ -2373,7 +2373,7 @@ select:focus, input:focus {
   font-weight: 600;
 }
 
-/* 5-Column Editorial Telemetry Row */
+/* 5- or 6-Column Editorial Telemetry Row */
 .stats-kpi-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2381,6 +2381,7 @@ select:focus, input:focus {
   padding-bottom: 1.05rem;
   border-bottom: 1px solid var(--border);
 }
+.stats-kpi-grid.kpi-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
 .kpi-card {
   background: transparent;
@@ -2779,6 +2780,47 @@ select:focus, input:focus {
 .stats-table-hardest .col-diff { width: 3.3rem; }
 .stats-table-hardest .col-stab { width: 3.7rem; }
 .stats-table-hardest .col-due { width: 4.3rem; }
+
+/* Up Next sits above Hardest / Leeches in the right-hand column */
+.stats-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+  min-width: 0;
+}
+.stats-table-upnext { table-layout: fixed; }
+.stats-table-upnext .col-in { width: 4.6rem; text-align: left; }
+.stats-table-upnext td:first-child { text-align: left; }
+.stats-table-upnext .col-at { width: 5.6rem; }
+.stats-table-upnext .col-pos { width: auto; padding-left: 1.1rem; }
+.stats-table-upnext td:nth-child(3) { padding-left: 1.1rem; }
+.stats-table-upnext td.upnext-at { color: var(--text-muted); }
+.stats-table-upnext tr.upnext-day td {
+  padding: 0.7rem 0 0.25rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  border-bottom: none;
+}
+.stats-table-upnext tr.upnext-more td { color: var(--text-muted); font-size: 0.76rem; }
+.upnext-count {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-right: 0.45rem;
+}
+.stats-upnext-later {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.stats-upnext-later:empty { display: none; }
+.upnext-later-lbl { opacity: 0.8; }
+.upnext-later-day { color: var(--text); }
+.upnext-later-day span { color: var(--text-muted); }
 
 .hard-side {
   font-family: var(--mono);
@@ -3391,7 +3433,8 @@ select:focus, input:focus {
     grid-template-columns: 1fr;
     gap: 1.5rem;
   }
-  .stats-kpi-grid {
+  .stats-kpi-grid,
+  .stats-kpi-grid.kpi-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -3428,7 +3471,8 @@ select:focus, input:focus {
   .form-row.two-col {
     grid-template-columns: 1fr 1fr;
   }
-  .stats-kpi-grid {
+  .stats-kpi-grid,
+  .stats-kpi-grid.kpi-6 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .action-row {

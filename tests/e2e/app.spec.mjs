@@ -695,6 +695,75 @@ test("stats: an opening family's row filters the queue to all its chapters", asy
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
 });
 
+test("stats: Next due card and the Up Next list", async ({ app: page }) => {
+  // Noon, so the cards below come due today, not past midnight
+  // (in the page's own time zone, which may not be this process's)
+  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 7, 12, 0, 0).getTime()));
+  await page.click("#nav-stats");
+  await page.click('[data-stats-scope="exercises"]');
+  await expect(page.locator("#kpi-next-due")).toContainText("nothing scheduled");
+  await expect(page.locator("#stats-upnext-body")).toContainText("Nothing scheduled");
+  await expect(page.locator("#stats-kpi-grid > .kpi-card")).toHaveCount(6);
+
+  const ids = await page.evaluate(() => {
+    const app = window.app;
+    const ex = app.state.exercises;
+    const now = Date.now() / 1000;
+    const card = (e, mins, like = e) => ({
+      id: e.id, kind: "exercise", db_label: e.db_label, event: like.event, ref: e.ref, side: like.side,
+      due: now + mins * 60,
+    });
+    const tomorrow = new Date(Date.now());
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(10, 0, 0, 0);
+    const st = app.statsData;
+    st.summary.due = 1;
+    st.forecast[0].count = 4;
+    st.forecast[3].count = 2;
+    st.upcoming = [
+      card(ex[0], 5),
+      card(ex[1], 12),
+      card(ex[2], 20, ex[1]),   // same chapter, 8 minutes later: shares a row
+      { ...card(ex[3], 0), due: tomorrow.getTime() / 1000 },
+    ];
+    app.renderStats();
+    return ex.map((e) => e.id);
+  });
+
+  const next = page.locator("#kpi-next-due");
+  await expect(next.locator(".kpi-value")).toHaveText("5 min");
+  await expect(next.locator(".kpi-sub")).toContainText("3 within 2 h");
+
+  const body = page.locator("#stats-upnext-body");
+  await expect(page.locator("#stats-upnext-meta")).toHaveText("3 later today · click to drill early");
+  await expect(body.locator("tr.upnext-day")).toHaveText(["Later today", "Tomorrow"]);
+  const rows = body.locator("tr[data-upnext-idx]");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).locator("td").first()).toHaveText("5 min");
+  await expect(rows.nth(1)).toContainText("2 cards");
+  await expect(rows.nth(1).locator("td").first()).toHaveText("12 min");
+  await expect(rows.nth(2).locator("td").first()).toHaveText("22 h");
+  const later = await page.evaluate(() => window.app.statsData.forecast[3].label);
+  await expect(page.locator("#stats-upnext-later")).toContainText(`${later} 2`);
+
+  // A row opens its card on the Drills page
+  await rows.nth(1).click();
+  await expect(page.locator("#page-drills")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.app.currentRow?.id)).toBe(ids[1]);
+
+  // "due now" opens the Drills queue on what's due
+  await page.click("#nav-stats");
+  await expect(page.locator("#kpi-next-due")).toContainText("nothing scheduled");
+  await page.evaluate(() => {
+    const app = window.app;
+    app.statsData.summary.due = 1;
+    app.renderStats();
+  });
+  await page.click("#stats-upnext-body tr[data-upnext-now]");
+  await expect(page.locator("#page-drills")).toBeVisible();
+  await expect(page.locator("#filter-status")).toHaveValue("due");
+});
+
 // Open the Games page and wait for the first game's setup screen
 async function openGames(page) {
   await page.click("#nav-games");
