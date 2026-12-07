@@ -90,6 +90,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._clearTimers();
     const tok = ++this._drillToken;
     this._queuePanel = null;
+    if (this._varPeek) {
+      this._varPeek = false;
+      this._applyVarCollapsed();
+    }
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
@@ -1162,6 +1166,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const anchor = this.currentNode || this.currentDetail.tree;
     const answer = getMainlineChild(anchor) || anchor;
     const plan = isOp ? this.currentDetail.leaf_comment || "" : "";
+    if (this._varCollapsed()) {
+      this._varPeek = true;
+      this._applyVarCollapsed();
+    }
     this._enterCompleted(
       "neutral",
       answer !== anchor

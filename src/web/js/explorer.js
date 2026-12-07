@@ -3,6 +3,37 @@
  */
 
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
+  // ------------------------------------------------------------- folding the card
+  // The title (or V) folds the card to its header, so the queue below gets the room; the
+  // position label and step buttons stay. The choice is kept in the settings for every page.
+  // Show answer opens a folded card for that one item (_varPeek), since the answer is the point.
+  _varCollapsed() {
+    return !!this.state?.settings?.variation_collapsed && !this._varPeek;
+  }
+
+  _applyVarCollapsed() {
+    const collapsed = this._varCollapsed();
+    document.getElementById("variation-card").classList.toggle("is-collapsed", collapsed);
+    const btn = document.getElementById("btn-var-toggle");
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.title = collapsed ? "Show the moves and notes (V)" : "Hide the moves and notes (V)";
+  }
+
+  async toggleVariationCard() {
+    if (!this.state) return;
+    const collapsed = !this._varCollapsed();
+    this._varPeek = false;
+    this.state.settings.variation_collapsed = collapsed;
+    this._applyVarCollapsed();
+    // The list was hidden while folded: bring the selected move back into view
+    if (!collapsed && !this._varTreeFollow) {
+      document.querySelector("#var-tree .mv-btn.active")?.scrollIntoView({ block: "nearest" });
+    }
+    try {
+      await apiPost("/api/settings", { variation_collapsed: collapsed });
+    } catch (_) {}
+  }
+
   // ------------------------------------------------------------- variation explorer
   // The main line is a two-column score (White | Black). A comment or a side line breaks in as a
   // full-width row under its move, then the score carries on; every side line is shown, indented

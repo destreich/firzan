@@ -58,6 +58,52 @@ test("exercises: wrong move, show answer, step through the explorer", async ({ a
   await expect(row.locator(".res-bad")).toBeVisible();
 });
 
+test("explorer: V folds the Solution & Variations card; Show answer opens it for one item", async ({ app: page }) => {
+  const card = page.locator("#variation-card");
+  const savedCollapsed = () => page.evaluate(() => fetch("/api/state").then((r) => r.json())
+    .then((st) => st.settings.variation_collapsed));
+  const first = await currentId(page);
+  await solveCurrent(page);
+  await expect(card).toBeVisible();
+  await expect(card).not.toHaveClass(/is-collapsed/);
+  await expect(page.locator("#var-tree")).toBeVisible();
+
+  // V folds it to the header and saves the choice; the step buttons still work
+  await page.keyboard.press("v");
+  await expect(card).toHaveClass(/is-collapsed/);
+  await expect(page.locator("#var-tree")).toBeHidden();
+  await expect(page.locator("#var-pos-label")).toBeVisible();
+  await expect(page.locator("#btn-var-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(savedCollapsed).toBe(true);
+  const fenAt = () => page.evaluate(() => window.app._activePosition().fen);
+  const end = await fenAt();
+  await page.click("#btn-var-start");
+  expect(await fenAt()).not.toEqual(end);
+  await expect(card).toHaveClass(/is-collapsed/);
+
+  // The next item keeps it folded; Show answer opens it for that item only
+  await page.click("#btn-next");
+  await waitForNewDrill(page, first);
+  const second = await currentId(page);
+  await page.click("#btn-answer");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(card).not.toHaveClass(/is-collapsed/);
+  await expect(page.locator("#var-tree")).toBeVisible();
+  expect(await savedCollapsed()).toBe(true);
+
+  await page.click("#btn-next");
+  await page.click("#btn-keep-going"); // past the daily new limit of 2
+  await waitForNewDrill(page, second);
+  await solveCurrent(page);
+  await expect(card).toHaveClass(/is-collapsed/);
+
+  // Clicking the title opens it again, and that is saved too
+  await page.click("#btn-var-toggle");
+  await expect(card).not.toHaveClass(/is-collapsed/);
+  await expect(page.locator("#var-tree")).toBeVisible();
+  await expect.poll(savedCollapsed).toBe(false);
+});
+
 // Open the Openings page and wait for its first line to finish loading
 async function openOpenings(page) {
   await page.click("#nav-openings");

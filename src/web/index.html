@@ -206,6 +206,7 @@
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
             <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
+            <dt><kbd>V</kbd></dt><dd>Hide or show the moves and notes</dd>
             <dt>Right-drag</dt><dd>Arrows and circles (<kbd>Shift</kbd> red, <kbd>Alt</kbd> blue, <kbd>Ctrl</kbd> amber)</dd>
             <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in / out / reset</dd>
           </dl>
@@ -346,7 +347,10 @@
             <div class="card variation-card hidden" id="variation-card">
               <div class="var-head">
                 <div class="var-head-left">
-                  <span class="var-title">Solution &amp; Variations</span>
+                  <button class="var-toggle" id="btn-var-toggle" type="button" title="Hide the moves and notes (V)" aria-expanded="true" aria-controls="var-tree">
+                    <svg class="icon icon-xs var-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.4"/></svg>
+                    <span class="var-title">Solution &amp; Variations</span>
+                  </button>
                   <span class="var-pos" id="var-pos-label">Start position</span>
                   <button class="btn btn-warn btn-xs hidden" id="btn-var-return" title="Back to the book line">Back to book</button>
                   <button class="btn btn-warn btn-xs hidden" id="btn-game-return" title="Back to the game position (Esc)">Back to game</button>

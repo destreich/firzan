@@ -653,6 +653,13 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         st = self.state.update_settings({"queue_view": "tiles", "opening_queue_view": "grid"})
         self.assertEqual((st["settings"]["queue_view"], st["settings"]["opening_queue_view"]), ("grid", "grid"))
 
+    def test_variation_collapsed_is_saved_as_a_bool(self):
+        self.assertIs(self.state.cfg["variation_collapsed"], False)
+        st = self.state.update_settings({"variation_collapsed": 1})
+        self.assertIs(st["settings"]["variation_collapsed"], True)
+        st = self.state.update_settings({"variation_collapsed": False})
+        self.assertIs(st["settings"]["variation_collapsed"], False)
+
     def test_game_filters_are_saved_and_checked(self):
         cfg = self.state.cfg
         self.assertEqual(

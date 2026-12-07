@@ -1336,6 +1336,28 @@ select:focus, input:focus {
   font-size: 0.84rem;
 }
 
+/* The title folds the card to its header: the position label and step buttons stay */
+.var-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.35rem 0.1rem 0.15rem;
+  margin-left: -0.15rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.var-toggle:hover { background: var(--surface-hover); color: var(--text-strong); }
+.var-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.var-chevron { flex-shrink: 0; transition: transform 120ms ease; }
+.variation-card.is-collapsed { min-height: 0; }
+.variation-card.is-collapsed .var-chevron { transform: rotate(-90deg); }
+.variation-card.is-collapsed .var-note,
+.variation-card.is-collapsed .var-tree { display: none; }
+
 .var-pos {
   font-family: var(--mono);
   font-size: 0.78rem;

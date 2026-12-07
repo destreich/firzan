@@ -290,6 +290,7 @@ class ScidDrillsApp {
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
     // Variation stepping & free-play / Lichess
+    document.getElementById("btn-var-toggle").addEventListener("click", () => this.toggleVariationCard());
     document.getElementById("btn-var-start").addEventListener("click", () => this.varGoStart());
     document.getElementById("btn-var-back").addEventListener("click", () => this.varStepBack());
     document.getElementById("btn-var-fwd").addEventListener("click", () => this.varStepForward());
@@ -449,6 +450,8 @@ class ScidDrillsApp {
       this.actionShowAnswer();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();
+    } else if (k === "v" && !document.getElementById("variation-card").classList.contains("hidden")) {
+      this.toggleVariationCard();
     } else if (this.drillState === "completed" || this.drillState === "guessing") {
       if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
@@ -862,6 +865,7 @@ class ScidDrillsApp {
     });
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
+    this._applyVarCollapsed();
     this._updateSoundButton();
     this._updateReplyModeButton();
     document.getElementById("input-new-cap").value = this.isOpeningMode()
