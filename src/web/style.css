@@ -4235,21 +4235,6 @@ select:focus, input:focus {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 55%, transparent);
 }
-.btn-k {
-  font-family: var(--mono);
-  font-size: 0.64rem;
-  line-height: 1;
-  padding: 0.1rem 0.28rem;
-  border-radius: 3px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  opacity: 0.72;
-  margin-left: 0.12rem;
-}
-.btn-primary .btn-k {
-  background: rgba(255, 255, 255, 0.18);
-  color: var(--accent-fg);
-  opacity: 0.9;
-}
 .action-row #btn-next,
 .action-row #btn-drill-now,
 .action-row #btn-game-start,
