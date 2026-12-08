@@ -405,7 +405,8 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
     black = opp if side == "White" else me
     speed_part = f"{speed.lower()} " if speed else ""
     date_part = f" ({date_str})" if date_str else ""
-    prompt = f"In your {speed_part}game vs {opp}{date_part}, you blundered here. Find a better move."
+    move_label = f"move {move_num}{'' if side == 'White' else '…'}"
+    prompt = f"In your {speed_part}game vs {opp}{date_part}, you blundered on {move_label}. Find a better move."
     lichess_url = f"https://lichess.org/{gid}#{ply}"
     card_id = f"blunder:{gid}:{ply}"
 
@@ -445,7 +446,7 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
     """Build Exercise cards for all eligible Lichess blunders (newest month/game first).
 
     Within each month, games with blunders are numbered 1, 2, 3... and blunders within each game
-    are numbered 1, 2, 3..., giving grid tile labels like "3-2" ("3-2 (move 16)" in lists/tooltips).
+    are numbered 1, 2, 3..., giving compact refs like "3-2" for both list and grid views.
     """
     elig = _eligible_games(games, speeds, months, now_ms=now_ms)
     dismissed = store.dismissed_set()
@@ -477,7 +478,7 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
         g_num = month_game_counts.get(month_ch, 0) + 1
         month_game_counts[month_ch] = g_num
         for b_idx, card in enumerate(game_cards, start=1):
-            card.ref = f"{g_num}-{b_idx} ({card.ref})"
+            card.ref = f"{g_num}-{b_idx}"
             cards.append(card)
     for i, card in enumerate(cards):
         card.order_index = i

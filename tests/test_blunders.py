@@ -122,7 +122,8 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         c = cards[0]
         self.assertEqual(c.db_name, blunders.BLUNDER_DB)
         self.assertEqual(c.db_label, blunders.BLUNDER_LABEL)
-        self.assertEqual(c.ref, "1-1 (move 4)")
+        self.assertEqual(c.ref, "1-1")
+        self.assertIn("move 4", c.prompt)
         self.assertTrue(c.single_move)
 
         # Multiple games in the same month number as 1-1, 2-1, 2-2
@@ -139,7 +140,7 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         multi = blunders.build_blunder_cards(
             [rapid, rapid2], self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
         )
-        self.assertEqual([x.ref for x in multi], ["1-1 (move 4)", "2-1 (move 4)", "2-2 (move 5)"])
+        self.assertEqual([x.ref for x in multi], ["1-1", "2-1", "2-2"])
         self.assertEqual(c.blunder_uci, "d1a4")
         self.assertEqual(c.lichess_url, "https://lichess.org/rap0001#7")
         # Mainline holds full PV, plus blunder ?? sideline under root
