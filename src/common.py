@@ -1,6 +1,7 @@
 """Shared paths, formatting helpers, and PGN NAG display symbols."""
 import json
 import os
+import time
 
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SRC_DIR)
@@ -57,6 +58,17 @@ def ensure_parent_dir(path):
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
+
+
+def log_event(message):
+    """Append one dated line to data/app.log (rare events worth a trace: the window app has no console)."""
+    try:
+        path = os.path.join(DATA_DIR, "app.log")
+        ensure_parent_dir(path)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")
+    except OSError:
+        pass
 
 
 def atomic_write_json(path, payload):

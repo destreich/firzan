@@ -56,13 +56,94 @@ def _configure_windows_shell():
         pass
 
 
+RELAUNCH_ENV = "SCID_DRILLS_RELAUNCH"
+MAX_RELAUNCHES = 2          # Then the app opens in the default browser instead
+FIRST_PAGE_TIMEOUT_S = 20   # A local page loads in well under a second; nothing by now means no browser
+
+
+def relaunch_command(argv, attempts):
+    """What to run after the embedded browser died: the app again, or (once the retries are used up)
+    the app in the default browser. Returns (command, attempts for the new process), or None when
+    this process already is that last fallback."""
+    args = [a for a in argv[1:] if a != "--browser"]
+    if attempts < MAX_RELAUNCHES:
+        return [sys.executable, argv[0], *args], attempts + 1
+    if "--browser" in argv[1:]:
+        return None
+    return [sys.executable, argv[0], *args, "--browser"], attempts + 1
+
+
 def _attach_webview2_recovery(window, url):
-    """Hook WebView2 ProcessFailed and window activation to recover from GPU/renderer drops."""
+    """Keep the window from staying blank when WebView2 fails.
+
+    The embedded browser has a main ("browser") process and helpers (renderer, GPU). A helper that
+    dies is reloaded in place. If the browser process itself dies, or never comes up, the control
+    cannot be revived: the window would show only its background colour, so the app starts again
+    (twice at most, then in the default browser). Software that injects a DLL into every graphics
+    program, such as an FPS overlay, is the usual cause of a browser process dying at launch.
+    """
     if sys.platform != "win32":
         return
-    attached = [False]
+    import threading
 
-    def _on_loaded():
+    attached = [False]
+    closing = threading.Event()
+    loaded = threading.Event()
+    relaunched = threading.Event()
+
+    def _relaunch(reason):
+        if closing.is_set() or relaunched.is_set():
+            return
+        relaunched.set()
+        try:
+            attempts = int(os.environ.get(RELAUNCH_ENV, "0") or 0)
+        except ValueError:
+            attempts = 0
+        plan = relaunch_command([os.path.abspath(sys.argv[0]), *sys.argv[1:]], attempts)
+        common.log_event(f"Embedded browser failed ({reason}); attempt {attempts}; next: {plan[0] if plan else 'none'}")
+        if plan is None:
+            return
+        import subprocess
+        cmd, nxt = plan
+        env = dict(os.environ)
+        env[RELAUNCH_ENV] = str(nxt)
+        try:
+            subprocess.Popen(cmd, env=env, close_fds=True)
+        except OSError:
+            return
+        try:
+            window.destroy()
+        except Exception:
+            os._exit(0)
+
+    def _wire_core(form, wv, core):
+        if attached[0]:
+            return
+        attached[0] = True
+
+        def _on_process_failed(_sender, args):
+            try:
+                kind = str(getattr(args, "ProcessFailedKind", ""))
+                if "BrowserProcessExited" in kind:
+                    threading.Thread(target=_relaunch, args=("browser process exited",), daemon=True).start()
+                    return
+                wv.Reload()
+            except Exception:
+                try:
+                    core.Navigate(url)
+                except Exception:
+                    pass
+
+        def _on_activated(_sender, _args):
+            try:
+                wv.Invalidate()
+            except Exception:
+                pass
+
+        core.ProcessFailed += _on_process_failed
+        form.Activated += _on_activated
+
+    def _attach():
         if attached[0]:
             return
         try:
@@ -73,40 +154,44 @@ def _attach_webview2_recovery(window, url):
                 return
             from System import Action
 
-            def _wire():
-                if attached[0]:
+            def _on_init_completed(_sender, args):
+                if not getattr(args, "IsSuccess", True):
+                    threading.Thread(target=_relaunch, args=("could not start",), daemon=True).start()
                     return
                 core = getattr(wv, "CoreWebView2", None)
-                if core is None:
-                    return
-                attached[0] = True
+                if core is not None:
+                    _wire_core(form, wv, core)
 
-                def _on_process_failed(_sender, args):
-                    try:
-                        kind = str(getattr(args, "ProcessFailedKind", ""))
-                        if "BrowserProcessExited" in kind:
-                            return
-                        wv.Reload()
-                    except Exception:
-                        try:
-                            core.Navigate(url)
-                        except Exception:
-                            pass
-
-                def _on_activated(_sender, _args):
-                    try:
-                        wv.Invalidate()
-                    except Exception:
-                        pass
-
-                core.ProcessFailed += _on_process_failed
-                form.Activated += _on_activated
+            def _wire():
+                core = getattr(wv, "CoreWebView2", None)
+                if core is not None:
+                    _wire_core(form, wv, core)
+                else:
+                    wv.CoreWebView2InitializationCompleted += _on_init_completed
 
             wv.Invoke(Action(_wire))
         except Exception:
             pass
 
+    def _on_shown():
+        _attach()
+
+        def _watchdog():
+            if not loaded.wait(FIRST_PAGE_TIMEOUT_S):
+                _relaunch("no page after launch")
+
+        threading.Thread(target=_watchdog, daemon=True).start()
+
+    def _on_loaded():
+        loaded.set()
+        _attach()
+
+    def _on_closing():
+        closing.set()
+
+    window.events.shown += _on_shown
     window.events.loaded += _on_loaded
+    window.events.closing += _on_closing
 
 
 class _WebviewDialogProvider:
