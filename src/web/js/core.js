@@ -107,10 +107,10 @@ class ScidDrillsApp {
       const availH = Math.max(264, rect.height - footerH - graphH - framePad);
       const wide = window.innerWidth >= 1920;
       const queueW = wide
-        ? Math.max(460, Math.min(820, rect.width * 0.34))
+        ? Math.max(460, Math.min(720, rect.width * 0.29))
         : Math.max(350, Math.min(460, rect.width * 0.28));
       const minCoachW = wide
-        ? Math.max(400, Math.min(560, rect.width * 0.24))
+        ? Math.max(460, Math.min(680, rect.width * 0.28))
         : Math.max(350, Math.min(440, rect.width * 0.27));
       const availW = Math.max(264, rect.width - queueW - minCoachW - 28 - framePad);
       raw = Math.max(264, Math.min(availH, availW, 920));
