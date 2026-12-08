@@ -1380,10 +1380,14 @@ test("games: replies are manual by default, separately from the other modes", as
 });
 
 test("lichess: your games count per chapter and line, sort by most played, and show where book ended", async ({ app: page }) => {
-  // Before a username is set, Stats says where to add it, and there is no Most played order
+  // Before a username is set, the Lichess view of Stats says where to add it
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="openings"]');
+  await expect(page.locator("#stats-lichess")).toBeHidden(); // its own view, not under Openings
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
   await expect(page.locator("#stats-lichess")).toBeVisible();
+  await expect(page.locator("#stats-ribbon")).toBeHidden();
+  await expect(page.locator("#stats-kpi-grid")).toBeHidden();
   await expect(page.locator("#stats-lc-chapters")).toContainText("Add your Lichess username");
   await expect(page.locator("#stats-lc-side")).toBeHidden();
 
@@ -1402,7 +1406,15 @@ test("lichess: your games count per chapter and line, sort by most played, and s
 
   // Stats: 4 games reached the Ruy Lopez chapter (3.Bc4 and 1...c5 left book before it). You left
   // book once (3.Bc4), an opponent once (1...c5)
-  await expect(page.locator("#stats-lc-meta")).toContainText("6 games", { timeout: 10_000 });
+  await expect(page.locator("#stats-meta-summary")).toContainText("tester · 6 games", { timeout: 10_000 });
+  const kpi = (label) => page.locator("#stats-kpi-grid .kpi-card", {
+    has: page.locator(".kpi-label", { hasText: new RegExp(`^${label}$`) }),
+  }).locator(".kpi-value");
+  await expect(kpi("Games")).toHaveText("6");
+  await expect(kpi("Score")).toHaveText("100%");
+  await expect(kpi("You Left Book")).toHaveText("1");
+  await expect(kpi("Opponents Left Book")).toHaveText("1");
+  await expect(kpi("Lines Played Out")).toHaveText("4");
   await expect(page.locator("#stats-lc-chapters tr")).toHaveCount(1);
   await expect(page.locator("#stats-lc-chapters tr td").nth(0)).toContainText("W1 Ruy Lopez");
   await expect(page.locator("#stats-lc-chapters tr td").nth(1)).toHaveText("4");

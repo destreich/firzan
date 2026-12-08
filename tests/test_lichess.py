@@ -232,6 +232,11 @@ class TestMatching(unittest.TestCase):
             game("d", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6"),                       # 4...d6: not covered
         ])
         self.assertEqual((res["games"], res["covered"]), (4, 4))
+        t = res["totals"]
+        self.assertEqual((t["White"], t["Black"], t["w"], t["d"], t["l"]), (4, 0, 2, 1, 1))
+        self.assertEqual((t["end"], t["opp"], t["you"], t["short"]), (3, 1, 0, 0))
+        self.assertEqual(t["score"], round(100 * 2.5 / 4))
+        self.assertEqual(t["avg_your_moves"], round((6 + 5 + 4 + 4) / 4, 1))
         lines = res["lines"]
         self.assertEqual(lines[self.by_ref[("W1 Ruy Lopez", "main")]]["n"], 2)  # a, and d left book on it
         self.assertEqual(lines[self.by_ref[("W1 Ruy Lopez", "3...Nf6")]]["n"], 1)
@@ -374,9 +379,10 @@ class TestServerLichess(unittest.TestCase):
         self.assertEqual(st["lichess"]["chapters"][0]["chapter"], "W1 Ruy Lopez")
         played = {r["ref"]: r["played"] for r in st["openings"] if r["chapter"] == "W1 Ruy Lopez"}
         self.assertEqual(played, {"main": 1, "3...Nf6": 0})
-        stats = self.state.get_stats_payload("openings")
+        stats = self.state.get_stats_payload("lichess")
+        self.assertEqual(stats["scope"], "lichess")
         self.assertEqual(stats["lichess"]["analysis"]["opp"][0]["move"], "4...d6")
-        self.assertIsNone(self.state.get_stats_payload("exercises")["lichess"])
+        self.assertNotIn("lichess", self.state.get_stats_payload("openings"))
         self.assertEqual(self.state.lichess_status()["state"], "idle")
 
     def test_no_counts_without_a_username(self):

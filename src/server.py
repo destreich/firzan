@@ -1118,7 +1118,13 @@ class AppState:
         }
 
     def get_stats_payload(self, scope="all"):
-        scope = scope if scope in ("all", "exercises", "openings", "games") else "all"
+        scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
+        if scope == "lichess":
+            with self.lock:
+                return {
+                    "scope": "lichess",
+                    "lichess": {"status": self.lichess_status(), "analysis": self._lichess_analysis()},
+                }
         if scope == "games":
             with self.lock:
                 now = time.time()
@@ -1147,7 +1153,6 @@ class AppState:
             for b in op_books:
                 b["kind"] = "repertoire"
             op_chapters = self.rep_progress.chapter_stats(self.openings, now=now)
-            lichess_out = None
 
             if scope == "exercises":
                 summary = dict(ex_summ)
@@ -1169,7 +1174,6 @@ class AppState:
                 activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
                 item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
                 backup_count = len(self.rep_progress.backup_files())
-                lichess_out = {"status": self.lichess_status(), "analysis": self._lichess_analysis()}
             else:
                 next_candidates = [x for x in (ex_summ["next_due"], op_summ["next_due"]) if x is not None]
                 summary = {
@@ -1346,7 +1350,6 @@ class AppState:
                 "total_lapses": total_lapses,
                 "leech_count": leech_count,
                 "backup_count": backup_count,
-                "lichess": lichess_out,
             }
 
     def open_external_url(self, url):

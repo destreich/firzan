@@ -91,7 +91,7 @@ function groupUpcoming(upcoming) {
 mixinMethods(ScidDrillsApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
-    if (!["all", "exercises", "openings", "games"].includes(scope)) return;
+    if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
@@ -350,13 +350,23 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const st = this.statsData;
     if (!st) return;
     const scope = st.scope || this.statsScope || "all";
-    // The Games view swaps the FSRS panels for its own
+    // The Games and Lichess views swap the FSRS panels for their own
     const games = scope === "games";
-    document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games));
+    const lichess = scope === "lichess";
+    document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games || lichess));
     document.querySelectorAll("[data-stats-games]").forEach((el) => el.classList.toggle("hidden", !games));
-    document.querySelectorAll("[data-stats-lichess]").forEach((el) => el.classList.toggle("hidden", scope !== "openings"));
-    document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games);
-    document.getElementById("stats-kpi-grid").classList.toggle("kpi-6", !games);
+    document.querySelectorAll("[data-stats-lichess]").forEach((el) => el.classList.toggle("hidden", !lichess));
+    document.getElementById("stats-ribbon").classList.toggle("hidden", lichess);
+    document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games || lichess);
+    document.getElementById("stats-meta-summary").title = "";
+    const kpiGrid = document.getElementById("stats-kpi-grid");
+    kpiGrid.classList.toggle("kpi-6", !games);
+    kpiGrid.classList.remove("hidden");
+    if (lichess) {
+      this._stopUpNextTick();
+      this._renderLichessStats();
+      return;
+    }
     if (games) {
       this._stopUpNextTick();
       this._renderGameStats(st);
@@ -703,17 +713,16 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
 
     this._renderUpNext(st, scope);
-    if (scope === "openings") this._renderLichessStats();
   }
 
-  // "Your Lichess Games": chapters you reach, and where you or your opponents leave the repertoire.
-  // The analysis comes with the stats; the fetch status is live (this.state.lichess).
+  // The Lichess view: headline figures, the chapters you reach, and where you or your opponents
+  // leave the repertoire. The analysis comes with the stats; the fetch status is live (this.state.lichess).
   _renderLichessStats() {
     const chBody = document.getElementById("stats-lc-chapters");
-    if (!chBody) return;
+    if (!chBody || this.statsData?.scope !== "lichess") return;
     const lc = this.state?.lichess || {};
     const an = this.statsData?.lichess?.analysis;
-    const meta = document.getElementById("stats-lc-meta");
+    const meta = document.getElementById("stats-meta-summary");
     const fetching = lc.state === "fetching" ? `fetching… ${lc.fetched || 0} new` : "";
     let msg = "";
     if (!lc.enabled) {
@@ -728,8 +737,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         `<button type="button" class="stats-inline-btn" data-lc-settings>Settings</button>.`;
     }
     document.getElementById("stats-lc-side").classList.toggle("hidden", Boolean(msg));
+    document.getElementById("stats-kpi-grid").classList.toggle("hidden", Boolean(msg));
     if (msg) {
-      meta.textContent = "";
+      meta.textContent = lc.enabled ? `Lichess: ${lc.username || this.state?.settings?.lichess_username || ""}` : "";
       chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
       chBody.querySelectorAll("[data-lc-settings]").forEach((b) => {
         b.addEventListener("click", () => this.openSettings("scid"));
@@ -740,10 +750,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const months = cfg.lichess_months ?? 12;
     const period = months ? `the last ${months} months` : "all time";
     const speeds = (cfg.lichess_speeds || []).join(", ");
-    meta.textContent = [`${an.games} games`, `${an.covered} in your repertoire`, fetching].filter(Boolean).join(" · ");
+    const who = lc.username || cfg.lichess_username;
+    meta.textContent = [`${who} · ${an.games} games`, months ? `last ${months} months` : "all time", speeds, fetching]
+      .filter(Boolean).join(" · ");
     meta.title = `${cfg.lichess_rated_only === false ? "Rated and casual" : "Rated"} ${speeds} games on Lichess as ` +
-      `${lc.username || cfg.lichess_username}, from ${period}` +
+      `${who}, from ${period}` +
       (lc.last_fetch ? `\nLast fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "");
+    this._renderLichessKpis(an);
 
     const shortDate = (ms) => {
       const d = new Date(ms);
@@ -1129,6 +1142,35 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         if (f) this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key));
       });
     });
+  }
+
+  // The Lichess view's headline figures
+  _renderLichessKpis(an) {
+    const t = an.totals || {};
+    const covered = an.covered || 0;
+    const pct = (n) => (covered ? `${Math.round((100 * n) / covered)}%` : "");
+    const share = (n) => (covered ? `${pct(n)} of games` : "");
+    const card = (label, value, sub, tip, dim = false) => `<div class="kpi-card" title="${escapeHtml(tip)}">
+        <div class="kpi-label">${label}</div>
+        <div class="kpi-value ${dim ? "is-dim" : ""}">${value}</div>
+        <div class="kpi-sub">${escapeHtml(sub)}</div>
+      </div>`;
+    const topYou = an.you?.[0];
+    const topOpp = an.opp?.[0];
+    document.getElementById("stats-kpi-grid").innerHTML = [
+      card("Games", `${an.games}`, `${t.White || 0} as White · ${t.Black || 0} as Black`,
+        `${an.games} games in the period; ${covered} of them started in your repertoire`),
+      card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
+        "Your score in these games (a draw counts half)", t.score == null),
+      card("Moves in Book", t.avg_your_moves == null ? "—" : t.avg_your_moves.toFixed(1), "yours, on average per game",
+        "How many of your moves came from the repertoire before the game left it", t.avg_your_moves == null),
+      card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
+        "Games where you played a move that isn't in your repertoire", !t.you),
+      card("Opponents Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
+        "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
+      card("Lines Played Out", `${t.end || 0}`, share(t.end || 0),
+        "Games that stayed in book to the end of one of your lines", !t.end),
+    ].join("");
   }
 
   // Go to Openings with the queue narrowed to one side and a chapter or family

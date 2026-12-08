@@ -9,7 +9,7 @@ class ScidDrillsApp {
     this.filtered = [];        // filtered & ordered exercise or opening rows
     this.activePage = "drills";
     this.trainerMode = "exercises"; // "exercises" | "openings" | "games"
-    this.statsScope = "all";        // "all" | "exercises" | "openings"
+    this.statsScope = "all";        // "all" | "exercises" | "openings" | "games" | "lichess"
     this.statsChSide = "all";       // "all" | "White" | "Black"
     this.statsChStartedOnly = false;
     this.statsExpandedGroups = null; // Set<string> of expanded opening family keys
@@ -873,7 +873,7 @@ class ScidDrillsApp {
       if (st?.state === "fetching") {
         Object.assign(this.state.lichess, st);
         this._renderLichessHint();
-        if (this.activePage === "stats" && this.statsScope === "openings") this._renderLichessStats();
+        if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
         this._lichessTimer = setTimeout(tick, 2000);
         return;
       }
@@ -906,7 +906,7 @@ class ScidDrillsApp {
       this.renderQueueTable();
       if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
     }
-    if (this.activePage === "stats" && this.statsScope === "openings") this.loadStats();
+    if (this.activePage === "stats" && this.statsScope === "lichess") this.loadStats();
   }
 
   applyServerState(st) {

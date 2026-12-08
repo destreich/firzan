@@ -447,6 +447,7 @@
               <button class="scope-btn" data-stats-scope="exercises">Exercises</button>
               <button class="scope-btn" data-stats-scope="openings">Openings</button>
               <button class="scope-btn" data-stats-scope="games">Games</button>
+              <button class="scope-btn" data-stats-scope="lichess" title="Your Lichess games against your repertoire">Lichess</button>
             </div>
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
@@ -467,7 +468,7 @@
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
           <!-- 2. Flat Inline Analytics Ribbon (Activity + 14-Day Forecast + Memory & Maturity) -->
-          <div class="stats-ribbon">
+          <div class="stats-ribbon" id="stats-ribbon">
             <section class="stats-ribbon-activity">
               <div class="stats-sheet-head">
                 <span class="stats-sheet-title" id="stats-activity-title">Activity · 7 Months</span>
@@ -599,12 +600,12 @@
             </div>
           </div>
 
-          <!-- Openings view: your Lichess games measured against the repertoire -->
+          <!-- Lichess view: your Lichess games measured against the repertoire -->
           <div class="stats-tables-grid hidden" id="stats-lichess" data-stats-lichess>
             <section class="stats-sheet-section">
               <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Your Lichess Games by Chapter</span>
-                <span class="stats-sheet-meta" id="stats-lc-meta"></span>
+                <span class="stats-sheet-title">Games by Chapter</span>
+                <span class="stats-sheet-meta">click a chapter to show its lines</span>
               </div>
               <div class="stats-table-wrap">
                 <table class="stats-table stats-table-lichess">

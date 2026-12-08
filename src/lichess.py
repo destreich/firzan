@@ -539,6 +539,8 @@ def analyze(games, lines, months=12, now_ms=None):
     """How your games (cached Lichess games) meet your repertoire lines.
 
     Returns {"games": games in the period, "covered": games with a repertoire for your colour,
+    "totals": {games as "White"/"Black", results "w"/"d"/"l", "score", "avg_your_moves", and how
+    covered games left book: "you", "opp", "end" (a line ended), "short" (the game did)},
     "lines": {line id: {"n", "last"}}, "chapters": [...], "you": [...], "opp": [...]}.
     """
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -553,11 +555,16 @@ def analyze(games, lines, months=12, now_ms=None):
     groups = {"you": {}, "opp": {}}
     in_period = 0
     covered = 0
+    totals = {"White": 0, "Black": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0,
+              "you": 0, "opp": 0, "end": 0, "short": 0}
     for g in games:
         if g.get("t", 0) < since:
             continue
         in_period += 1
         side = "White" if g.get("c") == "w" else "Black"
+        res = g.get("res") if g.get("res") in ("w", "d", "l") else "d"
+        totals[side] += 1
+        totals[res] += 1
         book = books[side]
         if not book:
             continue
@@ -566,6 +573,8 @@ def analyze(games, lines, months=12, now_ms=None):
         if walk is None:
             continue
         covered += 1
+        totals["your_moves"] += walk["your_moves"]
+        totals[walk["outcome"]] += 1
         t = g.get("t", 0)
         for lid in _lines_for(walk, book):
             row = out_lines.setdefault(lid, {"n": 0, "last": 0})
@@ -580,7 +589,7 @@ def analyze(games, lines, months=12, now_ms=None):
             row["games"] += 1
             row["your_moves"] += walk["your_moves"]
             row["last"] = max(row["last"], t)
-            row[g.get("res", "d") if g.get("res") in ("w", "d", "l") else "d"] += 1
+            row[res] += 1
         if walk["outcome"] in ("you", "opp"):
             gk = (side, walk["key"], walk["move"])
             grp = groups[walk["outcome"]].setdefault(gk, {
@@ -630,9 +639,13 @@ def analyze(games, lines, months=12, now_ms=None):
         row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / n) if n else None
         chapter_rows.append(row)
     chapter_rows.sort(key=lambda r: (-r["games"], r["side"], r["order"]))
+    your_moves = totals.pop("your_moves")
+    totals["avg_your_moves"] = round(your_moves / covered, 1) if covered else None
+    totals["score"] = round(100.0 * (totals["w"] + 0.5 * totals["d"]) / in_period) if in_period else None
     return {
         "games": in_period,
         "covered": covered,
+        "totals": totals,
         "lines": out_lines,
         "chapters": chapter_rows,
         "you": finish("you"),
