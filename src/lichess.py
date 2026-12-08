@@ -19,6 +19,8 @@ import urllib.request
 
 import chess
 
+import common
+
 API_URL = "https://lichess.org/api/games/user/{}"
 SPEEDS = ("bullet", "blitz", "rapid", "classical")
 DEFAULT_SPEEDS = ("blitz", "rapid", "classical")
@@ -32,14 +34,9 @@ REQUEST_TIMEOUT_S = 30
 MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
-# "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (as openingFamily in web/js/util.js)
-FAMILY_RE = re.compile(r"^\s*(?:[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+)?(.+?)\s+[-–—]\s+\S")
-
-
-def family_of(chapter):
-    """The opening a chapter belongs to: the name before " - ", else the whole chapter (familyKey)."""
-    m = FAMILY_RE.match(str(chapter or ""))
-    return m.group(1).strip() if m else chapter
+# "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (canonical definition in common.py)
+FAMILY_RE = common.FAMILY_RE
+family_of = common.family_of
 
 
 def clean_username(name):
@@ -685,12 +682,20 @@ def analyze(games, lines, months=12, now_ms=None):
             line_id = (in_ch or through or [None])[0]
             ln = line_by_id.get(line_id)
             r["games"].sort(reverse=True)
+            after_board = board.copy(stack=False)
+            try:
+                after_board.push_uci(r["move_uci"])
+                after_fen = after_board.fen()
+            except ValueError:
+                after_fen = board.fen()
             out.append({
                 "side": side,
                 "count": r["count"],
                 "last": r["last"],
                 "path": _san_path(r["_moves"]),
+                "analysis_path": _san_path(r["_moves"] + [r["move_uci"]]),
                 "fen": board.fen(),
+                "after_fen": after_fen,
                 "move": _move_label(board, r["move_uci"]),
                 "book_moves": [_move_label(board, u) for u in sorted(book.moves.get(key, ()))],
                 "line_id": line_id,

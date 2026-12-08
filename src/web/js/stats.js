@@ -122,7 +122,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   }
 
   jumpToHardestDrills() {
-    const targetPage = this.statsScope === "openings" ? "openings" : "drills";
+    let targetPage = this.statsScope === "openings" ? "openings" : "drills";
+    if (this.statsScope === "all") {
+      const top = (this.statsData?.hardest || [])[0];
+      if (top?.kind === "opening") targetPage = "openings";
+    }
     this.showPage(targetPage, true);
     document.getElementById("filter-db").value = "__all__";
     this.refreshChapterOptions();
@@ -215,137 +219,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
   }
 
-  // The Games view: guess-the-move practice (never part of FSRS)
-  _renderGameStats(st) {
-    const gm = st.games || {};
-    const act = st.activity || {};
-    const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
-    const dim = (v) => (v === null || v === undefined ? "is-dim" : "");
-    const attempts = gm.attempts || 0;
-    document.getElementById("stats-meta-summary").textContent =
-      `${gm.games_played || 0} of ${gm.games_total || 0} games played · ${attempts} ${attempts === 1 ? "attempt" : "attempts"}`;
-
-    const recent = gm.recent_avg;
-    const earlier = gm.earlier_avg;
-    let formSub = "average of the last 10";
-    if (recent !== null && recent !== undefined && earlier !== null && earlier !== undefined) {
-      const diff = Math.round(recent - earlier);
-      formSub = `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${Math.abs(diff)} on the 10 before`;
-    }
-    const streak = act.current_streak || 0;
-    const week = act.recent_7d_reviews || 0;
-    document.getElementById("stats-kpi-grid").innerHTML = `
-      <div class="kpi-card" title="Points per move over every attempt: the game move or one as good (or better) is 1, a decent alternative or the second try ½">
-        <div class="kpi-label">Score</div>
-        <div class="kpi-value ${dim(gm.score_pct)}">${pct(gm.score_pct)}</div>
-        <div class="kpi-sub">game move first try ${pct(gm.match_pct)}</div>
-      </div>
-      <div class="kpi-card" title="Average score of your last 10 attempts, next to the 10 before them">
-        <div class="kpi-label">Recent Form</div>
-        <div class="kpi-value ${dim(recent)}">${pct(recent)}</div>
-        <div class="kpi-sub">${escapeHtml(formSub)}</div>
-      </div>
-      <div class="kpi-card" title="Your best score in a single attempt">
-        <div class="kpi-label">Best Attempt</div>
-        <div class="kpi-value ${dim(gm.best_pct)}">${pct(gm.best_pct)}</div>
-        <div class="kpi-sub">${gm.moves_guessed || 0} moves guessed in all</div>
-      </div>
-      <div class="kpi-card" title="Games you've played at least once, of the games synced">
-        <div class="kpi-label">Games Played</div>
-        <div class="kpi-value ${gm.games_played ? "" : "is-dim"}">${gm.games_played || 0} <span class="kpi-unit">of ${gm.games_total || 0}</span></div>
-        <div class="kpi-sub">${attempts} ${attempts === 1 ? "attempt" : "attempts"}</div>
-      </div>
-      <div class="kpi-card" title="Days in a row with a finished game">
-        <div class="kpi-label">Momentum</div>
-        <div class="kpi-value ${streak > 0 ? "" : "is-dim"}">${streak}d</div>
-        <div class="kpi-sub">${act.today_count || 0} today · ${week} this week</div>
-      </div>
-    `;
-
-    this._renderActivity(act, "games");
-
-    // Score per attempt, oldest on the left (up to the last 40)
-    const timeline = gm.timeline || [];
-    document.getElementById("stats-gm-timeline-meta").textContent = timeline.length
-      ? `last ${timeline.length} ${timeline.length === 1 ? "attempt" : "attempts"}`
-      : "";
-    const bars = timeline.map((a) => {
-      const h = Math.max(1.5, a.score_pct || 0);
-      const tip = `${formatTimestamp(a.ts)} · ${a.game} as ${a.side}: score ${Math.round(a.score_pct)}%, ` +
-        `game move first try ${Math.round(a.match_pct)}% (${a.guessed} ${a.guessed === 1 ? "move" : "moves"})`;
-      return `<div class="gm-col" title="${escapeHtml(tip)}"><div class="gm-bar" style="height:${h}%"></div></div>`;
-    }).join("");
-    // A fixed 0-100% scale with reference lines at 50% and 100%
-    const ticks = [50, 100];
-    document.getElementById("stats-gm-timeline").innerHTML = timeline.length
-      ? `<div class="gm-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${t}%">${t}%</span>`).join("")}</div>
-        <div class="gm-plot">${ticks.map((t) => `<span class="gm-grid" style="bottom:${t}%"></span>`).join("")}${bars}</div>`
-      : `<span class="gm-timeline-empty">Finish a game on the Games page to see your scores here.</span>`;
-
-    // By phase: score per phase, with how many moves it rests on
-    const phases = gm.phases || [];
-    const phaseMoves = phases.reduce((acc, p) => acc + (p.moves || 0), 0);
-    document.getElementById("stats-gm-phase-meta").textContent = phaseMoves ? `${phaseMoves} moves` : "";
-    const LABELS = { opening: "Opening", middlegame: "Middle", endgame: "Endgame" };
-    document.getElementById("stats-gm-phases").innerHTML = phases.map((p) => {
-      const has = p.score_pct !== null && p.score_pct !== undefined;
-      const tip = has
-        ? `${LABELS[p.phase]}: score ${Math.round(p.score_pct)}%, game move first try ${Math.round(p.match_pct)}% over ${p.moves} ${p.moves === 1 ? "move" : "moves"}`
-        : `${LABELS[p.phase]}: no moves guessed yet`;
-      return `<div class="diff-row" title="${escapeHtml(tip)}">
-        <span class="diff-lbl">${LABELS[p.phase]}</span>
-        <div class="diff-track">${has ? `<div class="diff-bar ${p.phase}" style="width:${Math.max(2, p.score_pct)}%"></div>` : ""}</div>
-        <span class="diff-val ${has ? "" : "is-dim"}">${has ? `${Math.round(p.score_pct)}%` : "·"}</span>
-      </div>`;
-    }).join("");
-
-    // Tables: each game played, and the latest attempts; a row opens the game on the Games page
-    const gameRow = (cells, r) => `<tr${r.synced ? ` data-game-id="${escapeHtml(r.game_id)}"` : ""}` +
-      `${r.synced ? "" : ' title="This game is no longer synced"'}>${cells}</tr>`;
-    const byGame = gm.by_game || [];
-    document.getElementById("stats-gm-games-body").innerHTML = byGame.length
-      ? byGame.map((r) => gameRow(`
-          <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>
-          <td class="col-side">${escapeHtml(r.side || "")}</td>
-          <td class="num">${r.attempts}</td>
-          <td class="num">${pct(r.best_pct)}</td>
-          <td class="num is-muted">${pct(r.last_pct)}</td>
-          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_played))}">${escapeHtml(formatRelativeTime(r.last_played))}</td>`, r)).join("")
-      : `<tr><td colspan="6" class="is-muted">No games played yet.</td></tr>`;
-    const recentRows = gm.recent || [];
-    document.getElementById("stats-gm-recent-meta").textContent = recentRows.length ? `last ${recentRows.length}` : "";
-    document.getElementById("stats-gm-recent-body").innerHTML = recentRows.length
-      ? recentRows.map((r) => gameRow(`
-          <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>
-          <td class="col-side">${escapeHtml(r.side || "")}</td>
-          <td class="num">${r.guessed}</td>
-          <td class="num">${pct(r.score_pct)}</td>
-          <td class="num is-muted">${pct(r.match_pct)}</td>
-          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.ts))}">${escapeHtml(formatRelativeTime(r.ts))}</td>`, r)).join("")
-      : `<tr><td colspan="6" class="is-muted">No attempts yet.</td></tr>`;
-    document.querySelectorAll(".stats-table-games tr[data-game-id]").forEach((tr) => {
-      tr.addEventListener("click", () => this._openGameFromStats(tr.dataset.gameId));
-    });
-  }
-
-  _openGameFromStats(gameId) {
-    const row = (this.state?.games || []).find((g) => g.id === gameId);
-    if (!row) return;
-    this.showPage("games", true);
-    this.clearQueueSearch();
-    this.filtered = this._computeFilteredQueue();
-    if (!this.filtered.some((g) => g.id === gameId)) {
-      // The filters hide it: show every game, keeping the order
-      Object.assign(this.state.settings, { game_filter_db: "__all__", game_filter_era: "__all__", game_filter_status: "all" });
-      this.refreshBookOptions();
-      this._persistFilters();
-      this.filtered = this._computeFilteredQueue();
-    }
-    this.renderSummary();
-    this.renderQueueTable();
-    this.loadExercise(row);
-  }
-
+  // The Games and Lichess views live in stats_games.js and stats_lichess.js.
   renderStats() {
     const st = this.statsData;
     if (!st) return;
@@ -656,8 +530,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           if (!b) return;
           if (b.kind === "repertoire") {
             this.showPage("openings", true);
-            const sideGuess = /black/i.test(b.db_name) ? "Black" : (/white/i.test(b.db_name) ? "White" : "__all__");
-            document.getElementById("filter-db").value = sideGuess;
+            const sideVal = (b.side === "White" || b.side === "Black") ? b.side : "__all__";
+            document.getElementById("filter-db").value = sideVal;
             this.refreshChapterOptions();
             document.getElementById("filter-chapter").value = "__all__";
             document.getElementById("filter-status").value = "all";
@@ -713,122 +587,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
 
     this._renderUpNext(st, scope);
-  }
-
-  // The Lichess view: headline figures, the chapters you reach, and where you or your opponents
-  // leave the repertoire. The analysis comes with the stats; the fetch status is live (this.state.lichess).
-  _renderLichessStats() {
-    const chBody = document.getElementById("stats-lc-chapters");
-    if (!chBody || this.statsData?.scope !== "lichess") return;
-    const lc = this.state?.lichess || {};
-    const an = this.statsData?.lichess?.analysis;
-    const meta = document.getElementById("stats-meta-summary");
-    const fetching = lc.state === "fetching" ? `fetching… ${lc.fetched || 0} new` : "";
-    let msg = "";
-    if (!lc.enabled) {
-      msg = `Add your Lichess username in <button type="button" class="stats-inline-btn" data-lc-settings>Settings</button> ` +
-        "to see which of your lines you reach in your games.";
-    } else if (!an?.games && lc.state === "fetching") {
-      msg = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
-    } else if (!an?.games && lc.state === "error") {
-      msg = escapeHtml(lc.error || "Could not fetch your Lichess games.");
-    } else if (!an?.games) {
-      msg = `No games in this period. You can change the period and the game speeds in ` +
-        `<button type="button" class="stats-inline-btn" data-lc-settings>Settings</button>.`;
-    }
-    document.getElementById("stats-lc-side").classList.toggle("hidden", Boolean(msg));
-    document.getElementById("stats-kpi-grid").classList.toggle("hidden", Boolean(msg));
-    document.getElementById("stats-lc-sides").classList.toggle("hidden", Boolean(msg));
-    if (msg) {
-      meta.textContent = lc.enabled ? `Lichess: ${lc.username || this.state?.settings?.lichess_username || ""}` : "";
-      chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
-      chBody.querySelectorAll("[data-lc-settings]").forEach((b) => {
-        b.addEventListener("click", () => this.openSettings("scid"));
-      });
-      return;
-    }
-    const cfg = this.state?.settings || {};
-    const months = cfg.lichess_months ?? 12;
-    const period = months ? `the last ${months} months` : "all time";
-    const speeds = (cfg.lichess_speeds || []).join(", ");
-    const who = lc.username || cfg.lichess_username;
-    meta.textContent = [`${who} · ${an.games} games`, months ? `last ${months} months` : "all time", fetching]
-      .filter(Boolean).join(" · ");
-    meta.title = `${cfg.lichess_rated_only === false ? "Rated and casual" : "Rated"} ${speeds} games on Lichess as ` +
-      `${who}, from ${period}` +
-      (lc.last_fetch ? `\nLast fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "");
-    this._renderLichessKpis(an);
-
-    const shortDate = (ms) => {
-      const d = new Date(ms);
-      const sameYear = d.getFullYear() === new Date().getFullYear();
-      return d.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
-    };
-    this._renderLichessOpenings(chBody, an, shortDate);
-    const side = this.lcSide || "all";
-    const onSide = (r) => side === "all" || r.side === side;
-
-    const extIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/>` +
-      `<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`;
-    const LC_ROWS = 8; // rows shown before "Show all"
-    const leftBook = (bodyId, allRows, mine) => {
-      const body = document.getElementById(bodyId);
-      const expanded = this._lcExpanded?.has(bodyId);
-      const rows = expanded ? allRows : allRows.slice(0, LC_ROWS);
-      if (!rows.length) {
-        body.innerHTML = `<tr><td colspan="4" class="stats-empty">${mine
-          ? "You stayed in book in every game."
-          : "Your opponents stayed in book in every game."}</td></tr>`;
-        return;
-      }
-      body.innerHTML = rows.map((r, idx) => {
-        const after = r.path ? `after ${r.path}` : "the first move";
-        const book = r.book_moves.join(", ");
-        const what = mine
-          ? `<span class="lc-move">${escapeHtml(r.move)}</span><span class="stats-row-sub">not ${escapeHtml(book)}</span>`
-          : `<span class="lc-move">${escapeHtml(r.move)}</span>`;
-        const tip = [
-          `${mine ? "You played" : "Your opponent played"} ${r.move} ${r.path ? `after ${r.path}` : "on move 1"}`,
-          `Your repertoire: ${book}`,
-          r.chapter ? `Chapter: ${r.chapter}` : "",
-          r.line_id ? "Click to drill the line" : "",
-        ].filter(Boolean).join("\n");
-        const last = r.games[0];
-        return `<tr class="${r.line_id ? "clickable-row" : ""}" data-lc-row="${idx}" title="${escapeHtml(tip)}">
-          <td><span class="hard-side">${r.side[0]}</span>${what}<span class="stats-row-sub">${escapeHtml(after)}</span></td>
-          <td class="num val-strong">${r.count}</td>
-          <td class="num is-muted">${escapeHtml(shortDate(r.last))}</td>
-          <td class="col-link">${last ? `<button type="button" class="lc-open" data-url="${escapeHtml(last.url)}" ` +
-            `title="Open your last such game on Lichess" aria-label="Open your last such game on Lichess">${extIcon}</button>` : ""}</td>
-        </tr>`;
-      }).join("") + (allRows.length > LC_ROWS
-        ? `<tr class="lc-more"><td colspan="4"><button type="button" class="stats-inline-btn" data-lc-more>${expanded
-          ? "Show fewer" : `Show all ${allRows.length}`}</button></td></tr>`
-        : "");
-      body.querySelector("[data-lc-more]")?.addEventListener("click", () => {
-        this._lcExpanded = this._lcExpanded || new Set();
-        if (expanded) this._lcExpanded.delete(bodyId);
-        else this._lcExpanded.add(bodyId);
-        leftBook(bodyId, allRows, mine);
-      });
-      body.querySelectorAll("[data-lc-row]").forEach((tr) => {
-        const r = rows[parseInt(tr.dataset.lcRow, 10)];
-        tr.addEventListener("click", async (e) => {
-          const open = e.target.closest(".lc-open");
-          if (open) {
-            try {
-              await apiPost("/api/open-url", { url: open.dataset.url });
-            } catch (err) {
-              this.showToast(`Could not open Lichess: ${err.message}`, "bad");
-            }
-            return;
-          }
-          if (r.line_id) this._openStatsItem({ kind: "opening", id: r.line_id });
-        });
-      });
-    };
-    leftBook("stats-lc-you", (an.you || []).filter(onSide), true);
-    leftBook("stats-lc-opp", (an.opp || []).filter(onSide), false);
   }
 
   // A card's name in the Stats tables: side and chapter for an opening, book and chapter for an
@@ -959,90 +717,78 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     this._upNextTimer = null;
   }
 
-  _classifyOpeningGroup(row) {
-    const ch = String(row.chapter || "").trim();
-    const side = row.side === "White" ? "White" : "Black";
-    const m = ch.match(/^([A-Za-z])\d+\b/);
-    const letter = m ? m[1].toUpperCase() : "";
-    if (side === "White") {
-      if (letter === "E" || letter === "W") return { key: "W:E", order: 1, side, label: "1.e4 e5" };
-      if (letter === "S") return { key: "W:S", order: 2, side, label: "Sicilian (1...c5)" };
-      if (letter === "F") return { key: "W:F", order: 3, side, label: "French (1...e6)" };
-      if (letter === "C") return { key: "W:C", order: 4, side, label: "Caro-Kann (1...c6)" };
-      if (letter === "O") return { key: "W:O", order: 5, side, label: "Other 1.e4" };
-      return { key: "W:Z", order: 6, side, label: "Other White" };
-    }
-    if (letter === "E" || letter === "B") return { key: "B:E", order: 11, side, label: "vs 1.e4" };
-    if (letter === "D") return { key: "B:D", order: 12, side, label: "vs 1.d4" };
-    return { key: "B:Z", order: 13, side, label: "Other Black" };
-  }
-
-  _buildOpeningChapterGroups(rows) {
+  // Group opening chapters by Side -> Opening Family (matching Stats -> Lichess 1:1)
+  _buildOpeningFamilyGroups(rows) {
     const filtered = rows.filter((r) => {
       if (this.statsChSide !== "all" && r.side !== this.statsChSide) return false;
       if (this.statsChStartedOnly && !(r.tried > 0 || r.due > 0)) return false;
       return true;
     });
-    const map = new Map();
-    for (const r of filtered) {
-      const meta = this._classifyOpeningGroup(r);
-      if (!map.has(meta.key)) {
-        map.set(meta.key, {
-          ...meta,
-          items: [],
-          total: 0,
-          tried: 0,
-          mastered: 0,
-          due: 0,
-          attempts: 0,
-          passed: 0,
-          stabSum: 0,
-          stabCnt: 0,
-        });
+    const sides = this.statsChSide === "all" ? ["White", "Black"] : [this.statsChSide];
+    const result = [];
+    for (const side of sides) {
+      const sideRows = filtered.filter((r) => r.side === side);
+      if (!sideRows.length) continue;
+      const fams = new Map();
+      for (const r of sideRows) {
+        const fam = familyKey(r.chapter);
+        if (!fams.has(fam)) {
+          fams.set(fam, {
+            key: `${side}::${fam}`, side, fam, items: [],
+            total: 0, tried: 0, mastered: 0, due: 0, attempts: 0, passed: 0, stabSum: 0, stabCnt: 0,
+          });
+        }
+        const g = fams.get(fam);
+        g.items.push(r);
+        g.total += r.total || 0;
+        g.tried += r.tried || 0;
+        g.mastered += r.mastered || 0;
+        g.due += r.due || 0;
+        g.attempts += r.attempts || 0;
+        g.passed += r.passed || 0;
+        if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
+          g.stabSum += r.avg_stability * r.tried;
+          g.stabCnt += r.tried;
+        }
       }
-      const g = map.get(meta.key);
-      g.items.push(r);
-      g.total += r.total || 0;
-      g.tried += r.tried || 0;
-      g.mastered += r.mastered || 0;
-      g.due += r.due || 0;
-      g.attempts += r.attempts || 0;
-      g.passed += r.passed || 0;
-      if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
-        g.stabSum += r.avg_stability * r.tried;
-        g.stabCnt += r.tried;
-      }
+      const total = sideRows.reduce((n, r) => n + (r.total || 0), 0);
+      const tried = sideRows.reduce((n, r) => n + (r.tried || 0), 0);
+      result.push({ side, total, tried, families: [...fams.values()] });
     }
-    return [...map.values()].sort((a, b) => a.order - b.order);
+    return result;
   }
 
   _toggleAllStatsGroups() {
     const rows = this.statsData?.breakdown || [];
-    const groups = this._buildOpeningChapterGroups(rows);
+    const multi = this._buildOpeningFamilyGroups(rows)
+      .flatMap((s) => s.families)
+      .filter((f) => f.items.length > 1);
     if (!this.statsExpandedGroups) this.statsExpandedGroups = new Set();
-    const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+    const allOpen = multi.length > 0 && multi.every((g) => this.statsExpandedGroups.has(g.key));
     if (allOpen) {
       this.statsExpandedGroups.clear();
     } else {
-      for (const g of groups) this.statsExpandedGroups.add(g.key);
+      for (const g of multi) this.statsExpandedGroups.add(g.key);
     }
     this.renderStats();
   }
 
   _renderGroupedOpeningChapters(booksBody, rows) {
-    const groups = this._buildOpeningChapterGroups(rows);
+    const sideGroups = this._buildOpeningFamilyGroups(rows);
+    const multiFams = sideGroups.flatMap((s) => s.families).filter((f) => f.items.length > 1);
     if (!this.statsExpandedGroups) {
       this.statsExpandedGroups = new Set();
-      for (const g of groups) {
-        if (g.tried > 0 || g.due > 0) this.statsExpandedGroups.add(g.key);
+      for (const f of multiFams) {
+        if (f.tried > 0 || f.due > 0) this.statsExpandedGroups.add(f.key);
       }
     }
     const expBtn = document.getElementById("btn-ch-expand");
     if (expBtn) {
-      const allOpen = groups.length > 0 && groups.every((g) => this.statsExpandedGroups.has(g.key));
+      const allOpen = multiFams.length > 0 && multiFams.every((f) => this.statsExpandedGroups.has(f.key));
       expBtn.textContent = allOpen ? "Collapse" : "Expand";
+      expBtn.classList.toggle("hidden", multiFams.length === 0);
     }
-    if (!groups.length) {
+    if (!sideGroups.length) {
       const msg = this.statsChStartedOnly
         ? "No started chapters match this filter yet."
         : "No opening chapters match this filter.";
@@ -1054,57 +800,63 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const chapterLookup = [];
     const familyLookup = [];
     const htmlParts = [];
+    const showSideHeaders = this.statsChSide === "all" && sideGroups.length > 1;
 
-    for (const g of groups) {
-      const open = this.statsChStartedOnly || this.statsExpandedGroups.has(g.key);
-      const hasAccG = g.attempts > 0;
-      const accNum = hasAccG ? Math.round((100 * g.passed) / g.attempts) : null;
-      const acc = hasAccG ? `${accNum}%` : "·";
-      const accCls = !hasAccG ? "is-dim" : (accNum < 50 ? "warn" : "");
-      const hasStabG = g.stabCnt > 0;
-      const avgS = hasStabG ? `${(g.stabSum / g.stabCnt).toFixed(1)}d` : "·";
-      const pct = g.total > 0 ? Math.min(100, Math.round((g.tried / g.total) * 100)) : 0;
-      const progHtml = `<span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span>`;
-      const sidePrefix = `<span class="grp-side">${g.side[0]} ·</span>`;
-      htmlParts.push(`
-        <tr class="stats-group-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(g.key)}">
-          <td>
-            <span class="grp-chev">${chevSvg}</span>${sidePrefix}${escapeHtml(g.label)}<span class="grp-count">${g.items.length} ch</span>
-          </td>
-          <td class="num">${progHtml}<span class="${g.tried > 0 ? "val-strong" : "is-dim"}">${g.tried}/${g.total}</span></td>
-          <td class="num ${g.mastered > 0 ? "mastered" : "is-dim"}">${g.mastered > 0 ? g.mastered : "·"}</td>
-          <td class="num ${g.due > 0 ? "due-now" : "is-dim"}">${g.due > 0 ? g.due : "·"}</td>
-          <td class="num ${accCls}">${acc}</td>
-          <td class="num ${hasStabG ? "" : "is-dim"}">${avgS}</td>
-        </tr>
-      `);
-      if (open) {
-        // Chapters of one opening family sit under a row that filters the queue to all of them
-        for (const [key, chapters] of this._statsFamilies(g.items)) {
-          const inFam = chapters.length > 1;
-          if (inFam) {
-            const idx = familyLookup.length;
-            familyLookup.push({ side: g.side, key });
-            htmlParts.push(this._statsFamilyRow(idx, key, chapters));
-          }
-          for (const b of chapters) {
-            const idx = chapterLookup.length;
-            chapterLookup.push(b);
-            const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
-            const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-            const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
-            const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
-            const untouched = !(b.tried > 0 || b.due > 0);
-            htmlParts.push(`
-              <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
-                <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
-                <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
-                <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
-                <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
-                <td class="num ${bAccCls}">${bAcc}</td>
-                <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
-              </tr>
-            `);
+    const chapterRowHtml = (b, inFam) => {
+      const idx = chapterLookup.length;
+      chapterLookup.push(b);
+      const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
+      const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
+      const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
+      const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+      const untouched = !(b.tried > 0 || b.due > 0);
+      return `
+        <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
+          <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
+          <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
+          <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
+          <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
+          <td class="num ${bAccCls}">${bAcc}</td>
+          <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+        </tr>`;
+    };
+
+    for (const sg of sideGroups) {
+      if (showSideHeaders) {
+        htmlParts.push(`<tr class="lc-side-head"><td colspan="6">As ${sg.side}<span class="grp-count">${sg.tried}/${sg.total} started</span></td></tr>`);
+      }
+      for (const f of sg.families) {
+        if (f.items.length === 1) {
+          htmlParts.push(chapterRowHtml(f.items[0], false));
+          continue;
+        }
+        const open = this.statsChStartedOnly || this.statsExpandedGroups.has(f.key);
+        const famIdx = familyLookup.length;
+        familyLookup.push({ side: f.side, key: f.fam });
+        const hasAcc = f.attempts > 0;
+        const accNum = hasAcc ? Math.round((100 * f.passed) / f.attempts) : null;
+        const acc = hasAcc ? `${accNum}%` : "·";
+        const accCls = !hasAcc ? "is-dim" : (accNum < 50 ? "warn" : "");
+        const hasStab = f.stabCnt > 0;
+        const avgS = hasStab ? `${(f.stabSum / f.stabCnt).toFixed(1)}d` : "·";
+        const pct = f.total > 0 ? Math.min(100, Math.round((f.tried / f.total) * 100)) : 0;
+        const progHtml = `<span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span>`;
+        htmlParts.push(`
+          <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
+              title="${escapeHtml(`${f.fam}: ${f.items.length} chapters · click to ${open ? "collapse" : "expand"}`)}">
+            <td>
+              <span class="grp-chev">${chevSvg}</span><span class="src-name">${escapeHtml(f.fam)}</span><span class="grp-count">${f.items.length} ch</span><button type="button" class="stats-fam-drill" data-fam-idx="${famIdx}" title="Filter Openings queue to all ${f.items.length} ${escapeHtml(f.fam)} chapters">Drill</button>
+            </td>
+            <td class="num">${progHtml}<span class="${f.tried > 0 ? "val-strong" : "is-dim"}">${f.tried}/${f.total}</span></td>
+            <td class="num ${f.mastered > 0 ? "mastered" : "is-dim"}">${f.mastered > 0 ? f.mastered : "·"}</td>
+            <td class="num ${f.due > 0 ? "due-now" : "is-dim"}">${f.due > 0 ? f.due : "·"}</td>
+            <td class="num ${accCls}">${acc}</td>
+            <td class="num ${hasStab ? "" : "is-dim"}">${avgS}</td>
+          </tr>
+        `);
+        if (open) {
+          for (const b of f.items) {
+            htmlParts.push(chapterRowHtml(b, true));
           }
         }
       }
@@ -1112,11 +864,19 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     booksBody.innerHTML = htmlParts.join("");
     booksBody.querySelectorAll("[data-grp-key]").forEach((tr) => {
-      tr.addEventListener("click", () => {
+      tr.addEventListener("click", (e) => {
+        if (e.target.closest("[data-fam-idx]")) return;
         const key = tr.dataset.grpKey;
         if (this.statsExpandedGroups.has(key)) this.statsExpandedGroups.delete(key);
         else this.statsExpandedGroups.add(key);
         this.renderStats();
+      });
+    });
+    booksBody.querySelectorAll("[data-fam-idx]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const f = familyLookup[parseInt(btn.dataset.famIdx, 10)];
+        if (f) this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key));
       });
     });
     booksBody.querySelectorAll("[data-ch-idx]").forEach((tr) => {
@@ -1125,169 +885,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         if (b) this._openOpeningsFiltered(b.side, b.chapter);
       });
     });
-    booksBody.querySelectorAll("[data-fam-idx]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const f = familyLookup[parseInt(tr.dataset.famIdx, 10)];
-        if (f) this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key));
-      });
-    });
-  }
-
-  // Both sides, or only your games as White or as Black, in the Lichess view
-  setLichessSide(side) {
-    if (!["all", "White", "Black"].includes(side)) return;
-    this.lcSide = side;
-    document.querySelectorAll(".scope-btn[data-lc-side]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.lcSide === side);
-    });
-    this._renderLichessStats();
-  }
-
-  // Games by Opening: your chapters grouped by opening family (a click opens the family's chapters),
-  // under "As White" and "As Black" headings when both sides are shown. A family also counts the
-  // games that reached it but left book before any one of its chapters ("Before a chapter"); the
-  // last row of each side counts the games that left book before reaching any opening.
-  _renderLichessOpenings(body, an, shortDate) {
-    const side = this.lcSide || "all";
-    const sides = side === "all" ? ["White", "Black"] : [side];
-    if (!this._lcFamOpen) this._lcFamOpen = new Set();
-    const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
-    const scoreCls = (score) => (score == null ? "is-dim" : score >= 60 ? "good" : score < 40 ? "warn" : "");
-    const figures = (r) => `
-        <td class="num val-strong">${r.games}</td>
-        <td class="num ${r.avg_your_moves == null ? "is-dim" : ""}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
-        <td class="num ${scoreCls(r.score)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
-        <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
-    const chapters = [];
-    const families = [];
-    let html = "";
-    for (const s of sides) {
-      const tot = an.totals?.[s] || {};
-      if (!tot.games && sides.length > 1) continue;
-      if (sides.length > 1) {
-        html += `<tr class="lc-side-head"><td colspan="5">As ${s}<span class="grp-count">${tot.games} game${tot.games === 1 ? "" : "s"}` +
-          `${tot.score == null ? "" : ` · ${tot.score}%`}</span></td></tr>`;
-      }
-      // Families, most played first; each adds up its chapters
-      const fams = new Map();
-      for (const c of (an.chapters || []).filter((x) => x.side === s)) {
-        const key = familyKey(c.chapter);
-        if (!fams.has(key)) fams.set(key, { key, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
-        const f = fams.get(key);
-        f.list.push(c);
-        f.games += c.games;
-        f.w += c.w;
-        f.d += c.d;
-        f.l += c.l;
-        f.moves += c.avg_your_moves * c.games;
-        f.last = Math.max(f.last, c.last);
-      }
-      for (const p of (an.families || []).filter((x) => x.side === s)) {
-        if (!fams.has(p.family)) fams.set(p.family, { key: p.family, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
-        const f = fams.get(p.family);
-        f.pre = p;
-        f.games += p.games;
-        f.w += p.w;
-        f.d += p.d;
-        f.l += p.l;
-        f.moves += p.avg_your_moves * p.games;
-        f.last = Math.max(f.last, p.last);
-      }
-      const chapterRow = (c, cls) => {
-        chapters.push(c);
-        return `<tr class="clickable-row ${cls}" data-lc-ch="${chapters.length - 1}" ` +
-          `title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
-          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c)}</tr>`;
-      };
-      for (const f of [...fams.values()].sort((a, b) => b.games - a.games || b.last - a.last)) {
-        if (f.list.length === 1 && !f.pre) {
-          html += chapterRow(f.list[0], "lc-solo");
-          continue;
-        }
-        const key = `${s}::${f.key}`;
-        const open = this._lcFamOpen.has(key);
-        const row = {
-          ...f, avg_your_moves: f.games ? f.moves / f.games : null,
-          score: f.games ? Math.round((100 * (f.w + 0.5 * f.d)) / f.games) : null,
-        };
-        const reached = `${f.list.length} chapter${f.list.length === 1 ? "" : "s"} reached` +
-          `${f.pre ? `, and ${f.pre.games} game${f.pre.games === 1 ? "" : "s"} left book before any one of them` : ""}`;
-        html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
-          `title="${escapeHtml(`${f.key}: ${reached} · click to ${open ? "fold" : "show"} them`)}">
-          <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
-          ${figures(row)}</tr>`;
-        if (open) {
-          for (const c of [...f.list].sort((a, b) => b.games - a.games || b.last - a.last)) {
-            html += chapterRow(c, "stats-ch-row in-fam");
-          }
-          if (f.pre) {
-            families.push({ side: s, key: f.key });
-            html += `<tr class="clickable-row stats-ch-row in-fam lc-pre-row" data-lc-pre="${families.length - 1}" ` +
-              `title="${escapeHtml(`Games that reached the ${f.key} but left book before any one of its chapters\nClick to show its lines`)}">
-              <td>Before a chapter</td>${figures(f.pre)}</tr>`;
-          }
-        }
-      }
-      const none = tot.no_chapter;
-      if (none?.games) {
-        html += `<tr class="lc-none-row" title="Games that left your repertoire before reaching any opening: ` +
-          `see Where you left book and Where opponents left book">
-          <td>Left book before any opening</td>${figures(none)}</tr>`;
-      }
-    }
-    body.innerHTML = html || `<tr><td colspan="5" class="stats-empty">No games ${side === "all"
-      ? "" : `as ${side} `}in this period.</td></tr>`;
-    body.querySelectorAll("[data-lc-fam]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const key = tr.dataset.lcFam;
-        if (this._lcFamOpen.has(key)) this._lcFamOpen.delete(key);
-        else this._lcFamOpen.add(key);
-        this._renderLichessOpenings(body, an, shortDate);
-      });
-    });
-    body.querySelectorAll("[data-lc-pre]").forEach((tr) => {
-      const f = families[parseInt(tr.dataset.lcPre, 10)];
-      tr.addEventListener("click", () => this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key)));
-    });
-    body.querySelectorAll("[data-lc-ch]").forEach((tr) => {
-      const c = chapters[parseInt(tr.dataset.lcCh, 10)];
-      tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
-    });
-  }
-
-  // The Lichess view's headline figures, for both sides or the one picked
-  _renderLichessKpis(an) {
-    const side = this.lcSide || "all";
-    const t = an.totals?.[side] || {};
-    const covered = t.covered || 0;
-    const pct = (n) => (covered ? `${Math.round((100 * n) / covered)}%` : "");
-    const share = (n) => (covered ? `${pct(n)} of games` : "");
-    const card = (label, value, sub, tip, dim = false) => `<div class="kpi-card" title="${escapeHtml(tip)}">
-        <div class="kpi-label">${label}</div>
-        <div class="kpi-value ${dim ? "is-dim" : ""}">${value}</div>
-        <div class="kpi-sub">${escapeHtml(sub)}</div>
-      </div>`;
-    const onSide = (r) => side === "all" || r.side === side;
-    const topYou = (an.you || []).find(onSide);
-    const topOpp = (an.opp || []).find(onSide);
-    const all = an.totals?.all || {};
-    const gamesSub = side === "all"
-      ? `${an.totals?.White?.games || 0} as White · ${an.totals?.Black?.games || 0} as Black`
-      : `${all.games ? Math.round((100 * (t.games || 0)) / all.games) : 0}% of your games`;
-    document.getElementById("stats-kpi-grid").innerHTML = [
-      card("Games", `${t.games || 0}`, gamesSub,
-        `${t.games || 0} games in the period; ${covered} of them started in your repertoire`),
-      card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
-        "Your score in these games (a draw counts half)", t.score == null),
-      card("Moves in Book", t.avg_your_moves == null ? "—" : t.avg_your_moves.toFixed(1), "your moves per game",
-        "How many of your moves came from the repertoire before the game left it", t.avg_your_moves == null),
-      card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
-        "Games where you played a move that isn't in your repertoire", !t.you),
-      card("Opponents Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
-        "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
-      card("Lines Played Out", `${t.end || 0}`, share(t.end || 0),
-        "Games that stayed in book to the end of one of your lines", !t.end),
-    ].join("");
   }
 
   // Go to Openings with the queue narrowed to one side and a chapter or family
@@ -1298,40 +895,5 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.getElementById("filter-status").value = "all";
     this._persistFilters();
     this.rebuildQueueAndSelect(false);
-  }
-
-  // Chapter rows by opening family, in order of first appearance
-  _statsFamilies(rows) {
-    const families = new Map();
-    for (const r of rows) {
-      const key = familyKey(r.chapter);
-      if (!families.has(key)) families.set(key, []);
-      families.get(key).push(r);
-    }
-    return families;
-  }
-
-  _statsFamilyRow(idx, key, chapters) {
-    const sum = (f) => chapters.reduce((n, r) => n + (r[f] || 0), 0);
-    const total = sum("total"), tried = sum("tried"), mastered = sum("mastered"), due = sum("due");
-    const attempts = sum("attempts"), passed = sum("passed");
-    const acc = attempts > 0 ? Math.round((100 * passed) / attempts) : null;
-    let stabSum = 0, stabCnt = 0;
-    for (const r of chapters) {
-      if (r.avg_stability !== null && r.avg_stability !== undefined && r.tried > 0) {
-        stabSum += r.avg_stability * r.tried;
-        stabCnt += r.tried;
-      }
-    }
-    return `
-      <tr class="clickable-row stats-fam-row" data-fam-idx="${idx}" title="Show the ${escapeHtml(key)} chapters in the queue">
-        <td>${escapeHtml(key)}<span class="grp-count">${chapters.length} ch</span></td>
-        <td class="num ${tried > 0 ? "" : "is-dim"}">${tried}/${total}</td>
-        <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
-        <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
-        <td class="num ${acc === null ? "is-dim" : (acc < 50 ? "warn" : "")}">${acc === null ? "·" : `${acc}%`}</td>
-        <td class="num ${stabCnt > 0 ? "" : "is-dim"}">${stabCnt > 0 ? `${(stabSum / stabCnt).toFixed(1)}d` : "·"}</td>
-      </tr>
-    `;
   }
 });

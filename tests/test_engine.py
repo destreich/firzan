@@ -78,14 +78,16 @@ class TestFindEngine(unittest.TestCase):
 
 
 class TestGrader(unittest.TestCase):
-    def _grader(self, table, fail=False):
+    def _grader(self, table, fail=False, idle_timeout=engine.GRADER_IDLE_TIMEOUT):
         made = []
 
         def open_engine(path):
             made.append(FakeEngine(table, fail))
             return made[-1]
 
-        return engine.Grader(open_engine=open_engine), made
+        grader = engine.Grader(open_engine=open_engine, idle_timeout=idle_timeout)
+        self.addCleanup(grader.close)
+        return grader, made
 
     def test_verdicts_by_win_chance_lost(self):
         grader, made = self._grader({"e2e4": 30, "d2d4": 25, "b1c3": -40, "g2g4": -150})
@@ -97,9 +99,19 @@ class TestGrader(unittest.TestCase):
         self.assertEqual(res["best"]["san"], "e4")
         self.assertEqual(grader.grade("sf", START, "b1c3", "e2e4")["verdict"], "decent")
         self.assertEqual(grader.grade("sf", START, "g2g4", "e2e4")["verdict"], "miss")
-        # Every engine was told to quit and closed
-        self.assertEqual(len(made), 3)
-        self.assertTrue(all(e.quit_called and e.closed for e in made))
+        # Consecutive grades with the same settings reuse the warm engine; close() shuts it down
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].closed)
+        grader.close()
+        self.assertTrue(made[0].quit_called and made[0].closed)
+
+    def test_idle_timeout_closes_warm_engine(self):
+        grader, made = self._grader({"e2e4": 30, "d2d4": 25}, idle_timeout=0.05)
+        grader.grade("sf", START, "d2d4", "e2e4")
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].closed)
+        time.sleep(0.15)
+        self.assertTrue(made[0].quit_called and made[0].closed)
 
     def test_a_clearly_better_move_than_the_game(self):
         grader, _ = self._grader({"e2e4": 30, "a2a3": -60, "d2d4": 25})
@@ -133,12 +145,14 @@ class TestGrader(unittest.TestCase):
         self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4", strict)["verdict"], "decent")
         self.assertEqual(len(made), 1)
 
-        # A longer search with more threads is a new search, with the bigger hash table
+        # A longer search with more threads closes the old warm process and opens a new one
         deep = engine.Options(think="deep", threads=engine.MAX_THREADS)
         grader.grade("sf", START, "d2d4", "e2e4", deep)
         self.assertEqual(len(made), 2)
+        self.assertTrue(made[0].quit_called and made[0].closed)
         self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": 64})
         self.assertEqual(made[1].limits, [1.0, 1.0])
+        grader.close()
         self.assertTrue(made[1].quit_called and made[1].closed)
 
     def test_options_from_settings_are_checked(self):
@@ -189,6 +203,7 @@ class GatedEngine:
     def __init__(self, gate=None):
         self.gate = gate
         self.searches = 0
+        self.limits = []
         self.closed = False
 
     def configure(self, options):
@@ -198,6 +213,7 @@ class GatedEngine:
         if self.gate is not None and not self.gate.acquire(timeout=5):
             raise TimeoutError("the test never let the search through")
         self.searches += 1
+        self.limits.append(limit.time)
         return {"score": chess.engine.PovScore(chess.engine.Cp(50), board.turn)}
 
     def quit(self):
@@ -241,7 +257,14 @@ class TestGameAnalyzer(unittest.TestCase):
         # The mate is read off the board, with no search
         self.assertEqual(evals[-1], {"cp": engine.MATE_CP, "mate": None, "over": "1-0"})
         self.assertEqual(made[0].searches, 7)
+        self.assertTrue(all(t <= engine.ANALYSIS_MAX_SECONDS for t in made[0].limits))
         self.assertTrue(made[0].closed)
+
+        # Even Thorough thinking time stays capped per ply for the eval graph
+        analyzer2, made2 = self._analyzer()
+        analyzer2.request("g_thorough", self.fens, "sf", engine.Options(think="thorough"))
+        self._join(analyzer2)
+        self.assertTrue(all(t == engine.ANALYSIS_MAX_SECONDS for t in made2[0].limits))
 
         # Saved: another analyzer (the app restarted) answers without an engine
         again, made_again = self._analyzer()
@@ -334,7 +357,8 @@ class TestRealEngine(unittest.TestCase):
         res = grader.grade(engine.DETECTED_ENGINE, hung_queen, "a2a3", "f3h4")
         self.assertTrue(res["available"])
         self.assertEqual(res["verdict"], "miss")
-        # The process is gone once the grade is back
+        # Calling close() exits the warm engine cleanly
+        grader.close()
         self.assertEqual(len(engines), 1)
         rc = engines[0].protocol.returncode
         self.assertTrue(rc.done())

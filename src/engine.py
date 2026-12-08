@@ -1,8 +1,9 @@
 """Stockfish grading for guess the move (python-chess's UCI driver).
 
-Each grade starts one engine process, runs two short searches and closes it again, so no engine
-keeps running (or holding memory) between guesses. Grades run one at a time and are cached, so a
-repeated question never starts another process.
+`Grader` keeps one warm engine process across consecutive guesses and closes it automatically
+after `GRADER_IDLE_TIMEOUT` seconds of inactivity (or immediately when `close()` is called on
+app shutdown), avoiding repeated NNUE startup overhead without leaving an engine running.
+Grades run one at a time and are cached, so a repeated question never runs another search.
 
 A guess that isn't the game move is graded by how much of the mover's winning chance it gives up
 next to the game move (the win % curve Lichess uses), so being "0.5 worse" counts for less in a
@@ -25,6 +26,7 @@ import chess.engine
 import common
 
 OPEN_TIMEOUT = 10.0        # seconds for the engine to start and answer the UCI handshake
+GRADER_IDLE_TIMEOUT = 60.0  # seconds of inactivity before closing the warm grader engine
 EQUAL_LOSS = 4.0           # win-% points given up: up to this is "as good as the game move" (and
                            # a guess that gains more than this is "better")
 DECENT_LOSS = 10.0         # up to this is "a decent alternative"; more is a miss
@@ -155,7 +157,7 @@ def resolve_engine(setting):
 def win_pct(cp):
     """The mover's winning chance (0-100) for an evaluation in centipawns (Lichess's curve)."""
     cp = max(-MATE_CP, min(MATE_CP, cp))
-    return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp)) - 1)
+    return 50 + 50 * (2 / (1 + math.exp(-common.WIN_PCT_K * cp)) - 1)
 
 
 def classify(loss, gain=0.0, equal_loss=EQUAL_LOSS, decent_loss=DECENT_LOSS):
@@ -188,12 +190,78 @@ def _open_engine(path):
 
 
 class Grader:
-    """Grades guesses against the game move; one engine process per grade, closed afterwards."""
+    """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
-    def __init__(self, open_engine=_open_engine):
+    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT):
         self._open = open_engine
+        self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
         self._lock = threading.Lock()
         self._cache = OrderedDict()
+        self._eng = None
+        self._eng_cfg = None   # (engine_path, threads, hash_mb)
+        self._idle_timer = None
+
+    def _close_engine(self, eng):
+        if eng is None:
+            return
+        try:
+            eng.quit()
+        except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
+            pass
+        eng.close()
+
+    def _cancel_timer_locked(self):
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+
+    def _close_locked(self):
+        self._cancel_timer_locked()
+        eng = self._eng
+        self._eng = None
+        self._eng_cfg = None
+        self._close_engine(eng)
+
+    def _arm_idle_locked(self):
+        self._cancel_timer_locked()
+        if self._eng is None:
+            return
+        if self._idle_timeout <= 0:
+            self._close_locked()
+            return
+        timer = None
+
+        def _fire():
+            self._on_idle(timer)
+
+        timer = threading.Timer(self._idle_timeout, _fire)
+        timer.daemon = True
+        self._idle_timer = timer
+        timer.start()
+
+    def _on_idle(self, timer):
+        with self._lock:
+            if self._idle_timer is timer:
+                self._close_locked()
+
+    def close(self):
+        """Close the warm engine process immediately (e.g. on app shutdown)."""
+        with self._lock:
+            self._close_locked()
+
+    def _get_engine_locked(self, engine_path, options):
+        cfg = (engine_path, options.threads, options.hash_mb)
+        if self._eng is not None and self._eng_cfg != cfg:
+            self._close_locked()
+        if self._eng is None:
+            eng = self._open(engine_path)
+            try:
+                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+            except chess.engine.EngineError:
+                pass
+            self._eng = eng
+            self._eng_cfg = cfg
+        return self._eng
 
     def grade(self, engine_path, fen, move_uci, game_uci, options=None):
         """Grade `move_uci` against `game_uci` in the position `fen`.
@@ -224,34 +292,25 @@ class Grader:
                 self._cache.move_to_end(key)
                 result, loss, gain = self._cache[key]
             else:
+                self._cancel_timer_locked()
                 try:
-                    result, loss, gain = self._run(engine_path, board, move, game, options)
+                    result, loss, gain = self._run_locked(engine_path, board, move, game, options)
                 except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
+                    self._close_locked()
                     return {"available": False, "error": f"The engine failed: {exc}"}
+                self._arm_idle_locked()
                 self._cache[key] = (result, loss, gain)
                 while len(self._cache) > CACHE_SIZE:
                     self._cache.popitem(last=False)
         return {**result, "verdict": classify(loss, gain, *options.limits)}
 
-    def _run(self, engine_path, board, move, game, options):
+    def _run_locked(self, engine_path, board, move, game, options):
         """The two searches: (the result without its verdict, win % lost, win % gained)."""
         turn = board.turn
         limit = chess.engine.Limit(time=options.search_seconds)
-        eng = self._open(engine_path)
-        try:
-            try:
-                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
-            except chess.engine.EngineError:
-                pass
-            pair = eng.analyse(board, limit, multipv=2, root_moves=[move, game])
-            best = eng.analyse(board, limit)
-        finally:
-            # quit() asks it to exit; close() makes sure the process is gone even if it didn't
-            try:
-                eng.quit()
-            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
-                pass
-            eng.close()
+        eng = self._get_engine_locked(engine_path, options)
+        pair = eng.analyse(board, limit, multipv=2, root_moves=[move, game])
+        best = eng.analyse(board, limit)
 
         scores = {info["pv"][0]: info["score"] for info in pair if info.get("pv")}
         if move not in scores or game not in scores:
@@ -278,6 +337,7 @@ class Grader:
 
 # ------------------------------------------------------------------ whole-game analysis
 ANALYSIS_IDLE_STOP = 15.0   # seconds without a progress request before an analysis gives up
+ANALYSIS_MAX_SECONDS = 0.25  # cap per-ply time so Deep/Thorough settings never stall the eval graph
 ANALYSIS_ERRORS = (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError)
 
 
@@ -391,7 +451,7 @@ class GameAnalyzer:
                 eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
             except chess.engine.EngineError:
                 pass
-            limit = chess.engine.Limit(time=options.search_seconds)
+            limit = chess.engine.Limit(time=min(options.search_seconds, ANALYSIS_MAX_SECONDS))
             for fen in fens[len(job["evals"]):]:
                 if job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop:
                     return

@@ -58,11 +58,11 @@ A 14-day review forecast, an activity heatmap with streaks (a fixed, smooth colo
 - **The Games view** shows your overall score and first-try match rate, recent form (your last 10 attempts against the 10 before), your best attempt, games played, a heatmap of finished games, your score per attempt, your score by phase of the game, and tables of the games you've played and your latest attempts (click one to play it again). For the phases, the opening is the first 12 moves and the endgame starts once at most 20 points of pieces are left (queen 9, rook 5, bishop or knight 3).
 
 ### Your Lichess games
-Add your Lichess username under **Settings → SCID & Sync → Your Lichess Games** to see which of your repertoire lines you actually meet. By default it counts your rated blitz, rapid and classical games from the last 12 months; the period, the speeds and rated-only can be changed there.
+Add your Lichess username under **Settings → Engine & Lichess → Your Lichess Games** to see which of your repertoire lines you actually meet. By default it counts your rated blitz, rapid and classical games from the last 12 months; the period, the speeds and rated-only can be changed there.
 - **Fetched with each sync,** in the background, from Lichess's public game export: no password or token, and only your public games. The first fetch takes a while for a busy account (Lichess sends about 20 games a second); after that only new games are fetched.
 - **How a game is matched:** it is followed through your repertoire for the colour you had, transpositions included, until it leaves book. A game counts for a **line** when it leaves book (or the line ends) at a position only that line reaches, and for a **chapter** once it reaches a position that belongs to that chapter alone. A line that ends where another chapter goes on (a transposition) doesn't stop the game there. A game that reaches an opening, where its chapters part (the Ruy Lopez after 3.Bb5), but leaves book before any one of them counts for that opening as **Before a chapter**.
 - **On the Openings page,** each chapter shows how many of your games reached it, each line's tooltip says how often it was reached, and the **Most played on Lichess** order puts the lines (and in the grid, the chapters) you meet most first.
-- **On the Stats page** (the **Lichess** view): headline figures (games, score, your moves from book on average, how often you or your opponents left book, lines played out), your **games by opening** (each opening family, such as Ruy Lopez or Sicilian, adds up its chapters and opens to show them; a last row counts the games that left book before reaching any chapter), with games, moves from book, score and the last game, **Where you left book** (the move you played and the repertoire move, grouped; click a row to drill the line) and **Where opponents left book** (moves your repertoire doesn't cover). The arrow on a row opens your last such game on Lichess at that move. **Both sides / As White / As Black** narrows the whole view to your games with one colour; with both, the openings are listed under "As White" and "As Black".
+- **On the Stats page** (the **Lichess** view): headline figures (games, score, your moves from book on average, how often you or your opponents left book, lines played out), your **games by opening** (each opening family, such as Ruy Lopez or Sicilian, adds up its chapters and opens to show them; a last row counts the games that left book before reaching any chapter), with games, moves from book, score and the last game, **Where you left book** (the move you played and the repertoire move, grouped; click a row to drill the line) and **Where opponents left book** (moves your repertoire doesn't cover; click a row to inspect the position on Lichess analysis). The arrow on a row opens your last such game on Lichess at that move. **Both sides / As White / As Black** narrows the whole view to your games with one colour; with both, the openings are listed under "As White" and "As Black".
 
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
@@ -90,7 +90,7 @@ Build or rebuild `SCID Drills.exe` with Windows' built-in .NET compiler (optiona
 The launcher looks for Python in this order: a project `.venv`/`venv`, `pythonw.exe` on `PATH`, then the newest install under `%LOCALAPPDATA%\Programs\Python`.
 
 ### Folders
-Set these in **Settings → Folders** (each has a Browse button; clearing a field restores its default):
+Set these in **Settings → SCID & Sync** (Stockfish is under **Settings → Engine & Lichess**; each has a Browse button, and clearing a field restores its default):
 
 | Setting | Default |
 |---|---|
@@ -100,12 +100,12 @@ Set these in **Settings → Folders** (each has a Browse button; clearing a fiel
 | Master games folder | `%USERPROFILE%\SCID_Data\collections` |
 | Stockfish | Found by itself: the newest `stockfish*` folder under Program Files, else the one in SCID's `engines` folder. Give a folder or the `.exe`; its name must start with `stockfish`. |
 
-Next to the path, under Settings > SCID & Sync:
+Next to the path, under **Settings → Engine & Lichess**:
 - **Thinking time:** Quick (about 0.7 s a check), Normal (about 1 s, the default), Deep (about 2.5 s) or Thorough (about 5.5 s), including starting Stockfish. Longer searches judge sharp positions better. The hash table grows with it, from 16 MB up to 128 MB for Thorough.
 - **Threads:** 1 (the default) up to half your computer's cores. More threads search deeper in the same time.
 - **Strictness:** how many win-% points a move may give up and still count as as good / decent: Strict 2 / 6, Normal 4 / 10 (the default), Lenient 6 / 15. Changing it re-uses earlier searches.
 
-These apply to guess-the-move and to the missed-move cards. The engine never keeps running: each check starts Stockfish, runs its two searches and closes it again. Checks run one at a time and are cached, so a repeated question doesn't start it again.
+These apply to guess-the-move and to the missed-move cards. Stockfish stays warm for 60 seconds between checks (and closes automatically when idle or when the app exits) so consecutive checks stay snappy. Checks run one at a time and are cached, so a repeated question doesn't re-run the engine. Whole-game evaluation graphs are capped at 0.25 s per ply.
 
 ### Your data
 Everything the app writes lives in `data/` (git-ignored):
@@ -161,4 +161,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

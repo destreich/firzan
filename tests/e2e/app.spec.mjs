@@ -243,8 +243,8 @@ test("settings: out-of-range numbers are refused, unsaved edits ask before closi
   await expect(page.locator("#settings-modal")).toBeVisible();
 
   await page.fill("#set-new-cap", "3");
-  // Stockfish: thinking time, threads (1 up to half the cores) and strictness
-  await page.click('[data-settings-tab="scid"]');
+  // Stockfish: thinking time, threads (1 up to half the cores) and strictness (Engine & Lichess tab)
+  await page.click('[data-settings-tab="engine"]');
   await expect(page.locator("#set-engine-think")).toHaveValue("normal");
   await expect(page.locator("#set-engine-threads option").first()).toHaveText("1");
   await page.selectOption("#set-engine-think", "deep");
@@ -665,14 +665,19 @@ test("reset filters: every filter back to All and the default order, on all thre
   const val = (id) => page.locator(`#${id}`);
   const total = await page.evaluate(() => window.app.state.exercises.filter((e) => e.state !== "retired").length);
 
+  // Hidden when filters are already at defaults
+  await expect(reset).toBeHidden();
+
   // Drills
   await val("filter-db").selectOption("Endgames");
+  await expect(reset).toBeVisible();
   await val("filter-chapter").selectOption("Back rank");
   await val("filter-status").selectOption("due_new");
   await val("filter-order").selectOption("random");
   await val("filter-hide-retired").uncheck();
   await page.fill("#queue-search", "zzz");
   await reset.click();
+  await expect(reset).toBeHidden();
   await expect(val("filter-db")).toHaveValue("__all__");
   await expect(val("filter-chapter")).toHaveValue("__all__");
   await expect(val("filter-status")).toHaveValue("all");
@@ -715,26 +720,27 @@ test("stats: an opening family's row filters the queue to all its chapters", asy
     b.event = "W2 Ruy Lopez - Berlin";
   });
   await page.click("#nav-stats");
-  // Two chapters of one family and one of their own, as the breakdown lists them
+  // Two chapters of one family and one of their own, grouped by Side -> Opening Family -> Chapter
   await page.evaluate(() => {
     const row = (chapter, tried, due) => ({
       side: "White", db_label: "White Repertoire", chapter, total: 2, tried, mastered: 0, due,
       attempts: tried, passed: tried, accuracy: tried ? 100 : null, avg_stability: tried ? 2 : null,
       avg_stability_text: tried ? "2d" : "—",
     });
-    window.app.statsExpandedGroups = new Set(["W:E"]);
+    window.app.statsExpandedGroups = new Set(["White::Ruy Lopez"]);
     window.app._renderGroupedOpeningChapters(document.getElementById("stats-books-body"), [
       row("W1 Ruy Lopez - Main Line", 1, 1), row("W2 Ruy Lopez - Berlin", 1, 0), row("W3 Four Knights", 0, 0),
     ]);
   });
   const famRow = page.locator("#stats-books-body .stats-fam-row");
   await expect(famRow).toHaveCount(1);
-  await expect(famRow.locator("td").first()).toHaveText("Ruy Lopez2 ch");
+  await expect(famRow.locator("td").first()).toContainText("Ruy Lopez");
+  await expect(famRow.locator("td").first()).toContainText("2 ch");
   await expect(famRow.locator("td").nth(1)).toHaveText("2/4");
   await expect(page.locator("#stats-books-body .stats-ch-row.in-fam")).toHaveCount(2);
   await expect(page.locator("#stats-books-body .stats-ch-row:not(.in-fam)")).toHaveText(/W3 Four Knights/);
 
-  await famRow.click();
+  await famRow.locator(".stats-fam-drill").click();
   await expect(page.locator("#filter-chapter")).toBeVisible();
   await expect(page.locator("#filter-chapter")).toHaveValue("family::White::Ruy Lopez");
   await expect(page.locator("#filter-db")).toHaveValue("White");
@@ -1437,7 +1443,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator("#stats-lc-you")).toContainText("not 3.Bb5");
   await expect(page.locator("#stats-lc-opp")).toContainText("1...c5");
 
-  // A row opens the line it left; the link opens the game on Lichess instead
+  // A "you" row opens the line it left; an "opp" row opens Lichess analysis; the arrow opens the game
   const opened = [];
   await page.route("**/api/open-url", async (route) => {
     opened.push(route.request().postDataJSON().url);
@@ -1445,6 +1451,10 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   });
   await page.locator("#stats-lc-you .lc-open").click();
   expect(opened).toEqual(["https://lichess.org/italian1#4"]);
+  await expect(page.locator("#page-stats")).toBeVisible();
+  await page.locator("#stats-lc-opp tr").click();
+  expect(opened).toHaveLength(2);
+  expect(opened[1]).toMatch(/^https:\/\/lichess\.org\/analysis\//);
   await expect(page.locator("#page-stats")).toBeVisible();
   await page.locator("#stats-lc-you tr").click();
   await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
@@ -1577,4 +1587,41 @@ test("a failed load says so and lets you retry the same row", async ({ app: page
   await page.evaluate(() => { window.fetch = window.__realFetch; });
   await second.click();
   await expect.poll(() => page.evaluate(() => window.app.drillState)).toBe("awaiting_first");
+});
+
+test("games: switching tabs mid-game pauses and resumes, and live scoresheet stays unfolded", async ({ app: page }) => {
+  // Fold Solution & Variations on Drills first
+  await solveCurrent(page);
+  await page.keyboard.press("v");
+  await expect(page.locator("#variation-card")).toHaveClass(/is-collapsed/);
+
+  // Start a master game: live scoresheet opens unfolded despite Drills' collapsed preference
+  await openGames(page);
+  await page.click("#btn-game-start");
+  await expect(page.locator("#variation-card")).toBeVisible();
+  await expect(page.locator("#variation-card")).not.toHaveClass(/is-collapsed/);
+
+  // Play move 1, then switch away to Openings: paused dot appears on Games nav
+  const firstMove = await page.evaluate(() => getMainlineChild(window.app.game.live).uci);
+  await clickMove(page, firstMove);
+  await expect.poll(() => page.evaluate(() => window.app.game.results.length)).toBe(1);
+  await openOpenings(page);
+  await expect(page.locator("#badge-games-paused")).toBeVisible();
+
+  // Returning to Games resumes the exact in-progress game and hides the paused dot
+  await page.click("#nav-games");
+  await expect(page.locator("#badge-games-paused")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.app.drillState)).toBe("guessing");
+  expect(await page.evaluate(() => window.app.game.results.length)).toBe(1);
+});
+
+test("databases: rename a master game collection and see Lichess section", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await expect(page.locator("#db-cards-grid")).toContainText("Your Lichess Games");
+  const row = page.locator(".db-row", { hasText: "Master Games" }).first();
+  await row.hover();
+  await row.locator(".db-rename-btn").click();
+  await page.fill(".db-rename-input", "Annotated Classics");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#db-cards-grid")).toContainText("Annotated Classics");
 });

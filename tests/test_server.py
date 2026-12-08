@@ -726,6 +726,53 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         row = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")
         self.assertEqual(row["parse_issue_count"], 1)
 
+    def test_rename_game_collection_remove_missed_card_and_clear_game_history(self):
+        os.makedirs(self.state.cache_dir, exist_ok=True)
+        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
+            f.write(
+                '[Event "Endgames"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n'
+            )
+        games_dir = os.path.join(self.tmp.name, "collections")
+        os.makedirs(games_dir, exist_ok=True)
+        with open(os.path.join(games_dir, "Classics.si5"), "wb") as f:
+            f.write(b"")
+        os.makedirs(self.state.games_cache_dir, exist_ok=True)
+        with open(os.path.join(self.state.games_cache_dir, "Classics.pgn"), "w", encoding="utf-8") as f:
+            f.write(
+                '[Event "Match"]\n[White "Morphy, Paul"]\n[Black "Anderssen, Adolf"]\n'
+                '[Date "1858.12.20"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n'
+            )
+        self.state.update_settings({"games_dir": games_dir})
+        self.assertEqual(len(self.state.games), 1)
+        g = self.state.games[0]
+
+        # Rename master game collection
+        self.state.rename_database("game", "Classics", "Master Classics")
+        st = self.state.get_state_payload()
+        self.assertEqual(st["game_collections"][0]["display_name"], "Master Classics")
+        self.assertEqual(st["games"][0]["db_label"], "Master Classics")
+
+        # Record a game attempt with a miss -> missed-move card created
+        rec = self.state.record_game_attempt(g.id, "White", 0, [{"ply": 1, "result": "missed"}])
+        self.assertEqual(len(rec["missed_cards"]), 1)
+        card_id = rec["missed_cards"][0]["id"]
+        self.assertIn(card_id, self.state.exercises_by_id)
+
+        # Remove missed-move card permanently
+        st = self.state.exercise_action(card_id, "remove")
+        self.assertNotIn(card_id, self.state.exercises_by_id)
+        self.assertFalse(any(e["id"] == card_id for e in st["exercises"]))
+
+        # Non-missed exercises cannot be removed
+        normal_id = next(e.id for e in self.state.exercises if e.db_name != "Classics")
+        with self.assertRaises(ValueError):
+            self.state.exercise_action(normal_id, "remove")
+
+        # Clear game attempt history
+        st = self.state.game_action(g.id, "clear_history")
+        self.assertEqual(st["games"][0]["attempts"], 0)
+        self.assertIsNone(st["games"][0]["best_pct"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,10 @@
 const NEW_PER_DAY_MAX = 200; // The server enforces the same ceiling
 const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
 const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
+// Canonical scoring & eval-curve constants (mirrored from server /api/state.constants)
+const WIN_PCT_K = 0.00368208;
+const RESULT_POINTS = { first: 1, second: 0.5, better: 1, equal: 1, decent: 0.5, missed: 0 };
+const ENGINE_RESULT_KINDS = ["better", "equal", "decent"];
 
 const ICONS = {
   soundOn: `<svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,

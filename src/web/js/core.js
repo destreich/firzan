@@ -31,7 +31,9 @@ class ScidDrillsApp {
     this.canUndoSlip = false;
     this.freePlayStack = [];
     this.game = null;          // the guess-the-move attempt in progress (games.js)
+    this._pausedGame = null;   // saved mid-game session when switching to Drills/Openings
     this._gamePrefs = null;    // side and start move chosen for the game on the board
+    this._gameVarCollapsed = false; // session-only V toggle while actively guessing a game
     this.statsData = null;
     this._timers = [];
     this._drillToken = 0;
@@ -309,12 +311,16 @@ class ScidDrillsApp {
     document.getElementById("btn-var-fwd").addEventListener("click", () => this.varStepForward());
     document.getElementById("btn-var-end").addEventListener("click", () => this.varGoEnd());
     document.getElementById("btn-var-return").addEventListener("click", () => this.exitFreePlay());
+    document.getElementById("btn-open-game")?.addEventListener("click", () => {
+      if (this.currentDetail?.game_id) this._openGameFromStats(this.currentDetail.game_id);
+    });
     document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
     document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
     // Stats page controls
     document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats());
+    document.getElementById("btn-fetch-lichess")?.addEventListener("click", () => this.triggerLichessFetch());
     document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
       btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
@@ -544,6 +550,12 @@ class ScidDrillsApp {
       : "Show answer (S)";
     document.getElementById("btn-restart").title = games ? "Restart the game (R)" : "Restart (R)";
     document.querySelector("#variation-card .var-title").textContent = games ? "Moves & Annotations" : "Solution & Variations";
+    const scHint = document.getElementById("shortcuts-hint");
+    if (scHint) {
+      scHint.innerHTML = games
+        ? "<kbd>R</kbd> Restart <kbd>S</kbd> Move <kbd>Space</kbd> Reply <kbd>Esc</kbd> Live <kbd>F</kbd> Flip <kbd>Ctrl ±</kbd> Zoom"
+        : "<kbd>H</kbd> Hint <kbd>R</kbd> Restart <kbd>S</kbd> Answer <kbd>Space</kbd> Next <kbd>F</kbd> Flip <kbd>Ctrl ±</kbd> Zoom";
+    }
     if (games) {
       document.getElementById("queue-search").placeholder = "Search games";
       document.getElementById("drills-page-title").textContent = "Master Games";
@@ -613,13 +625,20 @@ class ScidDrillsApp {
     if (this._onTrainerPage()) {
       const nextMode = page === "openings" ? "openings" : page === "games" ? "games" : "exercises";
       const modeChanged = nextMode !== this.trainerMode;
+      // Preserve an in-progress guess-the-move game when switching away to Drills/Openings
+      if (modeChanged && this.trainerMode === "games" && this.drillState === "guessing" && this.game) {
+        this._pauseActiveGame();
+      }
       this.trainerMode = nextMode;
       if (modeChanged) {
         // A search belongs to the list it was typed in
         document.getElementById("queue-search").value = "";
         this._syncModeChrome();
         this._updateReplyModeButton();
-        if (!skipRebuild) this.rebuildQueueAndSelect(false);
+        if (!skipRebuild) {
+          if (nextMode === "games" && this._pausedGame) this._resumePausedGame();
+          else this.rebuildQueueAndSelect(false);
+        }
       } else {
         this._updateStartModeButton();
       }
@@ -882,6 +901,26 @@ class ScidDrillsApp {
     }
   }
 
+  async triggerLichessFetch() {
+    if (!this.state?.lichess?.enabled) {
+      this.openSettings("engine");
+      return;
+    }
+    try {
+      const res = await apiPost("/api/lichess/fetch");
+      if (res.lichess && this.state) {
+        Object.assign(this.state.lichess, res.lichess);
+      }
+      this._renderLichessHint();
+      if (this.activePage === "databases") this.renderDatabases();
+      if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
+      this._watchLichessFetch();
+      if (res.started) this.showToast("Fetching new Lichess games…", "info", 2500);
+    } catch (err) {
+      this.showToast(`Could not start Lichess fetch: ${err.message}`, "bad");
+    }
+  }
+
   // Your Lichess games are fetched in the background with each sync. While that runs, check on it
   // every 2 s; when it brings new games, take the new counts into the Openings list and Stats.
   _watchLichessFetch() {
@@ -892,6 +931,7 @@ class ScidDrillsApp {
       if (st?.state === "fetching") {
         Object.assign(this.state.lichess, st);
         this._renderLichessHint();
+        if (this.activePage === "databases") this.renderDatabases();
         if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
         this._lichessTimer = setTimeout(tick, 2000);
         return;
@@ -920,6 +960,7 @@ class ScidDrillsApp {
       if (f) Object.assign(row, { played: f.played, played_last: f.played_last });
     }
     this._renderLichessHint();
+    if (this.activePage === "databases") this.renderDatabases();
     if (this.isOpeningMode()) {
       this.filtered = this._computeFilteredQueue();
       this.renderQueueTable();
@@ -971,10 +1012,17 @@ class ScidDrillsApp {
     }
 
     const selCount = st.databases.filter((d) => d.selected).length;
+    const repCount = (st.repertoires || []).length;
+    const gameColCount = (st.game_collections || []).length;
+    const totalActiveDbs = selCount + repCount + gameColCount;
     const dbBadge = document.getElementById("badge-dbs");
-    if (st.databases.length > 0) {
-      dbBadge.textContent = selCount;
-      dbBadge.title = `${selCount} of ${st.databases.length} exercise database${st.databases.length === 1 ? "" : "s"} included`;
+    if (st.databases.length > 0 || repCount > 0 || gameColCount > 0) {
+      dbBadge.textContent = totalActiveDbs;
+      const tipParts = [];
+      if (st.databases.length) tipParts.push(`${selCount}/${st.databases.length} exercise DB${st.databases.length === 1 ? "" : "s"}`);
+      if (repCount) tipParts.push(`${repCount} repertoire${repCount === 1 ? "" : "s"}`);
+      if (gameColCount) tipParts.push(`${gameColCount} game collection${gameColCount === 1 ? "" : "s"}`);
+      dbBadge.title = tipParts.join(" · ");
       dbBadge.classList.remove("hidden");
     } else {
       dbBadge.classList.add("hidden");

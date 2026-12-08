@@ -335,8 +335,30 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       : "Nothing is due for review right now";
   }
 
+  _filtersAreDefault() {
+    const search = document.getElementById("queue-search")?.value.trim() || "";
+    if (search) return false;
+    if (this.isGamesMode()) {
+      return document.getElementById("filter-db").value === "__all__" &&
+        document.getElementById("filter-game-era").value === "__all__" &&
+        document.getElementById("filter-game-status").value === "all" &&
+        document.getElementById("filter-game-order").value === "collection";
+    }
+    return document.getElementById("filter-db").value === "__all__" &&
+      document.getElementById("filter-chapter").value === "__all__" &&
+      document.getElementById("filter-status").value === "all" &&
+      document.getElementById("filter-order").value === "review" &&
+      document.getElementById("filter-hide-retired").checked;
+  }
+
+  _updateResetFiltersButton() {
+    const btn = document.getElementById("btn-reset-filters");
+    if (btn) btn.classList.toggle("hidden", this._filtersAreDefault());
+  }
+
   renderSummary() {
     this._updateReviewDueButton();
+    this._updateResetFiltersButton();
     if (this.isGamesMode()) {
       const total = this.filtered.length;
       const played = this.filtered.filter((g) => g.attempts > 0).length;
@@ -639,14 +661,53 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       if (!book.chapters.has(ch)) book.chapters.set(ch, []);
       book.chapters.get(ch).push(ex);
     }
-    // Your Lichess games per chapter; with Most played, the most played chapters come first
+    // Sort chapters inside each book by the active Order (while keeping tiles inside a chapter
+    // in canonical book order) and show a small caption when Next follows a non-book order
+    const orderVal = document.getElementById("filter-order").value;
     const chGames = isOp ? this._lichessChapterGames() : new Map();
     const gamesOf = (dbName, ch) => chGames.get(`${dbName}\u0000${ch}`) || 0;
-    if (isOp && document.getElementById("filter-order").value === "played") {
+    if (isOp && orderVal === "played") {
       for (const [dbName, book] of books) {
         book.chapters = new Map([...book.chapters].sort((a, b) => gamesOf(dbName, b[0]) - gamesOf(dbName, a[0])));
       }
+    } else if (orderVal === "hardest") {
+      const chHardScore = (items) => {
+        let leeches = 0, lapses = 0, maxDiff = 0;
+        for (const e of items) {
+          if (e.leech) leeches++;
+          lapses += e.lapses || 0;
+          if ((e.difficulty ?? 0) > maxDiff) maxDiff = e.difficulty;
+        }
+        return [leeches, lapses, maxDiff];
+      };
+      for (const book of books.values()) {
+        book.chapters = new Map([...book.chapters].sort((a, b) => {
+          const sa = chHardScore(a[1]);
+          const sb = chHardScore(b[1]);
+          return (sb[0] - sa[0]) || (sb[1] - sa[1]) || (sb[2] - sa[2]);
+        }));
+      }
+    } else if (orderVal === "newest_added") {
+      const newCnt = (items) => items.reduce((n, e) => n + (e.is_new ? 1 : 0), 0);
+      for (const book of books.values()) {
+        book.chapters = new Map([...book.chapters].sort((a, b) => newCnt(b[1]) - newCnt(a[1])));
+      }
+    } else if (orderVal === "random") {
+      for (const book of books.values()) {
+        const entries = [...book.chapters];
+        this._seededShuffle(entries, this._randomSeed);
+        book.chapters = new Map(entries);
+      }
     }
+    const ORDER_NOTES = {
+      hardest: "Hardest / Leeches",
+      newest_added: "Newly added first",
+      played: "Most played on Lichess",
+      random: "Random",
+    };
+    const orderNoteHtml = ORDER_NOTES[orderVal]
+      ? `<div class="qg-order-note">Tiles stay in chapter order · Next follows ${escapeHtml(ORDER_NOTES[orderVal])}</div>`
+      : "";
 
     // Due and new counts of the items in view; a book also shows its total (a chapter's tiles do)
     const counts = (items, withTotal = true) => {
@@ -747,7 +808,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       .filter(([st]) => seen.has(st))
       .map(([st, text]) => `<span class="qg-key"><span class="qg-swatch is-${st}"></span>${text}</span>`)
       .join("");
-    grid.innerHTML = `${html}<div class="qg-legend">${legend}</div>`;
+    grid.innerHTML = `${orderNoteHtml}${html}<div class="qg-legend">${legend}</div>`;
   }
 
   _onQueueGridClick(e) {
@@ -838,9 +899,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const detailEp = isGame
       ? `/api/game/${encodeURIComponent(ex.id)}`
       : isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
-    menu.innerHTML = (isGame ? "" : `
+    const isMissedCard = !isGame && !isOp && Boolean(ex.game_id);
+    const hasGameHistory = isGame && (ex.attempts || 0) > 0;
+    menu.innerHTML = (isGame ? (hasGameHistory ? `
+      <button class="ctx-item" data-act="clear_history">Clear attempt history</button>
+      <div class="ctx-sep"></div>` : "") : `
       <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
-      <button class="ctx-item" data-act="reset">Reset SRS progress</button>
+      <button class="ctx-item" data-act="reset">Reset SRS progress</button>` +
+      (isMissedCard ? `
+      <button class="ctx-item" data-act="open_game">Open full game</button>
+      <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") + `
       <div class="ctx-sep"></div>`) + `
       <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
@@ -858,7 +926,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       btn.addEventListener("click", async () => {
         const act = btn.dataset.act;
         this.hideContextMenu();
-        if (act === "open_lichess") {
+        if (act === "open_game") {
+          this._openGameFromStats(ex.game_id);
+        } else if (act === "open_lichess") {
           if (this.currentDetail && this.currentDetail.id === ex.id) {
             await this.openCurrentOnLichess();
           } else {
@@ -872,6 +942,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           const det = await apiGet(detailEp);
           await navigator.clipboard.writeText(det.pgn);
           this.showToast("Copied PGN.", "info", 2000);
+        } else if (act === "clear_history") {
+          const gName = ex.players || ex.event || `Game ${ex.game_index}`;
+          const ok = window.confirm(
+            `Clear all saved attempts for ${gName}?\n\nIts best score and attempt history will be deleted. This can't be undone.`
+          );
+          if (!ok) return;
+          try {
+            const st = await apiPost("/api/game/action", { game_id: ex.id, action: "clear_history" });
+            this.applyServerState(st);
+            this.rebuildQueueAndSelect();
+            this.showToast(`Cleared attempt history for ${gName}.`, "info", 3000);
+          } catch (err) {
+            this.showToast(`Could not clear attempt history: ${err.message}`, "bad");
+          }
         } else {
           const name = isOp ? `${ex.event} · ${ex.ref}` : `${ex.db_label} ${ex.ref}`;
           if (act === "reset") {
@@ -880,15 +964,22 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
               "This can't be undone."
             );
             if (!ok) return;
+          } else if (act === "remove") {
+            const ok = window.confirm(
+              `Remove ${ex.event} (${ex.ref}) from Missed game moves?\n\n` +
+              "The card and its SRS history will be deleted. This can't be undone."
+            );
+            if (!ok) return;
           }
           try {
             const st = isOp
               ? await apiPost("/api/opening/action", { line_id: ex.id, action: act })
               : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
             this.applyServerState(st);
-            this._refreshChapterKeepingPick(); // retiring can empty a chapter, or unretiring refill one
+            this._refreshChapterKeepingPick(); // retiring/removing can empty a chapter, or unretiring refill one
             this.rebuildQueueAndSelect();
             if (act === "reset") this.showToast(`Progress reset for ${name}.`, "info", 3000);
+            else if (act === "remove") this.showToast(`Removed ${ex.event} (${ex.ref}).`, "info", 3000);
           } catch (err) {
             this.showToast(`Could not ${act} ${noun}: ${err.message}`, "bad");
           }

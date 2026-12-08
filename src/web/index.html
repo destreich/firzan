@@ -48,6 +48,7 @@
         <button class="nav-item" data-page="games" id="nav-games" title="Guess the move in master games">
           <svg class="icon" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h1.5M12.5 8h3M8.5 12h1.5M12.5 12h3M8.5 16h1.5M12.5 16h2"/></svg>
           <span class="nav-label">Games</span>
+          <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
         <button class="nav-item" data-page="stats" id="nav-stats" title="Study Stats &amp; FSRS Forecast">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 4v15a1 1 0 0 0 1 1h15"/><path d="m8 15 3.5-4 3 2.5L19 8"/></svg>
@@ -183,7 +184,7 @@
             <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/></svg>
             <span>Reset filters</span>
           </button>
-          <div class="shortcuts-hint">
+          <div class="shortcuts-hint" id="shortcuts-hint">
             <kbd>H</kbd> Hint
             <kbd>R</kbd> Restart
             <kbd>S</kbd> Answer
@@ -199,10 +200,11 @@
         <div class="shortcuts-popover hidden" id="shortcuts-popover" role="dialog" aria-label="Keyboard shortcuts">
           <div class="shortcuts-popover-title">Keyboard shortcuts</div>
           <dl class="shortcuts-list">
-            <dt><kbd>H</kbd></dt><dd>Hint</dd>
+            <dt><kbd>H</kbd></dt><dd>Hint (Drills &amp; Openings)</dd>
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
-            <dt><kbd>S</kbd></dt><dd>Show answer</dd>
-            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, start or next</dd>
+            <dt><kbd>S</kbd></dt><dd>Show answer / Show game move</dd>
+            <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, step, start or next</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Back to live game / close menu</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
@@ -357,6 +359,10 @@
                   <button class="btn btn-warn btn-xs hidden" id="btn-game-return" title="Back to the game position (Esc)">Back to game</button>
                 </div>
                 <div class="var-controls">
+                  <button class="btn btn-ghost btn-xs hidden" id="btn-open-game" title="Open the full game on the Games page">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h1.5M12.5 8h3M8.5 12h1.5M12.5 12h3M8.5 16h1.5M12.5 16h2"/></svg>
+                    <span>Game</span>
+                  </button>
                   <button class="btn btn-ghost btn-xs" id="btn-open-lichess" title="Open on Lichess">
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                     <span>Lichess</span>
@@ -457,6 +463,10 @@
               <button class="scope-btn" data-lc-side="White">As White</button>
               <button class="scope-btn" data-lc-side="Black">As Black</button>
             </div>
+            <button class="btn btn-secondary btn-sm hidden" id="btn-fetch-lichess" data-stats-lichess title="Fetch new games from Lichess">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Fetch games</span>
+            </button>
             <button class="btn btn-secondary btn-sm" id="btn-drill-hardest">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
@@ -776,9 +786,10 @@
       </div>
 
       <div class="modal-tabs" role="tablist" aria-label="Settings sections">
-        <button type="button" class="modal-tab active" data-settings-tab="drills" role="tab" aria-selected="true">Drills &amp; FSRS</button>
-        <button type="button" class="modal-tab" data-settings-tab="appearance" role="tab" aria-selected="false">Appearance</button>
+        <button type="button" class="modal-tab active" data-settings-tab="drills" role="tab" aria-selected="true">Training &amp; FSRS</button>
+        <button type="button" class="modal-tab" data-settings-tab="engine" role="tab" aria-selected="false">Engine &amp; Lichess</button>
         <button type="button" class="modal-tab" data-settings-tab="scid" role="tab" aria-selected="false">SCID &amp; Sync</button>
+        <button type="button" class="modal-tab" data-settings-tab="appearance" role="tab" aria-selected="false">Appearance</button>
       </div>
 
       <div class="modal-body">
@@ -860,7 +871,142 @@
           </div>
         </div>
 
-        <!-- Tab 2: Appearance -->
+        <!-- Tab 2: Engine & Lichess -->
+        <div class="settings-panel" data-settings-panel="engine">
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Stockfish (Games &amp; Missed Moves)</span>
+            </div>
+            <div class="form-row">
+              <label for="set-engine-path">Stockfish folder or executable</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-engine-path" placeholder="Stockfish folder or .exe (empty: find it)">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-engine">Browse…</button>
+              </div>
+              <div class="field-hint" id="engine-hint"></div>
+            </div>
+            <div class="form-row three-col">
+              <div>
+                <label for="set-engine-think">Thinking time</label>
+                <select id="set-engine-think">
+                  <option value="quick">Quick (~0.7 s)</option>
+                  <option value="normal">Normal (~1 s)</option>
+                  <option value="deep">Deep (~2.5 s)</option>
+                  <option value="thorough">Thorough (~5.5 s)</option>
+                </select>
+              </div>
+              <div>
+                <label for="set-engine-threads">Threads</label>
+                <select id="set-engine-threads"></select>
+              </div>
+              <div>
+                <label for="set-engine-strictness">Strictness</label>
+                <select id="set-engine-strictness">
+                  <option value="strict">Strict (2 / 6)</option>
+                  <option value="normal">Normal (4 / 10)</option>
+                  <option value="lenient">Lenient (6 / 15)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-hint">Strictness: win-% points a move may give up and still be as good / decent. Whole-game eval graphs stay fast regardless of thinking time.</div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Your Lichess Games</span>
+            </div>
+            <div class="form-row two-col">
+              <div>
+                <label for="set-lichess-user">Lichess username</label>
+                <input type="text" id="set-lichess-user" placeholder="Leave empty to skip" autocomplete="off"
+                  spellcheck="false" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
+              </div>
+              <div>
+                <label for="set-lichess-months">Games from</label>
+                <select id="set-lichess-months">
+                  <option value="3">The last 3 months</option>
+                  <option value="6">The last 6 months</option>
+                  <option value="12">The last 12 months</option>
+                  <option value="24">The last 2 years</option>
+                  <option value="0">Every game</option>
+                </select>
+              </div>
+            </div>
+            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
+            </div>
+            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: SCID & Sync -->
+        <div class="settings-panel" data-settings-panel="scid">
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Folders</span>
+            </div>
+            <div class="form-row">
+              <label for="set-scid-dir">SCID 5.2 folder</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-scid-dir" placeholder="SCID install folder">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
+              </div>
+              <div class="field-hint" id="scid-exe-hint"></div>
+            </div>
+
+            <div class="form-row">
+              <label for="set-ex-dir">SCID Exercises folder</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-ex-dir" placeholder="Folder with exercise .si5 databases">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-rep-dir" placeholder="Folder with repertoire .si5 databases">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-rep">Browse…</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label for="set-games-dir">SCID Master games folder (Games)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
+                <button class="btn btn-secondary btn-sm" id="btn-browse-games">Browse…</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Sync &amp; Parsing</span>
+            </div>
+            <div class="form-row">
+              <label for="set-marker">Position marker regex (for multi-diagram games)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-marker">
+                <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-auto-sync">
+              <span>Sync on startup</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-auto-import">
+              <span>Add new databases in the exercises folder automatically</span>
+            </label>
+            <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Appearance -->
         <div class="settings-panel" data-settings-panel="appearance">
           <div class="settings-group">
             <div class="settings-group-head">
@@ -913,133 +1059,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Tab 3: SCID & Sync -->
-        <div class="settings-panel" data-settings-panel="scid">
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Folders</span>
-            </div>
-            <div class="form-row">
-              <label for="set-scid-dir">SCID 5.2 folder</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-scid-dir" placeholder="SCID install folder">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
-              </div>
-              <div class="field-hint" id="scid-exe-hint"></div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-ex-dir">SCID Exercises folder</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-ex-dir" placeholder="Folder with exercise .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-rep-dir" placeholder="Folder with repertoire .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-rep">Browse…</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-games-dir">SCID Master games folder (Games)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-games">Browse…</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-engine-path">Stockfish (Games)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-engine-path" placeholder="Stockfish folder or .exe (empty: find it)">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-engine">Browse…</button>
-              </div>
-              <div class="field-hint" id="engine-hint"></div>
-            </div>
-            <div class="form-row three-col">
-              <div>
-                <label for="set-engine-think">Thinking time</label>
-                <select id="set-engine-think">
-                  <option value="quick">Quick (~0.7 s)</option>
-                  <option value="normal">Normal (~1 s)</option>
-                  <option value="deep">Deep (~2.5 s)</option>
-                  <option value="thorough">Thorough (~5.5 s)</option>
-                </select>
-              </div>
-              <div>
-                <label for="set-engine-threads">Threads</label>
-                <select id="set-engine-threads"></select>
-              </div>
-              <div>
-                <label for="set-engine-strictness">Strictness</label>
-                <select id="set-engine-strictness">
-                  <option value="strict">Strict (2 / 6)</option>
-                  <option value="normal">Normal (4 / 10)</option>
-                  <option value="lenient">Lenient (6 / 15)</option>
-                </select>
-              </div>
-            </div>
-            <div class="field-hint">Strictness: win-% points a move may give up and still be as good / decent.</div>
-          </div>
-
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Sync &amp; Parsing</span>
-            </div>
-            <div class="form-row">
-              <label for="set-marker">Position marker regex (for multi-diagram games)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-marker">
-                <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
-              </div>
-            </div>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-auto-sync">
-              <span>Sync on startup</span>
-            </label>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-auto-import">
-              <span>Add new databases in the exercises folder automatically</span>
-            </label>
-            <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
-          </div>
-
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Your Lichess Games</span>
-            </div>
-            <div class="form-row two-col">
-              <div>
-                <label for="set-lichess-user">Lichess username</label>
-                <input type="text" id="set-lichess-user" placeholder="Leave empty to skip" autocomplete="off"
-                  spellcheck="false" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
-              </div>
-              <div>
-                <label for="set-lichess-months">Games from</label>
-                <select id="set-lichess-months">
-                  <option value="3">The last 3 months</option>
-                  <option value="6">The last 6 months</option>
-                  <option value="12">The last 12 months</option>
-                  <option value="24">The last 2 years</option>
-                  <option value="0">Every game</option>
-                </select>
-              </div>
-            </div>
-            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
-              <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
-            </div>
-            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
-          </div>
-        </div>
       </div>
 
       <div class="modal-foot">
@@ -1058,6 +1077,8 @@
   <script src="/static/js/games.js"></script>
   <script src="/static/js/evalgraph.js"></script>
   <script src="/static/js/stats.js"></script>
+  <script src="/static/js/stats_games.js"></script>
+  <script src="/static/js/stats_lichess.js"></script>
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/main.js"></script>
 </body>

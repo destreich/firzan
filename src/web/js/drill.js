@@ -318,7 +318,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.setFeedback(
       "neutral",
       `${opp ? `Opponent played ${opp.move_label}. ` : ""}Your move: ${mine.move_label}.`,
-      "New line: play the arrowed move. Not graded.",
+      "New line: play the arrowed move (or press Space). Not graded.",
       note
     );
     this._updateActionButtons();
@@ -1118,7 +1118,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.drillState = "completed";
     this.setFeedback(kind, strongText, subText, noteText);
     this.renderVariationTree();
+    document.getElementById("btn-open-game")?.classList.toggle(
+      "hidden",
+      !(this.currentDetail?.game_id && !this.isGamesMode())
+    );
     document.getElementById("variation-card").classList.remove("hidden");
+    this._applyVarCollapsed();
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);
     this._updateBoardFooter();
     this._updateActionButtons();

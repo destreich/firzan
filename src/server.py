@@ -31,11 +31,12 @@ import repertoire as rep_mod
 import scid_sync
 import settings as settings_mod
 import srs
+import stats as stats_mod
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 NEW_PER_DAY_MAX = 200  # Same ceiling as the number boxes in the page
 MAX_BODY_BYTES = 1 << 20  # Local JSON API payloads are tiny; cap reads at 1 MiB
-UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
+UPCOMING_LIMIT = stats_mod.UPCOMING_LIMIT  # cards listed under "Up next" on the Stats page
 _PIECES_CACHE = None
 
 # Ensure modern font MIME types are always registered on Windows
@@ -294,6 +295,7 @@ class AppState:
             )
             self._apply_name_overrides(self.discovered_repertoires, "repertoire")
             self.discovered_games = scid_sync.discover_databases(self.cfg.get("games_dir"))
+            self._apply_name_overrides(self.discovered_games, "game")
             return list(self.discovered_dbs)
 
     def _name_overrides(self, kind):
@@ -316,10 +318,15 @@ class AppState:
         Only labels change: progress, the PGN cache and sync state are keyed by the database's
         file-derived name, so no re-sync is needed.
         """
-        kind = "repertoire" if kind == "repertoire" else "exercise"
+        kind = kind if kind in ("exercise", "repertoire", "game") else "exercise"
         label = " ".join(str(label or "").split())[:80]
         with self.lock:
-            known = self.discovered_repertoires if kind == "repertoire" else self.discovered_dbs
+            if kind == "repertoire":
+                known = self.discovered_repertoires
+            elif kind == "game":
+                known = self.discovered_games
+            else:
+                known = self.discovered_dbs
             db = next((d for d in known if d["name"] == name), None)
             if db is None:
                 raise ValueError(f"Unknown database: {name}")
@@ -336,16 +343,24 @@ class AppState:
 
             old = db["display_name"]
             db["display_name"] = label
-            items = self.openings if kind == "repertoire" else self.exercises
+            if kind == "repertoire":
+                items, stats = self.openings, self.repertoire_stats
+            elif kind == "game":
+                items, stats = self.games, self.game_stats
+            else:
+                items, stats = self.exercises, self.db_stats
             for item in items:
                 if item.db_name == name:
                     item.db_label = label
-            stats = self.repertoire_stats if kind == "repertoire" else self.db_stats
             if name in stats:
                 stats[name]["display_name"] = label
-            # The Book filter is stored by label: keep it pointing at the renamed book
+            # Keep active filters pointing at the renamed book/collection
             if kind == "exercise" and self.cfg.get("filter_db") == old:
                 self.cfg["filter_db"] = label
+            elif kind == "game":
+                if self.cfg.get("game_filter_db") == old:
+                    self.cfg["game_filter_db"] = label
+                self._apply_missed_cards()
             self.save_cfg()
 
     def selected_databases(self):
@@ -702,9 +717,11 @@ class AppState:
         }
 
     def _game_collections_out(self):
+        defaults = {d["name"]: d.get("default_display_name") for d in self.discovered_games}
         out = []
         for st in self.game_stats.values():
             row = dict(st)
+            row["default_display_name"] = defaults.get(st.get("name")) or st.get("display_name")
             rows = [g for g in self.games if g.db_name == st.get("name")]
             played = [self.guess_history.summary(g.id) for g in rows]
             played = [p for p in played if p["attempts"]]
@@ -805,6 +822,10 @@ class AppState:
                     "fsrs_relearn_minutes": srs.DEFAULT_RELEARN_MINUTES,
                     "fsrs_enable_fuzz": srs.DEFAULT_ENABLE_FUZZ,
                     "mastered_days": srs.MASTERED_STABILITY_DAYS,
+                },
+                "constants": {
+                    "win_pct_k": common.WIN_PCT_K,
+                    "result_points": dict(games_mod.RESULT_POINTS),
                 },
             }
 
@@ -1018,340 +1039,8 @@ class AppState:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
 
-    def _games_by_day(self):
-        """Finished guess-the-move games per day, for the heatmap (each game counts 1)."""
-        out = {}
-        for _, a in self.guess_history.all_attempts():
-            if a.get("ts"):
-                d = srs._day(a["ts"])
-                out[d] = out.get(d, 0) + 1
-        return out
-
-    def _game_stats_payload(self, now):
-        """The Stats page's Games view: totals, score over time and by game phase, per-game rows
-        and recent attempts. Practice only: nothing here comes from FSRS."""
-        attempts = self.guess_history.all_attempts()
-        phase_fens = {}
-
-        def label(gid):
-            g = self.games_by_id.get(gid)
-            return (g.players or g.event or f"Game {g.game_index}") if g else "A game no longer synced"
-
-        scored = []
-        phases = {k: {"moves": 0, "points": 0.0, "first": 0} for k in ("opening", "middlegame", "endgame")}
-        for gid, a in attempts:
-            results = a.get("results") or []
-            s = games_mod.summarize_results(results)
-            scored.append((gid, a, s))
-            g = self.games_by_id.get(gid)
-            if g is None:
-                continue
-            if gid not in phase_fens:
-                phase_fens[gid] = games_mod.mainline_fens(g.root)
-            fens = phase_fens[gid]
-            for r in results:
-                # The position you guessed from: the one before the move
-                pos_ply = r.get("ply", 0) - 1
-                if not 0 <= pos_ply < len(fens):
-                    continue
-                ph = phases[games_mod.position_phase(fens[pos_ply], pos_ply)]
-                ph["moves"] += 1
-                ph["points"] += games_mod.result_points(r)
-                ph["first"] += r.get("result") == "first"
-
-        def attempt_out(gid, a, s):
-            g = self.games_by_id.get(gid)
-            return {
-                "game_id": gid,
-                "game": label(gid),
-                "year": g.year if g else "",
-                "synced": g is not None,
-                "ts": a.get("ts"),
-                "side": a.get("side"),
-                "guessed": s["guessed"],
-                "score_pct": s["score_pct"],
-                "match_pct": s["match_pct"],
-            }
-
-        by_game = {}
-        for gid, a, s in scored:
-            row = by_game.setdefault(gid, {"game_id": gid, "game": label(gid), "synced": gid in self.games_by_id,
-                                           "attempts": 0, "best_pct": None, "last_pct": None, "last_played": None,
-                                           "side": None})
-            row["attempts"] += 1
-            if row["best_pct"] is None or s["score_pct"] > row["best_pct"]:
-                row["best_pct"] = s["score_pct"]
-            row["last_pct"] = s["score_pct"]
-            row["last_played"] = a.get("ts")
-            row["side"] = a.get("side")
-
-        guessed = sum(s["guessed"] for _, _, s in scored)
-        first = sum(s["first"] for _, _, s in scored)
-        points = sum(games_mod.result_points(r) for _, a, _ in scored for r in (a.get("results") or []))
-        recent = scored[-10:]
-        earlier = scored[-20:-10]
-
-        def avg(rows):
-            return round(sum(s["score_pct"] for _, _, s in rows) / len(rows), 1) if rows else None
-
-        return {
-            "games_total": len(self.games),
-            "games_played": len(by_game),
-            "attempts": len(scored),
-            "moves_guessed": guessed,
-            "score_pct": round(100.0 * points / guessed, 1) if guessed else None,
-            "match_pct": round(100.0 * first / guessed, 1) if guessed else None,
-            "recent_avg": avg(recent),
-            "earlier_avg": avg(earlier),
-            "best_pct": max((s["score_pct"] for _, _, s in scored), default=None),
-            "timeline": [attempt_out(gid, a, s) for gid, a, s in scored[-40:]],
-            "phases": [
-                {
-                    "phase": k,
-                    "moves": v["moves"],
-                    "score_pct": round(100.0 * v["points"] / v["moves"], 1) if v["moves"] else None,
-                    "match_pct": round(100.0 * v["first"] / v["moves"], 1) if v["moves"] else None,
-                }
-                for k, v in phases.items()
-            ],
-            "by_game": sorted(by_game.values(), key=lambda r: -(r["last_played"] or 0)),
-            "recent": [attempt_out(gid, a, s) for gid, a, s in reversed(scored[-12:])],
-        }
-
     def get_stats_payload(self, scope="all"):
-        scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
-        if scope == "lichess":
-            with self.lock:
-                return {
-                    "scope": "lichess",
-                    "lichess": {"status": self.lichess_status(), "analysis": self._lichess_analysis()},
-                }
-        if scope == "games":
-            with self.lock:
-                now = time.time()
-                return {
-                    "scope": "games",
-                    "activity": self.progress.activity_calendar(
-                        weeks=26, now=now, kind="game", games_by_day=self._games_by_day()
-                    ),
-                    "games": self._game_stats_payload(now),
-                }
-        with self.lock:
-            now = time.time()
-            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
-            op_new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
-
-            ex_summ = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
-            op_summ = self.rep_progress.summary(self.openings, now=now, new_per_day=op_new_cap)
-
-            ex_fc = self.progress.forecast(self.exercises, days=14, now=now)
-            op_fc = self.rep_progress.forecast(self.openings, days=14, now=now)
-
-            ex_books = self.progress.book_stats(self.exercises, now=now)
-            for b in ex_books:
-                b["kind"] = "book"
-            op_books = self.rep_progress.book_stats(self.openings, now=now)
-            for b in op_books:
-                b["kind"] = "repertoire"
-            op_chapters = self.rep_progress.chapter_stats(self.openings, now=now)
-
-            if scope == "exercises":
-                summary = dict(ex_summ)
-                forecast = [
-                    {**d, "ex_count": d["count"], "op_count": 0}
-                    for d in ex_fc
-                ]
-                breakdown = ex_books
-                activity = self.progress.activity_calendar(weeks=26, now=now, kind="exercise")
-                item_pairs = [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
-                backup_count = len(self.progress.backup_files())
-            elif scope == "openings":
-                summary = dict(op_summ)
-                forecast = [
-                    {**d, "ex_count": 0, "op_count": d["count"]}
-                    for d in op_fc
-                ]
-                breakdown = op_chapters
-                activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
-                item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
-                backup_count = len(self.rep_progress.backup_files())
-            else:
-                next_candidates = [x for x in (ex_summ["next_due"], op_summ["next_due"]) if x is not None]
-                summary = {
-                    "total": ex_summ["total"] + op_summ["total"],
-                    "tried": ex_summ["tried"] + op_summ["tried"],
-                    "solved": ex_summ["solved"] + op_summ["solved"],
-                    "due": ex_summ["due"] + op_summ["due"],
-                    "new": ex_summ["new"] + op_summ["new"],
-                    "later": ex_summ["later"] + op_summ["later"],
-                    "retired": ex_summ["retired"] + op_summ["retired"],
-                    "mastered": ex_summ["mastered"] + op_summ["mastered"],
-                    "next_due": min(next_candidates) if next_candidates else None,
-                    "ex_total": ex_summ["total"],
-                    "op_total": op_summ["total"],
-                    "ex_tried": ex_summ["tried"],
-                    "op_tried": op_summ["tried"],
-                    "ex_mastered": ex_summ["mastered"],
-                    "op_mastered": op_summ["mastered"],
-                    "ex_due": ex_summ["due"],
-                    "op_due": op_summ["due"],
-                }
-                forecast = []
-                for d_ex, d_op in zip(ex_fc, op_fc, strict=True):
-                    forecast.append({
-                        "day_offset": d_ex["day_offset"],
-                        "date": d_ex["date"],
-                        "label": d_ex["label"],
-                        "count": d_ex["count"] + d_op["count"],
-                        "ex_count": d_ex["count"],
-                        "op_count": d_op["count"],
-                    })
-                breakdown = ex_books + op_books
-                activity = self.progress.activity_calendar(
-                    weeks=26, now=now, kind=None, extra_progress=[self.rep_progress],
-                    games_by_day=self._games_by_day(),
-                )
-                item_pairs = (
-                    [(e, self.progress, self._serialize_exercise_row) for e in self.exercises]
-                    + [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
-                )
-                backup_count = len(self.progress.backup_files()) + len(self.rep_progress.backup_files())
-
-            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary.get("next_due") else ""
-
-            total_attempts = sum(p.attempts(obj.id) for obj, p, _ in item_pairs)
-            total_passed = sum(p.solved_count(obj.id) for obj, p, _ in item_pairs)
-            total_lapses = sum(p.lapses(obj.id) for obj, p, _ in item_pairs)
-            stabs = [p.stability(obj.id) for obj, p, _ in item_pairs if p.stability(obj.id) is not None]
-            diffs = [p.difficulty(obj.id) for obj, p, _ in item_pairs if p.difficulty(obj.id) is not None]
-            avg_stab = (sum(stabs) / len(stabs)) if stabs else None
-            avg_diff = (sum(diffs) / len(diffs)) if diffs else None
-            if stabs:
-                stabs_sorted = sorted(stabs)
-                mid = len(stabs_sorted) // 2
-                if len(stabs_sorted) % 2 == 1:
-                    med_stab = stabs_sorted[mid]
-                else:
-                    med_stab = (stabs_sorted[mid - 1] + stabs_sorted[mid]) / 2.0
-            else:
-                med_stab = None
-
-            tried_pairs = [
-                (obj, p, ser) for obj, p, ser in item_pairs
-                if p.status(obj.id) and p.state(obj.id, now) != "retired"
-            ]
-            rets = [
-                r for obj, p, _ in tried_pairs
-                for r in (p.current_retrievability(obj.id, now),)
-                if r is not None
-            ]
-            avg_ret = round(100.0 * sum(rets) / len(rets), 1) if rets else None
-            target_ret = round(float(self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION)) * 100.0, 1)
-            next_7d_due = sum(d.get("count", 0) for d in forecast[:7])
-            total_items = summary.get("total") or 0
-            coverage_pct = round(100.0 * (summary.get("tried") or 0) / total_items, 1) if total_items > 0 else 0.0
-
-            hardest_sorted = sorted(
-                tried_pairs,
-                key=lambda tup: (
-                    -tup[1].lapses(tup[0].id),
-                    -(tup[1].difficulty(tup[0].id) or 0.0),
-                    tup[1].stability(tup[0].id) if tup[1].stability(tup[0].id) is not None else 1e9,
-                ),
-            )[:12]
-            leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
-
-            # The cards that come due next (not those due now), soonest first
-            upcoming = sorted(
-                (
-                    {
-                        "id": obj.id,
-                        "kind": "opening" if p is self.rep_progress else "exercise",
-                        "db_label": obj.db_label,
-                        "event": getattr(obj, "chapter", None) or getattr(obj, "event", ""),
-                        "ref": obj.ref,
-                        "side": obj.side,
-                        "due": p.due(obj.id),
-                    }
-                    for obj, p, _ in item_pairs
-                    if p.state(obj.id, now) == "later"
-                ),
-                key=lambda r: r["due"],
-            )[:UPCOMING_LIMIT]
-
-            # Memory maturity funnel (excluding retired items)
-            mat_mastered = mat_young = mat_learning = mat_unseen = 0
-            for obj, p, _ in item_pairs:
-                st_cur = p.state(obj.id, now)
-                if st_cur == "retired":
-                    continue
-                status = p.status(obj.id)
-                if not status:
-                    mat_unseen += 1
-                elif p.is_mastered(obj.id):
-                    mat_mastered += 1
-                else:
-                    s_val = p.stability(obj.id)
-                    if status == "solved" and s_val is not None and s_val >= 1.0:
-                        mat_young += 1
-                    else:
-                        mat_learning += 1
-            maturity = {
-                "mastered": mat_mastered,
-                "young": mat_young,
-                "learning": mat_learning,
-                "unseen": mat_unseen,
-                "total": mat_mastered + mat_young + mat_learning + mat_unseen,
-            }
-
-            # 4-band FSRS difficulty spread across active studied items
-            diff_easy = diff_medium = diff_hard = diff_leech = 0
-            for obj, p, _ in tried_pairs:
-                if p.is_leech(obj.id):
-                    diff_leech += 1
-                else:
-                    d_val = p.difficulty(obj.id)
-                    if d_val is None or d_val < 5.0:
-                        diff_easy += 1
-                    elif d_val < 7.0:
-                        diff_medium += 1
-                    else:
-                        diff_hard += 1
-            difficulty_bands = {
-                "easy": diff_easy,
-                "medium": diff_medium,
-                "hard": diff_hard,
-                "leech": diff_leech,
-                "total": diff_easy + diff_medium + diff_hard + diff_leech,
-            }
-
-            return {
-                "scope": scope,
-                "summary": summary,
-                "forecast": forecast,
-                "activity": activity,
-                "maturity": maturity,
-                "difficulty_bands": difficulty_bands,
-                "breakdown": breakdown,
-                "books": ex_books,
-                "hardest": [ser(obj, now) for obj, _, ser in hardest_sorted],
-                "upcoming": upcoming,
-                "total_attempts": total_attempts,
-                "total_passed": total_passed,
-                "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,
-                "avg_retrievability": avg_ret,
-                "target_retention": target_ret,
-                "coverage_pct": coverage_pct,
-                "avg_stability": round(avg_stab, 1) if avg_stab is not None else None,
-                "avg_stability_text": srs.format_stability(avg_stab) if avg_stab is not None else "—",
-                "median_stability": round(med_stab, 1) if med_stab is not None else None,
-                "median_stability_text": srs.format_stability(med_stab) if med_stab is not None else "—",
-                "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
-                "next_7d_due": next_7d_due,
-                "total_lapses": total_lapses,
-                "leech_count": leech_count,
-                "backup_count": backup_count,
-            }
+        return stats_mod.build_stats_payload(self, scope=scope)
 
     def open_external_url(self, url):
         target = str(url or "").strip()
@@ -1362,7 +1051,8 @@ class AppState:
 
     def exercise_action(self, ex_id, action):
         with self.lock:
-            if ex_id not in self.exercises_by_id:
+            ex = self.exercises_by_id.get(ex_id)
+            if ex is None:
                 return None
             if action == "retire":
                 self.progress.retire(ex_id)
@@ -1370,6 +1060,23 @@ class AppState:
                 self.progress.unretire(ex_id)
             elif action == "reset":
                 self.progress.reset(ex_id)
+            elif action == "remove":
+                if ex.db_name != games_mod.MISSED_DB:
+                    raise ValueError("Only missed game move cards can be removed")
+                self.missed_moves.remove(ex_id)
+                self._missed_new_ids.discard(ex_id)
+                self.progress.reset(ex_id)
+                self._apply_missed_cards()
+            else:
+                raise ValueError(f"Unknown action: {action}")
+            return self.get_state_payload()
+
+    def game_action(self, game_id, action):
+        with self.lock:
+            if game_id not in self.games_by_id:
+                return None
+            if action == "clear_history":
+                self.guess_history.clear_game(game_id)
             else:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
@@ -1886,6 +1593,23 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                     self._send_json(res)
                     return
 
+                if path == "/api/game/action":
+                    try:
+                        res = app_state.game_action(body.get("game_id"), body.get("action"))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    if res is None:
+                        self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/lichess/fetch":
+                    started = app_state.start_lichess_fetch()
+                    self._send_json({"started": started, "lichess": app_state.lichess_status()})
+                    return
+
                 if path == "/api/databases":
                     res = app_state.update_databases(body)
                     self._send_json(res)
@@ -1949,5 +1673,7 @@ class DrillsServer:
     def stop(self):
         self.httpd.shutdown()
         self.httpd.server_close()
-        # No engine left running behind the app
+        # No engine or background fetch left running behind the app
+        self.app_state.grader.close()
         self.app_state.analyzer.stop(wait=5.0)
+        self.app_state.lichess.stop(timeout=2)

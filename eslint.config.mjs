@@ -8,6 +8,7 @@ const shared = (names) => Object.fromEntries(names.map((n) => [n, "readonly"]));
 const BOARD = ["resolveNagBadge", "SoundFX", "ChessBoardWidget"];
 const UTIL = [
   "API_TOKEN", "NEW_PER_DAY_MAX", "DEFAULT_MARKER_PATTERN", "ICONS", "BOARD_PALETTES", "apiGet", "apiPost",
+  "WIN_PCT_K", "RESULT_POINTS", "ENGINE_RESULT_KINDS",
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",

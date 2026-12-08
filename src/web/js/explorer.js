@@ -5,9 +5,11 @@
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // ------------------------------------------------------------- folding the card
   // The title (or V) folds the card to its header, so the queue below gets the room; the
-  // position label and step buttons stay. The choice is kept in the settings for every page.
-  // Show answer opens a folded card for that one item (_varPeek), since the answer is the point.
+  // position label and step buttons stay. While actively guessing a master game, the live
+  // scoresheet starts unfolded regardless of the Drills/Openings collapse preference (V still
+  // toggles it for that session). Show answer opens a folded card for that one item (_varPeek).
   _varCollapsed() {
+    if (this.drillState === "guessing") return !!this._gameVarCollapsed;
     return !!this.state?.settings?.variation_collapsed && !this._varPeek;
   }
 
@@ -21,6 +23,14 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
 
   async toggleVariationCard() {
     if (!this.state) return;
+    if (this.drillState === "guessing") {
+      this._gameVarCollapsed = !this._gameVarCollapsed;
+      this._applyVarCollapsed();
+      if (!this._gameVarCollapsed && !this._varTreeFollow) {
+        document.querySelector("#var-tree .mv-btn.active")?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     const collapsed = !this._varCollapsed();
     this._varPeek = false;
     this.state.settings.variation_collapsed = collapsed;

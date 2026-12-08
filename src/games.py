@@ -224,6 +224,14 @@ class MissedMoves:
             self._save()
         return added
 
+    def remove(self, card_id):
+        """Remove one missed-move card permanently; returns True if it existed."""
+        if card_id not in self.data:
+            return False
+        del self.data[card_id]
+        self._save()
+        return True
+
     def build_cards(self, games_by_id, new_ids=()):
         """The cards as exercises, in collection and move order. Cards whose game is missing or
         no longer has that move are left out (and kept in the file, with their history)."""
@@ -492,6 +500,14 @@ class GuessHistory:
         attempts = self.data.get(game_id) or []
         last = attempts[-1] if attempts else None
         return dict(last) if isinstance(last, dict) else None
+
+    def clear_game(self, game_id):
+        """Delete all saved attempts for one game; returns True if anything was removed."""
+        if game_id not in self.data:
+            return False
+        del self.data[game_id]
+        common.atomic_write_json(self.path, self.data)
+        return True
 
     def all_attempts(self):
         """Every attempt as (game_id, attempt), oldest first."""

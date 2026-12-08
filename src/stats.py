@@ -1,0 +1,345 @@
+"""Stats payload aggregation for FSRS drills/openings, guess-the-move games, and Lichess."""
+import time
+
+import games as games_mod
+import srs
+
+UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
+
+
+def games_by_day(guess_history):
+    """Finished guess-the-move games per day, for the heatmap (each game counts 1)."""
+    out = {}
+    for _, a in guess_history.all_attempts():
+        if a.get("ts"):
+            d = srs._day(a["ts"])
+            out[d] = out.get(d, 0) + 1
+    return out
+
+
+def game_stats_payload(games, games_by_id, guess_history):
+    """The Stats page's Games view: totals, score over time and by game phase, per-game rows
+    and recent attempts. Practice only: nothing here comes from FSRS."""
+    attempts = guess_history.all_attempts()
+    phase_fens = {}
+
+    def label(gid):
+        g = games_by_id.get(gid)
+        return (g.players or g.event or f"Game {g.game_index}") if g else "A game no longer synced"
+
+    scored = []
+    phases = {k: {"moves": 0, "points": 0.0, "first": 0} for k in ("opening", "middlegame", "endgame")}
+    for gid, a in attempts:
+        results = a.get("results") or []
+        s = games_mod.summarize_results(results)
+        scored.append((gid, a, s))
+        g = games_by_id.get(gid)
+        if g is None:
+            continue
+        if gid not in phase_fens:
+            phase_fens[gid] = games_mod.mainline_fens(g.root)
+        fens = phase_fens[gid]
+        for r in results:
+            # The position you guessed from: the one before the move
+            pos_ply = r.get("ply", 0) - 1
+            if not 0 <= pos_ply < len(fens):
+                continue
+            ph = phases[games_mod.position_phase(fens[pos_ply], pos_ply)]
+            ph["moves"] += 1
+            ph["points"] += games_mod.result_points(r)
+            ph["first"] += r.get("result") == "first"
+
+    def attempt_out(gid, a, s):
+        g = games_by_id.get(gid)
+        return {
+            "game_id": gid,
+            "game": label(gid),
+            "year": g.year if g else "",
+            "synced": g is not None,
+            "ts": a.get("ts"),
+            "side": a.get("side"),
+            "guessed": s["guessed"],
+            "score_pct": s["score_pct"],
+            "match_pct": s["match_pct"],
+        }
+
+    by_game = {}
+    for gid, a, s in scored:
+        row = by_game.setdefault(gid, {
+            "game_id": gid, "game": label(gid), "synced": gid in games_by_id,
+            "attempts": 0, "best_pct": None, "last_pct": None, "last_played": None, "side": None,
+        })
+        row["attempts"] += 1
+        if row["best_pct"] is None or s["score_pct"] > row["best_pct"]:
+            row["best_pct"] = s["score_pct"]
+        row["last_pct"] = s["score_pct"]
+        row["last_played"] = a.get("ts")
+        row["side"] = a.get("side")
+
+    guessed = sum(s["guessed"] for _, _, s in scored)
+    first = sum(s["first"] for _, _, s in scored)
+    points = sum(games_mod.result_points(r) for _, a, _ in scored for r in (a.get("results") or []))
+    recent = scored[-10:]
+    earlier = scored[-20:-10]
+
+    def avg(rows):
+        return round(sum(s["score_pct"] for _, _, s in rows) / len(rows), 1) if rows else None
+
+    return {
+        "games_total": len(games),
+        "games_played": len(by_game),
+        "attempts": len(scored),
+        "moves_guessed": guessed,
+        "score_pct": round(100.0 * points / guessed, 1) if guessed else None,
+        "match_pct": round(100.0 * first / guessed, 1) if guessed else None,
+        "recent_avg": avg(recent),
+        "earlier_avg": avg(earlier),
+        "best_pct": max((s["score_pct"] for _, _, s in scored), default=None),
+        "timeline": [attempt_out(gid, a, s) for gid, a, s in scored[-40:]],
+        "phases": [
+            {
+                "phase": k,
+                "moves": v["moves"],
+                "score_pct": round(100.0 * v["points"] / v["moves"], 1) if v["moves"] else None,
+                "match_pct": round(100.0 * v["first"] / v["moves"], 1) if v["moves"] else None,
+            }
+            for k, v in phases.items()
+        ],
+        "by_game": sorted(by_game.values(), key=lambda r: -(r["last_played"] or 0)),
+        "recent": [attempt_out(gid, a, s) for gid, a, s in reversed(scored[-12:])],
+    }
+
+
+def build_stats_payload(app_state, scope="all", now=None):
+    """Build the full `/api/stats` JSON payload for any scope."""
+    scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
+    if scope == "lichess":
+        with app_state.lock:
+            return {
+                "scope": "lichess",
+                "lichess": {"status": app_state.lichess_status(), "analysis": app_state._lichess_analysis()},
+            }
+    if scope == "games":
+        with app_state.lock:
+            now_ts = time.time() if now is None else now
+            return {
+                "scope": "games",
+                "activity": app_state.progress.activity_calendar(
+                    weeks=26, now=now_ts, kind="game", games_by_day=games_by_day(app_state.guess_history)
+                ),
+                "games": game_stats_payload(app_state.games, app_state.games_by_id, app_state.guess_history),
+            }
+
+    with app_state.lock:
+        now_ts = time.time() if now is None else now
+        new_cap = int(app_state.cfg.get("new_per_day", srs.NEW_PER_DAY))
+        op_new_cap = int(app_state.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
+
+        ex_summ = app_state.progress.summary(app_state.exercises, now=now_ts, new_per_day=new_cap)
+        op_summ = app_state.rep_progress.summary(app_state.openings, now=now_ts, new_per_day=op_new_cap)
+
+        ex_fc = app_state.progress.forecast(app_state.exercises, days=14, now=now_ts)
+        op_fc = app_state.rep_progress.forecast(app_state.openings, days=14, now=now_ts)
+
+        ex_books = app_state.progress.book_stats(app_state.exercises, now=now_ts)
+        for b in ex_books:
+            b["kind"] = "book"
+        rep_sides = {}
+        for ln in app_state.openings:
+            rep_sides.setdefault(ln.db_name, set()).add(ln.side)
+        op_books = app_state.rep_progress.book_stats(app_state.openings, now=now_ts)
+        for b in op_books:
+            b["kind"] = "repertoire"
+            sides = rep_sides.get(b.get("db_name")) or set()
+            b["side"] = next(iter(sides)) if len(sides) == 1 else ""
+        op_chapters = app_state.rep_progress.chapter_stats(app_state.openings, now=now_ts)
+
+        if scope == "exercises":
+            summary = dict(ex_summ)
+            forecast = [{**d, "ex_count": d["count"], "op_count": 0} for d in ex_fc]
+            breakdown = ex_books
+            activity = app_state.progress.activity_calendar(weeks=26, now=now_ts, kind="exercise")
+            item_pairs = [(e, app_state.progress, app_state._serialize_exercise_row) for e in app_state.exercises]
+            backup_count = len(app_state.progress.backup_files())
+        elif scope == "openings":
+            summary = dict(op_summ)
+            forecast = [{**d, "ex_count": 0, "op_count": d["count"]} for d in op_fc]
+            breakdown = op_chapters
+            activity = app_state.rep_progress.activity_calendar(weeks=26, now=now_ts, kind="opening")
+            item_pairs = [(ln, app_state.rep_progress, app_state._serialize_opening_row) for ln in app_state.openings]
+            backup_count = len(app_state.rep_progress.backup_files())
+        else:
+            next_candidates = [x for x in (ex_summ["next_due"], op_summ["next_due"]) if x is not None]
+            summary = {
+                "total": ex_summ["total"] + op_summ["total"],
+                "tried": ex_summ["tried"] + op_summ["tried"],
+                "solved": ex_summ["solved"] + op_summ["solved"],
+                "due": ex_summ["due"] + op_summ["due"],
+                "new": ex_summ["new"] + op_summ["new"],
+                "later": ex_summ["later"] + op_summ["later"],
+                "retired": ex_summ["retired"] + op_summ["retired"],
+                "mastered": ex_summ["mastered"] + op_summ["mastered"],
+                "next_due": min(next_candidates) if next_candidates else None,
+                "ex_total": ex_summ["total"],
+                "op_total": op_summ["total"],
+                "ex_tried": ex_summ["tried"],
+                "op_tried": op_summ["tried"],
+                "ex_mastered": ex_summ["mastered"],
+                "op_mastered": op_summ["mastered"],
+                "ex_due": ex_summ["due"],
+                "op_due": op_summ["due"],
+            }
+            forecast = [
+                {
+                    "day_offset": d_ex["day_offset"],
+                    "date": d_ex["date"],
+                    "label": d_ex["label"],
+                    "count": d_ex["count"] + d_op["count"],
+                    "ex_count": d_ex["count"],
+                    "op_count": d_op["count"],
+                }
+                for d_ex, d_op in zip(ex_fc, op_fc, strict=True)
+            ]
+            breakdown = ex_books + op_books
+            activity = app_state.progress.activity_calendar(
+                weeks=26, now=now_ts, kind=None, extra_progress=[app_state.rep_progress],
+                games_by_day=games_by_day(app_state.guess_history),
+            )
+            item_pairs = (
+                [(e, app_state.progress, app_state._serialize_exercise_row) for e in app_state.exercises]
+                + [(ln, app_state.rep_progress, app_state._serialize_opening_row) for ln in app_state.openings]
+            )
+            backup_count = len(app_state.progress.backup_files()) + len(app_state.rep_progress.backup_files())
+
+        summary["next_due_text"] = srs.format_due(summary["next_due"], now_ts) if summary.get("next_due") else ""
+
+        total_attempts = sum(p.attempts(obj.id) for obj, p, _ in item_pairs)
+        total_passed = sum(p.solved_count(obj.id) for obj, p, _ in item_pairs)
+        total_lapses = sum(p.lapses(obj.id) for obj, p, _ in item_pairs)
+        stabs = [p.stability(obj.id) for obj, p, _ in item_pairs if p.stability(obj.id) is not None]
+        diffs = [p.difficulty(obj.id) for obj, p, _ in item_pairs if p.difficulty(obj.id) is not None]
+        avg_stab = (sum(stabs) / len(stabs)) if stabs else None
+        avg_diff = (sum(diffs) / len(diffs)) if diffs else None
+        if stabs:
+            stabs_sorted = sorted(stabs)
+            mid = len(stabs_sorted) // 2
+            if len(stabs_sorted) % 2 == 1:
+                med_stab = stabs_sorted[mid]
+            else:
+                med_stab = (stabs_sorted[mid - 1] + stabs_sorted[mid]) / 2.0
+        else:
+            med_stab = None
+
+        tried_pairs = [
+            (obj, p, ser) for obj, p, ser in item_pairs
+            if p.status(obj.id) and p.state(obj.id, now_ts) != "retired"
+        ]
+        rets = [
+            r for obj, p, _ in tried_pairs
+            for r in (p.current_retrievability(obj.id, now_ts),)
+            if r is not None
+        ]
+        avg_ret = round(100.0 * sum(rets) / len(rets), 1) if rets else None
+        target_ret = round(float(app_state.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION)) * 100.0, 1)
+        next_7d_due = sum(d.get("count", 0) for d in forecast[:7])
+        total_items = summary.get("total") or 0
+        coverage_pct = round(100.0 * (summary.get("tried") or 0) / total_items, 1) if total_items > 0 else 0.0
+
+        hardest_sorted = sorted(
+            tried_pairs,
+            key=lambda tup: (
+                -tup[1].lapses(tup[0].id),
+                -(tup[1].difficulty(tup[0].id) or 0.0),
+                tup[1].stability(tup[0].id) if tup[1].stability(tup[0].id) is not None else 1e9,
+            ),
+        )[:12]
+        leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
+
+        upcoming = sorted(
+            (
+                {
+                    "id": obj.id,
+                    "kind": "opening" if p is app_state.rep_progress else "exercise",
+                    "db_label": obj.db_label,
+                    "event": getattr(obj, "chapter", None) or getattr(obj, "event", ""),
+                    "ref": obj.ref,
+                    "side": obj.side,
+                    "due": p.due(obj.id),
+                }
+                for obj, p, _ in item_pairs
+                if p.state(obj.id, now_ts) == "later"
+            ),
+            key=lambda r: r["due"],
+        )[:UPCOMING_LIMIT]
+
+        mat_mastered = mat_young = mat_learning = mat_unseen = 0
+        for obj, p, _ in item_pairs:
+            st_cur = p.state(obj.id, now_ts)
+            if st_cur == "retired":
+                continue
+            status = p.status(obj.id)
+            if not status:
+                mat_unseen += 1
+            elif p.is_mastered(obj.id):
+                mat_mastered += 1
+            else:
+                s_val = p.stability(obj.id)
+                if status == "solved" and s_val is not None and s_val >= 1.0:
+                    mat_young += 1
+                else:
+                    mat_learning += 1
+        maturity = {
+            "mastered": mat_mastered,
+            "young": mat_young,
+            "learning": mat_learning,
+            "unseen": mat_unseen,
+            "total": mat_mastered + mat_young + mat_learning + mat_unseen,
+        }
+
+        diff_easy = diff_medium = diff_hard = diff_leech = 0
+        for obj, p, _ in tried_pairs:
+            if p.is_leech(obj.id):
+                diff_leech += 1
+            else:
+                d_val = p.difficulty(obj.id)
+                if d_val is None or d_val < 5.0:
+                    diff_easy += 1
+                elif d_val < 7.0:
+                    diff_medium += 1
+                else:
+                    diff_hard += 1
+        difficulty_bands = {
+            "easy": diff_easy,
+            "medium": diff_medium,
+            "hard": diff_hard,
+            "leech": diff_leech,
+            "total": diff_easy + diff_medium + diff_hard + diff_leech,
+        }
+
+        return {
+            "scope": scope,
+            "summary": summary,
+            "forecast": forecast,
+            "activity": activity,
+            "maturity": maturity,
+            "difficulty_bands": difficulty_bands,
+            "breakdown": breakdown,
+            "books": ex_books,
+            "hardest": [ser(obj, now_ts) for obj, _, ser in hardest_sorted],
+            "upcoming": upcoming,
+            "total_attempts": total_attempts,
+            "total_passed": total_passed,
+            "overall_accuracy": round(100.0 * total_passed / total_attempts, 1) if total_attempts > 0 else None,
+            "avg_retrievability": avg_ret,
+            "target_retention": target_ret,
+            "coverage_pct": coverage_pct,
+            "avg_stability": round(avg_stab, 1) if avg_stab is not None else None,
+            "avg_stability_text": srs.format_stability(avg_stab) if avg_stab is not None else "—",
+            "median_stability": round(med_stab, 1) if med_stab is not None else None,
+            "median_stability_text": srs.format_stability(med_stab) if med_stab is not None else "—",
+            "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
+            "next_7d_due": next_7d_due,
+            "total_lapses": total_lapses,
+            "leech_count": leech_count,
+            "backup_count": backup_count,
+        }

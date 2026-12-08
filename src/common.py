@@ -1,7 +1,25 @@
 """Shared paths, formatting helpers, and PGN NAG display symbols."""
 import json
 import os
+import re
 import time
+
+# Lichess's centipawn -> winning-chance slope (shared by engine grading and the eval graph)
+WIN_PCT_K = 0.00368208
+
+# "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (shared by Lichess matching and Openings/Stats)
+FAMILY_RE = re.compile(r"^\s*(?:[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+)?(.+?)\s+[-–—]\s+\S")
+
+
+def opening_family(chapter):
+    """The opening name before ' - ', or None when the chapter doesn't use that form."""
+    m = FAMILY_RE.match(str(chapter or ""))
+    return m.group(1).strip() if m else None
+
+
+def family_of(chapter):
+    """The opening family a chapter belongs to: the name before ' - ', else the whole chapter."""
+    return opening_family(chapter) or chapter
 
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SRC_DIR)

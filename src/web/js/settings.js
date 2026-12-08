@@ -139,7 +139,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       `;
     }
 
-    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml();
+    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml() + this._lichessDbSectionHtml();
 
     container.querySelectorAll("[data-db-toggle]").forEach((cb) => {
       cb.addEventListener("change", () => {
@@ -149,6 +149,43 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     container.querySelectorAll("[data-db-rename]").forEach((btn) => {
       btn.addEventListener("click", () => this._startDbRename(btn));
     });
+    container.querySelector("[data-db-lichess-fetch]")?.addEventListener("click", () => this.triggerLichessFetch());
+    container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("engine"));
+  }
+
+  _lichessDbSectionHtml() {
+    const lc = this.state?.lichess || {};
+    const cfg = this.state?.settings || {};
+    const who = lc.username || cfg.lichess_username || "";
+    const fetching = lc.state === "fetching";
+    let statusHtml;
+    if (!lc.enabled) {
+      statusHtml = `<span class="is-muted">Not configured — add your username to compare your Lichess games against your repertoires.</span>`;
+    } else if (fetching) {
+      statusHtml = `<span>Fetching games for <strong>${escapeHtml(who)}</strong>… ${lc.fetched || 0} so far</span>`;
+    } else if (lc.state === "error") {
+      statusHtml = `<span class="due-now">${escapeHtml(lc.error || "Fetch failed")}</span>`;
+    } else {
+      const months = cfg.lichess_months ?? 12;
+      const period = months ? `last ${months} mo` : "all time";
+      const when = lc.last_fetch ? formatRelativeTime(lc.last_fetch) : "Never";
+      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.covered ?? 0} in book · synced ${escapeHtml(when)}</span>`;
+    }
+    return `
+      <section class="stats-sheet-section db-rep-section">
+        <div class="stats-sheet-head">
+          <span class="stats-sheet-title">Your Lichess Games</span>
+          <span class="stats-sheet-meta">public export · read-only</span>
+        </div>
+        <div class="db-lichess-bar">
+          <div class="db-lichess-status">${statusHtml}</div>
+          <div class="db-lichess-actions">
+            ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-fetch ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-xs" data-db-lichess-settings>Settings</button>
+          </div>
+        </div>
+      </section>
+    `;
   }
 
   // Master game collections (the Games page): played, annotated and the average best score
@@ -165,8 +202,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const match = c.avg_best_pct === null || c.avg_best_pct === undefined ? null : Math.round(c.avg_best_pct);
       return `<tr class="db-row">
         <td></td>
-        <td title="${escapeHtml(c.si5_path || label)}">
-          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span>${c.parse_issue_count > 0
+        <td title="${escapeHtml(this._dbNameTitle({ ...c, display_name: label }))}">
+          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(c.name)}" data-db-kind="game" title="Rename" aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${c.parse_issue_count > 0
             ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
             : ""}
         </td>
@@ -501,7 +538,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     user.setCustomValidity(user.validity.patternMismatch
       ? "A Lichess username has 2 to 30 letters, digits, hyphens or underscores." : "");
     if (!user.checkValidity()) {
-      this.setSettingsTab("scid");
+      this.setSettingsTab("engine");
       user.addEventListener("input", () => user.setCustomValidity(""), { once: true });
       user.focus();
       user.reportValidity();

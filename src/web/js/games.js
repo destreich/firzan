@@ -226,6 +226,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   }
 
   _startGameSetup(d) {
+    this._clearPausedGame();
+    this._gameVarCollapsed = false;
     this.drillState = "game_setup";
     this.awaitingReply = false;
     this.drillRecorded = false;
@@ -365,6 +367,88 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._updateActionButtons();
   }
 
+  _updateGamesPausedDot() {
+    document.getElementById("badge-games-paused")?.classList.toggle("hidden", !this._pausedGame);
+  }
+
+  _clearPausedGame() {
+    if (!this._pausedGame) return;
+    this._pausedGame = null;
+    this._updateGamesPausedDot();
+  }
+
+  // Save the live guess-the-move session when leaving the Games page so switching to Drills or
+  // Openings doesn't wipe an unfinished game
+  _pauseActiveGame() {
+    this._clearTimers();
+    this._drillToken++;
+    if (this.game) this.game.checking = false;
+    this._pausedGame = {
+      row: this.currentRow,
+      detail: this.currentDetail,
+      nodeIndex: this.nodeIndex,
+      game: this.game,
+      currentNode: this.currentNode,
+      freePlayStack: this.freePlayStack,
+      prefs: this._gamePrefs,
+      awaitingReply: this.awaitingReply,
+      gameVarCollapsed: this._gameVarCollapsed,
+    };
+    this._updateGamesPausedDot();
+  }
+
+  _resumePausedGame() {
+    const p = this._pausedGame;
+    if (!p) return;
+    this._pausedGame = null;
+    this._updateGamesPausedDot();
+
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+
+    this._evalGraphHide();
+    this._clearTimers();
+    this._drillToken++;
+    this.currentRow = this.filtered.find((g) => g.id === p.row?.id) || p.row;
+    this.currentDetail = p.detail;
+    this.nodeIndex = p.nodeIndex;
+    this.game = p.game;
+    this._gamePrefs = p.prefs;
+    this.currentNode = p.currentNode;
+    this.freePlayStack = p.freePlayStack || [];
+    this.awaitingReply = p.awaitingReply;
+    this._gameVarCollapsed = Boolean(p.gameVarCollapsed);
+    this.drillState = "guessing";
+    this._setCoachComplete(false);
+
+    const d = this.currentDetail;
+    const crumb = document.getElementById("coach-breadcrumb");
+    crumb.innerHTML = `<span>${escapeHtml(d.db_label)}</span>` +
+      (d.event ? `<span>/</span><span>${escapeHtml(d.event)}</span>` : "") +
+      (d.eco ? `<span>/</span><span>${escapeHtml(d.eco)}</span>` : "");
+    document.getElementById("coach-title").textContent =
+      `${d.players || d.event || "Game"}${d.year ? ` (${d.year})` : ""}`;
+    const preEl = document.getElementById("pre-prompt");
+    preEl.textContent = d.intro_comment || "";
+    preEl.classList.toggle("hidden", !d.intro_comment);
+    document.getElementById("side-pill").classList.remove("hidden");
+    document.getElementById("side-swatch").className = `side-swatch ${this.game.side === "Black" ? "black" : "white"}`;
+    document.getElementById("side-label").textContent = `Playing ${this.game.side}`;
+    document.getElementById("game-setup").classList.add("hidden");
+    document.getElementById("btn-open-game")?.classList.add("hidden");
+    document.getElementById("variation-card").classList.remove("hidden");
+    this.renderVariationTree();
+    this._applyVarCollapsed();
+    this._highlightQueueRow(this.currentRow?.id);
+    this._gameShowNode(this.currentNode, { animate: false });
+    if (this.awaitingReply) {
+      this._queueOpponentReply("Resumed game.", "Press Space for the opponent's reply.");
+    } else {
+      this._gamePromptMove(this.game.live.uci ? this.game.live : null);
+    }
+  }
+
   // ------------------------------------------------------------- guessing
   gameStart() {
     const d = this.currentDetail;
@@ -372,6 +456,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     if (this.drillState !== "game_setup" || !d || !p) return;
     const node = this._gameStartNode(p.side, p.startMove);
     if (!node) return;
+    this._clearPausedGame();
+    this._gameVarCollapsed = false;
     this._clearTimers();
     this._drillToken++;
     this.game = {
@@ -393,8 +479,10 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this.drillState = "guessing";
     this.awaitingReply = false;
     document.getElementById("game-setup").classList.add("hidden");
+    document.getElementById("btn-open-game")?.classList.add("hidden");
     this.renderVariationTree();
     document.getElementById("variation-card").classList.remove("hidden");
+    this._applyVarCollapsed();
     this._gameShowNode(node, { animate: false });
     this._gamePromptMove(null);
   }
@@ -747,11 +835,10 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   _gameSummary() {
     const results = this.game?.results || [];
     const count = (k) => results.filter((r) => r.result === k).length;
-    const POINTS = { first: 1, second: 0.5, better: 1, equal: 1, decent: 0.5, missed: 0 };
-    const engineKinds = ["better", "equal", "decent"];
+    const pointsMap = this.state?.constants?.result_points || RESULT_POINTS;
     const points = results.reduce((acc, r) => {
-      const p = POINTS[r.result] || 0;
-      return acc + (engineKinds.includes(r.result) && r.try === 2 ? p / 2 : p);
+      const p = pointsMap[r.result] || 0;
+      return acc + (ENGINE_RESULT_KINDS.includes(r.result) && r.try === 2 ? p / 2 : p);
     }, 0);
     const guessed = results.length;
     const first = count("first");
@@ -801,20 +888,24 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._evalGraphStart();
   }
 
-  // Missed moves as links under the summary; each jumps to that move in the explorer
+  // Missed moves as links under the summary; each jumps to that move in the explorer, and a
+  // button jumps straight to Drills filtered to this game's missed-move cards
   _gameShowMisses() {
     const g = this.game;
+    const d = this.currentDetail;
     const missed = g.results
       .filter((r) => r.result === "missed")
-      .map((r) => getNodeAtPly(this.currentDetail.tree, r.ply))
+      .map((r) => getNodeAtPly(d.tree, r.ply))
       .filter(Boolean);
     if (!missed.length) return;
     const box = document.getElementById("feedback-box");
     const wrap = document.createElement("span");
     wrap.className = "fb-misses";
+    const drillBtn = `<button type="button" class="btn btn-secondary btn-xs miss-drill-btn" ` +
+      `title="Open these missed moves on the Drills page">Drill misses</button>`;
     wrap.innerHTML = `<span class="fb-misses-label">Missed:</span>` + missed
       .map((n) => `<button type="button" class="miss-chip" data-nid="${n.nid}">${escapeHtml(n.move_label)}</button>`)
-      .join("");
+      .join("") + drillBtn;
     box.appendChild(wrap);
     wrap.querySelectorAll(".miss-chip").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -822,6 +913,27 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         if (node) this.selectVariationNode(node, true);
       });
     });
+    wrap.querySelector(".miss-drill-btn")?.addEventListener("click", () => {
+      this._openMissedMovesForGame(d.id);
+    });
+  }
+
+  async _openMissedMovesForGame(gameId) {
+    await this._pendingSave;
+    const card = (this.state?.exercises || []).find((e) => e.game_id === gameId);
+    if (!card) {
+      this.showToast("No missed-move cards for this game yet.", "info", 3000);
+      return;
+    }
+    this.showPage("drills", true);
+    this.clearQueueSearch();
+    document.getElementById("filter-db").value = card.db_label;
+    this.state.settings.filter_db = card.db_label;
+    this.refreshChapterOptions(card.event);
+    document.getElementById("filter-status").value = "all";
+    document.getElementById("filter-hide-retired").checked = true;
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
   }
 
   async _recordGameAttempt() {

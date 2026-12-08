@@ -14,14 +14,14 @@ const EVAL_GRAPH_HEIGHT = 84;
 const EVAL_GRAPH_YMAX = 1.05; // Lichess's: room above a mate (about 0.95)
 const EVAL_GRAPH_CP_CAP = 1000;
 
-// White's winning chances, -1 to 1 (Lichess's winningChances: 2 / (1 + e^(-0.00368208 cp)) - 1)
+// White's winning chances, -1 to 1 (Lichess's winningChances: 2 / (1 + e^(-k*cp)) - 1)
 function evalWinningChances(ev) {
   if (!ev) return null;
   let cp = ev.cp;
   if (ev.mate !== null && ev.mate !== undefined) cp = ev.mate > 0 ? Infinity : -Infinity;
   if (cp === null || cp === undefined) return null;
   cp = Math.max(-EVAL_GRAPH_CP_CAP, Math.min(EVAL_GRAPH_CP_CAP, cp));
-  return 2 / (1 + Math.exp(-0.00368208 * cp)) - 1;
+  return 2 / (1 + Math.exp(-WIN_PCT_K * cp)) - 1;
 }
 
 // "+0.4", "−1.2", "#3", "#−2", or the result once the game is over

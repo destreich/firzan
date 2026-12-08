@@ -3585,3 +3585,79 @@ select:focus, input:focus {
     flex-wrap: wrap;
   }
 }
+
+/* Subtle dot on the Games nav button while a guess-the-move game is paused */
+.nav-paused-dot {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 999px;
+  background: var(--accent);
+  margin-left: auto;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* Grid view caption when Next follows a non-book order */
+.qg-order-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 0.15rem 0.25rem 0.45rem;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 0.35rem;
+}
+
+/* "Drill misses" button beside the missed-move chips after a finished game */
+.miss-drill-btn {
+  margin-left: 0.35rem;
+}
+
+/* Inline "Drill" filter button on opening family group rows in Stats -> Openings */
+.stats-fam-drill {
+  margin-left: 0.5rem;
+  padding: 0.08rem 0.42rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.stats-fam-row:hover .stats-fam-drill,
+.stats-fam-drill:focus-visible {
+  opacity: 1;
+}
+.stats-fam-drill:hover {
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+/* Databases page: compact Lichess status bar */
+.db-lichess-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.15rem;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.db-lichess-status {
+  min-width: 0;
+}
+.db-lichess-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+/* Destructive context-menu action (remove missed-move card) */
+.ctx-item.ctx-danger {
+  color: var(--bad);
+}
