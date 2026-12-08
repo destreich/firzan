@@ -1144,8 +1144,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   }
 
   // Games by Opening: your chapters grouped by opening family (a click opens the family's chapters),
-  // under "As White" and "As Black" headings when both sides are shown. The last row of each side
-  // counts the games that left book before reaching any chapter.
+  // under "As White" and "As Black" headings when both sides are shown. A family also counts the
+  // games that reached it but left book before any one of its chapters ("Before a chapter"); the
+  // last row of each side counts the games that left book before reaching any opening.
   _renderLichessOpenings(body, an, shortDate) {
     const side = this.lcSide || "all";
     const sides = side === "all" ? ["White", "Black"] : [side];
@@ -1158,6 +1159,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <td class="num ${scoreCls(r.score)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
         <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
     const chapters = [];
+    const families = [];
     let html = "";
     for (const s of sides) {
       const tot = an.totals?.[s] || {};
@@ -1180,6 +1182,17 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         f.moves += c.avg_your_moves * c.games;
         f.last = Math.max(f.last, c.last);
       }
+      for (const p of (an.families || []).filter((x) => x.side === s)) {
+        if (!fams.has(p.family)) fams.set(p.family, { key: p.family, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
+        const f = fams.get(p.family);
+        f.pre = p;
+        f.games += p.games;
+        f.w += p.w;
+        f.d += p.d;
+        f.l += p.l;
+        f.moves += p.avg_your_moves * p.games;
+        f.last = Math.max(f.last, p.last);
+      }
       const chapterRow = (c, cls) => {
         chapters.push(c);
         return `<tr class="clickable-row ${cls}" data-lc-ch="${chapters.length - 1}" ` +
@@ -1187,7 +1200,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c)}</tr>`;
       };
       for (const f of [...fams.values()].sort((a, b) => b.games - a.games || b.last - a.last)) {
-        if (f.list.length === 1) {
+        if (f.list.length === 1 && !f.pre) {
           html += chapterRow(f.list[0], "lc-solo");
           continue;
         }
@@ -1197,21 +1210,29 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           ...f, avg_your_moves: f.games ? f.moves / f.games : null,
           score: f.games ? Math.round((100 * (f.w + 0.5 * f.d)) / f.games) : null,
         };
+        const reached = `${f.list.length} chapter${f.list.length === 1 ? "" : "s"} reached` +
+          `${f.pre ? `, and ${f.pre.games} game${f.pre.games === 1 ? "" : "s"} left book before any one of them` : ""}`;
         html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
-          `title="${escapeHtml(`${f.key}: ${f.list.length} chapters reached · click to ${open ? "fold" : "show"} them`)}">
+          `title="${escapeHtml(`${f.key}: ${reached} · click to ${open ? "fold" : "show"} them`)}">
           <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
           ${figures(row)}</tr>`;
         if (open) {
           for (const c of [...f.list].sort((a, b) => b.games - a.games || b.last - a.last)) {
             html += chapterRow(c, "stats-ch-row in-fam");
           }
+          if (f.pre) {
+            families.push({ side: s, key: f.key });
+            html += `<tr class="clickable-row stats-ch-row in-fam lc-pre-row" data-lc-pre="${families.length - 1}" ` +
+              `title="${escapeHtml(`Games that reached the ${f.key} but left book before any one of its chapters\nClick to show its lines`)}">
+              <td>Before a chapter</td>${figures(f.pre)}</tr>`;
+          }
         }
       }
       const none = tot.no_chapter;
       if (none?.games) {
-        html += `<tr class="lc-none-row" title="Games that left your repertoire before reaching any chapter: ` +
+        html += `<tr class="lc-none-row" title="Games that left your repertoire before reaching any opening: ` +
           `see Where you left book and Where opponents left book">
-          <td>Left book before any chapter</td>${figures(none)}</tr>`;
+          <td>Left book before any opening</td>${figures(none)}</tr>`;
       }
     }
     body.innerHTML = html || `<tr><td colspan="5" class="stats-empty">No games ${side === "all"
@@ -1223,6 +1244,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         else this._lcFamOpen.add(key);
         this._renderLichessOpenings(body, an, shortDate);
       });
+    });
+    body.querySelectorAll("[data-lc-pre]").forEach((tr) => {
+      const f = families[parseInt(tr.dataset.lcPre, 10)];
+      tr.addEventListener("click", () => this._openOpeningsFiltered(f.side, familyFilterValue(f.side, f.key)));
     });
     body.querySelectorAll("[data-lc-ch]").forEach((tr) => {
       const c = chapters[parseInt(tr.dataset.lcCh, 10)];

@@ -32,6 +32,14 @@ REQUEST_TIMEOUT_S = 30
 MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
+# "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (as openingFamily in web/js/util.js)
+FAMILY_RE = re.compile(r"^\s*(?:[A-Za-z]{0,3}\d+[A-Za-z]?[.:)]?\s+)?(.+?)\s+[-–—]\s+\S")
+
+
+def family_of(chapter):
+    """The opening a chapter belongs to: the name before " - ", else the whole chapter (familyKey)."""
+    m = FAMILY_RE.match(str(chapter or ""))
+    return m.group(1).strip() if m else chapter
 
 
 def clean_username(name):
@@ -377,6 +385,9 @@ class Book:
         self.line_chapter = {}
         self.chapter_order = {}
         self.entries = {}    # position -> [(depth, chapter)]
+        self.inside = {}     # position -> {chapter}: on one of its lines, at or past its entry
+        self.fam_entries = {}  # position -> [(depth, family)]
+        self.fam_inside = {}   # position -> {family}
         chapter_seqs = {}
         for ln in sorted(lines, key=lambda x: (x.db_name, x.order_index)):
             nodes = ln.mainline_nodes()
@@ -395,24 +406,43 @@ class Book:
             self.chapter_order.setdefault(ch, len(self.chapter_order))
             chapter_seqs.setdefault(ch, []).append(seq)
 
-        # Where a game enters a chapter: on each of its lines, the first position no other chapter's
-        # line reaches (where it branches off from the rest of the repertoire), but not before the
-        # moves every line of the side shares (with one chapter, those are all its lines share).
-        # A chapter whose lines branch off at once ("1...d6 or 1...g6") has several entries.
-        chapters_at = {}
+        trunk = len(_common_prefix([s for seqs in chapter_seqs.values() for s in seqs]))
+        self._add_entries(self.entries, self.inside, chapter_seqs, trunk)
+        fam_seqs = {}
         for ch, seqs in chapter_seqs.items():
+            fam_seqs.setdefault(family_of(ch[1]), []).extend(seqs)
+        self._add_entries(self.fam_entries, self.fam_inside, fam_seqs, trunk, from_parting=True)
+
+    @staticmethod
+    def _add_entries(entries, inside, group_seqs, trunk, from_parting=False):
+        """Where a game enters a group (a chapter, or an opening's chapters): on each of its lines,
+        the first position no other group's line reaches (where it branches off from the rest of
+        the repertoire), but not before the moves every line of the side shares (with one group,
+        those are all its lines share). A group whose lines branch off at once ("1...d6 or 1...g6")
+        has several entries. `inside` gets the positions at and after them.
+
+        With `from_parting` (openings), not before the group's own lines part either: an opening
+        is often named after a move played after it branches off (in a repertoire whose only
+        answer to 1...e5 is the Ruy Lopez, 1.e4 e5 2.Nf3 Nc6 3.Bc4 is no Ruy Lopez; only 3.Bb5,
+        where its chapters part, makes it one)."""
+        groups_at = {}
+        for grp, seqs in group_seqs.items():
             for seq in seqs:
                 for k in seq:
-                    chapters_at.setdefault(k, set()).add(ch)
-        trunk = len(_common_prefix([s for seqs in chapter_seqs.values() for s in seqs]))
-        for ch, seqs in chapter_seqs.items():
+                    groups_at.setdefault(k, set()).add(grp)
+        for grp, seqs in group_seqs.items():
+            start = max(trunk - 1, 0)
+            if from_parting:
+                start = max(start, len(_common_prefix(seqs)) - 1)
             found = set()
             for seq in seqs:
-                depth = next((d for d in range(max(trunk - 1, 0), len(seq)) if chapters_at[seq[d]] == {ch}), None)
+                depth = next((d for d in range(start, len(seq)) if groups_at[seq[d]] == {grp}), None)
                 if depth is not None:
                     found.add((depth, seq[depth]))
+                    for k in seq[depth:]:
+                        inside.setdefault(k, set()).add(grp)
             for depth, k in found:
-                self.entries.setdefault(k, []).append((depth, ch))
+                entries.setdefault(k, []).append((depth, grp))
 
     def __bool__(self):
         return bool(self.through)
@@ -438,7 +468,9 @@ def walk_game(moves, book, user_white):
     i = 0
     n = len(moves)
     while True:
-        if key in book.leaf_of or not book.moves.get(key):
+        # A line can end where another goes on (often a transposition into another chapter):
+        # only a position with no prepared move at all ends the book
+        if not book.moves.get(key):
             outcome = "end"
             break
         if i >= n:
@@ -508,22 +540,33 @@ def _move_label(board, uci):
     return f"{board.fullmove_number}{dots}{board.san(mv)}"
 
 
-def _chapter_for(walk, book):
-    """The chapter a game reached: of the chapters with a line through the position where it left
-    book, the one whose start the game passed latest in that chapter's lines; failing that (a
-    transposition jumped past every start), the one chapter whose lines go through that position."""
-    at_end = {book.line_chapter[lid] for lid in book.through.get(walk["key"], ())}
+def _group_for(walk, book, entries, inside, group_of):
+    """The group (chapter or opening) a game reached: of the groups with a line through the position
+    where it left book, the one whose start the game passed latest in that group's lines; failing
+    that (another move order skipped every start), the one group whose lines pass that position
+    after their start."""
+    at_end = {group_of(book.line_chapter[lid]) for lid in book.through.get(walk["key"], ())}
     best = None
     for k in walk["visited"]:
-        for depth, ch in book.entries.get(k, ()):
-            if ch not in at_end:
+        for depth, grp in entries.get(k, ()):
+            if grp not in at_end:
                 continue
-            rank = (depth, -book.chapter_order[ch])
+            rank = depth  # the first entry passed wins a tie: the walk goes in order
             if best is None or rank > best[0]:
-                best = (rank, ch)
-    if best is None and walk["transposed"] and len(at_end) == 1:
-        return next(iter(at_end))  # a transposition skipped its start, but only it goes on from here
-    return best[1] if best else None
+                best = (rank, grp)
+    if best is None:
+        past = inside.get(walk["key"], set()) & at_end
+        return next(iter(past)) if len(past) == 1 else None
+    return best[1]
+
+
+def _chapter_for(walk, book):
+    return _group_for(walk, book, book.entries, book.inside, lambda ch: ch)
+
+
+def _family_for(walk, book):
+    """The opening (family_of) a game reached when it left book before any one of its chapters."""
+    return _group_for(walk, book, book.fam_entries, book.fam_inside, lambda ch: family_of(ch[1]))
 
 
 def _lines_for(walk, book):
@@ -541,8 +584,9 @@ def analyze(games, lines, months=12, now_ms=None):
     Returns {"games": games in the period, "covered": games with a repertoire for your colour,
     "totals": {"all"/"White"/"Black": {"games", "covered", results "w"/"d"/"l", "score",
     "avg_your_moves", how covered games left book: "you", "opp", "end" (a line ended), "short" (the
-    game did), and "no_chapter": the games that left book before reaching a chapter}},
-    "lines": {line id: {"n", "last"}}, "chapters": [...], "you": [...], "opp": [...]}.
+    game did), and "no_chapter": the games that left book before reaching any opening}},
+    "lines": {line id: {"n", "last"}}, "chapters": [...], "families": [the games that reached an
+    opening (family_of) but left book before any one of its chapters], "you": [...], "opp": [...]}.
     """
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     since = window_start_ms(months, now_ms)
@@ -553,13 +597,14 @@ def analyze(games, lines, months=12, now_ms=None):
     line_by_id = {ln.id: ln for ln in lines}
     out_lines = {}
     chapters = {}
+    families = {}
     groups = {"you": {}, "opp": {}}
     in_period = 0
     covered = 0
     def tally():
         return {"games": 0, "covered": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0,
                 "you": 0, "opp": 0, "end": 0, "short": 0,
-                # games that left book before reaching any chapter
+                # games that left book before reaching any opening
                 "no_chapter": {"games": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0, "last": 0}}
 
     by_side = {"White": tally(), "Black": tally()}
@@ -589,7 +634,16 @@ def analyze(games, lines, months=12, now_ms=None):
             row["n"] += 1
             row["last"] = max(row["last"], t)
         ch = _chapter_for(walk, book)
-        if ch is None:
+        fam = _family_for(walk, book) if ch is None else None
+        if fam is not None:
+            row = families.setdefault((side, fam), {
+                "family": fam, "side": side, "games": 0, "your_moves": 0, "last": 0, "w": 0, "d": 0, "l": 0,
+            })
+            row["games"] += 1
+            row["your_moves"] += walk["your_moves"]
+            row["last"] = max(row["last"], t)
+            row[res] += 1
+        elif ch is None:
             none = tot["no_chapter"]
             none["games"] += 1
             none[res] += 1
@@ -649,13 +703,17 @@ def analyze(games, lines, months=12, now_ms=None):
             })
         return out
 
-    chapter_rows = []
-    for row in chapters.values():
-        n = row["games"]
-        row["avg_your_moves"] = round(row.pop("your_moves") / n, 1) if n else 0
-        row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / n) if n else None
-        chapter_rows.append(row)
+    def finish_rows(rows):
+        for row in rows:
+            n = row["games"]
+            row["avg_your_moves"] = round(row.pop("your_moves") / n, 1) if n else 0
+            row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / n) if n else None
+        return rows
+
+    chapter_rows = finish_rows(list(chapters.values()))
     chapter_rows.sort(key=lambda r: (-r["games"], r["side"], r["order"]))
+    family_rows = finish_rows(list(families.values()))
+    family_rows.sort(key=lambda r: (-r["games"], r["side"], r["family"]))
     def rates(row, played, in_book):
         moves = row.pop("your_moves")
         row["avg_your_moves"] = round(moves / in_book, 1) if in_book else None
@@ -677,6 +735,7 @@ def analyze(games, lines, months=12, now_ms=None):
         "totals": totals,
         "lines": out_lines,
         "chapters": chapter_rows,
+        "families": family_rows,
         "you": finish("you"),
         "opp": finish("opp"),
     }

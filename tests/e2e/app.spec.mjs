@@ -1416,14 +1416,14 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(kpi("Opponents Left Book")).toHaveText("1");
   await expect(kpi("Lines Played Out")).toHaveText("4");
   // Games by Opening: every game was as White, so only that side's heading; the Ruy Lopez chapter,
-  // then the 2 games that left book before any chapter
+  // then the 2 games that left book before any opening
   const rows = page.locator("#stats-lc-chapters tr");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("As White6 games · 100%");
   await expect(rows.nth(1).locator("td").nth(0)).toHaveText("W1 Ruy Lopez");
   await expect(rows.nth(1).locator("td").nth(1)).toHaveText("4");
   await expect(rows.nth(1).locator("td").nth(3)).toHaveText("100%");
-  await expect(rows.nth(2).locator("td").nth(0)).toHaveText("Left book before any chapter");
+  await expect(rows.nth(2).locator("td").nth(0)).toHaveText("Left book before any opening");
   await expect(rows.nth(2).locator("td").nth(1)).toHaveText("2");
 
   // As Black: no games, and the figures follow
@@ -1468,6 +1468,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
 });
 
 test("lichess: chapters of one opening fold into a family row for each side", async ({ app: page }) => {
+  // (and a family also counts the games that left book before any one of its chapters)
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
   await page.evaluate(() => {
@@ -1486,23 +1487,25 @@ test("lichess: chapters of one opening fold into a family row for each side", as
       lichess: {
         analysis: {
           games: 10, covered: 10, you: [], opp: [], lines: {},
-          totals: { all: tot(10, 6), White: tot(7, 4), Black: tot(3, 2) },
+          totals: { all: tot(11, 7), White: tot(7, 4), Black: tot(4, 3) },
           chapters: [
             ch("White", "E1 Ruy Lopez - Main Line", 3, 2, 3e12), ch("White", "E4 Ruy Lopez - Berlin", 2, 1, 2e12),
             ch("White", "S1 Sicilian - 2...Nc6 3.d4", 2, 1, 1e12), ch("Black", "E1 Ruy Lopez - Neo-Arkhangelsk", 3, 2, 1e12),
           ],
+          families: [{ family: "Ruy Lopez", side: "Black", games: 1, w: 1, d: 0, l: 0, avg_your_moves: 4, score: 100, last: 2e12 }],
         },
       },
     };
     app.renderStats();
   });
   const rows = page.locator("#stats-lc-chapters tr");
-  // As White: Ruy Lopez (2 chapters, 5 games) folded, then the Sicilian chapter; As Black: its one Ruy chapter
+  // As White: Ruy Lopez (2 chapters, 5 games) folded, then the Sicilian chapter; As Black: the
+  // Ruy Lopez with its one chapter and a game that left book before it
   await expect(rows.locator("td:first-child")).toHaveText([
     "As White7 games · 57%", "Ruy Lopez2 ch", "S1 Sicilian - 2...Nc6 3.d4",
-    "As Black3 games · 67%", "E1 Ruy Lopez - Neo-Arkhangelsk",
+    "As Black4 games · 75%", "Ruy Lopez1 ch",
   ]);
-  const ruy = page.locator("#stats-lc-chapters .lc-fam-row");
+  const ruy = page.locator("#stats-lc-chapters .lc-fam-row").first();
   await expect(ruy.locator("td").nth(1)).toHaveText("5");
   await expect(ruy.locator("td").nth(3)).toHaveText("60%");
   await ruy.click();
@@ -1510,12 +1513,17 @@ test("lichess: chapters of one opening fold into a family row for each side", as
   await expect(rows.nth(3)).toContainText("E4 Ruy Lopez - Berlin");
   await expect(rows.nth(2)).toHaveClass(/in-fam/);
 
-  // As Black only
+  // As Black only: the family adds up its chapter and the game before it
   await page.click('[data-lc-side="Black"]');
-  await expect(rows.locator("td:first-child")).toHaveText(["E1 Ruy Lopez - Neo-Arkhangelsk"]);
-  await expect(page.locator("#stats-kpi-grid .kpi-card").first().locator(".kpi-value")).toHaveText("3");
-
-  // A chapter row opens its lines on the Openings page
+  await expect(rows.locator("td:first-child")).toHaveText(["Ruy Lopez1 ch"]);
+  await expect(rows.first().locator("td").nth(1)).toHaveText("4");
+  await expect(rows.first().locator("td").nth(3)).toHaveText("75%");
+  await expect(page.locator("#stats-kpi-grid .kpi-card").first().locator(".kpi-value")).toHaveText("4");
   await rows.first().click();
+  await expect(rows.locator("td:first-child")).toHaveText(["Ruy Lopez1 ch", "E1 Ruy Lopez - Neo-Arkhangelsk", "Before a chapter"]);
+  await expect(rows.nth(2).locator("td").nth(1)).toHaveText("1");
+
+  // "Before a chapter" opens the opening's lines on the Openings page
+  await rows.nth(2).click();
   await expect(page.locator("#filter-db")).toHaveValue("Black");
 });

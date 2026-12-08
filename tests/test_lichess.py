@@ -343,6 +343,81 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(res["chapters"][0]["chapter"], "W2 Sicilian")
         self.assertEqual((res["you"], res["opp"]), ([], []))
 
+    def test_a_line_that_ends_where_another_chapter_goes_on(self):
+        # B2's line ends in the Scotch position (by 2.d4 exd4 3.Nf3 Nc6); B3 goes on from there
+        pgn = BLACK_PGN + """
+[Event "B2 Centre Game"]
+[Site "Rep_Black"]
+[White "Opponent"]
+[Black "Me"]
+[Result "*"]
+
+1. e4 e5 2. d4 exd4 3. Nf3 Nc6 *
+
+[Event "B3 Scotch"]
+[Site "Rep_Black"]
+[White "Opponent"]
+[Black "Me"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Bc5 5. Nb3 Bb6 *
+"""
+        lines, _ = repertoire.load_repertoire_pgn_text(pgn, db_name="Black_Repertoire")
+        scotch = next(ln.id for ln in lines if ln.chapter == "B3 Scotch")
+        res = lichess.analyze([
+            game("s", "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Nb3 Bb6 Nc3", color="b"),
+            game("c", "e4 e5 d4 exd4 Nf3 Nc6 Nxd4 Bc5 Nb3 Bb6 Nc3", color="b"),  # 2.d4 move order
+        ], lines, now_ms=NOW)
+        self.assertEqual([(c["chapter"], c["games"]) for c in res["chapters"]], [("B3 Scotch", 2)])
+        self.assertEqual(res["lines"], {scotch: {"n": 2, "last": NOW - DAY}})
+        self.assertEqual(res["totals"]["Black"]["end"], 2)
+        self.assertEqual(res["totals"]["Black"]["avg_your_moves"], 5.0)  # e5 Nc6 exd4 Bc5 Bb6
+
+    def test_games_that_reach_an_opening_before_any_of_its_chapters(self):
+        self.assertEqual(lichess.family_of("E1 Ruy Lopez - Main Line (3...a6)"), "Ruy Lopez")
+        self.assertEqual(lichess.family_of("E8 Four Knights (3.Nc3 Nf6)"), "E8 Four Knights (3.Nc3 Nf6)")
+        pgn = """
+[Event "W1 Ruy Lopez - Main"]
+[Site "Rep_White"]
+[White "Me"]
+[Black "Opponent"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O *
+
+[Event "W2 Ruy Lopez - Berlin"]
+[Site "Rep_White"]
+[White "Me"]
+[Black "Opponent"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3 *
+
+[Event "W3 Sicilian"]
+[Site "Rep_White"]
+[White "Me"]
+[Black "Opponent"]
+[Result "*"]
+
+1. e4 c5 2. Nf3 *
+"""
+        lines, _ = repertoire.load_repertoire_pgn_text(pgn, db_name="White_Repertoire")
+        res = lichess.analyze([
+            game("d6", "e4 e5 Nf3 Nc6 Bb5 d6 O-O", res="d"),  # a Ruy Lopez, but neither chapter
+            game("bc4", "e4 e5 Nf3 Nc6 Bc4 Bc5"),             # you played 3.Bc4: no Ruy Lopez
+            game("nf3d6", "e4 e5 Nf3 d6 d4"),                 # nor is 2...d6
+            game("main", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7"),
+        ], lines, now_ms=NOW)
+        self.assertEqual([(c["chapter"], c["games"]) for c in res["chapters"]], [("W1 Ruy Lopez - Main", 1)])
+        self.assertEqual(len(res["families"]), 1)
+        fam = res["families"][0]
+        self.assertEqual((fam["family"], fam["side"], fam["games"], fam["d"], fam["score"]),
+                         ("Ruy Lopez", "White", 1, 1, 50))
+        self.assertEqual(fam["avg_your_moves"], 3.0)  # e4 Nf3 Bb5
+        t = res["totals"]["White"]
+        self.assertEqual(t["no_chapter"]["games"], 2)
+        self.assertEqual(t["covered"], 1 + 1 + 2)
+
 
 class TestServerLichess(unittest.TestCase):
     def setUp(self):
