@@ -1733,3 +1733,37 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
   expect(popup.url()).toBe("https://lichess.org/abc");
   expect(posted).toBe(false);
 });
+
+test("another window: an item drilled there moves this window on, unless you've started it here", async ({ app: page }) => {
+  // A second window on the same PC (or your laptop) drills the item this window shows
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const drillThere = async (id) => {
+    await other.waitForFunction(() => window.app?.state && window.app.drillState !== "loading");
+    await other.evaluate((rowId) => window.app.loadExercise(window.app.state.exercises.find((r) => r.id === rowId)), id);
+    await other.waitForFunction(
+      (rowId) => window.app.currentDetail?.id === rowId && window.app.drillState === "awaiting_first", id);
+    await solveCurrent(other);
+    await expect(other.locator("#feedback-box")).toHaveClass(/\bgood\b/);
+  };
+  const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const attempts = (id) => page.evaluate((rowId) => window.app.state.exercises.find((r) => r.id === rowId).attempts, id);
+
+  // Untouched here: coming back to this window goes on to the next item
+  const first = await currentId(page);
+  await drillThere(first);
+  expect(await attempts(first)).toBe(0);
+  await comeBack();
+  await waitForNewDrill(page, first);
+  expect(await attempts(first)).toBe(1);
+
+  // Started here (a wrong move): the item stays on the board, the queue still catches up
+  const second = await currentId(page);
+  await clickMove(page, await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
+  await drillThere(second);
+  await comeBack();
+  await page.waitForFunction((rowId) => window.app.state.exercises.find((r) => r.id === rowId).attempts === 2, second);
+  expect(await currentId(page)).toBe(second);
+  await other.close();
+});

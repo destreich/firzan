@@ -76,7 +76,8 @@ Your PC stays the home of everything: your SCID databases, progress and settings
 2. On the PC, in **Settings → SCID & Sync → This PC & Your Other Devices**, turn on **Use SCID Drills from your other devices** (port 8765 unless you pick another). Settings then shows the address to open on the laptop, such as `http://your-pc.tail1234.ts.net:8765/`; the tray icon's menu copies it too.
 3. Turn on **Keep running in the background** so the app stays up (as a tray icon) after you close its window, and optionally **Start with Windows** to have it there after a restart. Click the tray icon to open the window; right-click it to quit.
 
-- **Who can reach it:** only devices signed in to your Tailscale account. The app listens on the PC's Tailscale address alone (not on your home or school network, nor the internet), and Tailscale encrypts the traffic.
+- **Who can reach it:** only your own devices. The app listens on the PC's Tailscale address alone (not on your home or school network, nor the internet), Tailscale encrypts the traffic, and each device is looked up with Tailscale: one signed in as someone else (a machine shared with you) or a tagged device is refused.
+- **Every open window keeps up:** a drill done on the laptop shows on the PC (and the other way round) when you come back to that window, or within 20 seconds while it's showing. If the item on the board was drilled elsewhere and you haven't started it here, the window goes on to the next one.
 - **While it's on, the PC doesn't go to sleep** (the display still turns off). It has to be on for the laptop to reach it.
 - **On the laptop,** Lichess links open in its own browser; what acts on the PC's desktop (Browse buttons, opening the cache folder, adding a database file) is hidden, and these device settings can only be changed on the PC.
 

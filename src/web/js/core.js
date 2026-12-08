@@ -44,6 +44,9 @@ class ScidDrillsApp {
     // null | "cap" | "done" | "due" | "due_done" (the Due filter ran out) while the end-of-queue
     // panel is shown
     this._queuePanel = null;
+    // Whether you have played, hinted, revealed or restarted the item on the board
+    this._drillTouched = false;
+    this._checkingChanges = false;
 
     this.sound = new window.SoundFX();
     this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
@@ -53,6 +56,7 @@ class ScidDrillsApp {
     this._bindControls();
     this._initBoardResizer();
     this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
+    this._watchForOtherWindows();
     this._init();
   }
 
@@ -988,6 +992,67 @@ class ScidDrillsApp {
       if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
     }
     if (this.activePage === "stats" && this.statsScope === "lichess") this.loadStats();
+  }
+
+  // ------------------------------------------------------------- other windows
+  // Drills done in another window (the laptop over Tailscale, or a second window here) are saved on
+  // this PC, but each window keeps the copy of the state it loaded. So check for news when you come
+  // back to the window, and every 20 s while it shows: one small request, and the whole state only
+  // when something changed.
+  _watchForOtherWindows() {
+    const check = () => {
+      if (!document.hidden) this._checkForChanges();
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    this._changesTicker = setInterval(check, 20000);
+  }
+
+  async _checkForChanges() {
+    if (!this.state || this._checkingChanges) return;
+    this._checkingChanges = true;
+    try {
+      // Let a result being saved here land first; if you save another while this checks, skip it
+      // (the next check sees that save too)
+      const save = this._pendingSave;
+      await save?.catch(() => {});
+      const { revision } = await apiGet("/api/revision");
+      if (revision === this.state.revision) return;
+      const fresh = await apiGet("/api/state");
+      if (this.state && this._pendingSave === save && this.drillState !== "loading") this._takeFreshState(fresh);
+    } catch {
+      // The PC is out of reach for a moment: try again next time
+    } finally {
+      this._checkingChanges = false;
+    }
+  }
+
+  // Take in state another window changed. An item on the board stays, unless it was done
+  // elsewhere and you haven't touched it here: then go on to the next one, as after drilling it.
+  _takeFreshState(fresh) {
+    const row = this.currentRow;
+    const freshRow = row
+      ? [...(fresh.exercises || []), ...(fresh.openings || []), ...(fresh.games || [])]
+        .find((r) => r.kind === row.kind && r.id === row.id)
+      : null;
+    const doneElsewhere = Boolean(freshRow) && freshRow.attempts !== row.attempts;
+    // Each window keeps its own zoom
+    fresh.settings.ui_scale = this.state.settings.ui_scale;
+    this.applyServerState(fresh);
+    if (this.activePage === "stats") this.loadStats();
+
+    const moveOn = !this.isGamesMode() &&
+      (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));
+    if (moveOn) {
+      this.rebuildQueueAndSelect(false);
+      return;
+    }
+    if (freshRow) this.currentRow = freshRow;
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
+    this._updateBoardFooter();
   }
 
   applyServerState(st) {

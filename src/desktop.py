@@ -36,8 +36,9 @@ def find_tailscale():
 
 
 def parse_tailscale_status(text):
-    """This device from `tailscale status --json`: {"state": "running", "ip", "dns", "name"}, or
-    {"state": "stopped", "error"} when Tailscale is installed but not connected."""
+    """This device from `tailscale status --json`: {"state": "running", "ip", "dns", "name", "user":
+    the ID of the Tailscale user it's signed in as}, or {"state": "stopped", "error"} when Tailscale
+    is installed but not connected."""
     try:
         data = json.loads(text or "")
     except ValueError:
@@ -55,7 +56,7 @@ def parse_tailscale_status(text):
         return {"state": "stopped", "error": why}
     dns = str(me.get("DNSName") or "").rstrip(".").lower()
     name = dns.split(".")[0] if dns else str(me.get("HostName") or "").lower()
-    return {"state": "running", "ip": ips[0], "dns": dns, "name": name}
+    return {"state": "running", "ip": ips[0], "dns": dns, "name": name, "user": me.get("UserID")}
 
 
 def tailscale_self(run=subprocess.run, find=find_tailscale):
@@ -71,6 +72,36 @@ def tailscale_self(run=subprocess.run, find=find_tailscale):
     except (OSError, subprocess.SubprocessError):
         return {"state": "stopped", "error": "Tailscale didn't answer."}
     return parse_tailscale_status(proc.stdout)
+
+
+def parse_tailscale_whois(text):
+    """The Tailscale user a device is signed in as, from `tailscale whois --json`: {"user": ID,
+    "tagged": True for a tagged device (one owned by tags, not a person)}, or None."""
+    try:
+        data = json.loads(text or "")
+    except ValueError:
+        return None
+    node = data.get("Node") or {}
+    profile = data.get("UserProfile") or {}
+    user = profile.get("ID", node.get("User"))
+    if user is None:
+        return None
+    return {"user": user, "tagged": bool(node.get("Tags"))}
+
+
+def tailscale_whois(ip, run=subprocess.run, find=find_tailscale):
+    """Who the device at a Tailscale address belongs to (parse_tailscale_whois), or None."""
+    exe = find()
+    if not exe:
+        return None
+    try:
+        proc = run(
+            [exe, "whois", "--json", str(ip)], capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=TAILSCALE_TIMEOUT_S, creationflags=_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_tailscale_whois(proc.stdout) if proc.returncode == 0 else None
 
 
 # ----------------------------------------------------------------- keeping the PC awake

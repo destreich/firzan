@@ -158,6 +158,10 @@ class AppState:
         self.tray_available = False
         self.on_show_window = None
         self.on_desktop_change = None
+        # Goes up after every request that changes your drills or settings, so a window open on
+        # another device (or this PC) can tell it is out of date without fetching the whole state
+        self.revision = 0
+        self._revision_lock = threading.Lock()
         self.progress_path = progress_path or common.PROGRESS_PATH
         self.sync_state_path = sync_state_path or common.SYNC_STATE_PATH
         self.cache_dir = cache_dir or common.PGN_CACHE_DIR
@@ -743,7 +747,13 @@ class AppState:
             out.append(row)
         return out
 
+    def bump_revision(self):
+        with self._revision_lock:
+            self.revision += 1
+
     def get_state_payload(self):
+        # Read before building: a change that lands meanwhile shows up as a newer revision
+        revision = self.revision
         with self.lock:
             now = time.time()
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
@@ -799,6 +809,7 @@ class AppState:
                     row["played_last"] = hit["last"] if hit else None
 
             return {
+                "revision": revision,
                 "settings": dict(self.cfg),
                 "desktop": self.desktop_status(),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
@@ -1394,13 +1405,21 @@ def _tk_pick_si5_file(initial=None):
 LOCAL_ONLY_SETTINGS = ("remote_access", "remote_port", "run_in_background", "start_with_windows")
 LOCAL_ONLY_ROUTES = {"/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show"}
 
+# Requests that change what other open windows show: each one bumps AppState.revision
+CHANGING_ROUTES = {
+    "/api/sync", "/api/record", "/api/record/undo", "/api/exercise/action",
+    "/api/opening/record", "/api/opening/record/undo", "/api/opening/action",
+    "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
+}
 
-def make_handler(app_state, api_token, allowed_hosts=None, remote=False):
+
+def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_ok=None):
     """Build the request handler.
 
     remote: the handler serves your other devices (over Tailscale): links open in their browser,
     and what acts on this PC's desktop (file pickers, opening folders, bringing the window up)
-    or decides whether this PC stays reachable is refused.
+    or decides whether this PC stays reachable is refused. client_ok(ip) says whether a visitor
+    may use it at all (one of your own devices).
 
     allowed_hosts: optional set of accepted `Host` header values (e.g. {"127.0.0.1:5123"}).
     Rejecting every other Host blocks DNS-rebinding pages from reading the index page (and its
@@ -1413,6 +1432,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False):
             pass
 
         def _host_ok(self):
+            if client_ok is not None and not client_ok(self.client_address[0]):
+                self._send_json({"error": "This device isn't signed in to Tailscale as the owner of this PC"},
+                                HTTPStatus.FORBIDDEN)
+                return False
             if allowed_hosts is None:
                 return True
             host = (self.headers.get("Host") or "").strip().lower()
@@ -1484,6 +1507,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False):
 
                 if path == "/api/state":
                     self._send_json(app_state.get_state_payload())
+                    return
+
+                if path == "/api/revision":
+                    self._send_json({"revision": app_state.revision})
                     return
 
                 if path == "/api/desktop/status":
@@ -1714,6 +1741,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False):
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            finally:
+                if path in CHANGING_ROUTES:
+                    app_state.bump_revision()
 
     return Handler
 
@@ -1753,7 +1783,8 @@ class DrillsServer:
         self.app_state.remote = self.remote
 
     def _make_remote_server(self, ip, port, allowed_hosts):
-        handler = make_handler(self.app_state, self.remote_token, allowed_hosts=allowed_hosts, remote=True)
+        handler = make_handler(self.app_state, self.remote_token, allowed_hosts=allowed_hosts, remote=True,
+                               client_ok=self.remote.allows)
         return _RemoteHTTPServer((ip, port), handler)
 
     def start(self):

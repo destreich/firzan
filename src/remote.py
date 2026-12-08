@@ -1,25 +1,36 @@
 """Using SCID Drills from your other devices, over Tailscale.
 
 While the setting is on, a second listener serves the app on this PC's Tailscale address (and
-nowhere else: not on your home or school network). Only devices signed in to your Tailscale
-network can reach it, and Tailscale encrypts the traffic. One long-lived thread watches
+nowhere else: not on your home or school network), and Tailscale encrypts the traffic. Each visitor
+is looked up with Tailscale: only devices signed in as the same Tailscale user as this PC get in,
+not machines other people share with you, nor tagged devices. One long-lived thread watches
 Tailscale: it binds when Tailscale connects, moves when the address changes, and keeps the PC
 from sleeping while the setting is on.
 """
 import threading
+import time
 
 import desktop
 
 WAIT_S = 15    # Tailscale not connected yet: look again this often
 CHECK_S = 60   # serving: check the address this often
+ALLOW_S = 600  # how long a visitor's lookup holds: one of your devices
+DENY_S = 15    # ... someone else's, or a failed lookup (tried again soon)
 
 
 class RemoteAccess:
-    def __init__(self, make_server, discover=desktop.tailscale_self, keep_awake=desktop.keep_awake):
-        """make_server(ip, port, allowed_hosts) -> an HTTP server for remote clients (not yet serving)."""
+    def __init__(self, make_server, discover=desktop.tailscale_self, keep_awake=desktop.keep_awake,
+                 whois=desktop.tailscale_whois, clock=time.monotonic):
+        """make_server(ip, port, allowed_hosts) -> an HTTP server for remote clients (not yet serving).
+        Its handler asks `allows(client_ip)` before answering."""
         self._make_server = make_server
         self._discover = discover
         self._keep_awake = keep_awake
+        self._whois = whois
+        self._clock = clock
+        self._owner = None        # this PC's Tailscale user
+        self._visitors = {}       # ip -> (allowed, until)
+        self._whois_lock = threading.Lock()
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -54,6 +65,22 @@ class RemoteAccess:
             out = dict(self._status)
             out["enabled"], out["port"] = self._want
             return out
+
+    def allows(self, client_ip):
+        """Whether a visitor is one of your devices: signed in as the same Tailscale user as this PC
+        (not a tagged device). Anything unknown is refused."""
+        owner = self._owner
+        if owner is None:
+            return False
+        with self._whois_lock:  # a page asks for many files at once: one lookup per device
+            now = self._clock()
+            hit = self._visitors.get(client_ip)
+            if hit is not None and hit[1] > now:
+                return hit[0]
+            who = self._whois(client_ip)
+            ok = bool(who) and who.get("user") == owner and not who.get("tagged")
+            self._visitors[client_ip] = (ok, now + (ALLOW_S if ok else DENY_S))
+            return ok
 
     # -- the watcher thread
     def _set(self, **status):
@@ -99,6 +126,10 @@ class RemoteAccess:
         hosts = {f"{h}:{port}" for h in (ip, me.get("dns"), me.get("name")) if h}
         url = f"http://{me.get('dns') or ip}:{port}/"
         ip_url = f"http://{ip}:{port}/"
+        if me.get("user") != self._owner:
+            with self._whois_lock:
+                self._owner = me.get("user")
+                self._visitors.clear()
         if self._bound == (ip, port) and self._httpd is not None:
             self._hosts.clear()
             self._hosts.update(hosts)

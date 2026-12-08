@@ -90,6 +90,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._clearTimers();
     const tok = ++this._drillToken;
     this._queuePanel = null;
+    this._drillTouched = false;
     if (this._varPeek) {
       this._varPeek = false;
       this._applyVarCollapsed();
@@ -783,6 +784,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async onUserMove(uci, san) {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
+    this._drillTouched = true;
     if (this._checkingMove === this._drillToken) return;  // Stockfish is checking the last move
 
     if (this.drillState === "completed") {
@@ -1219,6 +1221,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   // ------------------------------------------------------------- actions
   actionHint() {
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line" && this.drillState !== "playing_opening") return;
+    this._drillTouched = true;
     const expected = getMainlineChild(this.currentNode);
     if (!expected) return;
     if (this.drillState === "awaiting_first" || this.drillState === "playing_opening") this.drillHinted = true;
@@ -1242,11 +1245,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   actionRestart() {
+    this._drillTouched = true;
     if (this.currentDetail && this.drillState !== "loading") this.startFreshDrill();
   }
 
   async actionShowAnswer() {
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
+    this._drillTouched = true;
     if (this.currentDetail.kind === "game") {
       if (this.drillState === "guessing") this.gameReveal();
       return;

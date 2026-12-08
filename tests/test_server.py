@@ -122,6 +122,22 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st_fsrs["settings"]["unmarked_sideline_mode"], "miss")
         self.assertIn("fsrs_defaults", st_fsrs)
 
+    def test_revision_counts_changes_so_other_windows_can_catch_up(self):
+        start = self._get_json("/api/revision")["revision"]
+        self.assertEqual(self._get_json("/api/state")["revision"], start)
+
+        # Reading, and a refused change, leave it alone
+        self._post_json("/api/board/step", {"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "uci": "e2e4"}, token=self.srv.api_token)
+        with self.assertRaises(HTTPError) as ctx:
+            self._post_json("/api/settings", {"theme": "light"}, token="wrong")
+        ctx.exception.close()
+        self.assertEqual(self._get_json("/api/revision")["revision"], start)
+
+        # A change bumps it, and the state sent afterwards says so
+        self._post_json("/api/settings", {"theme": "light"}, token=self.srv.api_token)
+        self.assertEqual(self._get_json("/api/revision")["revision"], start + 1)
+        self.assertEqual(self._get_json("/api/state")["revision"], start + 1)
+
     def test_free_play_step_stats_and_url_whitelist(self):
         # Step a legal free-play move from starting position
         step = self._post_json(

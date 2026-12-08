@@ -20,8 +20,11 @@ import server
 
 RUNNING = json.dumps({
     "BackendState": "Running",
-    "Self": {"DNSName": "Home-PC.tail1234.ts.net.", "HostName": "Home-PC", "TailscaleIPs": ["100.101.1.2", "fd7a::2"]},
+    "Self": {"DNSName": "Home-PC.tail1234.ts.net.", "HostName": "Home-PC", "TailscaleIPs": ["100.101.1.2", "fd7a::2"],
+             "UserID": 111},
 })
+ME = 111       # the Tailscale user this PC is signed in as
+SOMEONE = 222  # someone else's (a machine shared with you)
 
 
 def free_port():
@@ -42,7 +45,8 @@ def wait_for(pred, timeout=5):
 class TestTailscaleStatus(unittest.TestCase):
     def test_running_device(self):
         me = desktop.parse_tailscale_status(RUNNING)
-        self.assertEqual(me, {"state": "running", "ip": "100.101.1.2", "dns": "home-pc.tail1234.ts.net", "name": "home-pc"})
+        self.assertEqual(me, {"state": "running", "ip": "100.101.1.2", "dns": "home-pc.tail1234.ts.net", "name": "home-pc",
+                              "user": ME})
 
     def test_not_connected(self):
         me = desktop.parse_tailscale_status(json.dumps({"BackendState": "NeedsLogin", "Self": {}}))
@@ -63,6 +67,21 @@ class TestTailscaleStatus(unittest.TestCase):
 
         self.assertEqual(desktop.tailscale_self(run=lambda *a, **k: Done(), find=lambda: "ts")["ip"], "100.101.1.2")
 
+    def test_who_a_device_belongs_to(self):
+        person = json.dumps({"Node": {"User": ME}, "UserProfile": {"ID": ME, "LoginName": "me@example.com"}})
+        tagged = json.dumps({"Node": {"User": 333, "Tags": ["tag:server"]}, "UserProfile": {"ID": 333}})
+        self.assertEqual(desktop.parse_tailscale_whois(person), {"user": ME, "tagged": False})
+        self.assertEqual(desktop.parse_tailscale_whois(tagged), {"user": 333, "tagged": True})
+        self.assertIsNone(desktop.parse_tailscale_whois("no such peer"))
+        self.assertIsNone(desktop.parse_tailscale_whois("{}"))
+
+        class Failed:
+            returncode = 1
+            stdout = ""
+
+        self.assertIsNone(desktop.tailscale_whois("100.1.1.1", run=lambda *a, **k: Failed(), find=lambda: "ts"))
+        self.assertIsNone(desktop.tailscale_whois("100.1.1.1", find=lambda: None))
+
     def test_autostart_command_starts_in_the_tray(self):
         self.assertTrue(desktop.launch_command().endswith(" --background"))
         self.assertFalse(desktop.launch_command(background=False).endswith("--background"))
@@ -81,10 +100,18 @@ class ServerCase(unittest.TestCase):
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
             cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
-        self.me = {"state": "running", "ip": "127.0.0.1", "dns": "home-pc.tail1234.ts.net", "name": "home-pc"}
+        self.me = {"state": "running", "ip": "127.0.0.1", "dns": "home-pc.tail1234.ts.net", "name": "home-pc",
+                   "user": ME}
         self.awake = []
+        self.visitor = {"user": ME, "tagged": False}  # who Tailscale says the test client is
+        self.lookups = []
+
+        def whois(ip):
+            self.lookups.append(ip)
+            return dict(self.visitor) if self.visitor else None
+
         self.srv = server.DrillsServer(app_state=self.state, remote_options={
-            "discover": lambda: dict(self.me), "keep_awake": self.awake.append,
+            "discover": lambda: dict(self.me), "keep_awake": self.awake.append, "whois": whois,
         })
         self.srv.start()
         self.port = free_port()
@@ -161,6 +188,21 @@ class TestRemoteListener(ServerCase):
         self.assertEqual((cfg["remote_access"], cfg["run_in_background"], cfg["new_per_day"]), (True, False, 7))
         self.assertEqual(self.srv.remote.status()["state"], "on")
 
+    def test_only_your_own_devices_get_in(self):
+        self.turn_on()
+        self.assertEqual(self.request("GET", "/")[0], 200)
+        for _ in range(5):
+            self.request("GET", "/api/desktop/status")
+        self.assertEqual(self.lookups, ["127.0.0.1"])  # looked up once, then remembered
+        for who in ({"user": SOMEONE, "tagged": False}, {"user": ME, "tagged": True}, None):
+            self.visitor = who
+            self.srv.remote._visitors.clear()
+            status, raw = self.request("GET", "/")
+            self.assertEqual(status, 403, who)
+            self.assertIn(b"isn't signed in to Tailscale as the owner", raw)
+            self.assertEqual(self.request("POST", "/api/settings", {"new_per_day": 3})[0], 403, who)
+        self.assertNotEqual(self.state.cfg["new_per_day"], 3)
+
     def test_turning_off_closes_the_port_and_lets_the_pc_sleep(self):
         self.turn_on()
         self.state.update_settings({"remote_access": False})
@@ -180,7 +222,8 @@ class TestRemoteListener(ServerCase):
         with self.assertRaises(OSError):
             self.request("GET", "/")
         # Tailscale connects: it serves at the next look
-        self.me = {"state": "running", "ip": "127.0.0.1", "dns": "home-pc.tail1234.ts.net", "name": "home-pc"}
+        self.me = {"state": "running", "ip": "127.0.0.1", "dns": "home-pc.tail1234.ts.net", "name": "home-pc",
+                   "user": ME}
         self.srv.remote._wake.set()
         self.assertTrue(wait_for(lambda: self.srv.remote.status()["state"] == "on"))
 
@@ -283,7 +326,7 @@ class TestRemoteAccessUnit(unittest.TestCase):
             made.append(FakeHTTPD(ip, port))
             return made[-1]
 
-        me = {"state": "running", "ip": "100.64.0.1", "dns": "pc.ts.net", "name": "pc"}
+        me = {"state": "running", "ip": "100.64.0.1", "dns": "pc.ts.net", "name": "pc", "user": ME}
         ra = remote.RemoteAccess(make, discover=lambda: dict(me), keep_awake=lambda on: None)
         ra.configure(True, 9000)
         self.assertTrue(wait_for(lambda: ra.status()["state"] == "on"))
@@ -295,6 +338,34 @@ class TestRemoteAccessUnit(unittest.TestCase):
         ra.stop()
         self.assertTrue(made[1].closed)
         self.assertEqual(ra.status()["state"], "off")
+
+
+class TestVisitorLookups(unittest.TestCase):
+    def test_remembered_for_a_while_and_refused_until_known(self):
+        now = [0.0]
+        answers = {"100.1.1.1": {"user": ME, "tagged": False}, "100.2.2.2": {"user": SOMEONE, "tagged": False}}
+        asked = []
+
+        def whois(ip):
+            asked.append(ip)
+            return answers.get(ip)
+
+        ra = remote.RemoteAccess(lambda *a: None, whois=whois, clock=lambda: now[0])
+        self.assertFalse(ra.allows("100.1.1.1"))  # this PC's own user isn't known yet
+        self.assertEqual(asked, [])
+        ra._owner = ME
+        self.assertTrue(ra.allows("100.1.1.1"))
+        self.assertFalse(ra.allows("100.2.2.2"))
+        self.assertFalse(ra.allows("100.3.3.3"))  # unknown: refused
+        self.assertTrue(ra.allows("100.1.1.1"))
+        self.assertEqual(asked, ["100.1.1.1", "100.2.2.2", "100.3.3.3"])
+        now[0] += remote.DENY_S + 1  # refusals are asked again soon, approvals later
+        ra.allows("100.1.1.1")
+        ra.allows("100.2.2.2")
+        self.assertEqual(asked[3:], ["100.2.2.2"])
+        now[0] += remote.ALLOW_S
+        ra.allows("100.1.1.1")
+        self.assertEqual(asked[-1], "100.1.1.1")
 
 
 if __name__ == "__main__":
