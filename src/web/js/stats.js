@@ -73,6 +73,42 @@ function upNextDayHeading(off, ts) {
     : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }
 
+// Compact inline SVG sparkline for KPI cards (ignores null points; empty when <2 active points)
+function sparklineSvg(values, stroke, { minVal = null, maxVal = null } = {}) {
+  const pts = [];
+  const arr = Array.isArray(values) ? values : [];
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i];
+    if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+      pts.push([i, Number(v)]);
+    }
+  }
+  if (pts.length < 2) return "";
+  const vals = pts.map((p) => p[1]);
+  const lo = minVal !== null ? minVal : Math.min(...vals);
+  const hi = maxVal !== null ? maxVal : Math.max(...vals);
+  if (hi <= lo && lo === 0) return "";
+  const span = Math.max(1e-6, hi - lo);
+  const denom = Math.max(1, arr.length - 1);
+  const coords = pts.map(([i, v]) => {
+    const x = 2 + (i / denom) * 52;
+    const y = 17 - ((v - lo) / span) * 14;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  return `<svg class="kpi-spark" viewBox="0 0 56 20" aria-hidden="true"><polyline fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" points="${coords}"/></svg>`;
+}
+
+// Stephen Few dual-layer bullet bar: tried % track with mastered % overlaid
+function bulletBarHtml(tried, mastered, total, kindCls) {
+  const tPct = total > 0 ? Math.min(100, Math.round((tried / total) * 100)) : 0;
+  const mPct = total > 0 ? Math.min(tPct, Math.round((mastered / total) * 100)) : 0;
+  const tip = total > 0 ? `${tried}/${total} started (${tPct}%) · ${mastered} mastered (${mPct}%)` : "";
+  return `<span class="prog-track" title="${escapeHtml(tip)}">` +
+    `<span class="prog-fill ${kindCls}" style="width:${tPct}%"></span>` +
+    (mPct > 0 ? `<span class="prog-mast" style="width:${mPct}%"></span>` : "") +
+    `</span>`;
+}
+
 // Consecutive cards of one chapter coming due close together share a row
 function groupUpcoming(upcoming) {
   const groups = [];
@@ -337,18 +373,39 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         (within2h > 1 ? ` · ${within2h} cards come due in the 2 hours from then` : "");
     }
 
-    // 6. Momentum (Streak + Today + 7d Avg Pace)
+    // 6. Momentum (Streak + Today + 7d Avg Pace + 14d sparkline & delta)
     const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
+    const revSpark = sparklineSvg(act.spark_14d, "var(--due-new)", { minVal: 0 });
+    const accSpark = sparklineSvg(act.spark_acc_14d, "var(--good)", { minVal: 0, maxVal: 100 });
+    const prev7d = act.prev_7d_reviews || 0;
+    const rec7d = act.recent_7d_reviews || 0;
+    let momDelta = "";
+    if (prev7d >= 5) {
+      const pctChg = Math.round(((rec7d - prev7d) / prev7d) * 100);
+      if (pctChg !== 0) {
+        const cls = pctChg > 0 ? "kpi-delta up" : "kpi-delta down";
+        momDelta = ` · <span class="${cls}" title="${rec7d} reviews last 7d vs ${prev7d} prior 7d">${pctChg > 0 ? "+" : ""}${pctChg}%</span>`;
+      }
+    }
+    const prevAcc = act.prev_7d_pass_rate;
+    let accDelta = "";
+    if (hasPass7d && prevAcc !== null && prevAcc !== undefined) {
+      const diffAcc = Math.round(pass7d - prevAcc);
+      if (diffAcc !== 0) {
+        const cls = diffAcc > 0 ? "kpi-delta up" : "kpi-delta down";
+        accDelta = ` <span class="${cls}" title="7d pass rate vs prior 7d (${Math.round(prevAcc)}%)">(${diffAcc > 0 ? "+" : ""}${diffAcc}%)</span>`;
+      }
+    }
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card" title="${escapeHtml(retTip)}">
         <div class="kpi-label">Predicted Recall</div>
-        <div class="kpi-value ${retCls}">${retTxt}</div>
-        <div class="kpi-sub">${retSub}</div>
+        <div class="kpi-val-row"><div class="kpi-value ${retCls}">${retTxt}</div>${accSpark}</div>
+        <div class="kpi-sub">${retSub}${accDelta}</div>
       </div>
       <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
         <div class="kpi-label">Coverage</div>
-        <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
+        <div class="kpi-val-row"><div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>${bulletBarHtml(triedCnt, masteredCnt, totalCnt, scope === "openings" ? "op" : "ex")}</div>
         <div class="kpi-sub">${escapeHtml(covSub)}</div>
       </div>
       <div class="kpi-card" title="Average FSRS memory stability across studied items (days until recall drops to 90%)">
@@ -367,8 +424,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
         <div class="kpi-label">Momentum</div>
-        <div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>
-        <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}</div>
+        <div class="kpi-val-row"><div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>${revSpark}</div>
+        <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}${momDelta}</div>
       </div>
     `;
 
@@ -516,11 +573,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const dot = scope === "all"
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
           : "";
-        const pct = b.total > 0 ? Math.min(100, Math.round((b.tried / b.total) * 100)) : 0;
-        const progHtml = `<span class="prog-track"><span class="prog-fill ${isRep ? "op" : "ex"}" style="width:${pct}%"></span></span>`;
+        const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, isRep ? "op" : "ex");
+        const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
-          <td title="${escapeHtml(b.db_label)}">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span></td>
+          <td title="${escapeHtml(b.db_label)}"><span class="src-cell">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span>${hoverCta}</span></td>
           <td class="num">${progHtml}<span class="${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></td>
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
@@ -843,8 +900,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const accCls = !hasAcc ? "is-dim" : (accNum < 50 ? "warn" : "");
         const hasStab = f.stabCnt > 0;
         const avgS = hasStab ? `${(f.stabSum / f.stabCnt).toFixed(1)}d` : "·";
-        const pct = f.total > 0 ? Math.min(100, Math.round((f.tried / f.total) * 100)) : 0;
-        const progHtml = `<span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span>`;
+        const progHtml = bulletBarHtml(f.tried, f.mastered, f.total, "op");
         htmlParts.push(`
           <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
               title="${escapeHtml(`${f.fam}: ${f.items.length} chapters · click to ${open ? "collapse" : "expand"}`)}">

@@ -783,8 +783,13 @@ class Progress:
         op_by_day = {}
         logged_pairs = set()
         recent_cutoff = (today_dt - datetime.timedelta(days=6)).isoformat()
+        prev_cutoff = (today_dt - datetime.timedelta(days=13)).isoformat()
         recent_7d_logged = 0
         recent_7d_passed = 0
+        prev_7d_logged = 0
+        prev_7d_passed = 0
+        logged_by_day = {}
+        passed_by_day = {}
 
         gm_by_day = {}
         if kind in (None, "game"):
@@ -805,10 +810,18 @@ class Progress:
                 op_by_day[d_str] = op_by_day.get(d_str, 0) + 1
             else:
                 ex_by_day[d_str] = ex_by_day.get(d_str, 0) + 1
-            if recent_cutoff <= d_str <= today_str:
-                recent_7d_logged += 1
+            if prev_cutoff <= d_str <= today_str:
+                logged_by_day[d_str] = logged_by_day.get(d_str, 0) + 1
                 if ev.get("passed"):
-                    recent_7d_passed += 1
+                    passed_by_day[d_str] = passed_by_day.get(d_str, 0) + 1
+                if d_str >= recent_cutoff:
+                    recent_7d_logged += 1
+                    if ev.get("passed"):
+                        recent_7d_passed += 1
+                else:
+                    prev_7d_logged += 1
+                    if ev.get("passed"):
+                        prev_7d_passed += 1
             if ev.get("id"):
                 logged_pairs.add((d_str, ev["id"]))
 
@@ -947,6 +960,19 @@ class Progress:
             counts_by_day.get((today_dt - datetime.timedelta(days=i)).isoformat(), 0)
             for i in range(7)
         )
+        prev_7d_reviews = sum(
+            counts_by_day.get((today_dt - datetime.timedelta(days=i)).isoformat(), 0)
+            for i in range(7, 14)
+        )
+        spark_14d = [
+            counts_by_day.get((today_dt - datetime.timedelta(days=i)).isoformat(), 0)
+            for i in range(13, -1, -1)
+        ]
+        spark_acc_14d = []
+        for i in range(13, -1, -1):
+            d_s = (today_dt - datetime.timedelta(days=i)).isoformat()
+            n_log = logged_by_day.get(d_s, 0)
+            spark_acc_14d.append(round(100.0 * passed_by_day.get(d_s, 0) / n_log, 1) if n_log > 0 else None)
 
         return {
             "current_streak": current_streak,
@@ -959,12 +985,18 @@ class Progress:
             "active_days": len(active_dates),
             "total_reviews": sum(counts_by_day.values()),
             "recent_7d_reviews": recent_7d_reviews,
+            "prev_7d_reviews": prev_7d_reviews,
             "avg_daily_7d": round(recent_7d_reviews / 7.0, 1),
             "recent_7d_logged": recent_7d_logged,
             "recent_7d_passed": recent_7d_passed,
             "recent_7d_pass_rate": (
                 round(100.0 * recent_7d_passed / recent_7d_logged, 1) if recent_7d_logged > 0 else None
             ),
+            "prev_7d_pass_rate": (
+                round(100.0 * prev_7d_passed / prev_7d_logged, 1) if prev_7d_logged > 0 else None
+            ),
+            "spark_14d": spark_14d,
+            "spark_acc_14d": spark_acc_14d,
             "weeks": cols,
             "month_spans": spans_out,
             "months": months_out,

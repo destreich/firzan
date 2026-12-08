@@ -1575,7 +1575,9 @@ test("lichess: chapters of one opening fold into a family row for each side", as
 });
 
 test("daily limit box: an empty box keeps the saved limit, and a huge number stops at 200", async ({ app: page }) => {
+  await page.click("#btn-session-cap");
   const box = page.locator("#input-new-cap");
+  await expect(box).toBeVisible();
   await expect(box).toHaveValue("2");
   const saved = () => page.evaluate(() => window.app.state.settings.new_per_day);
 
@@ -1775,10 +1777,12 @@ test("another window: an item drilled there moves this window on, unless you've 
 });
 
 test("review order: new items stay in grid order and Next continues from the tile you finished", async ({ app: page }) => {
-  // Raise daily new limit so all 4 exercises can be drilled in sequence
+  // Raise daily new limit via the session pill popover so all 4 exercises can be drilled in sequence
+  await page.click("#btn-session-cap");
   await page.fill("#input-new-cap", "10");
   await page.locator("#input-new-cap").dispatchEvent("change");
   await expect.poll(() => page.evaluate(() => window.app.state.settings.new_per_day)).toBe(10);
+  await page.keyboard.press("Escape");
 
   // Marking the last item is_new (newly synced) keeps book order in Due for review, while
   // Newly added first still puts it at the top
@@ -1962,4 +1966,38 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect.poll(() => page.evaluate(() =>
     window.app.state.exercises.filter((e) => e.db_name === "__lichess_blunders__").length
   )).toBe(0);
+});
+
+test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), and calm grid legend", async ({ app: page }) => {
+  // Sidebar defaults to slim rail and toggles cleanly with persistence
+  const sidebar = page.locator(".sidebar");
+  await expect(sidebar).toHaveClass(/is-collapsed/);
+  await page.click("#btn-toggle-sidebar");
+  await expect(sidebar).not.toHaveClass(/is-collapsed/);
+  await page.click("#btn-toggle-sidebar");
+  await expect(sidebar).toHaveClass(/is-collapsed/);
+
+  // Session cap popover +/- stepper updates and persists new_per_day
+  await page.click("#btn-session-cap");
+  await expect(page.locator("#session-cap-popover")).toBeVisible();
+  await page.click("#btn-cap-inc");
+  await expect(page.locator("#session-cap-text")).toHaveText("cap 3");
+  await expect.poll(() => page.evaluate(() => window.app.state.settings.new_per_day)).toBe(3);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#session-cap-popover")).toBeHidden();
+
+  // Grid view shows the calm legend; List view hides it
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await expect(page.locator("#queue-legend")).toBeVisible();
+  await page.click('.queue-view-btn[data-queue-view="list"]');
+  await expect(page.locator("#queue-legend")).toBeHidden();
+
+  // Z toggles Zen / Focus mode, hiding sidebar & queue; Esc exits cleanly
+  await page.keyboard.press("z");
+  await expect(page.locator(".app-shell")).toHaveClass(/zen-focus/);
+  await expect(page.locator("#zen-topbar")).toBeVisible();
+  await expect(page.locator(".queue-card")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".app-shell")).not.toHaveClass(/zen-focus/);
+  await expect(page.locator(".queue-card")).toBeVisible();
 });

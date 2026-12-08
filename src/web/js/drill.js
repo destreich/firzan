@@ -617,18 +617,27 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     const srsEl = document.getElementById("srs-pill");
     const duePart = row.due_text === "due" ? "Due now" : `Next in ${row.due_text}`;
+    const pipHtml = (n, cls = "") => {
+      let out = `<span class="srs-pips" aria-hidden="true">`;
+      for (let i = 0; i < 4; i++) out += `<span class="srs-pip${i < n ? ` on ${cls}` : ""}"></span>`;
+      return `${out}</span>`;
+    };
     if (row.stability === null || row.stability === undefined) {
-      srsEl.textContent = "FSRS: New";
+      srsEl.innerHTML = `${pipHtml(0)}<span>FSRS: New</span>`;
       srsEl.title = "New card — complete to initialize FSRS stability and difficulty";
     } else if (row.status === "failed") {
-      srsEl.textContent = `FSRS: Relearn · ${duePart}`;
+      srsEl.innerHTML = `${pipHtml(1, "bad")}<span>FSRS: Relearn · ${escapeHtml(duePart)}</span>`;
       srsEl.title = `Stability: ${row.stability}d · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
     } else {
+      const stab = Number(row.stability) || 0;
+      const lvl = stab >= 21 ? 4 : stab >= 7 ? 3 : stab >= 1 ? 2 : 1;
+      const cls = stab >= 21 ? "mastered" : "good";
       const dTxt = row.difficulty !== null && row.difficulty !== undefined ? row.difficulty.toFixed(1) : "—";
       const rPct = row.retrievability !== null && row.retrievability !== undefined
         ? `${Math.round(row.retrievability * 100)}%`
         : "—";
-      srsEl.textContent = `FSRS: S ${row.stability_text} · D ${dTxt} · ${duePart}`;
+      const tail = this.drillState === "completed" ? "" : ` · ${escapeHtml(duePart)}`;
+      srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>S ${escapeHtml(row.stability_text)} · D ${dTxt}${tail}</span>`;
       srsEl.title = `Stability: ${row.stability} days · Difficulty: ${dTxt}/10 · Recall prob: ${rPct} · Lapses: ${row.lapses}`;
     }
   }

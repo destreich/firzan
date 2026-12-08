@@ -54,6 +54,7 @@ class ScidDrillsApp {
     });
 
     this._bindControls();
+    this._applySidebarCollapsed();
     this._initBoardResizer();
     this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
     this._watchForOtherWindows();
@@ -82,6 +83,8 @@ class ScidDrillsApp {
     if (rect.width <= 0) return;
 
     const stacked = window.innerWidth <= 900;
+    const isZen = Boolean(document.querySelector(".app-shell.zen-focus"));
+    const isThreeCol = !stacked && !isZen && window.innerWidth >= 1360;
     const footer = document.querySelector(".board-footer");
     const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
     // The evaluation graph after a game takes its height from the board while it's shown
@@ -95,6 +98,17 @@ class ScidDrillsApp {
       const maxW = rect.width - framePad;
       const maxH = Math.max(300, window.innerHeight * 0.56);
       raw = Math.max(256, Math.min(maxW, maxH, 584));
+    } else if (isZen) {
+      const availH = Math.max(280, rect.height - footerH - graphH - framePad - 12);
+      const minCoachW = Math.max(360, Math.min(460, rect.width * 0.30));
+      const availW = Math.max(280, rect.width - minCoachW - 64 - framePad);
+      raw = Math.max(280, Math.min(availH, availW, 920));
+    } else if (isThreeCol) {
+      const availH = Math.max(264, rect.height - footerH - graphH - framePad);
+      const queueW = Math.max(340, Math.min(430, rect.width * 0.27));
+      const minCoachW = Math.max(350, Math.min(440, rect.width * 0.27));
+      const availW = Math.max(264, rect.width - queueW - minCoachW - 28 - framePad);
+      raw = Math.max(264, Math.min(availH, availW, 920));
     } else {
       const availH = Math.max(264, rect.height - footerH - graphH - framePad);
       // Keep generous breathing room for the right column while letting the board dominate large screens
@@ -136,10 +150,44 @@ class ScidDrillsApp {
       btn.addEventListener("click", () => this.showPage(btn.dataset.page));
     });
 
-    // Theme pills
+    // Theme pills + rail theme cycle + collapsible sidebar rail
     document.querySelectorAll(".theme-pill").forEach((pill) => {
       pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
     });
+    document.getElementById("btn-cycle-theme")?.addEventListener("click", () => {
+      const order = ["slate", "solarized", "light"];
+      const cur = document.documentElement.dataset.theme || "slate";
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      this.setTheme(next);
+    });
+    document.getElementById("btn-toggle-sidebar")?.addEventListener("click", () => {
+      const sidebar = document.querySelector(".sidebar");
+      const expanded = sidebar?.classList.contains("is-collapsed");
+      try {
+        localStorage.setItem("scid_sidebar_expanded", expanded ? "1" : "0");
+      } catch (_) {}
+      this._applySidebarCollapsed();
+    });
+
+    // Zen / Focus mode
+    document.getElementById("btn-zen-mode")?.addEventListener("click", () => this.toggleZenMode());
+    document.getElementById("btn-exit-zen")?.addEventListener("click", () => this.toggleZenMode(false));
+
+    // Session daily-cap popover
+    document.getElementById("btn-session-cap")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.toggleSessionCapPopover();
+    });
+    const stepCap = (delta) => {
+      const inp = document.getElementById("input-new-cap");
+      if (!inp) return;
+      const cur = parseInt(inp.value, 10);
+      const next = Math.min(NEW_PER_DAY_MAX, Math.max(0, (Number.isNaN(cur) ? 0 : cur) + delta));
+      inp.value = String(next);
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    document.getElementById("btn-cap-dec")?.addEventListener("click", () => stepCap(-1));
+    document.getElementById("btn-cap-inc")?.addEventListener("click", () => stepCap(1));
 
     // Shortcuts '?' button (shown on narrower screens)
     // A collapsed chapter note expands on click
@@ -152,9 +200,12 @@ class ScidDrillsApp {
       e.stopPropagation();
       this.toggleShortcutsPopover();
     });
-    // The popover closes on a click anywhere else (Escape is handled in the key handler)
+    // Popovers close on a click anywhere else (Escape is handled in the key handler)
     document.addEventListener("click", (e) => {
       if (!e.target.closest("#shortcuts-popover")) this.toggleShortcutsPopover(false);
+      if (!e.target.closest("#session-cap-popover") && !e.target.closest("#btn-session-cap")) {
+        this.toggleSessionCapPopover(false);
+      }
     });
 
     // A mouse click shouldn't leave a focus ring on the button (or leave Space bound to it);
@@ -408,6 +459,10 @@ class ScidDrillsApp {
       this.toggleShortcutsPopover(false);
       return;
     }
+    if (e.key === "Escape" && !document.getElementById("session-cap-popover")?.classList.contains("hidden")) {
+      this.toggleSessionCapPopover(false);
+      return;
+    }
     // Ctrl+/Ctrl-/Ctrl+0 fluid UI zoom works on every page
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") {
@@ -449,7 +504,10 @@ class ScidDrillsApp {
     if (k === "escape") {
       this.board._cancelPromotion();
       this.hideContextMenu();
-      this.gameReturnToLive();
+      const returned = this.gameReturnToLive();
+      if (!returned && document.querySelector(".app-shell.zen-focus")) {
+        this.toggleZenMode(false);
+      }
       return;
     }
     if (this.awaitingReply && (k === " " || k === "enter" || e.key === "ArrowRight")) {
@@ -509,6 +567,8 @@ class ScidDrillsApp {
       this.actionShowAnswer();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();
+    } else if (k === "z") {
+      this.toggleZenMode();
     } else if (k === "v" && !document.getElementById("variation-card").classList.contains("hidden")) {
       this.toggleVariationCard();
     } else if (this.drillState === "completed" || this.drillState === "guessing") {
@@ -613,9 +673,12 @@ class ScidDrillsApp {
         : "New exercises per day";
     }
     const cfg = this.state?.settings || {};
-    document.getElementById("input-new-cap").value = isOp
+    const capVal = isOp
       ? (cfg.opening_new_per_day ?? 15)
       : (cfg.new_per_day ?? 15);
+    document.getElementById("input-new-cap").value = capVal;
+    const capTxt = document.getElementById("session-cap-text");
+    if (capTxt) capTxt.textContent = `cap ${capVal}`;
     this._updateStartModeButton();
     this._restoreModeFiltersFromSettings();
   }
@@ -678,10 +741,60 @@ class ScidDrillsApp {
       }
       requestAnimationFrame(() => this._updateBoardSize());
     } else if (page === "databases") {
+      this.toggleZenMode(false);
       this.renderDatabases();
     } else if (page === "stats") {
+      this.toggleZenMode(false);
       this.loadStats();
     }
+  }
+
+  _applySidebarCollapsed() {
+    const sidebar = document.querySelector(".sidebar");
+    if (!sidebar) return;
+    let expanded = false;
+    try {
+      expanded = localStorage.getItem("scid_sidebar_expanded") === "1";
+    } catch (_) {}
+    const collapsed = !expanded;
+    sidebar.classList.toggle("is-collapsed", collapsed);
+    const btn = document.getElementById("btn-toggle-sidebar");
+    if (btn) {
+      btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+      btn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      const lbl = btn.querySelector(".btn-label");
+      if (lbl) lbl.textContent = collapsed ? "Expand" : "Collapse";
+    }
+    requestAnimationFrame(() => this._updateBoardSize());
+  }
+
+  toggleZenMode(force) {
+    const shell = document.querySelector(".app-shell");
+    if (!shell) return;
+    const next = typeof force === "boolean" ? force : !shell.classList.contains("zen-focus");
+    if (next && !this._onTrainerPage()) return;
+    shell.classList.toggle("zen-focus", next);
+    const btn = document.getElementById("btn-zen-mode");
+    if (btn) btn.setAttribute("aria-pressed", next ? "true" : "false");
+    if (next) {
+      this.toggleSessionCapPopover(false);
+      this.toggleShortcutsPopover(false);
+    }
+    requestAnimationFrame(() => this._updateBoardSize());
+  }
+
+  toggleSessionCapPopover(show) {
+    const pop = document.getElementById("session-cap-popover");
+    const btn = document.getElementById("btn-session-cap");
+    if (!pop || !btn) return;
+    const open = show ?? pop.classList.contains("hidden");
+    if (open) {
+      const r = btn.getBoundingClientRect();
+      pop.style.top = `${Math.round(r.bottom + 6)}px`;
+      pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    }
+    pop.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   async applyUiScale(scale, persist = false, notify = false) {
@@ -1151,9 +1264,12 @@ class ScidDrillsApp {
     this._syncPlayedOrderOption();
     this._updateSoundButton();
     this._updateReplyModeButton();
-    document.getElementById("input-new-cap").value = this.isOpeningMode()
+    const capVal = this.isOpeningMode()
       ? (cfg.opening_new_per_day ?? 15)
       : (cfg.new_per_day ?? 15);
+    document.getElementById("input-new-cap").value = capVal;
+    const capTxt = document.getElementById("session-cap-text");
+    if (capTxt) capTxt.textContent = `cap ${capVal}`;
 
     // Badges
     const dueBadge = document.getElementById("badge-due");

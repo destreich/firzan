@@ -408,21 +408,49 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
     const pill = document.getElementById("today-pill");
     const todayText = document.getElementById("today-text");
+    const capTxtEl = document.getElementById("session-cap-text");
+    if (capTxtEl) capTxtEl.textContent = `cap ${newCap}`;
+    const popTodayEl = document.getElementById("cap-pop-today");
+    if (popTodayEl) popTodayEl.textContent = `${newToday} / ${newCap} new today`;
+    const popNoteEl = document.getElementById("cap-pop-note");
+    if (popNoteEl) {
+      const nextDue = activeSummary?.next_due_text;
+      popNoteEl.textContent = due > 0
+        ? `${due} due now${nextDue ? ` · Next in ${nextDue}` : ""}`
+        : (nextDue ? `Nothing due now · Next in ${nextDue}` : "Nothing scheduled yet.");
+    }
+
+    let summaryLine = "";
     if (!total) {
       pill.classList.remove("done");
-      todayText.textContent = isOp ? "No lines in view" : "No exercises in view";
+      summaryLine = isOp ? "No lines in view" : "No exercises in view";
+      todayText.textContent = summaryLine;
     } else if (newCount > 0 && newLeft === 0 && this._capOverridden()) {
       pill.classList.remove("done");
-      todayText.textContent = `Today: ${due} due · ${newCount} new (past limit)`;
+      summaryLine = `Today: ${due} due · ${newCount} new (past limit)`;
+      todayText.textContent = summaryLine;
     } else if (due > 0 || newLeft > 0) {
       pill.classList.remove("done");
-      todayText.textContent = `Today: ${due} due · ${newLeft} new`;
+      summaryLine = `Today: ${due} due · ${newLeft} new`;
+      todayText.textContent = summaryLine;
     } else {
       pill.classList.add("done");
       const nextDue = activeSummary?.next_due_text;
       const base = newCount > 0 ? "Daily new limit reached" : "All done for today";
-      todayText.textContent = nextDue ? `${base} · Next in ${nextDue}` : base;
+      summaryLine = nextDue ? `${base} · Next in ${nextDue}` : base;
+      todayText.textContent = summaryLine;
     }
+
+    // Session progress bar (in topbar session pill + Zen focus mode top edge)
+    const remaining = due + newLeft;
+    const doneToday = activeSummary?.reviewed_today ?? newToday;
+    const progPct = !total ? 0 : remaining === 0 ? 100 : (doneToday + remaining > 0 ? Math.round((doneToday / (doneToday + remaining)) * 100) : 0);
+    const spFill = document.getElementById("session-progress-fill");
+    if (spFill) spFill.style.width = `${progPct}%`;
+    const zenFill = document.getElementById("zen-progress-fill");
+    if (zenFill) zenFill.style.width = `${progPct}%`;
+    const zenText = document.getElementById("zen-session-text");
+    if (zenText) zenText.textContent = summaryLine;
   }
 
   // Does the Chapter filter cover a single chapter (a chapter, or a family or collection of one)?
@@ -464,6 +492,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
     const view = this._queueView();
     this._syncQueueViewSwitch(view);
+    const legend = document.getElementById("queue-legend");
+    if (legend) legend.classList.toggle("hidden", games || view !== "grid");
     if (view === "grid") {
       this._renderQueueGrid(activeId);
       tbody.innerHTML = "";

@@ -80,11 +80,20 @@
           </button>
         </div>
 
+        <button class="btn btn-ghost btn-icon rail-theme-btn" id="btn-cycle-theme" title="Cycle theme (Dark / Solarized / Light)" aria-label="Cycle theme">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+
         <div class="theme-switcher" role="group" aria-label="App theme">
           <button class="theme-pill" data-theme-choice="slate">Dark</button>
           <button class="theme-pill" data-theme-choice="solarized">Solarized</button>
           <button class="theme-pill" data-theme-choice="light">Light</button>
         </div>
+
+        <button class="btn btn-ghost sidebar-toggle-btn" id="btn-toggle-sidebar" title="Expand or collapse sidebar" aria-label="Expand or collapse sidebar" aria-expanded="false">
+          <svg class="icon icon-sm sidebar-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.2"/></svg>
+          <span class="btn-label">Collapse</span>
+        </button>
       </div>
     </aside>
 
@@ -95,107 +104,63 @@
 
       <!-- DRILLS PAGE -->
       <section class="page active" id="page-drills">
+        <!-- Zen / Focus mode hairline progress bar & minimal top bar (visible only in Focus mode) -->
+        <div class="zen-progress-bar" aria-hidden="true"><div class="zen-progress-fill" id="zen-progress-fill"></div></div>
+        <header class="zen-topbar" id="zen-topbar">
+          <div class="zen-topbar-left">
+            <span class="zen-badge">Focus Mode</span>
+            <span class="zen-session-text" id="zen-session-text"></span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-exit-zen" title="Exit Focus mode (Z or Esc)">
+            <span>Exit focus</span>
+            <kbd class="btn-k">Z</kbd>
+          </button>
+        </header>
+
         <header class="topbar">
           <div class="topbar-left">
             <h1 class="page-title" id="drills-page-title">Exercise Drills</h1>
             <span class="meta-summary" id="drill-summary-text"></span>
           </div>
           <div class="topbar-right">
-            <button type="button" class="btn btn-primary btn-sm hide-in-games" id="btn-review-due" disabled>
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
-              <span id="review-due-text">Nothing due</span>
-            </button>
-            <div class="today-pill hide-in-games" id="today-pill">
-              <span id="today-text">Loading…</span>
+            <div class="session-pill hide-in-games" id="session-pill">
+              <button type="button" class="btn btn-primary btn-xs session-due-btn" id="btn-review-due" disabled>
+                <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+                <span id="review-due-text">Nothing due</span>
+              </button>
+              <div class="today-pill" id="today-pill">
+                <span id="today-text">Loading…</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs session-cap-btn" id="btn-session-cap"
+                      title="Adjust daily new limit" aria-haspopup="dialog" aria-expanded="false" aria-controls="session-cap-popover">
+                <span id="session-cap-text">cap 15</span>
+                <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+              </button>
+              <div class="session-progress-track" aria-hidden="true">
+                <div class="session-progress-fill" id="session-progress-fill"></div>
+              </div>
             </div>
-            <label class="cap-control hide-in-games" id="cap-control-wrap" title="Suggested daily cap of new exercises">
-              <span id="cap-control-label">New ex / day</span>
-              <input type="number" id="input-new-cap" min="0" max="200" value="15">
-            </label>
+            <button type="button" class="btn btn-ghost btn-xs topbar-icon-btn" id="btn-zen-mode" title="Focus mode: hide sidebar and queue (Z)" aria-label="Focus mode" aria-pressed="false">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-xs topbar-icon-btn shortcuts-btn" id="btn-shortcuts-help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcuts-popover">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </button>
           </div>
         </header>
 
-        <!-- Filter Strip -->
-        <div class="filter-bar">
-          <div class="filter-group">
-            <label for="filter-db" id="filter-db-label">Book</label>
-            <select id="filter-db"></select>
+        <!-- Daily New Limit Popover (anchored under the Session Pill) -->
+        <div class="session-cap-popover hidden" id="session-cap-popover" role="dialog" aria-label="Daily new limit">
+          <div class="cap-pop-head">
+            <span id="cap-control-label">New ex / day</span>
+            <span class="cap-pop-today" id="cap-pop-today"></span>
           </div>
-          <div class="filter-group show-in-games">
-            <label for="filter-game-era">Era</label>
-            <select id="filter-game-era"></select>
-          </div>
-          <div class="filter-group show-in-games">
-            <label for="filter-game-status">Status</label>
-            <select id="filter-game-status">
-              <option value="all">All games</option>
-              <option value="unplayed">Not played yet</option>
-              <option value="played">Played</option>
-              <option value="improve" title="Played, best score under 75%">Worth another go</option>
-            </select>
-          </div>
-          <div class="filter-group show-in-games">
-            <label for="filter-game-order">Order</label>
-            <select id="filter-game-order">
-              <option value="collection">Collection order</option>
-              <option value="oldest">Oldest first</option>
-              <option value="newest">Newest first</option>
-              <option value="shortest">Shortest first</option>
-              <option value="annotated">Most annotated</option>
-              <option value="lowest">Lowest best score</option>
-              <option value="stale">Least recently played</option>
-              <option value="random">Random</option>
-            </select>
-          </div>
-          <div class="filter-group hide-in-games">
-            <label for="filter-chapter">Chapter</label>
-            <select id="filter-chapter"></select>
-          </div>
-          <div class="filter-group hide-in-games">
-            <label for="filter-status">Status</label>
-            <select id="filter-status">
-              <option value="all">All statuses</option>
-              <option value="due_new">Due &amp; New</option>
-              <option value="due">Due for review</option>
-              <option value="new">New only</option>
-              <option value="added">Newly synced</option>
-              <option value="failed">Last failed</option>
-              <option value="leeches">Hardest / Leeches</option>
-              <option value="mastered">Mastered (21d+)</option>
-              <option value="retired">Retired</option>
-            </select>
-          </div>
-          <div class="filter-group hide-in-games">
-            <label for="filter-order">Order</label>
-            <select id="filter-order">
-              <option value="review">Due for review</option>
-              <option value="book">Book order</option>
-              <option value="newest_added">Newly added first</option>
-              <option value="hardest">Hardest / Leeches</option>
-              <option value="played" id="order-played" hidden disabled>Most played on Lichess</option>
-              <option value="random">Random</option>
-            </select>
-          </div>
-          <label class="toggle-chip hide-in-games">
-            <input type="checkbox" id="filter-hide-retired" checked>
-            <span>Hide retired</span>
+          <label class="cap-control" id="cap-control-wrap" title="Suggested daily cap of new exercises">
+            <button type="button" class="cap-step-btn" id="btn-cap-dec" aria-label="Decrease daily limit">−</button>
+            <input type="number" id="input-new-cap" min="0" max="200" value="15">
+            <button type="button" class="cap-step-btn" id="btn-cap-inc" aria-label="Increase daily limit">+</button>
           </label>
-          <button type="button" class="btn btn-ghost btn-xs btn-reset-filters" id="btn-reset-filters" aria-label="Reset filters"
-                  title="Show everything again: every filter back to All, and the default order">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/></svg>
-            <span>Reset filters</span>
-          </button>
-          <div class="shortcuts-hint" id="shortcuts-hint">
-            <kbd>H</kbd> Hint
-            <kbd>R</kbd> Restart
-            <kbd>S</kbd> Answer
-            <kbd>Space</kbd> Next
-            <kbd>F</kbd> Flip
-            <kbd>Ctrl ±</kbd> Zoom
-          </div>
-          <button class="btn btn-ghost btn-xs shortcuts-btn" id="btn-shortcuts-help" title="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcuts-popover">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          </button>
+          <div class="cap-pop-note" id="cap-pop-note">Applies to today's review queue.</div>
         </div>
 
         <div class="shortcuts-popover hidden" id="shortcuts-popover" role="dialog" aria-label="Keyboard shortcuts">
@@ -205,7 +170,8 @@
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
             <dt><kbd>S</kbd></dt><dd>Show answer / Show game move</dd>
             <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, step, start or next</dd>
-            <dt><kbd>Esc</kbd></dt><dd>Back to live game / close menu</dd>
+            <dt><kbd>Z</kbd></dt><dd>Focus mode (hide sidebar &amp; queue)</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Exit focus / back to live game / close menu</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
@@ -216,7 +182,7 @@
           </dl>
         </div>
 
-        <!-- Split Workspace: Board Left, Coach + Variations + Queue Right -->
+        <!-- Adaptive 3-Column Master-Detail Workspace: Board | Coach + Explorer | Full-Height Queue -->
         <div class="drill-grid">
           <div class="board-column">
             <div class="board-frame" id="board-frame">
@@ -241,7 +207,6 @@
                   <span>Flip</span>
                 </button>
               </div>
-              <div class="srs-pill hide-in-games" id="srs-pill">SRS: —</div>
             </div>
             <!-- After a guess-the-move game: the engine's evaluation of every move (evalgraph.js) -->
             <div class="eval-graph hidden" id="eval-graph">
@@ -259,7 +224,7 @@
           </div>
 
           <div class="coach-column">
-            <!-- Coach Card -->
+            <!-- Coach Pane -->
             <div class="card coach-card">
               <div class="coach-head">
                 <div class="coach-breadcrumb" id="coach-breadcrumb">Select or sync a SCID database</div>
@@ -296,17 +261,20 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-secondary hide-in-games" id="btn-hint" title="Hint (H)">
+                <button class="btn btn-quiet hide-in-games" id="btn-hint" title="Hint (H)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
                   <span>Hint</span>
+                  <kbd class="btn-k">H</kbd>
                 </button>
-                <button class="btn btn-secondary" id="btn-restart" title="Restart (R)">
+                <button class="btn btn-quiet" id="btn-restart" title="Restart (R)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
                   <span>Restart</span>
+                  <kbd class="btn-k">R</kbd>
                 </button>
-                <button class="btn btn-secondary" id="btn-answer" title="Show answer (S)">
+                <button class="btn btn-danger-quiet" id="btn-answer" title="Show answer (S)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                   <span>Show answer</span>
+                  <kbd class="btn-k">S</kbd>
                 </button>
                 <button class="btn btn-warn hidden" id="btn-undo-slip" title="Undo a mis-click on the first move">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
@@ -328,7 +296,7 @@
                   <span>Keep going</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-secondary hidden" id="btn-game-review" title="See your last attempt again: your results, the missed moves and the evaluation graph">
+                <button class="btn btn-quiet hidden" id="btn-game-review" title="See your last attempt again: your results, the missed moves and the evaluation graph">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18"/><polyline points="7 14 11 10 14 13 20 7"/></svg>
                   <span>Review last attempt</span>
                 </button>
@@ -342,8 +310,11 @@
                 </button>
                 <button class="btn btn-primary" id="btn-next" title="Next (Space)">
                   <span>Next</span>
-                  <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                  <kbd class="btn-k">Space</kbd>
                 </button>
+              </div>
+              <div class="coach-srs-row hide-in-games">
+                <div class="srs-pill" id="srs-pill">SRS: —</div>
               </div>
             </div>
 
@@ -381,68 +352,149 @@
                     <span>PGN</span>
                   </button>
                   <span class="var-divider"></span>
-                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-start" title="Start (Home)" aria-label="Start">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg>
-                  </button>
-                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-back" title="Back (←)" aria-label="Back">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg>
-                  </button>
-                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-fwd" title="Forward (→)" aria-label="Forward">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg>
-                  </button>
-                  <button class="btn btn-secondary btn-xs btn-step" id="btn-var-end" title="End (End)" aria-label="End">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg>
-                  </button>
+                  <div class="var-step-group">
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-start" title="Start (Home)" aria-label="Start">
+                      <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg>
+                    </button>
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-back" title="Back (←)" aria-label="Back">
+                      <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg>
+                    </button>
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-fwd" title="Forward (→)" aria-label="Forward">
+                      <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg>
+                    </button>
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-end" title="End (End)" aria-label="End">
+                      <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg>
+                    </button>
+                  </div>
                 </div>
               </div>
-              <!-- The selected move's note in full (the list below shows first lines only) -->
+              <!-- The selected move's note in full (hidden cleanly when selected move has no note) -->
               <div class="var-note hidden" id="var-note" aria-live="polite">
                 <span class="var-note-label" id="var-note-label"></span>
                 <div class="var-note-text" id="var-note-text"></div>
               </div>
               <div class="var-tree" id="var-tree"></div>
             </div>
+          </div>
 
-            <!-- Exercise / Repertoire Queue -->
-            <div class="card queue-card">
-              <div class="queue-head">
-                <span id="queue-title">Exercise Queue</span>
-                <input type="search" class="queue-search" id="queue-search" placeholder="Search exercises"
-                  autocomplete="off" spellcheck="false" aria-label="Search the queue"
-                  title="Search by book, chapter, number or players (/ or Ctrl+F). Enter opens the first match, Escape clears.">
-                <div class="queue-view-switch" id="queue-view-switch" role="group" aria-label="Queue view">
-                  <button class="queue-view-btn active" data-queue-view="list" title="List: one row per item, with its details"
-                    aria-label="List view" aria-pressed="true">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3"/></svg>
-                  </button>
-                  <button class="queue-view-btn" data-queue-view="grid" title="Grid: every item as a tile, grouped by chapter"
-                    aria-label="Grid view" aria-pressed="false">
-                    <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></svg>
-                  </button>
-                </div>
-                <span class="queue-count" id="queue-count">0</span>
+          <!-- Column 3 (on >=1360px): Full-Height Queue with Docked Filters -->
+          <div class="card queue-card">
+            <div class="queue-head">
+              <span id="queue-title">Exercise Queue</span>
+              <input type="search" class="queue-search" id="queue-search" placeholder="Search exercises"
+                autocomplete="off" spellcheck="false" aria-label="Search the queue"
+                title="Search by book, chapter, number or players (/ or Ctrl+F). Enter opens the first match, Escape clears.">
+              <div class="queue-view-switch" id="queue-view-switch" role="group" aria-label="Queue view">
+                <button class="queue-view-btn active" data-queue-view="list" title="List: one row per item, with its details"
+                  aria-label="List view" aria-pressed="true">
+                  <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3"/></svg>
+                </button>
+                <button class="queue-view-btn" data-queue-view="grid" title="Grid: every item as a tile, grouped by chapter"
+                  aria-label="Grid view" aria-pressed="false">
+                  <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></svg>
+                </button>
               </div>
-              <!-- Grid view: the same items as tiles, grouped by book (or side) and chapter -->
-              <div class="queue-grid hidden" id="queue-grid"></div>
-              <div class="queue-table-wrap">
-                <table class="queue-table" id="queue-table">
-                  <thead>
-                    <tr>
-                      <th class="col-res" title="Result of the last review">Res</th>
-                      <th class="col-due">Due</th>
-                      <th class="col-book" id="th-book">Book</th>
-                      <th class="col-ch">Chapter</th>
-                      <th class="col-ref" id="th-ref">#</th>
-                      <th class="col-side">Side</th>
-                      <th class="col-moves">Moves</th>
-                      <th class="col-rec" title="Predicted recall right now (FSRS)">Rec</th>
-                      <th class="col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
-                      <th class="col-menu"></th>
-                    </tr>
-                  </thead>
-                  <tbody id="queue-body"></tbody>
-                </table>
+              <span class="queue-count" id="queue-count">0</span>
+            </div>
+
+            <!-- Docked Queue Filter Bar (Gestalt proximity: filters sit directly on the queue) -->
+            <div class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-db" id="filter-db-label">Book</label>
+                <select id="filter-db"></select>
               </div>
+              <div class="filter-group show-in-games">
+                <label for="filter-game-era">Era</label>
+                <select id="filter-game-era"></select>
+              </div>
+              <div class="filter-group show-in-games">
+                <label for="filter-game-status">Status</label>
+                <select id="filter-game-status">
+                  <option value="all">All games</option>
+                  <option value="unplayed">Not played yet</option>
+                  <option value="played">Played</option>
+                  <option value="improve" title="Played, best score under 75%">Worth another go</option>
+                </select>
+              </div>
+              <div class="filter-group show-in-games">
+                <label for="filter-game-order">Order</label>
+                <select id="filter-game-order">
+                  <option value="collection">Collection order</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="newest">Newest first</option>
+                  <option value="shortest">Shortest first</option>
+                  <option value="annotated">Most annotated</option>
+                  <option value="lowest">Lowest best score</option>
+                  <option value="stale">Least recently played</option>
+                  <option value="random">Random</option>
+                </select>
+              </div>
+              <div class="filter-group hide-in-games">
+                <label for="filter-chapter">Chapter</label>
+                <select id="filter-chapter"></select>
+              </div>
+              <div class="filter-group hide-in-games">
+                <label for="filter-status">Status</label>
+                <select id="filter-status">
+                  <option value="all">All statuses</option>
+                  <option value="due_new">Due &amp; New</option>
+                  <option value="due">Due for review</option>
+                  <option value="new">New only</option>
+                  <option value="added">Newly synced</option>
+                  <option value="failed">Last failed</option>
+                  <option value="leeches">Hardest / Leeches</option>
+                  <option value="mastered">Mastered (21d+)</option>
+                  <option value="retired">Retired</option>
+                </select>
+              </div>
+              <div class="filter-group hide-in-games">
+                <label for="filter-order">Order</label>
+                <select id="filter-order">
+                  <option value="review">Due for review</option>
+                  <option value="book">Book order</option>
+                  <option value="newest_added">Newly added first</option>
+                  <option value="hardest">Hardest / Leeches</option>
+                  <option value="played" id="order-played" hidden disabled>Most played on Lichess</option>
+                  <option value="random">Random</option>
+                </select>
+              </div>
+              <label class="toggle-chip hide-in-games">
+                <input type="checkbox" id="filter-hide-retired" checked>
+                <span>Hide retired</span>
+              </label>
+              <button type="button" class="btn btn-ghost btn-xs btn-reset-filters" id="btn-reset-filters" aria-label="Reset filters"
+                      title="Show everything again: every filter back to All, and the default order">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/></svg>
+                <span>Reset</span>
+              </button>
+            </div>
+
+            <!-- Grid view: the same items as tiles, grouped by book (or side) and chapter -->
+            <div class="queue-grid hidden" id="queue-grid"></div>
+            <div class="queue-table-wrap">
+              <table class="queue-table" id="queue-table">
+                <thead>
+                  <tr>
+                    <th class="col-res" title="Result of the last review">Res</th>
+                    <th class="col-due">Due</th>
+                    <th class="col-book" id="th-book">Book</th>
+                    <th class="col-ch">Chapter</th>
+                    <th class="col-ref" id="th-ref">#</th>
+                    <th class="col-side">Side</th>
+                    <th class="col-moves">Moves</th>
+                    <th class="col-rec" title="Predicted recall right now (FSRS)">Rec</th>
+                    <th class="col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
+                    <th class="col-menu"></th>
+                  </tr>
+                </thead>
+                <tbody id="queue-body"></tbody>
+              </table>
+            </div>
+            <div class="queue-legend hidden" id="queue-legend" aria-hidden="true">
+              <span class="ql-item"><span class="ql-sw due"></span>Due</span>
+              <span class="ql-item"><span class="ql-sw fail"></span>Relearn</span>
+              <span class="ql-item"><span class="ql-sw good"></span>Learned</span>
+              <span class="ql-item"><span class="ql-sw new"></span>New</span>
             </div>
           </div>
         </div>
