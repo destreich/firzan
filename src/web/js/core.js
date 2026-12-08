@@ -563,7 +563,7 @@ class ScidDrillsApp {
       this.actionRestart();
     } else if (k === "s" && this.currentRow && this.drillState !== "completed") {
       this.actionShowAnswer();
-    } else if (k === "e" && this.drillState === "completed" && this.canMarkEasy && !this.drillMarkedEasy) {
+    } else if (k === "e" && this.drillState === "completed" && this.canMarkEasy && !this._easySaving) {
       this.actionMarkEasy();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();

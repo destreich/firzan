@@ -1061,22 +1061,29 @@ class AppState:
                 "restored": True,
             }
 
-    def regrade_last_record_easy(self, ex_id):
-        """Upgrade the just-recorded clean Good solve on ex_id to FSRS Easy without double-counting."""
+    def regrade_last_record_easy(self, ex_id, easy=True):
+        """Toggle the just-recorded clean solve on ex_id between FSRS Good and Easy without double-counting."""
         with self.lock:
             if ex_id not in self.exercises_by_id:
                 return None
             last = self._last_record_undo
-            if not last or last.get("exercise_id") != ex_id or last.get("rating") != srs.GOOD:
+            target = srs.EASY if easy else srs.GOOD
+            expected_prev = srs.GOOD if easy else srs.EASY
+            if not last or last.get("exercise_id") != ex_id or last.get("rating") != expected_prev:
                 return None
             snap = last["snapshot"]
             orig_ts = last.get("ts") or time.time()
-            self._last_record_undo = None
             self.progress.restore(ex_id, snap)
             self.progress.undo_last_log(ex_id)
             stab, diff, due = self.progress.record(
-                ex_id, solved=True, hinted=False, rating=srs.EASY, now=orig_ts,
+                ex_id, solved=True, hinted=False, rating=target, now=orig_ts,
             )
+            self._last_record_undo = {
+                "exercise_id": ex_id,
+                "snapshot": snap,
+                "ts": orig_ts,
+                "rating": target,
+            }
             now = time.time()
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
@@ -1089,6 +1096,8 @@ class AppState:
                 "difficulty": round(diff, 2),
                 "due": due,
                 "due_text": srs.format_due(due, now),
+                "easy": bool(easy),
+                "rating": target,
                 "summary": summary,
             }
 
@@ -1220,22 +1229,29 @@ class AppState:
                 "restored": True,
             }
 
-    def regrade_last_opening_record_easy(self, line_id):
-        """Upgrade the just-recorded clean Good solve on line_id to FSRS Easy without double-counting."""
+    def regrade_last_opening_record_easy(self, line_id, easy=True):
+        """Toggle the just-recorded clean solve on line_id between FSRS Good and Easy without double-counting."""
         with self.lock:
             if line_id not in self.openings_by_id:
                 return None
             last = self._last_opening_undo
-            if not last or last.get("line_id") != line_id or last.get("rating") != srs.GOOD:
+            target = srs.EASY if easy else srs.GOOD
+            expected_prev = srs.GOOD if easy else srs.EASY
+            if not last or last.get("line_id") != line_id or last.get("rating") != expected_prev:
                 return None
             snap = last["snapshot"]
             orig_ts = last.get("ts") or time.time()
-            self._last_opening_undo = None
             self.rep_progress.restore(line_id, snap)
             self.rep_progress.undo_last_log(line_id)
             stab, diff, due = self.rep_progress.record(
-                line_id, solved=True, hinted=False, rating=srs.EASY, now=orig_ts,
+                line_id, solved=True, hinted=False, rating=target, now=orig_ts,
             )
+            self._last_opening_undo = {
+                "line_id": line_id,
+                "snapshot": snap,
+                "ts": orig_ts,
+                "rating": target,
+            }
             now = time.time()
             ln = self.openings_by_id[line_id]
             new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
@@ -1248,6 +1264,8 @@ class AppState:
                 "difficulty": round(diff, 2),
                 "due": due,
                 "due_text": srs.format_due(due, now),
+                "easy": bool(easy),
+                "rating": target,
                 "summary": summary,
             }
 
@@ -1826,9 +1844,12 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/record/easy":
-                    res = app_state.regrade_last_record_easy(body.get("exercise_id"))
+                    res = app_state.regrade_last_record_easy(
+                        body.get("exercise_id"),
+                        easy=bool(body.get("easy", True)),
+                    )
                     if res is None:
-                        self._send_json({"error": "Cannot mark this exercise Easy"}, HTTPStatus.CONFLICT)
+                        self._send_json({"error": "Cannot update Easy rating for this exercise"}, HTTPStatus.CONFLICT)
                     else:
                         self._send_json(res)
                     return
@@ -1880,9 +1901,15 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/opening/record/easy":
-                    res = app_state.regrade_last_opening_record_easy(body.get("line_id"))
+                    res = app_state.regrade_last_opening_record_easy(
+                        body.get("line_id"),
+                        easy=bool(body.get("easy", True)),
+                    )
                     if res is None:
-                        self._send_json({"error": "Cannot mark this opening line Easy"}, HTTPStatus.CONFLICT)
+                        self._send_json(
+                            {"error": "Cannot update Easy rating for this opening line"},
+                            HTTPStatus.CONFLICT,
+                        )
                     else:
                         self._send_json(res)
                     return

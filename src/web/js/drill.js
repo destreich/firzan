@@ -42,6 +42,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.canUndoSlip = false;
     this.canMarkEasy = false;
     this.drillMarkedEasy = false;
+    this._easySaving = false;
     this.freePlayStack = [];
     this.game = null;
     document.getElementById("game-setup").classList.add("hidden");
@@ -210,6 +211,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.canUndoSlip = false;
     this.canMarkEasy = false;
     this.drillMarkedEasy = false;
+    this._easySaving = false;
     this.freePlayStack = [];
 
     // Hide variations & comments until solved/revealed
@@ -278,6 +280,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.canUndoSlip = false;
     this.canMarkEasy = false;
     this.drillMarkedEasy = false;
+    this._easySaving = false;
     this.freePlayStack = [];
     this._lastMoveComment = "";
 
@@ -716,12 +719,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (easyBtn) {
       const showEasy = !games && this.drillState === "completed" && this.canMarkEasy;
       easyBtn.classList.toggle("hidden", !showEasy);
-      easyBtn.disabled = !showEasy || this.drillMarkedEasy;
+      easyBtn.disabled = !showEasy || this._easySaving;
       easyBtn.classList.toggle("is-marked", Boolean(this.drillMarkedEasy));
+      easyBtn.setAttribute("aria-pressed", this.drillMarkedEasy ? "true" : "false");
       const lbl = easyBtn.querySelector("span");
       if (lbl) lbl.textContent = this.drillMarkedEasy ? "Marked Easy" : "Easy";
       easyBtn.title = this.drillMarkedEasy
-        ? "Rated Easy for this review"
+        ? "Rated Easy — click or press E again to revert to Good"
         : "Mark as Easy — lowers FSRS difficulty and extends the next interval (E)";
     }
   }
@@ -811,44 +815,55 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async actionMarkEasy() {
-    if (!this.canMarkEasy || this.drillMarkedEasy || !this.currentRow || this.drillState !== "completed") return;
+    if (!this.canMarkEasy || this._easySaving || !this.currentRow || this.drillState !== "completed") return;
     const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     const rowId = this.currentRow.id;
     const tok = this._drillToken;
-    this.drillMarkedEasy = true;
+    const prevEasy = Boolean(this.drillMarkedEasy);
+    const nextEasy = !prevEasy;
+    const prevSave = this._pendingSave;
+    this.drillMarkedEasy = nextEasy;
+    this._easySaving = true;
     this._updateActionButtons();
     const run = async () => {
-      if (this._pendingSave) await this._pendingSave;
+      if (prevSave) await prevSave;
       if (tok !== this._drillToken || this.currentRow?.id !== rowId) return null;
       const res = isOp
-        ? await apiPost("/api/opening/record/easy", { line_id: rowId })
-        : await apiPost("/api/record/easy", { exercise_id: rowId });
+        ? await apiPost("/api/opening/record/easy", { line_id: rowId, easy: nextEasy })
+        : await apiPost("/api/record/easy", { exercise_id: rowId, easy: nextEasy });
       if (tok !== this._drillToken || this.currentRow?.id !== rowId) return res;
       this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
       const subEl = document.querySelector("#feedback-box .fb-sub");
-      const easyTxt = `Marked Easy — next review in ${res.due_text}.`;
+      const statusTxt = nextEasy
+        ? `Marked Easy — next review in ${res.due_text}.`
+        : `Reverted to Good — next review in ${res.due_text}.`;
       if (subEl) {
-        subEl.textContent = easyTxt;
+        subEl.textContent = statusTxt;
       } else {
         const box = document.getElementById("feedback-box");
         if (box) {
           const span = document.createElement("span");
           span.className = "fb-sub";
-          span.textContent = easyTxt;
+          span.textContent = statusTxt;
           box.appendChild(span);
         }
       }
-      this._updateActionButtons();
       return res;
     };
-    this._pendingSave = run().catch((err) => {
-      if (tok === this._drillToken) {
-        this.drillMarkedEasy = false;
-        this._updateActionButtons();
-      }
-      this.showToast(`Could not mark Easy: ${err.message}`, "bad");
-      return null;
-    });
+    this._pendingSave = run()
+      .catch((err) => {
+        if (tok === this._drillToken) {
+          this.drillMarkedEasy = prevEasy;
+        }
+        this.showToast(`Could not update rating: ${err.message}`, "bad");
+        return null;
+      })
+      .finally(() => {
+        if (tok === this._drillToken) {
+          this._easySaving = false;
+          this._updateActionButtons();
+        }
+      });
     return this._pendingSave;
   }
 

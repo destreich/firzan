@@ -813,8 +813,22 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         ex_events = [ev for ev in log if ev.get("id") == ex_id]
         self.assertEqual(len(ex_events), 1)
         self.assertEqual(ex_events[0]["rating"], 4)
-        # Cannot re-apply twice, nor after a miss or hint
-        self.assertIsNone(self.state.regrade_last_record_easy(ex_id))
+        # Cannot re-apply easy=True twice in a row
+        self.assertIsNone(self.state.regrade_last_record_easy(ex_id, easy=True))
+        # Toggling back to Good restores original D/S and keeps a single rating=3 log entry
+        reverted = self.state.regrade_last_record_easy(ex_id, easy=False)
+        self.assertIsNotNone(reverted)
+        self.assertAlmostEqual(reverted["difficulty"], good["difficulty"], places=2)
+        self.assertAlmostEqual(reverted["stability"], good["stability"], places=2)
+        self.assertEqual(reverted["exercise"]["attempts"], 1)
+        log2 = [ev for ev in self.state.progress.read_review_log() if ev.get("id") == ex_id]
+        self.assertEqual(len(log2), 1)
+        self.assertEqual(log2[0]["rating"], 3)
+        # Can still toggle back to Easy again on the same card
+        easy2 = self.state.regrade_last_record_easy(ex_id, easy=True)
+        self.assertIsNotNone(easy2)
+        self.assertAlmostEqual(easy2["difficulty"], 3.22, places=1)
+        # Cannot apply after a miss or hint
         ex2 = self.state.exercises[1].id
         self.state.record_result(ex2, solved=True, hinted=True)
         self.assertIsNone(self.state.regrade_last_record_easy(ex2))

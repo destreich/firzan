@@ -2015,8 +2015,17 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   await page.keyboard.press("e");
   await expect(page.locator("#feedback-box")).toContainText("Marked Easy");
   await expect(page.locator("#srs-pill")).toContainText("D 3.2");
-  await expect(easyBtn).toBeDisabled();
+  await expect(easyBtn).toBeEnabled();
+  await expect(easyBtn).toHaveAttribute("aria-pressed", "true");
   await expect(easyBtn).toContainText("Marked Easy");
+  expect(await page.evaluate((id) => window.app.state.exercises.find((e) => e.id === id).attempts, first)).toBe(1);
+
+  // Clicking Marked Easy (or pressing E again) reverts cleanly back to Good
+  await easyBtn.click();
+  await expect(page.locator("#feedback-box")).toContainText("Reverted to Good");
+  await expect(page.locator("#srs-pill")).toContainText("D 5.3");
+  await expect(easyBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(easyBtn).toContainText("Easy");
   expect(await page.evaluate((id) => window.app.state.exercises.find((e) => e.id === id).attempts, first)).toBe(1);
 
   // Next exercise solved with a hint does NOT show Easy
