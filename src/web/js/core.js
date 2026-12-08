@@ -265,13 +265,26 @@ class ScidDrillsApp {
     // New/day cap (separate for exercises vs openings)
     const capInput = document.getElementById("input-new-cap");
     capInput.addEventListener("change", async () => {
-      const val = Math.max(0, parseInt(capInput.value, 10) || 0);
-      capInput.value = val;
       const key = this.isOpeningMode() ? "opening_new_per_day" : "new_per_day";
-      const st = await apiPost("/api/settings", { [key]: val });
-      this.applyServerState(st);
-      this.renderSummary();
-      if (this._queuePanel) this.rebuildQueueAndSelect(false);
+      const saved = this.state?.settings?.[key] ?? 0;
+      const typed = parseInt(capInput.value, 10);
+      // An empty or non-numeric box is not a limit of 0: put the saved number back
+      if (Number.isNaN(typed)) {
+        capInput.value = saved;
+        return;
+      }
+      const val = Math.min(NEW_PER_DAY_MAX, Math.max(0, typed));
+      capInput.value = val;
+      if (val === saved) return;
+      try {
+        const st = await apiPost("/api/settings", { [key]: val });
+        this.applyServerState(st);
+        this.renderSummary();
+        if (this._queuePanel) this.rebuildQueueAndSelect(false);
+      } catch (err) {
+        capInput.value = saved;
+        this.showToast(`Could not save the daily limit: ${err.message}`, "bad");
+      }
     });
 
     // Drill actions
@@ -396,6 +409,7 @@ class ScidDrillsApp {
 
     if (!document.getElementById("settings-modal").classList.contains("hidden")) {
       if (e.key === "Escape") this.requestCloseSettings();
+      else if (e.key === "Tab") this._trapSettingsFocus(e);
       return;
     }
     if (!this._onTrainerPage()) return;
@@ -404,6 +418,8 @@ class ScidDrillsApp {
     if (tag === "input" || tag === "select" || tag === "textarea") return;
 
     const k = e.key.toLowerCase();
+    // A button reached with Tab keeps Space / Enter for itself (one clicked with the mouse does not)
+    if ((k === " " || k === "enter") && e.target?.matches?.("button:focus-visible, a:focus-visible, summary:focus-visible")) return;
     if (e.key === "/" && this._focusQueueSearch()) {
       e.preventDefault();
       return;
@@ -1142,11 +1158,21 @@ class ScidDrillsApp {
     const div = document.createElement("div");
     div.className = `toast ${kind}`;
     div.textContent = message;
+    div.title = "Click to dismiss";
     stack.appendChild(div);
-    setTimeout(() => {
+    // Errors stay longer; any toast waits while the pointer is on it and goes on a click
+    const ms = kind === "bad" ? Math.max(durationMs, 8000) : durationMs;
+    let timer = null;
+    const dismiss = () => {
+      clearTimeout(timer);
       div.style.opacity = "0";
       div.style.transition = "opacity 220ms ease";
       setTimeout(() => div.remove(), 240);
-    }, durationMs);
+    };
+    const arm = () => { timer = setTimeout(dismiss, ms); };
+    div.addEventListener("mouseenter", () => clearTimeout(timer));
+    div.addEventListener("mouseleave", arm);
+    div.addEventListener("click", dismiss);
+    arm();
   }
 }

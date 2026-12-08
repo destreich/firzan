@@ -117,7 +117,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
     } catch (err) {
-      this.showToast(`Could not load item: ${err.message}`, "bad");
+      if (tok !== this._drillToken) return;
+      // Nothing is loaded: forget the row, so clicking it again retries
+      this.currentRow = null;
+      this.currentDetail = null;
+      this._highlightQueueRow(null);
+      this.showToast(`Could not load item: ${err.message}. Click it again to retry.`, "bad");
     }
   }
 

@@ -6,6 +6,7 @@
  * in index.html: board.js, util.js, core.js, the feature files, then main.js.
  */
 
+const NEW_PER_DAY_MAX = 200; // The server enforces the same ceiling
 const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
 const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
 

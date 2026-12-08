@@ -152,7 +152,7 @@
   --border-subtle: rgba(0, 0, 0, 0.065);
   --text: #35353a;
   --text-strong: #111113;
-  --text-muted: #6e6e78;
+  --text-muted: #62626b;
   --accent: #2f698f;
   --accent-fg: #ffffff;
   --accent-hover: #16587f;
@@ -2552,6 +2552,9 @@ select:focus, input:focus {
 .hm-cell.lv-0 { background: #25252b; border-color: rgba(255, 255, 255, 0.05); }
 [data-theme="solarized"] .hm-cell.lv-0 { background: #0d3f4c; border-color: #0f4655; }
 [data-theme="light"] .hm-cell.lv-0 { background: #ece9e1; border-color: #ddd8cc; }
+/* Light theme: small grey labels at full strength, or they fall under 4.5:1 on the pale background */
+[data-theme="light"] :is(.kpi-sub, .stats-sheet-meta, .hm-month-title, .hm-dow-lbl, .heatmap-meta,
+  .heatmap-legend, .forecast-lbl, .diff-meta, .diff-lbl) { opacity: 1; }
 
 .hm-cell.future { opacity: 0.25; }
 .hm-cell.today { outline: 1.5px solid var(--text-strong); outline-offset: 1px; }
@@ -3261,6 +3264,7 @@ select:focus, input:focus {
 
 .toast {
   pointer-events: auto;
+  cursor: pointer;
   background: var(--surface-hi);
   border: 1px solid var(--border);
   border-left: 2px solid var(--text-strong);
@@ -3417,7 +3421,12 @@ select:focus, input:focus {
 /* Windowed ergonomics: single-line filter & action bars + auto-hide extra/filtered queue columns */
 @media (max-width: 1680px) {
   .shortcuts-hint { display: none; }
-  .shortcuts-btn { display: inline-flex; }
+  /* The "?" sits in the bar's top-right corner, so it never wraps onto a row of its own */
+  .filter-bar { position: relative; padding-right: 2.3rem; }
+  .shortcuts-btn { display: inline-flex; position: absolute; top: 0.45rem; right: 0; margin-left: 0; }
+  /* Exercises: the "#" column holds a short number, so the chapter name gets the room */
+  .queue-table:not(.is-op) .col-ref { width: 3.2rem; }
+  .queue-table:not(.is-op) .col-ch { width: auto; }
   .queue-table .col-rec,
   .queue-table .col-stab { display: none; }
   .queue-table.hide-book-filtered .col-book { display: none; }
@@ -3459,6 +3468,11 @@ select:focus, input:focus {
 }
 
 @media (max-width: 1520px) {
+  /* Narrower windows: Reset filters keeps its icon and tooltip, so the filter bar stays on one row */
+  .btn-reset-filters span { display: none; }
+  .queue-table:not(.is-op) .col-book { width: 5.8rem; }
+  .queue-table:not(.is-op) .col-due { width: 3.9rem; }
+  .queue-table:not(.is-op) .col-ref { width: 2.4rem; }
   .queue-table th,
   .queue-table td {
     padding: 0.38rem 0.45rem;

@@ -323,6 +323,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
 
   openSettings(initialTab = "drills") {
     const cfg = this.state?.settings || {};
+    const modal = document.getElementById("settings-modal");
+    if (modal.classList.contains("hidden")) this._settingsOpener = document.activeElement;
     this.setSettingsTab(initialTab);
     const pathDefaults = this.state?.path_defaults || {};
     for (const [id, key] of [
@@ -416,8 +418,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         : "Stockfish not found: only the game move counts on the Games page"}</span></span>`;
       engineHint.className = "field-hint err";
     }
-    document.getElementById("settings-modal").classList.remove("hidden");
+    modal.classList.remove("hidden");
     this._settingsSnapshot = this._readSettingsForm();
+    (modal.querySelector(".settings-tab.active, [role=tab][aria-selected=true]") || modal.querySelector("button")).focus();
   }
 
   // Every field's current value, to tell whether the form has unsaved edits
@@ -436,6 +439,27 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
 
   closeSettings() {
     document.getElementById("settings-modal").classList.add("hidden");
+    const opener = this._settingsOpener;
+    this._settingsOpener = null;
+    if (opener?.isConnected) opener.focus();
+  }
+
+  // Tab and Shift+Tab stay inside the open Settings dialog
+  _trapSettingsFocus(e) {
+    const card = document.querySelector("#settings-modal .modal-card");
+    const items = [...card.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")]
+      .filter((el) => !el.disabled && el.tabIndex >= 0 && el.checkVisibility());
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const inside = card.contains(document.activeElement);
+    if (e.shiftKey && (!inside || document.activeElement === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   async browseFolder(inputId) {

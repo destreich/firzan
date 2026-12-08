@@ -1527,3 +1527,54 @@ test("lichess: chapters of one opening fold into a family row for each side", as
   await rows.nth(2).click();
   await expect(page.locator("#filter-db")).toHaveValue("Black");
 });
+
+test("daily limit box: an empty box keeps the saved limit, and a huge number stops at 200", async ({ app: page }) => {
+  const box = page.locator("#input-new-cap");
+  await expect(box).toHaveValue("2");
+  const saved = () => page.evaluate(() => window.app.state.settings.new_per_day);
+
+  await box.fill("");
+  await box.blur();
+  await expect(box).toHaveValue("2"); // Not a limit of 0
+  expect(await saved()).toBe(2);
+
+  await box.fill("99999");
+  await box.blur();
+  await expect(box).toHaveValue("200");
+  await expect.poll(saved).toBe(200);
+});
+
+test("settings: the dialog takes the keyboard focus, keeps Tab inside, and gives the focus back", async ({ app: page }) => {
+  await page.locator("#btn-open-settings").focus();
+  await page.keyboard.press("Enter");
+  const inDialog = () => page.evaluate(() => !!document.activeElement.closest("#settings-modal .modal-card"));
+  await expect.poll(inDialog).toBe(true);
+
+  await page.keyboard.press("Shift+Tab"); // From the first control: wraps to the last one, not to the page behind
+  expect(await inDialog()).toBe(true);
+  await page.keyboard.press("Tab");
+  expect(await inDialog()).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await expect(page.locator("#btn-open-settings")).toBeFocused();
+});
+
+test("a failed load says so and lets you retry the same row", async ({ app: page }) => {
+  const second = page.locator(".queue-table tbody tr").nth(1);
+  // Fail the request inside the page: a request the browser itself drops would log a console error
+  await page.evaluate(() => {
+    window.__realFetch = window.fetch;
+    window.fetch = (url, ...rest) => (String(url).includes("/api/exercise/")
+      ? Promise.reject(new Error("offline"))
+      : window.__realFetch(url, ...rest));
+  });
+  await second.click();
+  await expect(page.locator(".toast.bad")).toContainText("Click it again to retry");
+  await page.locator(".toast.bad").click(); // A click dismisses a toast
+  await expect(page.locator(".toast.bad")).toHaveCount(0);
+
+  await page.evaluate(() => { window.fetch = window.__realFetch; });
+  await second.click();
+  await expect.poll(() => page.evaluate(() => window.app.drillState)).toBe("awaiting_first");
+});

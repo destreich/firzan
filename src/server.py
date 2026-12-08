@@ -33,6 +33,7 @@ import settings as settings_mod
 import srs
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
+NEW_PER_DAY_MAX = 200  # Same ceiling as the number boxes in the page
 MAX_BODY_BYTES = 1 << 20  # Local JSON API payloads are tiny; cap reads at 1 MiB
 UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
 _PIECES_CACHE = None
@@ -1465,6 +1466,8 @@ class AppState:
                         val = max(0, int(val))
                     except (TypeError, ValueError):
                         continue
+                    if key != "opponent_delay_ms":
+                        val = min(val, NEW_PER_DAY_MAX)
                 elif key == "fsrs_retention":
                     try:
                         f = float(val)
@@ -1683,72 +1686,75 @@ def make_handler(app_state, api_token, allowed_hosts=None):
         def do_GET(self):
             if not self._host_ok():
                 return
-            parsed = urlparse(self.path)
-            path = parsed.path
+            try:
+                parsed = urlparse(self.path)
+                path = parsed.path
 
-            if path in ("/", "/index.html"):
-                index_path = os.path.join(WEB_DIR, "index.html")
-                with open(index_path, encoding="utf-8") as f:
-                    html = f.read().replace("__SCID_API_TOKEN__", api_token)
-                self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
-                return
-
-            if path.startswith("/static/"):
-                rel = path[len("/static/"):]
-                safe = os.path.normpath(os.path.join(WEB_DIR, rel))
-                if not safe.startswith(os.path.normpath(WEB_DIR) + os.sep) or not os.path.isfile(safe):
-                    self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+                if path in ("/", "/index.html"):
+                    index_path = os.path.join(WEB_DIR, "index.html")
+                    with open(index_path, encoding="utf-8") as f:
+                        html = f.read().replace("__SCID_API_TOKEN__", api_token)
+                    self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
                     return
-                ctype, _ = mimetypes.guess_type(safe)
-                with open(safe, "rb") as f:
-                    self._send_bytes(f.read(), ctype or "application/octet-stream")
-                return
 
-            if path == "/api/pieces.json":
-                self._send_json(get_pieces_svg_map())
-                return
+                if path.startswith("/static/"):
+                    rel = path[len("/static/"):]
+                    safe = os.path.normpath(os.path.join(WEB_DIR, rel))
+                    if not safe.startswith(os.path.normpath(WEB_DIR) + os.sep) or not os.path.isfile(safe):
+                        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+                        return
+                    ctype, _ = mimetypes.guess_type(safe)
+                    with open(safe, "rb") as f:
+                        self._send_bytes(f.read(), ctype or "application/octet-stream")
+                    return
 
-            if path == "/api/state":
-                self._send_json(app_state.get_state_payload())
-                return
+                if path == "/api/pieces.json":
+                    self._send_json(get_pieces_svg_map())
+                    return
 
-            if path == "/api/lichess/status":
-                self._send_json(app_state.lichess_status())
-                return
-            if path == "/api/stats":
-                qs = parse_qs(parsed.query)
-                scope = (qs.get("scope") or ["all"])[0]
-                self._send_json(app_state.get_stats_payload(scope=scope))
-                return
+                if path == "/api/state":
+                    self._send_json(app_state.get_state_payload())
+                    return
 
-            if path.startswith("/api/exercise/"):
-                ex_id = unquote(path[len("/api/exercise/"):])
-                detail = app_state.get_exercise_detail(ex_id)
-                if detail is None:
-                    self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
-                else:
-                    self._send_json(detail)
-                return
+                if path == "/api/lichess/status":
+                    self._send_json(app_state.lichess_status())
+                    return
+                if path == "/api/stats":
+                    qs = parse_qs(parsed.query)
+                    scope = (qs.get("scope") or ["all"])[0]
+                    self._send_json(app_state.get_stats_payload(scope=scope))
+                    return
 
-            if path.startswith("/api/game/"):
-                game_id = unquote(path[len("/api/game/"):])
-                detail = app_state.get_game_detail(game_id)
-                if detail is None:
-                    self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
-                else:
-                    self._send_json(detail)
-                return
+                if path.startswith("/api/exercise/"):
+                    ex_id = unquote(path[len("/api/exercise/"):])
+                    detail = app_state.get_exercise_detail(ex_id)
+                    if detail is None:
+                        self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(detail)
+                    return
 
-            if path.startswith("/api/opening/"):
-                line_id = unquote(path[len("/api/opening/"):])
-                detail = app_state.get_opening_detail(line_id)
-                if detail is None:
-                    self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
-                else:
-                    self._send_json(detail)
-                return
+                if path.startswith("/api/game/"):
+                    game_id = unquote(path[len("/api/game/"):])
+                    detail = app_state.get_game_detail(game_id)
+                    if detail is None:
+                        self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(detail)
+                    return
 
-            self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+                if path.startswith("/api/opening/"):
+                    line_id = unquote(path[len("/api/opening/"):])
+                    detail = app_state.get_opening_detail(line_id)
+                    if detail is None:
+                        self._send_json({"error": "Opening line not found"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(detail)
+                    return
+
+                self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
         def do_POST(self):
             raw_body = self._read_body()

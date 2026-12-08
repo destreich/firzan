@@ -434,6 +434,14 @@ class TestServerHardening(_TempServerBase):
         finally:
             conn.close()
 
+    def test_a_get_that_raises_answers_with_the_error(self):
+        def boom(scope="all"):
+            raise RuntimeError("stats broke")
+        self.state.get_stats_payload = boom
+        status, body = self._raw_request("GET", "/api/stats", f"127.0.0.1:{self.srv.port}")
+        self.assertEqual(status, 500)
+        self.assertIn("stats broke", body)
+
     def test_foreign_host_header_is_rejected(self):
         # DNS-rebinding page: right IP and port, attacker hostname -> no index/token leak
         status, body = self._raw_request("GET", "/", f"evil.example:{self.srv.port}")
@@ -683,6 +691,12 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
             self.assertEqual((s["game_filter_era"], s["game_filter_status"], s["game_filter_order"]),
                              ("unknown", "improve", "stale"))
         self.assertEqual(self.state.update_settings({"game_filter_db": " "})["settings"]["game_filter_db"], "__all__")
+
+    def test_daily_limits_have_a_ceiling(self):
+        st = self.state.update_settings({"new_per_day": 99999, "opening_new_per_day": 250, "opponent_delay_ms": 3000})
+        self.assertEqual(st["settings"]["new_per_day"], server.NEW_PER_DAY_MAX)
+        self.assertEqual(st["settings"]["opening_new_per_day"], server.NEW_PER_DAY_MAX)
+        self.assertEqual(st["settings"]["opponent_delay_ms"], 3000)
 
     def test_engine_settings_are_checked(self):
         self.assertEqual(
