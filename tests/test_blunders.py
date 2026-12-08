@@ -168,6 +168,46 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         )
         self.assertEqual(after_dismiss, [])
 
+    def test_skips_already_lost_positions_but_keeps_playable_worse_and_missed_mates(self):
+        # White already dead lost (-6.8 -> -#17) -> filtered out
+        dead_lost_w = self._sample_game("lostw1")
+        dead_lost_w["blunders"][0]["eb"] = {"cp": -680, "mate": None}
+        dead_lost_w["blunders"][0]["ea"] = {"cp": None, "mate": -17}
+
+        # White already facing forced mate before the move -> filtered out
+        already_mated = self._sample_game("lostw2")
+        already_mated["blunders"][0]["eb"] = {"cp": None, "mate": -8}
+        already_mated["blunders"][0]["ea"] = {"cp": None, "mate": -2}
+
+        # Black already dead lost (+4.2 for White -> +#9) -> filtered out
+        dead_lost_b = self._sample_game("lostb1", moves="d4 d5 c4 e6 Nc3 Nf6 Nf3 h6", best="f8e7")
+        dead_lost_b["c"] = "b"
+        dead_lost_b["blunders"][0]["eb"] = {"cp": 420, "mate": None}
+        dead_lost_b["blunders"][0]["ea"] = {"cp": None, "mate": 9}
+
+        # White worse but still fightable (-2.5 -> -6.0) -> kept
+        sharp_worse_w = self._sample_game("keepw1")
+        sharp_worse_w["blunders"][0]["eb"] = {"cp": -250, "mate": None}
+        sharp_worse_w["blunders"][0]["ea"] = {"cp": -600, "mate": None}
+
+        # Black worse but still fightable (+2.4 for White -> +5.5) -> kept
+        sharp_worse_b = self._sample_game("keepb1", moves="d4 d5 c4 e6 Nc3 Nf6 Nf3 h6", best="f8e7")
+        sharp_worse_b["c"] = "b"
+        sharp_worse_b["blunders"][0]["eb"] = {"cp": 240, "mate": None}
+        sharp_worse_b["blunders"][0]["ea"] = {"cp": 550, "mate": None}
+
+        # Missed forced mate for White (#4 -> +1.5) -> kept
+        missed_mate = self._sample_game("matew1")
+        missed_mate["blunders"][0]["eb"] = {"cp": None, "mate": 4}
+        missed_mate["blunders"][0]["ea"] = {"cp": 150, "mate": None}
+
+        cards = blunders.build_blunder_cards(
+            [dead_lost_w, already_mated, dead_lost_b, sharp_worse_w, sharp_worse_b, missed_mate],
+            self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
+        )
+        kept_gids = {c.id.split(":")[1] for c in cards}
+        self.assertEqual(kept_gids, {"keepw1", "keepb1", "matew1"})
+
     def test_local_stockfish_scanner_records_blunders_and_marks_scanned(self):
         # 1. d4 d5 2. Qd3?? (eval drops from +30 to -380; best is c2c4)
         b = chess.Board()

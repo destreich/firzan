@@ -22,6 +22,7 @@ import lichess as lichess_mod
 BLUNDER_DB = "__lichess_blunders__"
 BLUNDER_LABEL = "Lichess blunders"
 BLUNDER_WIN_DROP = 20.0  # win-% drop required to flag a blunder (matches Lichess's threshold)
+MIN_BEST_EVAL_CP = -300  # skip positions already dead lost (worse than -3.0 before your move)
 SCAN_SECONDS = 0.15      # per-ply Stockfish search time during local blunder scans
 MAX_PV_PLIES = 6
 STORE_VERSION = 1
@@ -47,6 +48,26 @@ def eval_change_text(eb, ea):
     if a and b:
         return f"{a} → {b}"
     return b or a
+
+
+def _mover_eval_cp(ev, side):
+    """Centipawns from `side`'s perspective (or ±MATE_CP for mate, None if unknown)."""
+    if not isinstance(ev, dict):
+        return None
+    sign = 1 if side == "White" else -1
+    mate = ev.get("mate")
+    if mate is not None:
+        return engine_mod.MATE_CP if (mate * sign) > 0 else -engine_mod.MATE_CP
+    cp = ev.get("cp")
+    if cp is not None:
+        return cp * sign
+    return None
+
+
+def _is_already_lost(ev, side):
+    """True when the position is already decisively lost before the move (lose-slower drills)."""
+    cp = _mover_eval_cp(ev, side)
+    return cp is not None and cp < MIN_BEST_EVAL_CP
 
 
 def _position_key(fen):
@@ -179,7 +200,7 @@ def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, s
             board.push(mv)
             if stop_event is not None and stop_event.is_set():
                 return None
-            if best_uci and uci != best_uci:
+            if best_uci and uci != best_uci and cp_b >= MIN_BEST_EVAL_CP:
                 ea, cp_a, _pv_after = _eval_position(eng, board, limit, turn_bool)
                 eval_cache[i + 1] = (ea, cp_a, _pv_after)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
@@ -326,6 +347,8 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
     if side != expected_side:
         return None
     if _in_repertoire(board, rep_index, side):
+        return None
+    if _is_already_lost(blunder.get("eb"), side):
         return None
 
     best_uci = str(blunder.get("best") or "").strip()
