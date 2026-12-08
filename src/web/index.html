@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="scid-token" content="__SCID_API_TOKEN__">
+  <meta name="scid-remote" content="__SCID_REMOTE__">
   <title>SCID Drills</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
@@ -736,7 +737,7 @@
             <span class="meta-summary" id="db-paths-summary"></span>
           </div>
           <div class="topbar-right">
-            <button class="btn btn-ghost btn-sm" id="btn-open-cache">
+            <button class="btn btn-ghost btn-sm local-only" id="btn-open-cache">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               <span>Open PGN cache</span>
             </button>
@@ -756,7 +757,7 @@
             <button class="btn btn-ghost btn-xs" id="btn-db-select-all">Select all</button>
             <button class="btn btn-ghost btn-xs" id="btn-db-select-none">Select none</button>
             <span class="var-divider"></span>
-            <button class="btn btn-secondary btn-xs" id="btn-db-add-ext">
+            <button class="btn btn-secondary btn-xs local-only" id="btn-db-add-ext">
               <svg class="icon icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               <span>Add external .si5…</span>
             </button>
@@ -881,7 +882,7 @@
               <label for="set-engine-path">Stockfish folder or executable</label>
               <div class="input-with-btn">
                 <input type="text" id="set-engine-path" placeholder="Stockfish folder or .exe (empty: find it)">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-engine">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-engine">Browse…</button>
               </div>
               <div class="field-hint" id="engine-hint"></div>
             </div>
@@ -953,7 +954,7 @@
               <label for="set-scid-dir">SCID 5.2 folder</label>
               <div class="input-with-btn">
                 <input type="text" id="set-scid-dir" placeholder="SCID install folder">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-scid">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-scid">Browse…</button>
               </div>
               <div class="field-hint" id="scid-exe-hint"></div>
             </div>
@@ -962,7 +963,7 @@
               <label for="set-ex-dir">SCID Exercises folder</label>
               <div class="input-with-btn">
                 <input type="text" id="set-ex-dir" placeholder="Folder with exercise .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-ex">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-ex">Browse…</button>
               </div>
             </div>
 
@@ -970,7 +971,7 @@
               <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-rep-dir" placeholder="Folder with repertoire .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-rep">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-rep">Browse…</button>
               </div>
             </div>
 
@@ -978,7 +979,7 @@
               <label for="set-games-dir">SCID Master games folder (Games)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
-                <button class="btn btn-secondary btn-sm" id="btn-browse-games">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-games">Browse…</button>
               </div>
             </div>
           </div>
@@ -1003,6 +1004,35 @@
               <span>Add new databases in the exercises folder automatically</span>
             </label>
             <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
+          </div>
+
+          <div class="settings-group" id="settings-devices">
+            <div class="settings-group-head">
+              <span>This PC &amp; Your Other Devices</span>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-run-bg" data-local-setting>
+              <span>Keep running in the background after you close the window (tray icon)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-autostart" data-local-setting>
+              <span>Start with Windows, in the background</span>
+            </label>
+            <div class="remote-row">
+              <label class="checkbox-row">
+                <input type="checkbox" id="set-remote" data-local-setting>
+                <span>Use SCID Drills from your other devices, over Tailscale</span>
+              </label>
+              <div class="remote-port">
+                <label for="set-remote-port">Port</label>
+                <input type="number" id="set-remote-port" min="1024" max="65535" step="1" data-local-setting>
+              </div>
+            </div>
+            <div class="remote-address hidden" id="remote-address">
+              <code id="remote-url"></code>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-remote">Copy</button>
+            </div>
+            <div class="field-hint" id="remote-hint"></div>
           </div>
         </div>
 

@@ -68,6 +68,17 @@ Add your Lichess username under **Settings → Engine & Lichess → Your Lichess
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
 - Drag-and-drop or click-to-move (moving the king onto its rook castles), a promotion chooser, right-click arrows and circles, optional sounds.
 - 3 UI themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*), 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`).
+- One copy runs at a time: launching it again brings the running window up.
+
+### Your laptop (and other devices), over Tailscale
+Your PC stays the home of everything: your SCID databases, progress and settings. Your laptop opens the same app in its browser, so there's nothing to copy or sync.
+1. Install [Tailscale](https://tailscale.com/download) on the PC and on the laptop, and sign in to both with the same account.
+2. On the PC, in **Settings → SCID & Sync → This PC & Your Other Devices**, turn on **Use SCID Drills from your other devices** (port 8765 unless you pick another). Settings then shows the address to open on the laptop, such as `http://your-pc.tail1234.ts.net:8765/`; the tray icon's menu copies it too.
+3. Turn on **Keep running in the background** so the app stays up (as a tray icon) after you close its window, and optionally **Start with Windows** to have it there after a restart. Click the tray icon to open the window; right-click it to quit.
+
+- **Who can reach it:** only devices signed in to your Tailscale account. The app listens on the PC's Tailscale address alone (not on your home or school network, nor the internet), and Tailscale encrypts the traffic.
+- **While it's on, the PC doesn't go to sleep** (the display still turns off). It has to be on for the laptop to reach it.
+- **On the laptop,** Lichess links open in its own browser; what acts on the PC's desktop (Browse buttons, opening the cache folder, adding a database file) is hidden, and these device settings can only be changed on the PC.
 
 ## Setup & running
 Install dependencies (a project `.venv` is supported and preferred by the launcher):
@@ -117,6 +128,7 @@ Everything the app writes lives in `data/` (git-ignored):
 - `missed_moves.json`: the game moves that became **Missed game moves** cards (their progress is in `drill_progress.json`). A card whose game leaves your collections is hidden, with its history kept.
 - `pgn_cache/`, `repertoire_cache/` and `games_cache/`: exported PGNs.
 - `lichess_games.json`: the openings (first 40 moves) of your fetched Lichess games.
+- `instance.json`: while the app runs, where a second launch finds it.
 
 If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the newest valid backup is restored, and you get a warning on startup.
 

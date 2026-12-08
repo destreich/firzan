@@ -1655,3 +1655,81 @@ test("databases: rename a master game collection and see Lichess section", async
   await page.keyboard.press("Enter");
   await expect(page.locator("#db-cards-grid")).toContainText("Annotated Classics");
 });
+
+test("devices: keep running, start with Windows and your other devices, on this PC", async ({ app: page }) => {
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="scid"]');
+  await expect(page.locator("#settings-devices")).toBeVisible();
+  // In a plain browser there's no tray icon, so these stay off
+  await expect(page.locator("#set-run-bg")).toBeDisabled();
+  await expect(page.locator("#set-autostart")).toBeDisabled();
+  await expect(page.locator("#set-remote")).not.toBeChecked();
+  await expect(page.locator("#set-remote-port")).toHaveValue("8765");
+  await expect(page.locator("#set-remote-port")).toBeDisabled();
+  await expect(page.locator("#remote-hint")).toContainText("Tailscale address only");
+  await expect(page.locator("#btn-browse-scid")).toBeVisible();
+
+  await page.check("#set-remote");
+  await expect(page.locator("#remote-hint")).toHaveText("Save to start.");
+  await page.fill("#set-remote-port", "9123");
+  // The fixture's Tailscale isn't connected: saving says the app waits for it
+  await page.click("#btn-save-settings");
+  await expect(page.locator(".toast.bad")).toContainText("Tailscale isn't connected. Waiting for Tailscale");
+  const cfg = await page.evaluate(() => window.app.state.settings);
+  expect([cfg.remote_access, cfg.remote_port]).toEqual([true, 9123]);
+
+  // Once Tailscale connects, Settings shows the address to open on the laptop
+  const on = {
+    remote: { state: "on", enabled: true, port: 9123, error: "",
+      url: "http://home-pc.tail1234.ts.net:9123/", ip_url: "http://100.101.1.2:9123/" },
+    tray_available: false, autostart_available: false,
+  };
+  await page.route("**/api/desktop/status", (route) => route.fulfill({ json: on }));
+  await page.evaluate((d) => { window.app.state.desktop = d; }, on);
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="scid"]');
+  await expect(page.locator("#remote-url")).toHaveText("http://home-pc.tail1234.ts.net:9123/");
+  await expect(page.locator("#remote-url")).toHaveAttribute("title", "Or by its address: http://100.101.1.2:9123/");
+  await expect(page.locator("#remote-hint")).toContainText("Open this address in a browser on your laptop");
+});
+
+test("devices: on your laptop, what acts on the PC's desktop is hidden and links open there", async ({ app: page }) => {
+  // The page as the PC serves it to another device (the server marks it remote)
+  const url = page.url();
+  await page.route(url, async (route) => {
+    const resp = await route.fetch();
+    const body = (await resp.text()).replace('name="scid-remote" content="0"', 'name="scid-remote" content="1"');
+    await route.fulfill({ response: resp, body });
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && window.app.currentRow);
+  expect(await page.evaluate("SCID_REMOTE")).toBe(true); // a page global
+
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="scid"]');
+  await expect(page.locator("#btn-browse-scid")).toBeHidden();
+  for (const id of ["#set-run-bg", "#set-autostart", "#set-remote", "#set-remote-port"]) {
+    await expect(page.locator(id)).toBeDisabled();
+  }
+  await expect(page.locator("#remote-hint")).toContainText("You're using SCID Drills from another device");
+  await page.click("#btn-cancel-settings");
+  await page.click("#nav-databases");
+  await expect(page.locator("#btn-open-cache")).toBeHidden();
+  await expect(page.locator("#btn-db-add-ext")).toBeHidden();
+
+  // A Lichess link opens in this browser, not through the PC
+  let posted = false;
+  await page.route("**/api/open-url", (route) => {
+    posted = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  // (for every page of the context: the popup too, so Lichess is never contacted)
+  await page.context().route("https://lichess.org/**", (route) => route.fulfill({ body: "<title>Lichess</title>" }));
+  const [popup] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.evaluate('openLichessUrl("https://lichess.org/abc")'),
+  ]);
+  await popup.waitForLoadState();
+  expect(popup.url()).toBe("https://lichess.org/abc");
+  expect(posted).toBe(false);
+});

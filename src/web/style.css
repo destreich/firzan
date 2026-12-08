@@ -3237,6 +3237,26 @@ select:focus, input:focus {
 
 .checkbox-inline { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
 
+/* On another device (over Tailscale): what acts on the PC's own desktop is hidden */
+.remote-client .local-only { display: none !important; }
+.remote-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; }
+.remote-row .checkbox-row { flex: 1 1 18rem; margin: 0; }
+.remote-port { display: flex; align-items: center; gap: 0.5rem; }
+.remote-port label { margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--text); }
+.remote-port input { width: 6.5rem; }
+.remote-address { display: flex; align-items: center; gap: 0.5rem; margin: 0.1rem 0 0.35rem; }
+.remote-address code {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--accent-text);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.25rem 0.55rem;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
 .checkbox-row code {
   font-family: var(--mono);
   font-size: 0.78rem;

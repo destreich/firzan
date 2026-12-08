@@ -624,7 +624,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     const url = this._buildLichessUrlForDetail(detail, activeNode, freePlayStack);
     if (!url) return;
     try {
-      await apiPost("/api/open-url", { url });
+      await openLichessUrl(url);
     } catch (err) {
       this.showToast(`Could not open Lichess: ${err.message}`, "bad");
     }
@@ -642,7 +642,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     const colorQ = side === "Black" ? "?color=black" : "";
     const url = `https://lichess.org/analysis/${encoded}${colorQ}`;
     try {
-      await apiPost("/api/open-url", { url });
+      await openLichessUrl(url);
     } catch (err) {
       this.showToast(`Could not open Lichess: ${err.message}`, "bad");
     }

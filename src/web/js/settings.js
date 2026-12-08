@@ -416,6 +416,16 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     });
     document.getElementById("set-lichess-rated").checked = cfg.lichess_rated_only !== false;
     this._renderLichessHint();
+    document.getElementById("set-run-bg").checked = !!cfg.run_in_background;
+    document.getElementById("set-autostart").checked = !!cfg.start_with_windows;
+    document.getElementById("set-remote").checked = !!cfg.remote_access;
+    document.getElementById("set-remote-port").value = cfg.remote_port ?? 8765;
+    for (const id of ["set-run-bg", "set-remote"]) document.getElementById(id).onchange = () => this._renderDevices();
+    document.getElementById("btn-copy-remote").onclick = () => {
+      const url = document.getElementById("remote-url").textContent;
+      navigator.clipboard?.writeText(url).then(() => this.showToast("Address copied.", "good"), () => {});
+    };
+    this._renderDevices();
 
     const scaleSel = document.getElementById("set-ui-scale");
     const curScale = Number(cfg.ui_scale ?? 1.0);
@@ -457,6 +467,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     }
     modal.classList.remove("hidden");
     this._settingsSnapshot = this._readSettingsForm();
+    this._watchRemoteStatus();
     (modal.querySelector(".settings-tab.active, [role=tab][aria-selected=true]") || modal.querySelector("button")).focus();
   }
 
@@ -506,6 +517,86 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       if (res.path) inp.value = res.path;
     } catch (err) {
       this.showToast(`Dialog error: ${err.message}`, "bad");
+    }
+  }
+
+  // This PC & Your Other Devices: what can be changed here, and how to reach the app from elsewhere
+  _renderDevices() {
+    const d = this.state?.desktop || {};
+    const r = d.remote || {};
+    const runBg = document.getElementById("set-run-bg");
+    const auto = document.getElementById("set-autostart");
+    const rem = document.getElementById("set-remote");
+    const port = document.getElementById("set-remote-port");
+    const hint = document.getElementById("remote-hint");
+    const addr = document.getElementById("remote-address");
+    if (SCID_REMOTE) {
+      for (const el of [runBg, auto, rem, port]) el.disabled = true;
+      addr.classList.add("hidden");
+      hint.className = "field-hint";
+      hint.textContent = `You're using SCID Drills from another device: these are set on the PC that runs it (${location.host}).`;
+      return;
+    }
+    runBg.disabled = !d.tray_available;
+    if (!runBg.checked) auto.checked = false;
+    auto.disabled = !d.autostart_available || !runBg.checked;
+    port.disabled = !rem.checked;
+    const on = rem.checked && r.enabled && r.state === "on";
+    addr.classList.toggle("hidden", !on);
+    const urlEl = document.getElementById("remote-url");
+    urlEl.textContent = on ? r.url : "";
+    urlEl.title = on ? `Or by its address: ${r.ip_url}` : "";
+    let msg;
+    let cls = "field-hint";
+    if (!rem.checked) {
+      msg = "Serves the app on this PC's Tailscale address only: your devices signed in to your Tailscale account " +
+        "can open it, nothing else can. While it's on, this PC doesn't go to sleep.";
+    } else if (!r.enabled) {
+      msg = "Save to start.";
+    } else if (r.state === "on") {
+      msg = "Open this address in a browser on your laptop, signed in to the same Tailscale account.";
+    } else if (r.state === "waiting" || r.state === "error") {
+      msg = r.state === "waiting" ? `${r.error} Waiting for Tailscale…` : r.error;
+      cls += " err";
+    } else {
+      msg = "Starting…";
+    }
+    if (rem.checked && !runBg.checked && d.tray_available) {
+      msg += " Turn on Keep running in the background so it stays available after you close this window.";
+    }
+    hint.className = cls;
+    hint.textContent = msg;
+  }
+
+  // While Settings is open on this PC, keep the Tailscale status current
+  _watchRemoteStatus() {
+    clearTimeout(this._remoteTimer);
+    if (SCID_REMOTE || document.getElementById("settings-modal").classList.contains("hidden")) return;
+    this._remoteTimer = setTimeout(async () => {
+      const d = await apiGet("/api/desktop/status").catch(() => null);
+      if (d && this.state) {
+        this.state.desktop = d;
+        this._renderDevices();
+      }
+      this._watchRemoteStatus();
+    }, 3000);
+  }
+
+  // Just turned on: say where to open the app once Tailscale answers (or why it can't yet)
+  async _announceRemote() {
+    for (let i = 0; i < 20; i++) {
+      const d = await apiGet("/api/desktop/status").catch(() => null);
+      const r = d?.remote;
+      if (d && this.state) this.state.desktop = d;
+      if (r?.state === "on") {
+        this.showToast(`On your laptop, open ${r.url}`, "good");
+        return;
+      }
+      if (r?.state === "waiting" || r?.state === "error") {
+        this.showToast(r.state === "waiting" ? `${r.error} Waiting for Tailscale…` : r.error, "bad");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 
@@ -607,6 +698,15 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessSpeed),
       lichess_rated_only: document.getElementById("set-lichess-rated").checked,
     };
+    if (!SCID_REMOTE) {
+      Object.assign(payload, {
+        run_in_background: document.getElementById("set-run-bg").checked,
+        start_with_windows: document.getElementById("set-autostart").checked,
+        remote_access: document.getElementById("set-remote").checked,
+        remote_port: parseInt(document.getElementById("set-remote-port").value, 10) || 8765,
+      });
+    }
+    const remoteTurnedOn = !!payload.remote_access && !prev.remote_access;
     const needsSync = (
       payload.scid_dir !== (prev.scid_dir || "") ||
       payload.exercises_dir !== (prev.exercises_dir || "") ||
@@ -624,6 +724,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       if (this.activePage === "stats") this.loadStats();
       this._watchLichessFetch();
       this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");
+      if (remoteTurnedOn) this._announceRemote();
     } catch (err) {
       this.showToast(`Failed to save settings: ${err.message}`, "bad");
     } finally {

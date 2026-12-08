@@ -27,6 +27,7 @@ import common
 import engine as engine_mod
 import games as games_mod
 import lichess as lichess_mod
+import remote as remote_mod
 import repertoire as rep_mod
 import scid_sync
 import settings as settings_mod
@@ -146,8 +147,17 @@ class AppState:
         games_cache_dir=None,
         games_sync_state_path=None,
         guess_history_path=None,
+        autostart=None,
     ):
         self.settings_path = settings_path or common.SETTINGS_PATH
+        # The desktop shell: "start with Windows" (desktop.Autostart, or None), the Tailscale
+        # listener (set by DrillsServer), whether a tray icon can keep the app running, and how a
+        # second launch brings the window back
+        self.autostart = autostart
+        self.remote = None
+        self.tray_available = False
+        self.on_show_window = None
+        self.on_desktop_change = None
         self.progress_path = progress_path or common.PROGRESS_PATH
         self.sync_state_path = sync_state_path or common.SYNC_STATE_PATH
         self.cache_dir = cache_dir or common.PGN_CACHE_DIR
@@ -790,6 +800,7 @@ class AppState:
 
             return {
                 "settings": dict(self.cfg),
+                "desktop": self.desktop_status(),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
                 "engine": {
                     "path": engine_mod.resolve_engine(self.cfg.get("engine_path")),
@@ -1042,12 +1053,15 @@ class AppState:
     def get_stats_payload(self, scope="all"):
         return stats_mod.build_stats_payload(self, scope=scope)
 
-    def open_external_url(self, url):
+    def open_external_url(self, url, here=True):
+        """Open a Lichess page in this PC's browser; for another device (here=False) only check it:
+        that device's browser opens it."""
         target = str(url or "").strip()
         if not target.startswith("https://lichess.org/"):
             raise ValueError("Only https://lichess.org/ URLs are allowed")
-        webbrowser.open(target)
-        return {"ok": True, "url": target}
+        if here:
+            webbrowser.open(target)
+        return {"ok": True, "url": target, "open_here": not here}
 
     def exercise_action(self, ex_id, action):
         with self.lock:
@@ -1142,10 +1156,14 @@ class AppState:
         self.run_sync(force=False)
         return self.get_state_payload()
 
-    def update_settings(self, payload):
+    def update_settings(self, payload, remote=False):
         resync = False
         refetch = False
+        if remote:
+            # Whether this PC stays reachable is decided on this PC, not from another device
+            payload = {k: v for k, v in payload.items() if k not in LOCAL_ONLY_SETTINGS}
         with self.lock:
+            desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
                 "engine_think", "engine_threads", "engine_strictness",
@@ -1163,6 +1181,7 @@ class AppState:
                 "queue_view", "opening_queue_view", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
+                *LOCAL_ONLY_SETTINGS,
             ):
                 if key not in payload:
                     continue
@@ -1204,8 +1223,16 @@ class AppState:
                     "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
                     "opening_filter_hide_retired", "variation_collapsed", "lichess_rated_only",
+                    "remote_access", "run_in_background", "start_with_windows",
                 ):
                     val = bool(val)
+                elif key == "remote_port":
+                    try:
+                        val = int(val)
+                    except (TypeError, ValueError):
+                        continue
+                    if not 1024 <= val <= 65535:
+                        continue
                 elif key == "lichess_username":
                     val = str(val or "").strip()
                     if val and not lichess_mod.clean_username(val):
@@ -1269,6 +1296,8 @@ class AppState:
                 if val != old and key.startswith("lichess_"):
                     refetch = True
                 self.cfg[key] = val
+            if not self.cfg.get("run_in_background"):
+                self.cfg["start_with_windows"] = False  # it starts the app in the tray
 
             for prog in (self.progress, self.rep_progress):
                 prog.configure(
@@ -1280,11 +1309,35 @@ class AppState:
             self.save_cfg()
             if resync:
                 self.refresh_discovered_dbs()
+            desktop_changed = any(self.cfg.get(k) != v for k, v in desktop_before.items())
+        if desktop_changed:
+            self.apply_desktop_settings()
         if resync or payload.get("resync"):
             self.run_sync(force=False)
         elif refetch:
             self.start_lichess_fetch()
         return self.get_state_payload()
+
+    def apply_desktop_settings(self):
+        """Start or stop the Tailscale listener and the "start with Windows" entry to match the settings."""
+        cfg = self.cfg
+        if self.remote is not None:
+            self.remote.configure(cfg.get("remote_access"), cfg.get("remote_port"))
+        if self.autostart is not None and self.autostart.available():
+            want = bool(cfg.get("start_with_windows"))
+            if want != (self.autostart.current() == self.autostart.command):
+                self.autostart.set(want)
+        if self.on_desktop_change is not None:
+            self.on_desktop_change()
+
+    def desktop_status(self):
+        off = {"state": "off", "url": "", "ip_url": "", "error": "", "enabled": False,
+               "port": self.cfg.get("remote_port")}
+        return {
+            "remote": self.remote.status() if self.remote is not None else off,
+            "tray_available": self.tray_available,
+            "autostart_available": bool(self.autostart is not None and self.autostart.available()),
+        }
 
     def pick_folder(self, initial=None):
         if self.dialog_provider and hasattr(self.dialog_provider, "pick_folder"):
@@ -1337,8 +1390,17 @@ def _tk_pick_si5_file(initial=None):
     return os.path.normpath(chosen) if chosen else None
 
 
-def make_handler(app_state, api_token, allowed_hosts=None):
+# Settings only this PC changes, and routes that act on this PC's desktop
+LOCAL_ONLY_SETTINGS = ("remote_access", "remote_port", "run_in_background", "start_with_windows")
+LOCAL_ONLY_ROUTES = {"/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show"}
+
+
+def make_handler(app_state, api_token, allowed_hosts=None, remote=False):
     """Build the request handler.
+
+    remote: the handler serves your other devices (over Tailscale): links open in their browser,
+    and what acts on this PC's desktop (file pickers, opening folders, bringing the window up)
+    or decides whether this PC stays reachable is refused.
 
     allowed_hosts: optional set of accepted `Host` header values (e.g. {"127.0.0.1:5123"}).
     Rejecting every other Host blocks DNS-rebinding pages from reading the index page (and its
@@ -1400,7 +1462,8 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                 if path in ("/", "/index.html"):
                     index_path = os.path.join(WEB_DIR, "index.html")
                     with open(index_path, encoding="utf-8") as f:
-                        html = f.read().replace("__SCID_API_TOKEN__", api_token)
+                        html = (f.read().replace("__SCID_API_TOKEN__", api_token)
+                                .replace("__SCID_REMOTE__", "1" if remote else "0"))
                     self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
                     return
 
@@ -1421,6 +1484,10 @@ def make_handler(app_state, api_token, allowed_hosts=None):
 
                 if path == "/api/state":
                     self._send_json(app_state.get_state_payload())
+                    return
+
+                if path == "/api/desktop/status":
+                    self._send_json(app_state.desktop_status())
                     return
 
                 if path == "/api/lichess/status":
@@ -1479,6 +1546,10 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                 self._send_json({"error": "Invalid JSON"}, HTTPStatus.BAD_REQUEST)
                 return
 
+            if remote and path in LOCAL_ONLY_ROUTES:
+                self._send_json({"error": "Only on the PC running SCID Drills"}, HTTPStatus.FORBIDDEN)
+                return
+
             try:
                 if path == "/api/sync":
                     app_state.run_sync(force=bool(body.get("force", False)))
@@ -1516,7 +1587,7 @@ def make_handler(app_state, api_token, allowed_hosts=None):
 
                 if path == "/api/open-url":
                     try:
-                        res = app_state.open_external_url(body.get("url", ""))
+                        res = app_state.open_external_url(body.get("url", ""), here=not remote)
                     except ValueError as exc:
                         self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                         return
@@ -1616,7 +1687,7 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                     return
 
                 if path == "/api/settings":
-                    res = app_state.update_settings(body)
+                    res = app_state.update_settings(body, remote=remote)
                     self._send_json(res)
                     return
 
@@ -1634,6 +1705,12 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                     self._send_json(app_state.open_pgn_cache())
                     return
 
+                if path == "/api/app/show":
+                    # A second launch of the app: bring this window up instead
+                    shown = bool(app_state.on_show_window) and app_state.on_show_window() is not False
+                    self._send_json({"ok": shown})
+                    return
+
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -1648,10 +1725,15 @@ class _LocalHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+class _RemoteHTTPServer(_LocalHTTPServer):
+    # A fixed port: never share it with another program (SO_REUSEADDR would allow that on Windows)
+    allow_reuse_address = False
+
+
 class DrillsServer:
     """Starts the local HTTP server on a background thread (127.0.0.1:ephemeral)."""
 
-    def __init__(self, app_state=None, host="127.0.0.1", port=0):
+    def __init__(self, app_state=None, host="127.0.0.1", port=0, remote_options=None):
         self.app_state = app_state or AppState()
         self.api_token = secrets.token_hex(16)
         self.allowed_hosts = set()
@@ -1665,12 +1747,23 @@ class DrillsServer:
         })
         self.url = f"http://{self.host}:{self.port}/"
         self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # Your other devices (over Tailscale) get their own listener and key
+        self.remote_token = secrets.token_hex(16)
+        self.remote = remote_mod.RemoteAccess(self._make_remote_server, **(remote_options or {}))
+        self.app_state.remote = self.remote
+
+    def _make_remote_server(self, ip, port, allowed_hosts):
+        handler = make_handler(self.app_state, self.remote_token, allowed_hosts=allowed_hosts, remote=True)
+        return _RemoteHTTPServer((ip, port), handler)
 
     def start(self):
         self._thread.start()
+        cfg = self.app_state.cfg
+        self.remote.configure(cfg.get("remote_access"), cfg.get("remote_port"))
         return self.url
 
     def stop(self):
+        self.remote.stop()
         self.httpd.shutdown()
         self.httpd.server_close()
         # No engine or background fetch left running behind the app

@@ -63,6 +63,12 @@ DEFAULTS = {
     "lichess_months": 12,              # Games from the last N months (0: all of them)
     "lichess_speeds": ["blitz", "rapid", "classical"],
     "lichess_rated_only": True,
+    # This PC as the home of your training: reachable from your other devices over Tailscale,
+    # kept running in the tray after its window closes, and started with Windows
+    "remote_access": False,
+    "remote_port": 8765,
+    "run_in_background": False,
+    "start_with_windows": False,
 }
 
 

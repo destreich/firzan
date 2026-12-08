@@ -105,7 +105,11 @@ def main():
     if summary.get("errors"):
         raise SystemExit(f"fixture sync failed: {summary['errors']}")
 
-    srv = server.DrillsServer(app_state=state, port=port)
+    # Tailscale is never asked here, and the PC's sleep is never touched
+    srv = server.DrillsServer(app_state=state, port=port, remote_options={
+        "discover": lambda: {"state": "stopped", "error": "Tailscale isn't connected."},
+        "keep_awake": lambda on: None,
+    })
     print(srv.start(), flush=True)
     stdin_closed = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.read(), stdin_closed.set()), daemon=True).start()

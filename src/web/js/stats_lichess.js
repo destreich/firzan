@@ -141,7 +141,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           const open = e.target.closest(".lc-open");
           if (open) {
             try {
-              await apiPost("/api/open-url", { url: open.dataset.url });
+              await openLichessUrl(open.dataset.url);
             } catch (err) {
               this.showToast(`Could not open Lichess: ${err.message}`, "bad");
             }
@@ -153,7 +153,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
             const url = this._lichessAnalysisUrlForRow(r);
             if (!url) return;
             try {
-              await apiPost("/api/open-url", { url });
+              await openLichessUrl(url);
             } catch (err) {
               this.showToast(`Could not open Lichess: ${err.message}`, "bad");
             }

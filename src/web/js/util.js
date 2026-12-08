@@ -8,6 +8,10 @@
 
 const NEW_PER_DAY_MAX = 200; // The server enforces the same ceiling
 const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || "";
+// On one of your other devices (over Tailscale), not in the window on the PC running the app:
+// what acts on that PC's desktop (file pickers, opening folders) is hidden
+const SCID_REMOTE = document.querySelector('meta[name="scid-remote"]')?.content === "1";
+document.documentElement.classList.toggle("remote-client", SCID_REMOTE);
 const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
 // Canonical scoring & eval-curve constants (mirrored from server /api/state.constants)
 const WIN_PCT_K = 0.00368208;
@@ -49,8 +53,27 @@ async function apiPost(path, body = {}) {
     body: JSON.stringify(body),
   });
   const data = await res.json();
+  if (res.status === 403 && data.error === "Forbidden") reloadForNewKey();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+// The app restarted on the PC since this page loaded, so its key changed: reload (once a minute
+// at most) to get the new one
+function reloadForNewKey() {
+  const last = Number(sessionStorage.getItem("scid-key-reload") || 0);
+  if (Date.now() - last < 60000) return;
+  sessionStorage.setItem("scid-key-reload", String(Date.now()));
+  window.location.reload();
+}
+
+// Open a Lichess page: in this browser on another device, in the PC's browser from the app window
+async function openLichessUrl(url) {
+  if (SCID_REMOTE) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  await apiPost("/api/open-url", { url });
 }
 
 function formatDueLive(dueTs, nowSec) {
