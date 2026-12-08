@@ -672,6 +672,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       grid.innerHTML = `<div class="qg-empty">${query
         ? `No ${noun} match “${escapeHtml(query)}”. Press Escape to clear the search.`
         : `No ${noun} in view.`}</div>`;
+      document.getElementById("ql-item-retired")?.classList.add("hidden");
       return;
     }
 
@@ -855,6 +856,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       .map(([st, text]) => `<span class="qg-key"><span class="qg-swatch is-${st}"></span>${text}</span>`)
       .join("");
     grid.innerHTML = `${html}<div class="qg-legend">${legend}</div>`;
+    const retiredKey = document.getElementById("ql-item-retired");
+    if (retiredKey) retiredKey.classList.toggle("hidden", !seen.has("retired"));
   }
 
   _onQueueGridClick(e) {
