@@ -420,26 +420,23 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         : (nextDue ? `Nothing due now · Next in ${nextDue}` : "Nothing scheduled yet.");
     }
 
-    let summaryLine = "";
+    let summaryLine;
     if (!total) {
       pill.classList.remove("done");
       summaryLine = isOp ? "No lines in view" : "No exercises in view";
-      todayText.textContent = summaryLine;
     } else if (newCount > 0 && newLeft === 0 && this._capOverridden()) {
       pill.classList.remove("done");
       summaryLine = `Today: ${due} due · ${newCount} new (past limit)`;
-      todayText.textContent = summaryLine;
     } else if (due > 0 || newLeft > 0) {
       pill.classList.remove("done");
       summaryLine = `Today: ${due} due · ${newLeft} new`;
-      todayText.textContent = summaryLine;
     } else {
       pill.classList.add("done");
       const nextDue = activeSummary?.next_due_text;
       const base = newCount > 0 ? "Daily new limit reached" : "All done for today";
       summaryLine = nextDue ? `${base} · Next in ${nextDue}` : base;
-      todayText.textContent = summaryLine;
     }
+    todayText.textContent = summaryLine;
 
     // Session progress bar (in topbar session pill + Zen focus mode top edge)
     const remaining = due + newLeft;
