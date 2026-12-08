@@ -1400,7 +1400,7 @@ class AppState:
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
                 "opening_filter_side", "opening_filter_chapter", "opening_filter_status",
                 "opening_filter_order", "opening_filter_hide_retired",
-                "queue_view", "opening_queue_view", "variation_collapsed",
+                "queue_view", "opening_queue_view", "sidebar_collapsed", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
                 "lichess_blunders_enabled", "lichess_blunder_speeds",
@@ -1445,7 +1445,7 @@ class AppState:
                     "opening_learn_new",
                     "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
-                    "opening_filter_hide_retired", "variation_collapsed", "lichess_rated_only",
+                    "opening_filter_hide_retired", "sidebar_collapsed", "variation_collapsed", "lichess_rated_only",
                     "lichess_blunders_enabled",
                     "remote_access", "run_in_background", "start_with_windows",
                 ):

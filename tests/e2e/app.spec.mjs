@@ -1958,13 +1958,23 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
 });
 
 test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), and calm grid legend", async ({ app: page }) => {
-  // Sidebar defaults to slim rail and toggles cleanly with persistence
+  // Sidebar defaults to slim rail and persists across sessions via /api/settings (even without localStorage)
   const sidebar = page.locator(".sidebar");
   await expect(sidebar).toHaveClass(/is-collapsed/);
-  await page.click("#btn-toggle-sidebar");
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    page.click("#btn-toggle-sidebar"),
+  ]);
   await expect(sidebar).not.toHaveClass(/is-collapsed/);
-  await page.click("#btn-toggle-sidebar");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(sidebar).not.toHaveClass(/is-collapsed/);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    page.click("#btn-toggle-sidebar"),
+  ]);
   await expect(sidebar).toHaveClass(/is-collapsed/);
+  await expect.poll(() => page.evaluate(() => window.app.state.settings.sidebar_collapsed)).toBe(true);
 
   // Session cap popover +/- stepper updates and persists new_per_day
   await page.click("#btn-session-cap");

@@ -155,11 +155,15 @@ class ScidDrillsApp {
     });
     document.getElementById("btn-toggle-sidebar")?.addEventListener("click", () => {
       const sidebar = document.querySelector(".sidebar");
-      const expanded = sidebar?.classList.contains("is-collapsed");
+      const collapsed = !sidebar?.classList.contains("is-collapsed");
+      if (this.state?.settings) this.state.settings.sidebar_collapsed = collapsed;
       try {
-        localStorage.setItem("scid_sidebar_expanded", expanded ? "1" : "0");
+        localStorage.setItem("scid_sidebar_expanded", collapsed ? "0" : "1");
       } catch (_) {}
       this._applySidebarCollapsed();
+      if (this.state) {
+        apiPost("/api/settings", { sidebar_collapsed: collapsed }).catch(() => {});
+      }
     });
 
     // Zen / Focus mode
@@ -748,11 +752,18 @@ class ScidDrillsApp {
   _applySidebarCollapsed() {
     const sidebar = document.querySelector(".sidebar");
     if (!sidebar) return;
-    let expanded = false;
-    try {
-      expanded = localStorage.getItem("scid_sidebar_expanded") === "1";
-    } catch (_) {}
-    const collapsed = !expanded;
+    let collapsed = true;
+    if (typeof this.state?.settings?.sidebar_collapsed === "boolean") {
+      collapsed = this.state.settings.sidebar_collapsed;
+      try {
+        localStorage.setItem("scid_sidebar_expanded", collapsed ? "0" : "1");
+      } catch (_) {}
+    } else {
+      try {
+        collapsed = localStorage.getItem("scid_sidebar_expanded") !== "1";
+      } catch (_) {}
+    }
+    const expanded = !collapsed;
     sidebar.classList.toggle("is-collapsed", collapsed);
     const btn = document.getElementById("btn-toggle-sidebar");
     if (btn) {
@@ -1256,6 +1267,7 @@ class ScidDrillsApp {
     });
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
+    this._applySidebarCollapsed();
     this._applyVarCollapsed();
     this._syncPlayedOrderOption();
     this._updateSoundButton();
