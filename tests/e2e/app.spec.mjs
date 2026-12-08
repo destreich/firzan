@@ -1378,3 +1378,66 @@ test("games: replies are manual by default, separately from the other modes", as
   expect(saved.game_auto_reply).toBe(true);
   expect(saved.auto_play_reply).toBe(false);
 });
+
+test("lichess: your games count per chapter and line, sort by most played, and show where book ended", async ({ app: page }) => {
+  // Before a username is set, Stats says where to add it, and there is no Most played order
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="openings"]');
+  await expect(page.locator("#stats-lichess")).toBeVisible();
+  await expect(page.locator("#stats-lc-chapters")).toContainText("Add your Lichess username");
+  await expect(page.locator("#stats-lc-side")).toBeHidden();
+
+  // The account "tester" has 6 games (served by the fixture's fake Lichess)
+  await page.locator("#stats-lc-chapters [data-lc-settings]").click();
+  await expect(page.locator("#set-lichess-user")).toBeVisible();
+  await expect(page.locator("#set-lichess-months")).toHaveValue("12");
+  await expect(page.locator('[data-lichess-speed="bullet"]')).not.toBeChecked();
+  await expect(page.locator('[data-lichess-speed="blitz"]')).toBeChecked();
+  await page.fill("#set-lichess-user", "not a name");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeVisible(); // refused: spaces aren't allowed
+  await page.fill("#set-lichess-user", "tester");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+
+  // Stats: 4 games reached the Ruy Lopez chapter (3.Bc4 and 1...c5 left book before it). You left
+  // book once (3.Bc4), an opponent once (1...c5)
+  await expect(page.locator("#stats-lc-meta")).toContainText("6 games", { timeout: 10_000 });
+  await expect(page.locator("#stats-lc-chapters tr")).toHaveCount(1);
+  await expect(page.locator("#stats-lc-chapters tr td").nth(0)).toContainText("W1 Ruy Lopez");
+  await expect(page.locator("#stats-lc-chapters tr td").nth(1)).toHaveText("4");
+  await expect(page.locator("#stats-lc-chapters tr td").nth(3)).toHaveText("100%");
+  await expect(page.locator("#stats-lc-you tr")).toHaveCount(1);
+  await expect(page.locator("#stats-lc-you")).toContainText("3.Bc4");
+  await expect(page.locator("#stats-lc-you")).toContainText("not 3.Bb5");
+  await expect(page.locator("#stats-lc-opp")).toContainText("1...c5");
+
+  // A row opens the line it left; the link opens the game on Lichess instead
+  const opened = [];
+  await page.route("**/api/open-url", async (route) => {
+    opened.push(route.request().postDataJSON().url);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.locator("#stats-lc-you .lc-open").click();
+  expect(opened).toEqual(["https://lichess.org/italian1#4"]);
+  await expect(page.locator("#page-stats")).toBeVisible();
+  await page.locator("#stats-lc-you tr").click();
+  await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
+
+  // Openings: Most played puts the main line (3 games) first; the grid shows the chapter's games
+  await page.selectOption("#filter-order", "played");
+  await expect(page.locator("#queue-body tr").first().locator(".col-ref")).toHaveText("main 3 games");
+  await expect(page.locator("#queue-body tr").first().locator(".col-ref"))
+    .toHaveAttribute("title", /Reached in 3 of your Lichess games/);
+  await expect(page.locator("#queue-body tr").nth(1).locator(".col-ref"))
+    .toHaveAttribute("title", /Reached in 1 of your Lichess game\b/);
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await expect(page.locator("#queue-grid .qg-ch-counts .qg-count.games")).toHaveText("4 games");
+  const mainId = await page.evaluate(() => window.app.state.openings.find((r) => r.ref === "main").id);
+  await expect(page.locator(`#queue-grid .qg-tile[data-id="${mainId}"]`))
+    .toHaveAttribute("title", /Reached in 3 of your Lichess games/);
+
+  // Exercises have no Most played order
+  await page.click("#nav-drills");
+  await expect(page.locator("#order-played")).toBeDisabled();
+});

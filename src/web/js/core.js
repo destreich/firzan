@@ -555,6 +555,16 @@ class ScidDrillsApp {
     this._restoreModeFiltersFromSettings();
   }
 
+  // Order by Most played: opening lines only, once a Lichess username is set
+  _syncPlayedOrderOption() {
+    const played = document.getElementById("order-played");
+    const show = this.isOpeningMode() && Boolean(this.state?.lichess?.enabled);
+    played.hidden = !show;
+    played.disabled = !show;
+    const orderSel = document.getElementById("filter-order");
+    if (!show && orderSel.value === "played") orderSel.value = "review";
+  }
+
   _restoreModeFiltersFromSettings() {
     const cfg = this.state?.settings || {};
     const isOp = this.isOpeningMode();
@@ -567,8 +577,9 @@ class ScidDrillsApp {
     statusSel.value = [...statusSel.options].some((o) => o.value === sv) ? sv : "all";
 
     const orderSel = document.getElementById("filter-order");
+    this._syncPlayedOrderOption();
     const ov = cfg[orderKey] || "review";
-    orderSel.value = [...orderSel.options].some((o) => o.value === ov) ? ov : "review";
+    orderSel.value = [...orderSel.options].some((o) => o.value === ov && !o.disabled) ? ov : "review";
 
     document.getElementById("filter-hide-retired").checked = cfg[hideKey] !== false;
     this.refreshBookOptions();
@@ -809,6 +820,7 @@ class ScidDrillsApp {
       const st = await apiPost("/api/sync", { force });
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
+      this._watchLichessFetch();
 
       const sync = st.sync;
       if (sync) {
@@ -851,6 +863,52 @@ class ScidDrillsApp {
     }
   }
 
+  // Your Lichess games are fetched in the background with each sync. While that runs, check on it
+  // every 2 s; when it brings new games, take the new counts into the Openings list and Stats.
+  _watchLichessFetch() {
+    const lc = this.state?.lichess;
+    if (this._lichessTimer || !lc?.enabled || lc.state !== "fetching") return;
+    const tick = async () => {
+      const st = await apiGet("/api/lichess/status").catch(() => null);
+      if (st?.state === "fetching") {
+        Object.assign(this.state.lichess, st);
+        this._renderLichessHint();
+        if (this.activePage === "stats" && this.statsScope === "openings") this._renderLichessStats();
+        this._lichessTimer = setTimeout(tick, 2000);
+        return;
+      }
+      this._lichessTimer = null;
+      if (!st) return;
+      if (st.state === "error") this.showToast(`Lichess: ${st.error}`, "bad", 7000);
+      await this._refreshLichessCounts();
+    };
+    this._lichessTimer = setTimeout(tick, 1500);
+  }
+
+  // New Lichess counts without disturbing the item on the board: copy them into the lines
+  async _refreshLichessCounts() {
+    let fresh;
+    try {
+      fresh = await apiGet("/api/state");
+    } catch {
+      return;
+    }
+    if (!this.state) return;
+    this.state.lichess = fresh.lichess;
+    const byId = new Map((fresh.openings || []).map((r) => [r.id, r]));
+    for (const row of this.state.openings || []) {
+      const f = byId.get(row.id);
+      if (f) Object.assign(row, { played: f.played, played_last: f.played_last });
+    }
+    this._renderLichessHint();
+    if (this.isOpeningMode()) {
+      this.filtered = this._computeFilteredQueue();
+      this.renderQueueTable();
+      if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
+    }
+    if (this.activePage === "stats" && this.statsScope === "openings") this.loadStats();
+  }
+
   applyServerState(st) {
     this.state = st;
     const cfg = st.settings;
@@ -866,6 +924,7 @@ class ScidDrillsApp {
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this._applyVarCollapsed();
+    this._syncPlayedOrderOption();
     this._updateSoundButton();
     this._updateReplyModeButton();
     document.getElementById("input-new-cap").value = this.isOpeningMode()

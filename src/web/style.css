@@ -1672,6 +1672,8 @@ select:focus, input:focus {
 .qg-count.due { color: var(--due-now); }
 .qg-count.new { color: var(--due-new); }
 .qg-count.total { color: var(--text-muted); }
+.qg-count.games { color: var(--text-muted); }
+.ref-played { margin-left: 0.4rem; font-family: var(--mono); font-size: 0.7rem; color: var(--text-muted); }
 .qg-chapter {
   display: grid;
   grid-template-columns: minmax(6.5rem, 34%) minmax(0, 1fr);
@@ -2803,6 +2805,55 @@ select:focus, input:focus {
 .stats-table-hardest .col-stab { width: 3.7rem; }
 .stats-table-hardest .col-due { width: 4.3rem; }
 
+/* Your Lichess games (Openings stats) */
+.stats-table-lichess,
+.stats-table-lcbook { table-layout: fixed; }
+.stats-table-lichess .col-name { width: auto; }
+.stats-table-lichess .col-games { width: 3.6rem; }
+.stats-table-lichess .col-inbook { width: 4.2rem; }
+.stats-table-lichess .col-score { width: 3.8rem; }
+.stats-table-lichess .col-last,
+.stats-table-lcbook .col-last { width: 4.4rem; }
+.stats-table-lcbook .col-pos { width: auto; }
+.stats-table-lcbook .col-games { width: 3.6rem; }
+.stats-table-lcbook .col-link { width: 2rem; padding-left: 0; padding-right: 0; }
+.stats-table td.is-muted { color: var(--text-muted); }
+.lc-move { font-weight: 600; color: var(--text-strong); font-family: var(--mono); font-size: 0.78rem; }
+.lc-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.4rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.lc-open:hover { color: var(--accent-text); background: var(--surface); }
+.lc-open:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+.lc-empty { white-space: normal !important; }
+.stats-table tr.lc-more td { border-bottom: none; padding-top: 0.6rem; font-size: 0.76rem; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.stats-inline-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 /* Up Next sits above Hardest / Leeches in the right-hand column */
 .stats-side-stack {
   display: flex;
@@ -3163,6 +3214,8 @@ select:focus, input:focus {
   color: var(--text);
   cursor: pointer;
 }
+
+.checkbox-inline { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
 
 .checkbox-row code {
   font-family: var(--mono);

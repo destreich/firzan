@@ -26,6 +26,7 @@ import chess.svg
 import common
 import engine as engine_mod
 import games as games_mod
+import lichess as lichess_mod
 import repertoire as rep_mod
 import scid_sync
 import settings as settings_mod
@@ -239,6 +240,12 @@ class AppState:
             os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "game_analysis.json")
         )
         self._rep_index = None  # repertoire moves by position, built when first needed
+        # Your Lichess games (fetched in the background with each sync) and how they meet your lines
+        self.lichess = lichess_mod.Fetcher(
+            common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json")
+        )
+        self._openings_gen = 0  # bumped whenever self.openings is replaced
+        self._lichess_cache = (None, None)
 
         self.refresh_discovered_dbs()
 
@@ -359,6 +366,7 @@ class AppState:
             game_dbs = list(self.discovered_games)
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
+        self.start_lichess_fetch()
 
         try:
             if not selected:
@@ -415,6 +423,7 @@ class AppState:
                 self.openings = rep_res["lines"]
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
                 self._rep_index = None
+                self._openings_gen += 1
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
@@ -474,6 +483,49 @@ class AppState:
         finally:
             with self.lock:
                 self.syncing = False
+
+    # ------------------------------------------------------------- your Lichess games
+    def _lichess_settings(self):
+        cfg = self.cfg
+        return (
+            lichess_mod.clean_username(cfg.get("lichess_username")),
+            lichess_mod.clean_speeds(cfg.get("lichess_speeds")),
+            bool(cfg.get("lichess_rated_only", True)),
+            int(cfg.get("lichess_months") or 0),
+        )
+
+    def start_lichess_fetch(self):
+        """Fetch new Lichess games in the background (nothing without a username)."""
+        with self.lock:
+            username, speeds, rated, months = self._lichess_settings()
+        if not username:
+            return False
+        return self.lichess.start(username, speeds, rated, months)
+
+    def lichess_status(self):
+        with self.lock:
+            username = self._lichess_settings()[0]
+        st = self.lichess.status()
+        st["enabled"] = bool(username)
+        st["version"] = self.lichess.version
+        if st.get("username", "").lower() != username.lower():
+            st["cached"] = 0
+        return st
+
+    def _lichess_analysis(self):
+        """How your Lichess games meet your repertoire, recomputed only when the games, the lines,
+        the settings or the day change. Call with the lock held."""
+        username, speeds, rated, months = self._lichess_settings()
+        if not username:
+            return None
+        key = (
+            self._openings_gen, self.lichess.version, username.lower(), tuple(speeds), rated, months,
+            time.strftime("%Y-%m-%d"),
+        )
+        if self._lichess_cache[0] != key:
+            games = self.lichess.games(username, speeds, rated)
+            self._lichess_cache = (key, lichess_mod.analyze(games, self.openings, months=months))
+        return self._lichess_cache[1]
 
     def _carry_over_opening_progress(self, line_history):
         """Move FSRS progress to opening lines whose IDs changed after a repertoire edit in SCID.
@@ -710,6 +762,14 @@ class AppState:
             op_summary["next_due_text"] = srs.format_due(op_summary["next_due"], now) if op_summary["next_due"] else ""
             op_summary["new_today"] = self.rep_progress.new_today(now)
 
+            opening_rows = [self._serialize_opening_row(ln, now) for ln in self.openings]
+            lich = self._lichess_analysis()
+            if lich is not None:
+                for row in opening_rows:
+                    hit = lich["lines"].get(row["id"])
+                    row["played"] = hit["n"] if hit else 0
+                    row["played_last"] = hit["last"] if hit else None
+
             return {
                 "settings": dict(self.cfg),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
@@ -721,8 +781,9 @@ class AppState:
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
                 "summary": summary,
-                "openings": [self._serialize_opening_row(ln, now) for ln in self.openings],
+                "openings": opening_rows,
                 "opening_summary": op_summary,
+                "lichess": self._lichess_state_out(lich),
                 "repertoires": self._repertoires_out(),
                 "games": [self._serialize_game_row(g) for g in self.games],
                 "game_collections": self._game_collections_out(),
@@ -745,6 +806,18 @@ class AppState:
                     "mastered_days": srs.MASTERED_STABILITY_DAYS,
                 },
             }
+
+    def _lichess_state_out(self, lich):
+        st = self.lichess_status()
+        if lich is not None:
+            st["games"] = lich["games"]
+            st["covered"] = lich["covered"]
+            st["chapters"] = [
+                {"db_name": c["db_name"], "chapter": c["chapter"], "side": c["side"], "games": c["games"],
+                 "last": c["last"]}
+                for c in lich["chapters"]
+            ]
+        return st
 
     def get_exercise_detail(self, ex_id):
         with self.lock:
@@ -1074,6 +1147,7 @@ class AppState:
             for b in op_books:
                 b["kind"] = "repertoire"
             op_chapters = self.rep_progress.chapter_stats(self.openings, now=now)
+            lichess_out = None
 
             if scope == "exercises":
                 summary = dict(ex_summ)
@@ -1095,6 +1169,7 @@ class AppState:
                 activity = self.rep_progress.activity_calendar(weeks=26, now=now, kind="opening")
                 item_pairs = [(ln, self.rep_progress, self._serialize_opening_row) for ln in self.openings]
                 backup_count = len(self.rep_progress.backup_files())
+                lichess_out = {"status": self.lichess_status(), "analysis": self._lichess_analysis()}
             else:
                 next_candidates = [x for x in (ex_summ["next_due"], op_summ["next_due"]) if x is not None]
                 summary = {
@@ -1271,6 +1346,7 @@ class AppState:
                 "total_lapses": total_lapses,
                 "leech_count": leech_count,
                 "backup_count": backup_count,
+                "lichess": lichess_out,
             }
 
     def open_external_url(self, url):
@@ -1357,6 +1433,7 @@ class AppState:
 
     def update_settings(self, payload):
         resync = False
+        refetch = False
         with self.lock:
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
@@ -1374,6 +1451,7 @@ class AppState:
                 "opening_filter_order", "opening_filter_hide_retired",
                 "queue_view", "opening_queue_view", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
+                "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
             ):
                 if key not in payload:
                     continue
@@ -1412,9 +1490,24 @@ class AppState:
                     "opening_learn_new",
                     "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
-                    "opening_filter_hide_retired", "variation_collapsed",
+                    "opening_filter_hide_retired", "variation_collapsed", "lichess_rated_only",
                 ):
                     val = bool(val)
+                elif key == "lichess_username":
+                    val = str(val or "").strip()
+                    if val and not lichess_mod.clean_username(val):
+                        continue  # the form checks it first
+                elif key == "lichess_months":
+                    try:
+                        val = int(val)
+                    except (TypeError, ValueError):
+                        continue
+                    if val not in lichess_mod.MONTH_CHOICES:
+                        continue
+                elif key == "lichess_speeds":
+                    if not isinstance(val, list):
+                        continue
+                    val = lichess_mod.clean_speeds(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
                     continue
                 elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
@@ -1460,6 +1553,8 @@ class AppState:
                         val = settings_mod.DEFAULTS[key]
                 if val != old and key in RESYNC_SETTINGS:
                     resync = True
+                if val != old and key.startswith("lichess_"):
+                    refetch = True
                 self.cfg[key] = val
 
             for prog in (self.progress, self.rep_progress):
@@ -1474,6 +1569,8 @@ class AppState:
                 self.refresh_discovered_dbs()
         if resync or payload.get("resync"):
             self.run_sync(force=False)
+        elif refetch:
+            self.start_lichess_fetch()
         return self.get_state_payload()
 
     def pick_folder(self, initial=None):
@@ -1612,6 +1709,9 @@ def make_handler(app_state, api_token, allowed_hosts=None):
                 self._send_json(app_state.get_state_payload())
                 return
 
+            if path == "/api/lichess/status":
+                self._send_json(app_state.lichess_status())
+                return
             if path == "/api/stats":
                 qs = parse_qs(parsed.query)
                 scope = (qs.get("scope") or ["all"])[0]

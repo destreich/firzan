@@ -170,6 +170,7 @@
               <option value="book">Book order</option>
               <option value="newest_added">Newly added first</option>
               <option value="hardest">Hardest / Leeches</option>
+              <option value="played" id="order-played" hidden disabled>Most played on Lichess</option>
               <option value="random">Random</option>
             </select>
           </div>
@@ -598,6 +599,71 @@
             </div>
           </div>
 
+          <!-- Openings view: your Lichess games measured against the repertoire -->
+          <div class="stats-tables-grid hidden" id="stats-lichess" data-stats-lichess>
+            <section class="stats-sheet-section">
+              <div class="stats-sheet-head">
+                <span class="stats-sheet-title">Your Lichess Games by Chapter</span>
+                <span class="stats-sheet-meta" id="stats-lc-meta"></span>
+              </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table stats-table-lichess">
+                  <thead>
+                    <tr>
+                      <th class="col-name">Chapter</th>
+                      <th class="num col-games" title="Your games that reached this chapter">Games</th>
+                      <th class="num col-inbook" title="Your moves from the repertoire, on average, before the game left it">In book</th>
+                      <th class="num col-score" title="Your score in these games (a draw counts half)">Score</th>
+                      <th class="num col-last" title="Your last game in this chapter">Last</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-lc-chapters"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="stats-side-stack" id="stats-lc-side">
+              <section class="stats-sheet-section">
+                <div class="stats-sheet-head">
+                  <span class="stats-sheet-title">Where You Left Book</span>
+                  <span class="stats-sheet-meta">click a row to drill the line</span>
+                </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table stats-table-lcbook">
+                  <thead>
+                    <tr>
+                      <th class="col-pos">Position</th>
+                      <th class="num col-games">Games</th>
+                      <th class="num col-last">Last</th>
+                      <th class="col-link"><span class="sr-only">Open on Lichess</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-lc-you"></tbody>
+                </table>
+              </div>
+              </section>
+              <section class="stats-sheet-section">
+                <div class="stats-sheet-head">
+                  <span class="stats-sheet-title">Where Opponents Left Book</span>
+                  <span class="stats-sheet-meta">moves your repertoire doesn't cover</span>
+                </div>
+              <div class="stats-table-wrap">
+                <table class="stats-table stats-table-lcbook">
+                  <thead>
+                    <tr>
+                      <th class="col-pos">Position</th>
+                      <th class="num col-games">Games</th>
+                      <th class="num col-last">Last</th>
+                      <th class="col-link"><span class="sr-only">Open on Lichess</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="stats-lc-opp"></tbody>
+                </table>
+              </div>
+              </section>
+            </div>
+          </div>
+
           <!-- Games view tables -->
           <div class="stats-tables-grid hidden" data-stats-games>
             <section class="stats-sheet-section">
@@ -935,6 +1001,37 @@
               <span>Add new databases in the exercises folder automatically</span>
             </label>
             <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Your Lichess Games</span>
+            </div>
+            <div class="form-row two-col">
+              <div>
+                <label for="set-lichess-user">Lichess username</label>
+                <input type="text" id="set-lichess-user" placeholder="Leave empty to skip" autocomplete="off"
+                  spellcheck="false" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
+              </div>
+              <div>
+                <label for="set-lichess-months">Games from</label>
+                <select id="set-lichess-months">
+                  <option value="3">The last 3 months</option>
+                  <option value="6">The last 6 months</option>
+                  <option value="12">The last 12 months</option>
+                  <option value="24">The last 2 years</option>
+                  <option value="0">Every game</option>
+                </select>
+              </div>
+            </div>
+            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
+            </div>
+            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
           </div>
         </div>
       </div>

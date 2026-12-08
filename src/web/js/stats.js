@@ -354,6 +354,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const games = scope === "games";
     document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games));
     document.querySelectorAll("[data-stats-games]").forEach((el) => el.classList.toggle("hidden", !games));
+    document.querySelectorAll("[data-stats-lichess]").forEach((el) => el.classList.toggle("hidden", scope !== "openings"));
     document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games);
     document.getElementById("stats-kpi-grid").classList.toggle("kpi-6", !games);
     if (games) {
@@ -702,6 +703,130 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
 
     this._renderUpNext(st, scope);
+    if (scope === "openings") this._renderLichessStats();
+  }
+
+  // "Your Lichess Games": chapters you reach, and where you or your opponents leave the repertoire.
+  // The analysis comes with the stats; the fetch status is live (this.state.lichess).
+  _renderLichessStats() {
+    const chBody = document.getElementById("stats-lc-chapters");
+    if (!chBody) return;
+    const lc = this.state?.lichess || {};
+    const an = this.statsData?.lichess?.analysis;
+    const meta = document.getElementById("stats-lc-meta");
+    const fetching = lc.state === "fetching" ? `fetching… ${lc.fetched || 0} new` : "";
+    let msg = "";
+    if (!lc.enabled) {
+      msg = `Add your Lichess username in <button type="button" class="stats-inline-btn" data-lc-settings>Settings</button> ` +
+        "to see which of your lines you reach in your games.";
+    } else if (!an?.games && lc.state === "fetching") {
+      msg = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
+    } else if (!an?.games && lc.state === "error") {
+      msg = escapeHtml(lc.error || "Could not fetch your Lichess games.");
+    } else if (!an?.games) {
+      msg = `No games in this period. You can change the period and the game speeds in ` +
+        `<button type="button" class="stats-inline-btn" data-lc-settings>Settings</button>.`;
+    }
+    document.getElementById("stats-lc-side").classList.toggle("hidden", Boolean(msg));
+    if (msg) {
+      meta.textContent = "";
+      chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
+      chBody.querySelectorAll("[data-lc-settings]").forEach((b) => {
+        b.addEventListener("click", () => this.openSettings("scid"));
+      });
+      return;
+    }
+    const cfg = this.state?.settings || {};
+    const months = cfg.lichess_months ?? 12;
+    const period = months ? `the last ${months} months` : "all time";
+    const speeds = (cfg.lichess_speeds || []).join(", ");
+    meta.textContent = [`${an.games} games`, `${an.covered} in your repertoire`, fetching].filter(Boolean).join(" · ");
+    meta.title = `${cfg.lichess_rated_only === false ? "Rated and casual" : "Rated"} ${speeds} games on Lichess as ` +
+      `${lc.username || cfg.lichess_username}, from ${period}` +
+      (lc.last_fetch ? `\nLast fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "");
+
+    const shortDate = (ms) => {
+      const d = new Date(ms);
+      const sameYear = d.getFullYear() === new Date().getFullYear();
+      return d.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
+    };
+    const chapters = an.chapters || [];
+    chBody.innerHTML = chapters.length ? chapters.map((c, idx) => {
+      const scoreCls = c.score >= 60 ? "good" : (c.score < 40 ? "warn" : "");
+      return `<tr class="clickable-row" data-lc-ch="${idx}" title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
+        <td><span class="hard-side">${c.side[0]}</span><span class="src-name">${escapeHtml(c.chapter)}</span></td>
+        <td class="num val-strong">${c.games}</td>
+        <td class="num">${c.avg_your_moves.toFixed(1)}</td>
+        <td class="num ${scoreCls}" title="${c.w} won · ${c.d} drawn · ${c.l} lost">${c.score}%</td>
+        <td class="num is-muted">${escapeHtml(shortDate(c.last))}</td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="5" class="stats-empty">None of these games reached a chapter of your repertoire.</td></tr>`;
+    chBody.querySelectorAll("[data-lc-ch]").forEach((tr) => {
+      const c = chapters[parseInt(tr.dataset.lcCh, 10)];
+      tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
+    });
+
+    const extIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/>` +
+      `<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`;
+    const LC_ROWS = 8; // rows shown before "Show all"
+    const leftBook = (bodyId, allRows, mine) => {
+      const body = document.getElementById(bodyId);
+      const expanded = this._lcExpanded?.has(bodyId);
+      const rows = expanded ? allRows : allRows.slice(0, LC_ROWS);
+      if (!rows.length) {
+        body.innerHTML = `<tr><td colspan="4" class="stats-empty">${mine
+          ? "You stayed in book in every game."
+          : "Your opponents stayed in book in every game."}</td></tr>`;
+        return;
+      }
+      body.innerHTML = rows.map((r, idx) => {
+        const after = r.path ? `after ${r.path}` : "the first move";
+        const book = r.book_moves.join(", ");
+        const what = mine
+          ? `<span class="lc-move">${escapeHtml(r.move)}</span><span class="stats-row-sub">not ${escapeHtml(book)}</span>`
+          : `<span class="lc-move">${escapeHtml(r.move)}</span>`;
+        const tip = [
+          `${mine ? "You played" : "Your opponent played"} ${r.move} ${r.path ? `after ${r.path}` : "on move 1"}`,
+          `Your repertoire: ${book}`,
+          r.chapter ? `Chapter: ${r.chapter}` : "",
+          r.line_id ? "Click to drill the line" : "",
+        ].filter(Boolean).join("\n");
+        const last = r.games[0];
+        return `<tr class="${r.line_id ? "clickable-row" : ""}" data-lc-row="${idx}" title="${escapeHtml(tip)}">
+          <td><span class="hard-side">${r.side[0]}</span>${what}<span class="stats-row-sub">${escapeHtml(after)}</span></td>
+          <td class="num val-strong">${r.count}</td>
+          <td class="num is-muted">${escapeHtml(shortDate(r.last))}</td>
+          <td class="col-link">${last ? `<button type="button" class="lc-open" data-url="${escapeHtml(last.url)}" ` +
+            `title="Open your last such game on Lichess" aria-label="Open your last such game on Lichess">${extIcon}</button>` : ""}</td>
+        </tr>`;
+      }).join("") + (allRows.length > LC_ROWS
+        ? `<tr class="lc-more"><td colspan="4"><button type="button" class="stats-inline-btn" data-lc-more>${expanded
+          ? "Show fewer" : `Show all ${allRows.length}`}</button></td></tr>`
+        : "");
+      body.querySelector("[data-lc-more]")?.addEventListener("click", () => {
+        this._lcExpanded = this._lcExpanded || new Set();
+        if (expanded) this._lcExpanded.delete(bodyId);
+        else this._lcExpanded.add(bodyId);
+        leftBook(bodyId, allRows, mine);
+      });
+      body.querySelectorAll("[data-lc-row]").forEach((tr) => {
+        const r = rows[parseInt(tr.dataset.lcRow, 10)];
+        tr.addEventListener("click", async (e) => {
+          const open = e.target.closest(".lc-open");
+          if (open) {
+            try {
+              await apiPost("/api/open-url", { url: open.dataset.url });
+            } catch (err) {
+              this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+            }
+            return;
+          }
+          if (r.line_id) this._openStatsItem({ kind: "opening", id: r.line_id });
+        });
+      });
+    };
+    leftBook("stats-lc-you", an.you || [], true);
+    leftBook("stats-lc-opp", an.opp || [], false);
   }
 
   // A card's name in the Stats tables: side and chapter for an opening, book and chapter for an

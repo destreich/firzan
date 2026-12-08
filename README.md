@@ -57,6 +57,13 @@ A 14-day review forecast, an activity heatmap with streaks (a fixed, smooth colo
 - **Games on the heatmap:** each finished guess-the-move game counts 1 in the All view (shown separately in a day's tooltip), so a day spent on a master game keeps your streak going without weighing much. The review pass rate and FSRS numbers still count reviews only.
 - **The Games view** shows your overall score and first-try match rate, recent form (your last 10 attempts against the 10 before), your best attempt, games played, a heatmap of finished games, your score per attempt, your score by phase of the game, and tables of the games you've played and your latest attempts (click one to play it again). For the phases, the opening is the first 12 moves and the endgame starts once at most 20 points of pieces are left (queen 9, rook 5, bishop or knight 3).
 
+### Your Lichess games
+Add your Lichess username under **Settings → SCID & Sync → Your Lichess Games** to see which of your repertoire lines you actually meet. By default it counts your rated blitz, rapid and classical games from the last 12 months; the period, the speeds and rated-only can be changed there.
+- **Fetched with each sync,** in the background, from Lichess's public game export: no password or token, and only your public games. The first fetch takes a while for a busy account (Lichess sends about 20 games a second); after that only new games are fetched.
+- **How a game is matched:** it is followed through your repertoire for the colour you had, transpositions included, until it leaves book. A game counts for a **line** when it leaves book (or the line ends) at a position only that line reaches, and for a **chapter** once it reaches a position that belongs to that chapter alone.
+- **On the Openings page,** each chapter shows how many of your games reached it, each line's tooltip says how often it was reached, and the **Most played on Lichess** order puts the lines (and in the grid, the chapters) you meet most first.
+- **On the Stats page** (Openings view): your games by chapter (games, your moves from book on average, your score, the last game), **Where you left book** (the move you played and the repertoire move, grouped; click a row to drill the line) and **Where opponents left book** (moves your repertoire doesn't cover). The arrow on a row opens your last such game on Lichess at that move.
+
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
 - Drag-and-drop or click-to-move (moving the king onto its rook castles), a promotion chooser, right-click arrows and circles, optional sounds.
@@ -109,6 +116,7 @@ Everything the app writes lives in `data/` (git-ignored):
 - `guess_history.json`: your guess-the-move attempts (up to 50 per game).
 - `missed_moves.json`: the game moves that became **Missed game moves** cards (their progress is in `drill_progress.json`). A card whose game leaves your collections is hidden, with its history kept.
 - `pgn_cache/`, `repertoire_cache/` and `games_cache/`: exported PGNs.
+- `lichess_games.json`: the openings (first 40 moves) of your fetched Lichess games.
 
 If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the newest valid backup is restored, and you get a warning on startup.
 

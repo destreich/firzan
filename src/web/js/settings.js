@@ -369,6 +369,14 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
     document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
     document.getElementById("set-auto-import").checked = cfg.auto_import_new_dbs !== false;
+    document.getElementById("set-lichess-user").value = cfg.lichess_username || "";
+    document.getElementById("set-lichess-months").value = String(cfg.lichess_months ?? 12);
+    const speeds = cfg.lichess_speeds || ["blitz", "rapid", "classical"];
+    document.querySelectorAll("[data-lichess-speed]").forEach((cb) => {
+      cb.checked = speeds.includes(cb.dataset.lichessSpeed);
+    });
+    document.getElementById("set-lichess-rated").checked = cfg.lichess_rated_only !== false;
+    this._renderLichessHint();
 
     const scaleSel = document.getElementById("set-ui-scale");
     const curScale = Number(cfg.ui_scale ?? 1.0);
@@ -440,9 +448,41 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     }
   }
 
+  // Under the Lichess fields: what was fetched, or what went wrong
+  _renderLichessHint() {
+    const hint = document.getElementById("lichess-hint");
+    if (!hint) return;
+    const lc = this.state?.lichess || {};
+    const base = "Your games are fetched with each sync (public games only; no password or token). " +
+      "The Openings and Stats pages then show which lines you reach.";
+    hint.className = "field-hint";
+    if (!lc.enabled) {
+      hint.textContent = base;
+    } else if (lc.state === "error") {
+      hint.textContent = lc.error;
+      hint.className = "field-hint err";
+    } else if (lc.state === "fetching") {
+      hint.textContent = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
+    } else {
+      const when = lc.last_fetch ? ` · last fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "";
+      hint.textContent = `${lc.games ?? 0} games in the period, ${lc.covered ?? 0} of them in your repertoire${when}`;
+    }
+  }
+
   // Every number field must be filled in and within its min/max. Shows the browser's message on the
   // first bad field (switching to its tab) and returns false.
   _validateSettingsForm() {
+    const user = document.getElementById("set-lichess-user");
+    user.value = user.value.trim();
+    user.setCustomValidity(user.validity.patternMismatch
+      ? "A Lichess username has 2 to 30 letters, digits, hyphens or underscores." : "");
+    if (!user.checkValidity()) {
+      this.setSettingsTab("scid");
+      user.addEventListener("input", () => user.setCustomValidity(""), { once: true });
+      user.focus();
+      user.reportValidity();
+      return false;
+    }
     for (const inp of document.querySelectorAll('#settings-modal input[type="number"]')) {
       inp.setCustomValidity("");
       const v = inp.valueAsNumber;
@@ -500,6 +540,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
       auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
       auto_import_new_dbs: document.getElementById("set-auto-import").checked,
+      lichess_username: document.getElementById("set-lichess-user").value.trim(),
+      lichess_months: parseInt(document.getElementById("set-lichess-months").value, 10) || 0,
+      lichess_speeds: [...document.querySelectorAll("[data-lichess-speed]")]
+        .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessSpeed),
+      lichess_rated_only: document.getElementById("set-lichess-rated").checked,
     };
     const needsSync = (
       payload.scid_dir !== (prev.scid_dir || "") ||
@@ -516,6 +561,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
       if (this.activePage === "stats") this.loadStats();
+      this._watchLichessFetch();
       this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");
     } catch (err) {
       this.showToast(`Failed to save settings: ${err.message}`, "bad");

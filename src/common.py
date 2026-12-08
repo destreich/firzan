@@ -17,6 +17,7 @@ REPERTOIRE_SYNC_STATE_PATH = os.path.join(DATA_DIR, "repertoire_sync_state.json"
 GAMES_CACHE_DIR = os.path.join(DATA_DIR, "games_cache")
 GAMES_SYNC_STATE_PATH = os.path.join(DATA_DIR, "games_sync_state.json")
 GUESS_HISTORY_PATH = os.path.join(DATA_DIR, "guess_history.json")
+LICHESS_GAMES_PATH = os.path.join(DATA_DIR, "lichess_games.json")
 
 # Defaults only: every path is editable in Settings -> Folders, and saved values win.
 DEFAULT_SCID_DATA_DIR = os.path.join(os.path.expanduser("~"), "SCID_Data")

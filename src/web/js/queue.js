@@ -52,6 +52,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (Math.abs(sDiff) > 1e-6) return sDiff;
         return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
       });
+    } else if (orderVal === "played" && isOp) {
+      // Most reached in your Lichess games first, the most recent breaking ties
+      list.sort((a, b) => (b.played || 0) - (a.played || 0) || (b.played_last || 0) - (a.played_last || 0) ||
+        a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
     } else if (orderVal === "random") {
       this._seededShuffle(list, this._randomSeed);
     } else {
@@ -425,6 +429,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       return;
     }
 
+    const byPlayed = document.getElementById("filter-order")?.value === "played";
     tbody.innerHTML = games ? this._gameQueueRowsHtml(activeId) : this.filtered.map((ex) => {
       const resHtml = ex.status === "solved"
         ? ICONS.resGood
@@ -443,9 +448,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         dueCls = "mastered";
       }
       const refMatch = String(ex.ref || "").match(/^(.+?)\s+(\(.+\))$/);
-      const refHtml = refMatch
+      // Sorted by Most played: each line says how many of your Lichess games reached it
+      const playedHtml = isOp && byPlayed && ex.played
+        ? ` <span class="ref-played">${ex.played} game${ex.played === 1 ? "" : "s"}</span>` : "";
+      const refHtml = (refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
-        : escapeHtml(ex.ref);
+        : escapeHtml(ex.ref)) + playedHtml;
       const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
         : ex.solver_moves;
@@ -461,7 +469,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
         <td class="col-ch" title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td class="col-ref" title="${escapeHtml(ex.ref)}">${refHtml}</td>
+        <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
         <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts` : "Not attempted yet"}">${recTxt}</td>
@@ -546,6 +554,24 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return ex.mastered ? "mastered" : "later";
   }
 
+  // How often your Lichess games reached a line ("" when no Lichess username is set)
+  _lichessLineText(ex) {
+    if (!this.state?.lichess?.enabled || ex.played === undefined) return "";
+    const n = ex.played || 0;
+    if (!n) return "Not reached in your Lichess games";
+    const last = ex.played_last ? `, last on ${new Date(ex.played_last).toLocaleDateString()}` : "";
+    return `Reached in ${n} of your Lichess game${n === 1 ? "" : "s"}${last}`;
+  }
+
+  // Your Lichess games per chapter, keyed as the grid keys chapters (database and chapter name)
+  _lichessChapterGames() {
+    const out = new Map();
+    const lc = this.state?.lichess;
+    if (!lc?.enabled) return out;
+    for (const c of lc.chapters || []) out.set(`${c.db_name}\u0000${c.chapter}`, c.games);
+    return out;
+  }
+
   _queueTileTitle(ex, isOp) {
     const att = ex.attempts || 0;
     const due = ex.state === "due" ? "Due now"
@@ -561,6 +587,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (ex.stability_text && ex.stability_text !== "—") {
       parts.push(`Stability ${ex.stability_text}${ex.mastered ? " (mastered)" : ""}`);
     }
+    const played = isOp ? this._lichessLineText(ex) : "";
+    if (played) parts.push(played);
     return `${ex.event || "(No chapter)"} · ${ex.ref}\n${parts.join("\n")}`;
   }
 
@@ -610,6 +638,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const ch = ex.event || "(No chapter)";
       if (!book.chapters.has(ch)) book.chapters.set(ch, []);
       book.chapters.get(ch).push(ex);
+    }
+    // Your Lichess games per chapter; with Most played, the most played chapters come first
+    const chGames = isOp ? this._lichessChapterGames() : new Map();
+    const gamesOf = (dbName, ch) => chGames.get(`${dbName}\u0000${ch}`) || 0;
+    if (isOp && document.getElementById("filter-order").value === "played") {
+      for (const [dbName, book] of books) {
+        book.chapters = new Map([...book.chapters].sort((a, b) => gamesOf(dbName, b[0]) - gamesOf(dbName, a[0])));
+      }
     }
 
     // Due and new counts of the items in view; a book also shows its total (a chapter's tiles do)
@@ -694,7 +730,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           title = fam ? `Show all of ${fam} (${famN} chapters)` : `${ch}: show only this chapter`;
         }
         const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
-        const chCounts = counts(items, false);
+        const nGames = gamesOf(items[0].db_name, ch);
+        const chCounts = counts(items, false) + (nGames
+          ? `<span class="qg-count games" title="Reached in ${nGames} of your Lichess game${nGames === 1 ? "" : "s"}">` +
+            `${nGames} game${nGames === 1 ? "" : "s"}</span>`
+          : "");
         html += `<div class="qg-chapter"><div class="qg-ch-side">` +
           `<div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>${escapeHtml(ch)}</div>` +
           (chCounts ? `<div class="qg-ch-counts">${chCounts}</div>` : "") +

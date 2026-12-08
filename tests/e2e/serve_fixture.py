@@ -8,6 +8,7 @@ to stop the server cleanly, which also removes the data folder) or Ctrl+C.
 Creates a throwaway data folder with empty stand-in .si5 files and replaces the SCID export with a
 copy of the matching PGN from tests/e2e/fixtures, so syncing works anywhere. The daily new-exercise
 limit is 2 so the tests can reach it quickly. The games folder holds Master_Games (two short games).
+Lichess is never contacted: the account "tester" has the games in LICHESS_GAMES, served by a fake API.
 """
 import atexit
 import json
@@ -16,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
@@ -24,6 +26,35 @@ import scid_sync  # noqa: E402
 import server  # noqa: E402
 
 FIXTURES = os.path.join(HERE, "fixtures")
+
+# (id, moves, tester's colour, days ago) for the fake Lichess account "tester"
+LICHESS_GAMES = [
+    ("main0001", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6", "white", 2),
+    ("main0002", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O", "white", 5),
+    ("main0003", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6", "white", 9),
+    ("berl0001", "e4 e5 Nf3 Nc6 Bb5 Nf6 d3 Bc5 c3 O-O", "white", 3),
+    ("italian1", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", "white", 4),
+    ("sicilia1", "e4 c5 Nf3 d6 d4 cxd4", "white", 6),
+]
+
+
+def fake_lichess(username, params):
+    """The export API for "tester" (any other name: no games)."""
+    if username.lower() != "tester":
+        return iter(())
+    now = int(time.time() * 1000)
+    since = int(params.get("since", 0))
+    until = int(params.get("until", now + 1))
+    out = []
+    for gid, moves, colour, days in LICHESS_GAMES:
+        created = now - days * 86400 * 1000
+        if since <= created <= until:
+            players = {"white": {"user": {"name": "Opponent", "id": "opponent"}},
+                       "black": {"user": {"name": "Opponent", "id": "opponent"}}}
+            players[colour] = {"user": {"name": "tester", "id": "tester"}}
+            out.append({"id": gid, "rated": True, "variant": "standard", "speed": "blitz", "createdAt": created,
+                        "status": "resign", "winner": colour, "players": players, "moves": moves})
+    return iter(sorted(out, key=lambda r: r["createdAt"]))
 
 
 def fake_export(si5_path, out_pgn_path, scid_dir=None, timeout=None):
@@ -69,6 +100,7 @@ def main():
         sync_state_path=os.path.join(tmp, "sync_state.json"),
         cache_dir=os.path.join(tmp, "pgn_cache"),
     )
+    state.lichess._stream = fake_lichess
     summary = state.run_sync()
     if summary.get("errors"):
         raise SystemExit(f"fixture sync failed: {summary['errors']}")

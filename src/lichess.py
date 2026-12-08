@@ -1,0 +1,640 @@
+"""Your Lichess games, measured against your repertoires.
+
+Games come from Lichess's public export API (no token needed), fetched in the background with
+Sync SCID and cached in data/lichess_games.json. Each later fetch asks only for games played since
+the last one. Only the opening (the first MAX_PLIES plies) of each game is kept.
+
+`analyze` then walks every game through the repertoire for the colour you had, to find how far it
+stayed in book and who left it: which chapters and lines you actually reach, where you play
+something other than your repertoire move, and where opponents play moves it doesn't cover.
+"""
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import chess
+
+API_URL = "https://lichess.org/api/games/user/{}"
+SPEEDS = ("bullet", "blitz", "rapid", "classical")
+DEFAULT_SPEEDS = ("blitz", "rapid", "classical")
+MONTH_CHOICES = (3, 6, 12, 24, 0)  # 0: every game
+USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$")
+MAX_PLIES = 80
+CACHE_VERSION = 1
+SAVE_EVERY = 250  # games: a long first fetch is kept even if the app closes part way
+RETRY_WAIT_S = 60  # Lichess asks clients to wait a minute after a 429
+REQUEST_TIMEOUT_S = 30
+MONTH_MS = int(30.44 * 86400 * 1000)
+LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
+TOP_ROWS = 40  # rows kept in each "left book" table
+
+
+def clean_username(name):
+    name = str(name or "").strip()
+    return name if USERNAME_RE.match(name) else ""
+
+
+def clean_speeds(speeds):
+    picked = [s for s in SPEEDS if s in (speeds or ())]
+    return picked or list(DEFAULT_SPEEDS)
+
+
+def window_start_ms(months, now_ms):
+    return 0 if not months else max(0, now_ms - int(months) * MONTH_MS)
+
+
+# ----------------------------------------------------------------- one game from the API
+def game_from_api(obj, username):
+    """A cached game from one NDJSON record of the export, or None to skip it.
+
+    {"id", "t": created (ms), "c": "w"/"b" (your colour), "s": speed, "r": rated,
+     "res": "w"/"d"/"l" (your result), "m": the first MAX_PLIES moves as UCI, space-separated}
+    """
+    if not isinstance(obj, dict) or obj.get("variant", "standard") != "standard" or obj.get("initialFen"):
+        return None
+    if obj.get("status") in ("created", "started", "aborted", "noStart"):
+        return None
+    players = obj.get("players") or {}
+    uid = username.lower()
+
+    def pid(color):
+        return str(((players.get(color) or {}).get("user") or {}).get("id") or "").lower()
+
+    if pid("white") == uid:
+        color = "w"
+    elif pid("black") == uid:
+        color = "b"
+    else:
+        return None
+    winner = obj.get("winner")
+    if winner not in ("white", "black"):
+        res = "d"
+    else:
+        res = "w" if winner[0] == color else "l"
+    board = chess.Board()
+    ucis = []
+    for san in str(obj.get("moves") or "").split()[:MAX_PLIES]:
+        try:
+            mv = board.parse_san(san)
+        except ValueError:
+            break
+        ucis.append(mv.uci())
+        board.push(mv)
+    gid = str(obj.get("id") or "")
+    if not gid or not ucis:
+        return None
+    return {
+        "id": gid,
+        "t": int(obj.get("createdAt") or 0),
+        "c": color,
+        "s": str(obj.get("speed") or ""),
+        "r": bool(obj.get("rated")),
+        "res": res,
+        "m": " ".join(ucis),
+    }
+
+
+# ----------------------------------------------------------------- the cache
+class GameCache:
+    """The fetched games and the span of time they cover, for one username and choice of games."""
+
+    def __init__(self, path):
+        self.path = path
+        self.data = self._empty()
+        self.load()
+
+    @staticmethod
+    def _empty(username="", speeds=(), rated=True):
+        return {
+            "version": CACHE_VERSION,
+            "username": username,
+            "speeds": list(speeds),
+            "rated": rated,
+            "fetched_from": None,   # ms: games from here ...
+            "fetched_until": None,  # ms: ... to here are all in "games"
+            "last_fetch": None,     # s: when a fetch last finished
+            "games": [],
+        }
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and data.get("version") == CACHE_VERSION and isinstance(data.get("games"), list):
+            self.data = data
+
+    def save(self):
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        tmp = f"{self.path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, separators=(",", ":"))
+        os.replace(tmp, self.path)
+
+    def matches(self, username, speeds, rated):
+        d = self.data
+        return (
+            d.get("username", "").lower() == username.lower()
+            and sorted(d.get("speeds") or ()) == sorted(speeds)
+            and bool(d.get("rated")) == bool(rated)
+        )
+
+    def reset(self, username, speeds, rated):
+        self.data = self._empty(username, speeds, rated)
+
+    def add(self, games):
+        known = {g["id"] for g in self.data["games"]}
+        fresh = [g for g in games if g["id"] not in known]
+        if fresh:
+            self.data["games"] = sorted(self.data["games"] + fresh, key=lambda g: g["t"])
+        return len(fresh)
+
+
+# ----------------------------------------------------------------- fetching
+class LichessError(Exception):
+    pass
+
+
+def http_stream(username, params, timeout=REQUEST_TIMEOUT_S):
+    """Yield the export's NDJSON records one by one."""
+    url = API_URL.format(urllib.parse.quote(username)) + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson", "User-Agent": "scid-drills"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
+        for raw in resp:
+            line = raw.strip()
+            if line:
+                yield json.loads(line)
+
+
+class Fetcher:
+    """Fetches games in a background thread; one fetch at a time. `status()` is safe to call any time."""
+
+    def __init__(self, cache_path, stream=http_stream, sleep=time.sleep, on_done=None):
+        self.cache = GameCache(cache_path)
+        self._stream = stream
+        self._sleep = sleep
+        self.on_done = on_done  # called (from the fetch thread) after a fetch that changed the cache
+        self._lock = threading.Lock()
+        self._thread = None
+        self._stop = threading.Event()
+        self.version = 0  # bumped whenever the cached games change
+        self._status = {"state": "idle", "error": "", "fetched": 0}
+
+    # -- reading
+    def status(self):
+        with self._lock:
+            out = dict(self._status)
+            d = self.cache.data
+            out["username"] = d.get("username", "")
+            out["cached"] = len(d.get("games") or ())
+            out["last_fetch"] = d.get("last_fetch")
+            return out
+
+    def games(self, username, speeds, rated):
+        """The cached games for these settings (none when the cache holds another account's)."""
+        with self._lock:
+            if not username or not self.cache.matches(username, speeds, rated):
+                return []
+            return list(self.cache.data["games"])
+
+    def busy(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    # -- fetching
+    def start(self, username, speeds, rated, months, now_ms=None):
+        """Fetch new games in the background. Returns False when one is already running or there is
+        no username."""
+        username = clean_username(username)
+        if not username:
+            return False
+        with self._lock:
+            if self.busy():
+                return False
+            self._stop.clear()
+            self._status = {"state": "fetching", "error": "", "fetched": 0}
+            self._thread = threading.Thread(
+                target=self._run,
+                args=(username, clean_speeds(speeds), bool(rated), int(months or 0), now_ms),
+                name="lichess-fetch",
+                daemon=True,
+            )
+            self._thread.start()
+        return True
+
+    def stop(self, timeout=5):
+        self._stop.set()
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+
+    def run_now(self, username, speeds, rated, months, now_ms=None):
+        """Fetch in this thread (tests)."""
+        with self._lock:
+            self._status = {"state": "fetching", "error": "", "fetched": 0}
+        self._run(clean_username(username), clean_speeds(speeds), bool(rated), int(months or 0), now_ms)
+
+    def _run(self, username, speeds, rated, months, now_ms):
+        changed = False
+        try:
+            changed = self._fetch(username, speeds, rated, months, now_ms)
+            with self._lock:
+                self.cache.data["last_fetch"] = time.time()
+                self.cache.save()
+                self._status["state"] = "idle"
+        except LichessError as exc:
+            with self._lock:
+                self._status.update(state="error", error=str(exc))
+        except (OSError, ValueError) as exc:
+            with self._lock:
+                self._status.update(state="error", error=f"Could not fetch your Lichess games: {exc}")
+        finally:
+            if changed:
+                with self._lock:
+                    self.version += 1
+                if self.on_done:
+                    self.on_done()
+
+    def _fetch(self, username, speeds, rated, months, now_ms):
+        now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+        want_from = window_start_ms(months, now_ms)
+        changed = False
+        with self._lock:
+            if not self.cache.matches(username, speeds, rated):
+                self.cache.reset(username, speeds, rated)
+                changed = True
+            d = self.cache.data
+            have_from, have_until = d.get("fetched_from"), d.get("fetched_until")
+
+        if have_until is None:
+            # First fetch: the whole period, oldest first, so a fetch cut short still covers a
+            # continuous span (fetched_from .. fetched_until)
+            with self._lock:
+                self.cache.data["fetched_from"] = want_from
+            changed |= self._fetch_span(username, speeds, rated, want_from, None, track_until=True)
+            return changed
+        # Newer games
+        changed |= self._fetch_span(username, speeds, rated, have_until + 1, None, track_until=True)
+        # A longer period than before: the older games too
+        if have_from is not None and want_from < have_from:
+            changed |= self._fetch_span(username, speeds, rated, want_from, have_from - 1, track_until=False)
+            with self._lock:
+                self.cache.data["fetched_from"] = want_from
+        return changed
+
+    def _fetch_span(self, username, speeds, rated, since, until, track_until):
+        params = {
+            "since": since, "moves": "true", "tags": "false", "clocks": "false", "evals": "false",
+            "opening": "false", "sort": "dateAsc", "finished": "true", "perfType": ",".join(speeds),
+        }
+        if until is not None:
+            params["until"] = until
+        if rated:
+            params["rated"] = "true"
+        for attempt in range(2):
+            try:
+                return self._consume(self._stream(username, params), username, track_until)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    raise LichessError(f"There is no Lichess account called “{username}”.") from exc
+                if exc.code == 429 and attempt == 0:
+                    with self._lock:
+                        self._status["error"] = "Lichess asked us to slow down: trying again in a minute"
+                    for _ in range(RETRY_WAIT_S):
+                        if self._stop.is_set():
+                            return False
+                        self._sleep(1)
+                    with self._lock:
+                        self._status["error"] = ""
+                    continue
+                if exc.code == 429:
+                    raise LichessError("Lichess is limiting requests: try again in a few minutes.") from exc
+                raise LichessError(f"Lichess answered {exc.code} {exc.reason}.") from exc
+            except urllib.error.URLError as exc:
+                raise LichessError(f"Could not reach Lichess: {exc.reason}") from exc
+        return False
+
+    def _consume(self, records, username, track_until):
+        batch = []
+        changed = False
+        for obj in records:
+            if self._stop.is_set():
+                break
+            g = game_from_api(obj, username)
+            created = int(obj.get("createdAt") or 0) if isinstance(obj, dict) else 0
+            if g is not None:
+                batch.append(g)
+            with self._lock:
+                if track_until and created:
+                    self.cache.data["fetched_until"] = max(self.cache.data.get("fetched_until") or 0, created)
+                self._status["fetched"] += 1 if g is not None else 0
+            if len(batch) >= SAVE_EVERY:
+                changed |= self._commit(batch)
+                batch = []
+        if batch:
+            changed |= self._commit(batch)
+        return changed
+
+    def _commit(self, batch):
+        with self._lock:
+            added = self.cache.add(batch)
+            self.cache.save()
+        return added > 0
+
+
+# ----------------------------------------------------------------- matching games to the repertoire
+def position_key(fen):
+    """A position without the move counters, so transpositions match (as games._position_key)."""
+    return " ".join(fen.split()[:4])
+
+
+def _common_prefix(seqs):
+    if not seqs:
+        return []
+    prefix = seqs[0]
+    for seq in seqs[1:]:
+        n = 0
+        while n < len(prefix) and n < len(seq) and prefix[n] == seq[n]:
+            n += 1
+        prefix = prefix[:n]
+    return prefix
+
+
+class Book:
+    """One side's repertoire as positions: the moves prepared from each, the lines through it, the
+    lines ending in it, and where each chapter starts."""
+
+    def __init__(self, lines):
+        self.moves = {}      # position -> {uci}
+        self.through = {}    # position -> [line id] (book order)
+        self.leaf_of = {}    # position -> [line id]
+        self.fen = {}        # position -> a full FEN
+        self.line_chapter = {}
+        self.chapter_order = {}
+        self.entries = {}    # position -> [(depth, chapter)]
+        chapter_seqs = {}
+        for ln in sorted(lines, key=lambda x: (x.db_name, x.order_index)):
+            nodes = ln.mainline_nodes()
+            seq = [position_key(ln.root.fen)]
+            self.fen.setdefault(seq[0], ln.root.fen)
+            for node in nodes:
+                self.moves.setdefault(position_key(node.parent.fen), set()).add(node.uci)
+                k = position_key(node.fen)
+                self.fen.setdefault(k, node.fen)
+                seq.append(k)
+            for k in dict.fromkeys(seq):
+                self.through.setdefault(k, []).append(ln.id)
+            self.leaf_of.setdefault(seq[-1], []).append(ln.id)
+            ch = (ln.db_name, ln.chapter)
+            self.line_chapter[ln.id] = ch
+            self.chapter_order.setdefault(ch, len(self.chapter_order))
+            chapter_seqs.setdefault(ch, []).append(seq)
+
+        # Where a game enters a chapter: on each of its lines, the first position no other chapter's
+        # line reaches (where it branches off from the rest of the repertoire), but not before the
+        # moves every line of the side shares (with one chapter, those are all its lines share).
+        # A chapter whose lines branch off at once ("1...d6 or 1...g6") has several entries.
+        chapters_at = {}
+        for ch, seqs in chapter_seqs.items():
+            for seq in seqs:
+                for k in seq:
+                    chapters_at.setdefault(k, set()).add(ch)
+        trunk = len(_common_prefix([s for seqs in chapter_seqs.values() for s in seqs]))
+        for ch, seqs in chapter_seqs.items():
+            found = set()
+            for seq in seqs:
+                depth = next((d for d in range(max(trunk - 1, 0), len(seq)) if chapters_at[seq[d]] == {ch}), None)
+                if depth is not None:
+                    found.add((depth, seq[depth]))
+            for depth, k in found:
+                self.entries.setdefault(k, []).append((depth, ch))
+
+    def __bool__(self):
+        return bool(self.through)
+
+
+def walk_game(moves, book, user_white):
+    """Follow a game (UCI moves) through `book` while it stays in it.
+
+    Returns None when the game never starts in book, else {"ply": where it left book (or ended),
+    "key": that position, "board": the board there, "outcome": "you" (you played a move off book),
+    "opp" (your opponent did), "end" (a prepared line ended there) or "short" (the game ended in
+    book), "move": the move played there (for you/opp), "visited": positions passed in book,
+    "your_moves": your book moves, "transposed": whether it left book and came back}.
+    """
+    board = chess.Board()
+    key = position_key(board.fen())
+    if key not in book.through:
+        return None
+    user = chess.WHITE if user_white else chess.BLACK
+    visited = [key]
+    your_moves = 0
+    transposed = False
+    i = 0
+    n = len(moves)
+    while True:
+        if key in book.leaf_of or not book.moves.get(key):
+            outcome = "end"
+            break
+        if i >= n:
+            outcome = "short"
+            break
+        mv = moves[i]
+        if mv in book.moves[key]:
+            if board.turn == user:
+                your_moves += 1
+            try:
+                board.push_uci(mv)
+            except ValueError:
+                outcome = "short"
+                break
+            i += 1
+            key = position_key(board.fen())
+            visited.append(key)
+            continue
+        # Off book here, unless the game comes back to a book position soon (a transposition)
+        probe = board.copy(stack=False)
+        rejoin = None
+        yours = 0
+        try:
+            for j in range(i, min(n, i + LOOKAHEAD_PLIES)):
+                yours += probe.turn == user
+                probe.push_uci(moves[j])
+                k = position_key(probe.fen())
+                if k in book.through:
+                    rejoin = (j + 1, probe, k)
+                    break
+        except ValueError:
+            rejoin = None
+        if rejoin is not None:
+            i, board, key = rejoin
+            your_moves += yours
+            transposed = True
+            visited.append(key)
+            continue
+        outcome = "you" if board.turn == user else "opp"
+        break
+    return {
+        "ply": i, "key": key, "board": board, "outcome": outcome,
+        "move": moves[i] if outcome in ("you", "opp") else None,
+        "visited": visited, "your_moves": your_moves, "transposed": transposed,
+    }
+
+
+def _san_path(moves):
+    """'1.e4 e5 2.Nf3' for a list of UCI moves from the start."""
+    board = chess.Board()
+    parts = []
+    for uci in moves:
+        mv = chess.Move.from_uci(uci)
+        if board.turn == chess.WHITE:
+            parts.append(f"{board.fullmove_number}.")
+        elif not parts:
+            parts.append(f"{board.fullmove_number}...")
+        parts.append(board.san(mv))
+        board.push(mv)
+    return " ".join(parts).replace(". ", ".")
+
+
+def _move_label(board, uci):
+    """'3...Nf6' for a move from `board`."""
+    mv = chess.Move.from_uci(uci)
+    dots = "." if board.turn == chess.WHITE else "..."
+    return f"{board.fullmove_number}{dots}{board.san(mv)}"
+
+
+def _chapter_for(walk, book):
+    """The chapter a game reached: of the chapters with a line through the position where it left
+    book, the one whose start the game passed latest in that chapter's lines; failing that (a
+    transposition jumped past every start), the one chapter whose lines go through that position."""
+    at_end = {book.line_chapter[lid] for lid in book.through.get(walk["key"], ())}
+    best = None
+    for k in walk["visited"]:
+        for depth, ch in book.entries.get(k, ()):
+            if ch not in at_end:
+                continue
+            rank = (depth, -book.chapter_order[ch])
+            if best is None or rank > best[0]:
+                best = (rank, ch)
+    if best is None and walk["transposed"] and len(at_end) == 1:
+        return next(iter(at_end))  # a transposition skipped its start, but only it goes on from here
+    return best[1] if best else None
+
+
+def _lines_for(walk, book):
+    """The lines a game reached: the one line through the position where it left book, or the
+    lines that end there."""
+    through = book.through.get(walk["key"], ())
+    if len(through) == 1:
+        return list(through)
+    return list(book.leaf_of.get(walk["key"], ()))
+
+
+def analyze(games, lines, months=12, now_ms=None):
+    """How your games (cached Lichess games) meet your repertoire lines.
+
+    Returns {"games": games in the period, "covered": games with a repertoire for your colour,
+    "lines": {line id: {"n", "last"}}, "chapters": [...], "you": [...], "opp": [...]}.
+    """
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    since = window_start_ms(months, now_ms)
+    books = {
+        "White": Book([ln for ln in lines if ln.side == "White"]),
+        "Black": Book([ln for ln in lines if ln.side == "Black"]),
+    }
+    line_by_id = {ln.id: ln for ln in lines}
+    out_lines = {}
+    chapters = {}
+    groups = {"you": {}, "opp": {}}
+    in_period = 0
+    covered = 0
+    for g in games:
+        if g.get("t", 0) < since:
+            continue
+        in_period += 1
+        side = "White" if g.get("c") == "w" else "Black"
+        book = books[side]
+        if not book:
+            continue
+        moves = str(g.get("m") or "").split()
+        walk = walk_game(moves, book, side == "White")
+        if walk is None:
+            continue
+        covered += 1
+        t = g.get("t", 0)
+        for lid in _lines_for(walk, book):
+            row = out_lines.setdefault(lid, {"n": 0, "last": 0})
+            row["n"] += 1
+            row["last"] = max(row["last"], t)
+        ch = _chapter_for(walk, book)
+        if ch is not None:
+            row = chapters.setdefault(ch, {
+                "db_name": ch[0], "chapter": ch[1], "side": side, "games": 0, "your_moves": 0,
+                "last": 0, "w": 0, "d": 0, "l": 0, "order": book.chapter_order[ch],
+            })
+            row["games"] += 1
+            row["your_moves"] += walk["your_moves"]
+            row["last"] = max(row["last"], t)
+            row[g.get("res", "d") if g.get("res") in ("w", "d", "l") else "d"] += 1
+        if walk["outcome"] in ("you", "opp"):
+            gk = (side, walk["key"], walk["move"])
+            grp = groups[walk["outcome"]].setdefault(gk, {
+                "side": side, "count": 0, "last": 0, "games": [], "chapter": ch,
+                "_moves": moves[:walk["ply"]], "_board": walk["board"], "_key": walk["key"],
+                "move_uci": walk["move"],
+            })
+            grp["count"] += 1
+            grp["games"].append((t, g["id"], g.get("c"), walk["ply"]))
+            grp["last"] = max(grp["last"], t)
+            if ch is not None and grp["chapter"] is None:
+                grp["chapter"] = ch
+
+    def finish(kind):
+        rows = sorted(groups[kind].values(), key=lambda r: (-r["count"], -r["last"]))[:TOP_ROWS]
+        out = []
+        for r in rows:
+            board, key, side = r["_board"], r["_key"], r["side"]
+            book = books[side]
+            through = book.through.get(key, [])
+            in_ch = [lid for lid in through if book.line_chapter.get(lid) == r["chapter"]]
+            line_id = (in_ch or through or [None])[0]
+            ln = line_by_id.get(line_id)
+            r["games"].sort(reverse=True)
+            out.append({
+                "side": side,
+                "count": r["count"],
+                "last": r["last"],
+                "path": _san_path(r["_moves"]),
+                "fen": board.fen(),
+                "move": _move_label(board, r["move_uci"]),
+                "book_moves": [_move_label(board, u) for u in sorted(book.moves.get(key, ()))],
+                "line_id": line_id,
+                "chapter": r["chapter"][1] if r["chapter"] else "",
+                "line_ref": ln.ref if ln else "",
+                "games": [
+                    {"id": gid, "url": f"https://lichess.org/{gid}{'/black' if c == 'b' else ''}#{ply}", "t": t}
+                    for t, gid, c, ply in r["games"][:3]
+                ],
+            })
+        return out
+
+    chapter_rows = []
+    for row in chapters.values():
+        n = row["games"]
+        row["avg_your_moves"] = round(row.pop("your_moves") / n, 1) if n else 0
+        row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / n) if n else None
+        chapter_rows.append(row)
+    chapter_rows.sort(key=lambda r: (-r["games"], r["side"], r["order"]))
+    return {
+        "games": in_period,
+        "covered": covered,
+        "lines": out_lines,
+        "chapters": chapter_rows,
+        "you": finish("you"),
+        "opp": finish("opp"),
+    }
