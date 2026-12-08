@@ -1240,10 +1240,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       "hidden",
       !(this.currentDetail?.game_id && !this.isGamesMode())
     );
-    document.getElementById("btn-open-lichess-game")?.classList.toggle(
-      "hidden",
-      !(this.currentDetail?.lichess_url && !this.isGamesMode())
-    );
+    const showLichessGame = Boolean(this.currentDetail?.lichess_url && !this.isGamesMode());
+    document.getElementById("btn-open-lichess-game")?.classList.toggle("hidden", !showLichessGame);
+    document.getElementById("btn-open-lichess")?.classList.toggle("hidden", showLichessGame);
     document.getElementById("variation-card").classList.remove("hidden");
     this._applyVarCollapsed();
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);

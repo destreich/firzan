@@ -930,10 +930,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       <button class="ctx-item" data-act="open_game">Open full game</button>
       <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") +
       (isBlunderCard ? `
-      ${ex.lichess_url ? `<button class="ctx-item" data-act="open_lichess_game">Open game on Lichess</button>` : ""}
       <button class="ctx-item ctx-danger" data-act="remove">Remove blunder card</button>` : "") + `
       <div class="ctx-sep"></div>`) + `
-      <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
+      ${isBlunderCard && ex.lichess_url
+        ? `<button class="ctx-item" data-act="open_lichess_game">Open game on Lichess</button>`
+        : `<button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>`}
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
       <button class="ctx-item" data-act="copy_pgn">Copy PGN</button>
     `;

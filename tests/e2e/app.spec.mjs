@@ -1915,6 +1915,7 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
   await expect(page.locator("#var-tree")).toContainText("Qa4+??");
   await expect(page.locator("#btn-open-lichess-game")).toBeVisible();
+  await expect(page.locator("#btn-open-lichess")).toBeHidden();
 
   // Show answer on a blunder card says "Best move:", not "Book move:"
   await page.click("#btn-restart");
@@ -1932,9 +1933,12 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await page.click("#btn-open-lichess-game");
   expect(opened).toEqual(["https://lichess.org/blund001#7"]);
 
-  // Removing the blunder card via context menu permanently dismisses it
+  // Context menu has only the game Lichess link (not a duplicate "Analyze on Lichess"),
+  // and removing the blunder card permanently dismisses it
   page.once("dialog", (d) => d.accept());
   await page.locator("#queue-body tr .row-menu-btn").first().click();
+  await expect(page.locator('#context-menu [data-act="open_lichess_game"]')).toBeVisible();
+  await expect(page.locator('#context-menu [data-act="open_lichess"]')).toHaveCount(0);
   await page.locator('#context-menu [data-act="remove"]').click();
   await expect.poll(() => page.evaluate(() =>
     window.app.state.exercises.filter((e) => e.db_name === "__lichess_blunders__").length

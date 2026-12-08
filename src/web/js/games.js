@@ -437,6 +437,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     document.getElementById("side-label").textContent = `Playing ${this.game.side}`;
     document.getElementById("game-setup").classList.add("hidden");
     document.getElementById("btn-open-game")?.classList.add("hidden");
+    document.getElementById("btn-open-lichess-game")?.classList.add("hidden");
+    document.getElementById("btn-open-lichess")?.classList.remove("hidden");
     document.getElementById("variation-card").classList.remove("hidden");
     this.renderVariationTree();
     this._applyVarCollapsed();
@@ -480,6 +482,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this.awaitingReply = false;
     document.getElementById("game-setup").classList.add("hidden");
     document.getElementById("btn-open-game")?.classList.add("hidden");
+    document.getElementById("btn-open-lichess-game")?.classList.add("hidden");
+    document.getElementById("btn-open-lichess")?.classList.remove("hidden");
     this.renderVariationTree();
     document.getElementById("variation-card").classList.remove("hidden");
     this._applyVarCollapsed();
