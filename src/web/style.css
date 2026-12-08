@@ -3965,7 +3965,7 @@ select:focus, input:focus {
   color: var(--text-muted);
 }
 
-/* 3. Adaptive 3-Column Master-Detail Layout (>= 1360px) & Flat Hairline Panes */
+/* 3. Clean 2-Column Hairline Workspace (Board Left | Coach + Solution + Docked Queue Right) */
 #page-drills {
   padding: 0;
   gap: 0;
@@ -3978,9 +3978,10 @@ select:focus, input:focus {
 #page-drills .drill-grid {
   padding: 0;
   gap: 0;
+  grid-template-columns: auto minmax(22rem, 1fr);
 }
 #page-drills .board-column {
-  padding: 0.9rem 0.95rem 0.8rem 1.1rem;
+  padding: 0.9rem 1.05rem 0.8rem 1.15rem;
   justify-content: center;
   align-items: center;
 }
@@ -4005,42 +4006,44 @@ select:focus, input:focus {
   background: transparent;
 }
 #page-drills .coach-card {
-  padding: 0.95rem 1.1rem 0.8rem;
+  padding: 0.95rem 1.15rem 0.8rem;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 #page-drills .variation-card {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
-  max-height: none;
-  padding: 0.7rem 1.1rem 0.8rem;
+  max-height: 46%;
+  padding: 0.7rem 1.15rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
 }
 #page-drills .variation-card.is-collapsed {
   flex: 0 0 auto;
+  max-height: none;
 }
 #page-drills .variation-card .var-head {
-  padding: 0 0 0.55rem;
+  padding: 0 0 0.5rem;
   border-bottom: none;
   gap: 0.35rem 0.5rem;
 }
 #page-drills .variation-card .var-controls {
-  gap: 0.18rem;
+  gap: 0.22rem;
   flex-wrap: wrap;
 }
 #page-drills .variation-card .var-controls .btn-xs {
-  padding: 0.14rem 0.34rem;
-  gap: 0.2rem;
-  font-size: 0.7rem;
+  padding: 0.16rem 0.38rem;
+  gap: 0.22rem;
+  font-size: 0.72rem;
 }
 #page-drills .variation-card .var-controls .btn-step {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.6rem;
+  height: 1.6rem;
   padding: 0;
 }
 #page-drills .variation-card .var-divider {
-  margin: 0 0.12rem;
+  margin: 0 0.14rem;
 }
 #page-drills .variation-card .var-note {
   margin: 0 0 0.55rem;
@@ -4062,70 +4065,29 @@ select:focus, input:focus {
 }
 #page-drills .queue-card {
   background: var(--surface);
-  border-left: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  flex: 1 1 0;
+  min-height: 8rem;
   min-width: 0;
 }
+/* Ensure queue list headers never truncate across 1080p and 1440p */
+.queue-card .queue-table:not(.is-games) .col-res { width: 2.4rem; }
+.queue-card .queue-table:not(.is-games) .col-due { width: 4.4rem; }
+.queue-card .queue-table:not(.is-games) .col-side { width: 2.8rem; }
+.queue-card .queue-table:not(.is-games) .col-moves { width: 3.6rem; }
+.queue-card .queue-table:not(.is-games) .col-rec { width: 3.2rem; }
+.queue-card .queue-table:not(.is-games) .col-stab { width: 3.6rem; }
+.queue-card .queue-table:not(.is-games) .col-menu { width: 1.8rem; }
 
-/* Desktop >= 1360px: 3-column Master-Detail (Board | Coach+Explorer | Full-Height Queue) */
-@media (min-width: 1360px) {
+@media (max-width: 900px) {
   #page-drills .drill-grid {
-    grid-template-columns: auto minmax(21.5rem, 1fr) minmax(23rem, 30rem);
-    grid-template-rows: 1fr;
+    grid-template-columns: 1fr;
   }
-  #page-drills .board-column { grid-column: 1; grid-row: 1; }
-  #page-drills .coach-column { grid-column: 2; grid-row: 1; }
-  #page-drills .queue-card { grid-column: 3; grid-row: 1; }
-  /* Balanced compact columns in the dedicated 3rd Queue column so Chapter always has room */
-  .queue-card .queue-table th,
-  .queue-card .queue-table td {
-    padding: 0.34rem 0.36rem;
-  }
-  .queue-card .queue-table:not(.is-games) .col-res { width: 2.25rem; }
-  .queue-card .queue-table:not(.is-games) .col-due { width: 3.6rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 4.8rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 2.4rem; }
-  .queue-card .queue-table:not(.is-games).is-op .col-ref { width: 6.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-side { width: 2.65rem; }
-  .queue-card .queue-table:not(.is-games) .col-moves { width: 3.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-menu { width: 1.6rem; }
-  .queue-card .queue-table:not(.is-games) .col-ch { width: auto; }
-}
-
-/* Wide desktop >= 1920px (e.g. 1440p fullscreen): balanced split so both Coach and Queue breathe */
-@media (min-width: 1920px) {
-  #page-drills .drill-grid {
-    grid-template-columns: auto minmax(26rem, 1fr) minmax(28rem, 36rem);
-  }
-  .queue-card .filter-group select {
-    max-width: 14rem;
-  }
-  .queue-card .queue-table:not(.is-games) .col-res { width: 2.3rem; }
-  .queue-card .queue-table:not(.is-games) .col-due { width: 3.8rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 6.4rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 2.7rem; }
-  .queue-card .queue-table:not(.is-games).is-op .col-ref { width: 7.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-side { width: 2.7rem; }
-  .queue-card .queue-table:not(.is-games) .col-moves { width: 3.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-rec { width: 2.7rem; }
-  .queue-card .queue-table:not(.is-games) .col-stab { width: 3.1rem; }
-  .queue-card .queue-table:not(.is-games) .col-menu { width: 1.6rem; }
-}
-
-/* Medium desktop 901..1359px: 2-column with Coach+Explorer top-right & Queue bottom-right */
-@media (min-width: 901px) and (max-width: 1359px) {
-  #page-drills .drill-grid {
-    grid-template-columns: auto minmax(21rem, 1fr);
-    grid-template-rows: minmax(0, auto) minmax(13rem, 1fr);
-  }
-  #page-drills .board-column { grid-column: 1; grid-row: 1 / span 2; }
-  #page-drills .coach-column { grid-column: 2; grid-row: 1; max-height: 55vh; }
-  #page-drills .queue-card {
-    grid-column: 2;
-    grid-row: 2;
+  #page-drills .coach-column {
+    border-left: none;
     border-top: 1px solid var(--border-subtle);
+    overflow: visible;
   }
 }
 
@@ -4160,7 +4122,7 @@ select:focus, input:focus {
   height: 1.65rem;
   padding: 0 0.4rem;
   font-size: 0.74rem;
-  max-width: 9.8rem;
+  max-width: 14rem;
   background: var(--field);
   border: 1px solid var(--border);
   border-radius: var(--radius);

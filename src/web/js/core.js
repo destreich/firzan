@@ -84,7 +84,6 @@ class ScidDrillsApp {
 
     const stacked = window.innerWidth <= 900;
     const isZen = Boolean(document.querySelector(".app-shell.zen-focus"));
-    const isThreeCol = !stacked && !isZen && window.innerWidth >= 1360;
     const footer = document.querySelector(".board-footer");
     const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
     // The evaluation graph after a game takes its height from the board while it's shown
@@ -103,17 +102,6 @@ class ScidDrillsApp {
       const minCoachW = Math.max(360, Math.min(460, rect.width * 0.30));
       const availW = Math.max(280, rect.width - minCoachW - 64 - framePad);
       raw = Math.max(280, Math.min(availH, availW, 920));
-    } else if (isThreeCol) {
-      const availH = Math.max(264, rect.height - footerH - graphH - framePad);
-      const wide = window.innerWidth >= 1920;
-      const queueW = wide
-        ? Math.max(460, Math.min(720, rect.width * 0.29))
-        : Math.max(350, Math.min(460, rect.width * 0.28));
-      const minCoachW = wide
-        ? Math.max(460, Math.min(680, rect.width * 0.28))
-        : Math.max(350, Math.min(440, rect.width * 0.27));
-      const availW = Math.max(264, rect.width - queueW - minCoachW - 28 - framePad);
-      raw = Math.max(264, Math.min(availH, availW, 920));
     } else {
       const availH = Math.max(264, rect.height - footerH - graphH - framePad);
       // Keep generous breathing room for the right column while letting the board dominate large screens
