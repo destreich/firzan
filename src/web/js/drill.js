@@ -923,7 +923,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         let headline = this.currentDetail.game_id
           ? `✗ ${san || uci} isn't the game move.`
           : this.currentDetail.blunder_uci
-            ? `✗ ${san || uci} isn't strong enough here.`
+            ? (engineText ? `✗ ${san || uci} isn't strong enough here.` : `✗ ${san || uci} isn't the top move.`)
             : `✗ ${san || uci} isn't the book move.`;
         if (isRepeatedBlunder) {
           const ev = this.currentDetail.blunder_eval ? ` (${this.currentDetail.blunder_eval})` : "";
@@ -1146,18 +1146,25 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   // A drill already graded as a miss can still be played to the end. Its messages then say it
   // counted as a miss, in amber, instead of showing a green success tick.
-  // Ask Stockfish how a move on a missed-move card compares with the game move. Returns its
-  // verdict, or null if the drill moved on (restart, another item) while it was thinking.
+  // Ask Stockfish how a move on a missed-move or Lichess blunder card compares with the
+  // expected move. Returns its verdict, or null if the drill moved on while it was thinking.
   async _checkCardMove(uci, san, expected) {
     const node = this.currentNode;
     const detail = this.currentDetail;
+    const isBlunder = Boolean(detail?.blunder_uci);
     const token = this._drillToken;
     this._checkingMove = token;
     this._renderBoardForNode(node, {
       interactive: false,
       arrows: [{ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: "info" }],
     });
-    this.setFeedback("neutral", `${san || uci} isn't the game move. Checking with Stockfish…`, "");
+    this.setFeedback(
+      "neutral",
+      isBlunder
+        ? `Checking ${san || uci} with Stockfish…`
+        : `${san || uci} isn't the game move. Checking with Stockfish…`,
+      ""
+    );
     let res;
     try {
       res = await apiPost("/api/game/grade", { fen: node.fen, move: uci, game_move: expected.uci });
@@ -1169,12 +1176,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         this.drillState !== "awaiting_first") return null;
     if (!res.available && !this._engineWarned) {
       this._engineWarned = true;
-      this.showToast(`${res.error || "The engine isn't available"}. Only the game move counts for now.`, "bad", 6000);
+      const fallback = isBlunder ? "Only the top engine move counts for now." : "Only the game move counts for now.";
+      this.showToast(`${res.error || "The engine isn't available"}. ${fallback}`, "bad", 6000);
     }
     return res;
   }
 
-  // A move as good as the game move (or better) solves the card; the game move is shown
+  // A move as good as the expected move (or better) solves the card; the mainline move is shown
   async _passCardMove(uci, san, expected, res) {
     this.canUndoSlip = false;
     const rec = await this._recordMove1(true);
@@ -1182,15 +1190,20 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const missed = this._gradedMiss();
     this.sound.complete();
     this.currentNode = expected;
-    const refLabel = this.currentDetail?.blunder_uci ? "the top move" : "the game move";
+    const isBlunder = Boolean(this.currentDetail?.blunder_uci);
     const better = res.verdict === "better";
+    const refLabel = isBlunder ? (better ? "the main line" : "the top move") : "the game move";
+    const tick = missed ? "" : "✓ ";
+    const endDot = /[!?]$/.test(expected.move_label) ? "" : ".";
     const strong = better
-      ? `${missed ? "" : "✓ "}${san || uci}: Stockfish prefers it to ${refLabel}, ${expected.move_label}.`
-      : `${missed ? "" : "✓ "}${san || uci} is as good as ${refLabel}, ${expected.move_label}.`;
+      ? (isBlunder
+          ? `${tick}${san || uci}: Stockfish prefers it to ${expected.move_label}${endDot}`
+          : `${tick}${san || uci}: Stockfish prefers it to the game move, ${expected.move_label}${endDot}`)
+      : `${tick}${san || uci} is as good as ${refLabel}, ${expected.move_label}${endDot}`;
     this._enterCompleted(
       missed ? "warn" : "good",
       strong,
-      `${this._gameEngineText(res)} ${missed ? this._missNote() : `Next review in ${dueTxt}.`}`,
+      `${this._gameEngineText(res, { refLabel })} ${missed ? this._missNote() : `Next review in ${dueTxt}.`}`,
       this.currentNode
     );
   }
@@ -1292,11 +1305,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this._varPeek = true;
       this._applyVarCollapsed();
     }
+    const isBlunder = Boolean(this.currentDetail.blunder_uci);
+    const isMissedGame = Boolean(this.currentDetail.game_id);
+    const moveKind = isOp ? "Repertoire move"
+      : isBlunder ? "Best move"
+        : isMissedGame ? "Game move"
+          : "Book move";
+    const lineKind = isOp ? "Repertoire line revealed."
+      : isBlunder ? "Best line revealed."
+        : isMissedGame ? "Game move revealed."
+          : "Book solution revealed.";
     this._enterCompleted(
       "neutral",
-      answer !== anchor
-        ? `${isOp ? "Repertoire move" : "Book move"}: ${answer.move_label}`
-        : (isOp ? "Repertoire line revealed." : "Book solution revealed."),
+      answer !== anchor ? `${moveKind}: ${answer.move_label}` : lineKind,
       [note, plan].filter(Boolean).join(" "),
       answer
     );

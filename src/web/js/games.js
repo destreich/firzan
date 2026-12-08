@@ -671,15 +671,15 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   // While the game move is still to be found, naming it (or the engine's pick) would give the
   // answer away: hideGame gives the two evaluations without the game move's name, and yoursOnly
   // (a missed-move card) just your move's.
-  _gameEngineText(res, { yoursOnly = false, hideGame = false } = {}) {
+  _gameEngineText(res, { yoursOnly = false, hideGame = false, refLabel = "the game move" } = {}) {
     const fmt = (s) => {
       if (s.mate !== null && s.mate !== undefined) return `#${s.mate}`;
       const cp = s.cp || 0;
       return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
     };
     if (yoursOnly) return `Engine: ${res.move.san} ${fmt(res.move)}.`;
-    if (hideGame) return `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${fmt(res.game)}.`;
-    let text = `Engine: ${res.move.san} ${fmt(res.move)}, the game move ${res.game.san} ${fmt(res.game)}.`;
+    if (hideGame) return `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${fmt(res.game)}.`;
+    let text = `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${res.game.san} ${fmt(res.game)}.`;
     const best = res.best;
     if (best && best.uci === res.move.uci) text += " Yours is its pick.";
     else if (best && best.uci !== res.game.uci) text += ` Its pick: ${best.san} (${fmt(best)}).`;

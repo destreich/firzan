@@ -1866,12 +1866,63 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await clickMove(page, "d1a4");
   await expect(page.locator("#feedback-box")).toContainText("That's the blunder you played in the game");
 
-  // Playing the best move (Nf3) solves in one move and unlocks the PV + ?? sideline + Lichess game link
+  // An alternative move checked by Stockfish never says "game move" (neither while checking nor when passing)
+  await page.evaluate(() => { window.app.state.engine = { path: "/fake/stockfish" }; });
+  let releaseGrade;
+  const gradeWait = new Promise((r) => { releaseGrade = r; });
+  let gradeCalls = 0;
+  await page.route("**/api/game/grade", async (route) => {
+    gradeCalls += 1;
+    if (gradeCalls === 1) {
+      await gradeWait;
+      await route.fulfill({
+        json: {
+          available: true,
+          verdict: "miss",
+          loss: 120,
+          move: { uci: "a2a3", san: "a3", cp: -40, mate: null },
+          game: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+          best: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+        },
+      });
+    } else {
+      await route.fulfill({
+        json: {
+          available: true,
+          verdict: "equal",
+          loss: 5,
+          move: { uci: "c1g5", san: "Bg5", cp: 75, mate: null },
+          game: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+          best: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+        },
+      });
+    }
+  });
   await page.waitForFunction(() => window.app.board.interactive);
-  await clickMove(page, "g1f3");
+  await clickMove(page, "a2a3");
+  await expect(page.locator("#feedback-box")).toContainText("Checking a3 with Stockfish");
+  await expect(page.locator("#feedback-box")).not.toContainText("game move");
+  releaseGrade();
+  await expect(page.locator("#feedback-box")).toContainText("a3 isn't strong enough here.");
+  await expect(page.locator("#feedback-box")).not.toContainText("game move");
+
+  // A strong alternative passes and refers to "the top move", not "the game move"
+  await page.waitForFunction(() => window.app.board.interactive);
+  await clickMove(page, "c1g5");
   await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("Bg5 is as good as the top move, 4. Nf3!");
+  await expect(page.locator("#feedback-box")).toContainText("the top move Nf3");
+  await expect(page.locator("#feedback-box")).not.toContainText("game move");
   await expect(page.locator("#var-tree")).toContainText("Qa4+??");
   await expect(page.locator("#btn-open-lichess-game")).toBeVisible();
+
+  // Show answer on a blunder card says "Best move:", not "Book move:"
+  await page.click("#btn-restart");
+  await page.waitForFunction(() => window.app.drillState === "awaiting_first");
+  await page.click("#btn-answer");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("Best move: 4. Nf3!");
+  await expect(page.locator("#feedback-box")).not.toContainText("Book move");
 
   const opened = [];
   await page.route("**/api/open-url", async (route) => {
