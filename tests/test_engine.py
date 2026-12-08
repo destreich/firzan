@@ -123,6 +123,42 @@ class TestGrader(unittest.TestCase):
         res = grader.grade("sf", START, "e2e4", "d2d4")
         self.assertEqual((res["verdict"], res["loss"]), ("equal", 0.0))
 
+    def test_best_pick_stays_consistent_when_searches_disagree(self):
+        class DriftingEngine(FakeEngine):
+            def __init__(self, pair_table, best_pick):
+                super().__init__(pair_table)
+                self.best_pick = best_pick  # (uci, cp)
+
+            def analyse(self, board, limit, multipv=None, root_moves=None):
+                if root_moves:
+                    return super().analyse(board, limit, multipv=multipv, root_moves=root_moves)
+                uci, cp = self.best_pick
+                return {
+                    "pv": [chess.Move.from_uci(uci)],
+                    "score": chess.engine.PovScore(chess.engine.Cp(cp), board.turn),
+                }
+
+        # Unrestricted search picks d4 (+5.7), but pair search scored d4 (+5.1) below e4 (+5.6):
+        # never report d4 as the engine's pick while showing d4 < e4.
+        g1 = engine.Grader(open_engine=lambda _p: DriftingEngine({"d2d4": 510, "e2e4": 560}, ("d2d4", 570)))
+        self.addCleanup(g1.close)
+        r1 = g1.grade("sf", START, "d2d4", "e2e4")
+        self.assertEqual(r1["best"]["uci"], "e2e4")
+        self.assertEqual(r1["best"]["cp"], 560)
+
+        # Unrestricted search picks a 3rd move (Nc3) with a lower score (+5.2 <= +5.6): keep e4.
+        g2 = engine.Grader(open_engine=lambda _p: DriftingEngine({"d2d4": 510, "e2e4": 560}, ("b1c3", 520)))
+        self.addCleanup(g2.close)
+        r2 = g2.grade("sf", START, "d2d4", "e2e4")
+        self.assertEqual(r2["best"]["uci"], "e2e4")
+
+        # Unrestricted search picks a 3rd move (Nc3) with a strictly higher score (+6.4 > +5.6): report Nc3.
+        g3 = engine.Grader(open_engine=lambda _p: DriftingEngine({"d2d4": 510, "e2e4": 560}, ("b1c3", 640)))
+        self.addCleanup(g3.close)
+        r3 = g3.grade("sf", START, "d2d4", "e2e4")
+        self.assertEqual(r3["best"]["uci"], "b1c3")
+        self.assertEqual(r3["best"]["cp"], 640)
+
     def test_cached_grades_start_no_engine(self):
         grader, made = self._grader({"e2e4": 30, "d2d4": 25})
         first = grader.grade("sf", START, "d2d4", "e2e4")

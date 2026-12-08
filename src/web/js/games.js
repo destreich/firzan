@@ -685,8 +685,17 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     if (hideGame) return `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${fmt(res.game)}.`;
     let text = `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${res.game.san} ${fmt(res.game)}.`;
     const best = res.best;
-    if (best && best.uci === res.move.uci) text += " Yours is its pick.";
-    else if (best && best.uci !== res.game.uci) text += ` Its pick: ${best.san} (${fmt(best)}).`;
+    const moveCp = res.move?.mover_cp;
+    const gameCp = res.game?.mover_cp;
+    const haveMoverCp = Number.isFinite(moveCp) && Number.isFinite(gameCp);
+    if (best && best.uci === res.move.uci) {
+      if (!haveMoverCp || moveCp >= gameCp) text += " Yours is its pick.";
+    } else if (best && best.uci !== res.game.uci) {
+      const bestCp = best.mover_cp;
+      if (!haveMoverCp || !Number.isFinite(bestCp) || bestCp > Math.max(moveCp, gameCp)) {
+        text += ` Its pick: ${best.san} (${fmt(best)}).`;
+      }
+    }
     return text;
   }
 

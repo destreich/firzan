@@ -320,16 +320,30 @@ class Grader:
         diff = win_pct(theirs["mover_cp"]) - win_pct(mine["mover_cp"])
         loss = max(0.0, diff)
         gain = max(0.0, -diff)
+        move_out = {"uci": move.uci(), "san": board.san(move), **mine}
+        game_out = {"uci": game.uci(), "san": board.san(game), **theirs}
         best_move = best.get("pv", [None])[0] if best.get("pv") else None
+        if mine["mover_cp"] > theirs["mover_cp"]:
+            pair_best = move_out
+        elif theirs["mover_cp"] > mine["mover_cp"]:
+            pair_best = game_out
+        else:
+            pair_best = move_out if best_move == move else game_out
         best_out = None
         if best_move is not None:
-            best_out = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
+            cand = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
+            # Keep `best` consistent with the pair comparison: two timed searches can reach
+            # slightly different depths and otherwise claim a lower-scored move is the engine's pick.
+            if best_move not in (move, game) and cand["mover_cp"] > pair_best["mover_cp"]:
+                best_out = cand
+            else:
+                best_out = pair_best
         result = {
             "available": True,
             "loss": round(loss, 1),
             "gain": round(gain, 1),
-            "move": {"uci": move.uci(), "san": board.san(move), **mine},
-            "game": {"uci": game.uci(), "san": board.san(game), **theirs},
+            "move": move_out,
+            "game": game_out,
             "best": best_out,
         }
         return result, loss, gain
