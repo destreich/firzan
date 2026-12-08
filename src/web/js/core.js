@@ -161,18 +161,21 @@ class ScidDrillsApp {
       if (btn && e.detail > 0) setTimeout(() => btn.blur(), 0);
     }, true);
 
-    // Mouse-wheel move stepping over the board (post-solve)
+    // Mouse-wheel move stepping over the board (post-solve, live game, and opening learn step)
     const boardEl = document.getElementById("chess-board");
     let lastWheelAt = 0;
     boardEl?.addEventListener("wheel", (e) => {
-      if (!this._onTrainerPage() || (this.drillState !== "completed" && this.drillState !== "guessing")) return;
+      if (!this._onTrainerPage()) return;
+      const canStep = this.drillState === "completed" || this.drillState === "guessing" || this._isLearning();
+      if (!canStep) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!e.deltaY) return;
       e.preventDefault();
       const nowMs = performance.now();
       if (nowMs - lastWheelAt < 55) return;
       lastWheelAt = nowMs;
-      if (e.deltaY > 0) this.varStepForward();
+      if (this._isLearning()) this.learnStep(e.deltaY > 0 ? 1 : -1);
+      else if (e.deltaY > 0) this.varStepForward();
       else this.varStepBack();
     }, { passive: false });
 
@@ -441,16 +444,34 @@ class ScidDrillsApp {
       this.advanceOpponentReply();
       return;
     }
-    // Learn step: Space / Enter / → play your next move; once the line is shown, Space / Enter drill it
-    if (this.drillState === "learning_opening" && (k === " " || k === "enter" || e.key === "ArrowRight")) {
-      e.preventDefault();
-      this.learnPlayNext();
-      return;
-    }
-    if (this.drillState === "learned_opening" && (k === " " || k === "enter")) {
-      e.preventDefault();
-      this.actionDrillNow();
-      return;
+    // Learn step: ← / → / Home / End step through moves; Space / Enter advance or start the drill
+    if (this._isLearning()) {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.learnStep(-1);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        this.learnStep(1);
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        this.learnGoStart();
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        this.learnGoEnd();
+        return;
+      }
+      if (k === " " || k === "enter") {
+        e.preventDefault();
+        if (this.drillState === "learning_opening") this.learnPlayNext();
+        else this.actionDrillNow();
+        return;
+      }
     }
     if (this.drillState === "game_setup" && (k === " " || k === "enter")) {
       e.preventDefault();

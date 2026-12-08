@@ -150,6 +150,15 @@ test("openings: a new line is walked through once, ungraded, before it is drille
   await expect(page.locator("#feedback-box")).toContainText("isn't the repertoire move");
   expect(await page.evaluate(() => window.app.currentNode.nid)).toBe(before);
 
+  // Arrow keys step forward and backward ply-by-ply during the learn walkthrough
+  const startPly = await page.evaluate(() => window.app.currentNode.ply);
+  await page.keyboard.press("ArrowRight");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(startPly + 1);
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learning_opening");
+  await page.keyboard.press("ArrowLeft");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(startPly);
+  expect(await page.evaluate(() => window.app.board.arrows.map((a) => a.from + a.to))).toEqual([expected.slice(0, 4)]);
+
   // Space plays the move for you
   await page.keyboard.press("Space");
   await page.waitForFunction((nid) => window.app.currentNode.nid !== nid, before);
@@ -157,6 +166,27 @@ test("openings: a new line is walked through once, ungraded, before it is drille
   await solveCurrent(page);
   await expect(page.locator("#feedback-box")).toContainText("That's the whole line");
   expect(saves).toEqual([]);
+
+  // At the end of the learn step, ← steps back into the line and → returns to the end
+  const endPly = await page.evaluate(() => window.app.currentNode.ply);
+  await page.keyboard.press("ArrowLeft");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learning_opening");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(endPly - 1);
+  await page.keyboard.press("ArrowRight");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learned_opening");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(endPly);
+
+  // Restart while learning replays the walkthrough from the start instead of starting the graded drill
+  await page.click("#btn-restart");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learning_opening");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(startPly);
+  await page.keyboard.press("End");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learned_opening");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(endPly);
+  await page.keyboard.press("Home");
+  expect(await page.evaluate(() => window.app.drillState)).toBe("learning_opening");
+  expect(await page.evaluate(() => window.app.currentNode.ply)).toBe(startPly);
+  await page.keyboard.press("End");
 
   // Space starts the graded drill; a restart after that doesn't repeat the learn step
   await page.keyboard.press("Space");

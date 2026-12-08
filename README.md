@@ -22,7 +22,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 ### Opening repertoire trainer (Openings page)
 - **Every opponent variation becomes its own line to drill**, from the start to the end of the line. Your side (White/Black) is detected from the `Site`/player headers (e.g. `Rep_White`) or the filename.
 - **Start mode:** *From branch* starts where a line splits off from the ones before it; *From move 1* plays the whole line.
-- **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, or press `Space` to have it played. The opponent replies and the SCID comments appear as you go. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
+- **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, press `Space` to have it played with the opponent's reply, or step backward and forward with `←` / `→` / `Home` / `End` (or scroll over the board). **Restart** replays the walkthrough from the start. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
 - **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
 - **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
 
@@ -130,7 +130,7 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 | `Esc` | Games: back to the game position after looking at earlier moves |
 | `F` | Flip board |
 | `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears) |
-| `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation |
+| `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation, or through a new opening line while learning it |
 | `↑` / `↓` | Switch sidelines |
 | Right-click / right-drag | Circles and arrows (`Shift` red, `Alt` blue, `Ctrl` amber) |
 | `Ctrl` `+` / `−` / `0` | UI zoom in / out / reset |

@@ -282,8 +282,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   // ------------------------------------------------------------- learn step (new opening lines)
   // A line you have never drilled is walked through once before it is tested: each of your moves
-  // is shown with an arrow (play it, or press Space / → to have it played), the opponent replies
-  // on its own and the book comments appear as you go. Nothing is graded until "Drill it".
+  // is shown with an arrow (play it, press Space to advance with the opponent's reply, or step
+  // backward/forward ply-by-ply with ← / → / Home / End / mouse wheel). Nothing is graded until
+  // "Drill it" (or Space at the end).
   _wantsLearnStep(d) {
     return this.state?.settings?.opening_learn_new !== false &&
       d.state === "new" && this._learnedLineId !== d.id;
@@ -301,11 +302,16 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     );
   }
 
+  _isMyTurnAt(node) {
+    const myTurn = this.currentDetail?.side === "White" ? "w" : "b";
+    return Boolean(node) && node.turn === myTurn;
+  }
+
   // Show the arrow for your next move; opp is the opponent move just played, if any
   _learnPrompt(animateFrom, opp, note) {
     const mine = getMainlineChild(this.currentNode);
     if (!mine) {
-      this._finishLearnStep(animateFrom, note);
+      this._finishLearnStep(animateFrom, note, true);
       return;
     }
     this._renderBoardForNode(this.currentNode, {
@@ -318,10 +324,83 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.setFeedback(
       "neutral",
       `${opp ? `Opponent played ${opp.move_label}. ` : ""}Your move: ${mine.move_label}.`,
-      "New line: play the arrowed move (or press Space). Not graded.",
+      "New line: play the arrowed move, or step with ← / → / Space. Not graded.",
       note
     );
     this._updateActionButtons();
+  }
+
+  // Display any mainline position during the learn walkthrough (used by ← / → / Home / End / wheel)
+  _learnShowNode(node, { animateFrom = null, playSound = false } = {}) {
+    this._clearTimers();
+    this._learnBusy = false;
+    this.currentNode = node;
+    const nxt = getMainlineChild(node);
+    if (playSound && node.uci) this._playMoveSound(node.san, node);
+    const note = (node.comment || "").trim();
+    if (!nxt) {
+      this._finishLearnStep(animateFrom, note, true);
+      return;
+    }
+    this.drillState = "learning_opening";
+    if (this._isMyTurnAt(node)) {
+      this._learnPrompt(animateFrom, node.uci ? node : null, note);
+      return;
+    }
+    this._renderBoardForNode(node, {
+      interactive: false,
+      animateFrom,
+      clearDrawings: true,
+    });
+    this._updateBoardFooter();
+    const strong = node.uci
+      ? `${node.move_label} — Opponent replies ${nxt.move_label}.`
+      : `Starting position — Opponent opens with ${nxt.move_label}.`;
+    this.setFeedback(
+      "neutral",
+      strong,
+      "New line: step with ← / → or press Space. Not graded.",
+      note
+    );
+    this._updateActionButtons();
+  }
+
+  learnStep(delta) {
+    if (!this._isLearning() || !this.currentNode) return;
+    if (delta < 0) {
+      const prev = this.currentNode._parent;
+      if (!prev) return;
+      this._learnShowNode(prev, { animateFrom: null, playSound: false });
+      return;
+    }
+    if (delta > 0) {
+      const nxt = getMainlineChild(this.currentNode);
+      if (!nxt) return;
+      const animateFrom = nxt.uci ? { from: nxt.uci.slice(0, 2), to: nxt.uci.slice(2, 4) } : null;
+      this._learnShowNode(nxt, { animateFrom, playSound: true });
+    }
+  }
+
+  learnGoStart() {
+    if (!this._isLearning() || !this.currentDetail) return;
+    const startNode = getNodeAtPly(this.currentDetail.tree, this.openingStartPly) || this.currentDetail.tree;
+    const target = (this.currentNode && this.currentNode.ply <= this.openingStartPly)
+      ? this.currentDetail.tree
+      : startNode;
+    if (target === this.currentNode) return;
+    this._learnShowNode(target, { animateFrom: null, playSound: false });
+  }
+
+  learnGoEnd() {
+    if (!this._isLearning() || !this.currentNode) return;
+    let cur = this.currentNode;
+    while (true) {
+      const nxt = getMainlineChild(cur);
+      if (!nxt) break;
+      cur = nxt;
+    }
+    if (cur === this.currentNode && this.drillState === "learned_opening") return;
+    this._learnShowNode(cur, { animateFrom: null, playSound: false });
   }
 
   _handleLearnMove(uci, san) {
@@ -343,11 +422,18 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     );
   }
 
-  // Space / Enter / → during the learn step: play your next move for you
+  // Space / Enter during the learn step: play your next move (with opponent reply),
+  // or step past an opponent move if you arrow-stepped onto their turn.
   learnPlayNext() {
     if (this.drillState !== "learning_opening" || this._learnBusy) return;
-    const mine = getMainlineChild(this.currentNode);
-    if (mine) this._learnPlay(mine);
+    const nxt = getMainlineChild(this.currentNode);
+    if (!nxt) return;
+    if (!this._isMyTurnAt(this.currentNode)) {
+      const animateFrom = nxt.uci ? { from: nxt.uci.slice(0, 2), to: nxt.uci.slice(2, 4) } : null;
+      this._learnShowNode(nxt, { animateFrom, playSound: true });
+      return;
+    }
+    this._learnPlay(nxt);
   }
 
   _learnPlay(mine) {
@@ -362,7 +448,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const myNote = (mine.comment || "").trim();
     const opp = getMainlineChild(mine);
     if (!opp) {
-      this._finishLearnStep(null, myNote);
+      this._finishLearnStep(null, myNote, false);
       return;
     }
     this.setFeedback("good", `✓ ${mine.move_label}`, "", myNote);
@@ -380,11 +466,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     });
   }
 
-  _finishLearnStep(animateFrom, note) {
+  _finishLearnStep(animateFrom, note, render = Boolean(animateFrom)) {
     this._learnBusy = false;
-    this._learnedLineId = this.currentDetail.id;
     this.drillState = "learned_opening";
-    if (animateFrom) this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom });
+    if (render) {
+      this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom, clearDrawings: true });
+    }
     this._updateBoardFooter();
     // The plan comment is the last move's comment, which the note may already show
     const plan = (this.currentDetail.leaf_comment || "").trim();
@@ -392,7 +479,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.setFeedback(
       "good",
       "That's the whole line.",
-      "Now play it from memory. This run is graded.",
+      "Now play it from memory. This run is graded (or ← / Restart to review again).",
       fullNote
     );
     this._updateActionButtons();
