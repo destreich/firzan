@@ -1810,4 +1810,25 @@ test("review order: new items stay in grid order and Next continues from the til
   await page.click("#btn-next");
   await waitForNewDrill(page, bookIds[3]);
   expect(await currentId(page)).toBe(bookIds[0]);
+
+  // Grid view + non-book Order (e.g. Most played on Lichess on Openings): Next walks the visual
+  // grid tiles left-to-right inside each chapter instead of jumping across books/chapters
+  await openOpenings(page);
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await page.evaluate(() => {
+    const ops = window.app.state.openings;
+    // Give tile 2 more games than tile 1 so global "played" list order differs from grid order
+    ops[0].played = 1;
+    ops[1].played = 5;
+    window.app.state.lichess = { ...window.app.state.lichess, enabled: true, chapters: [] };
+    document.getElementById("order-played").hidden = false;
+    document.getElementById("order-played").disabled = false;
+  });
+  await page.selectOption("#filter-order", "played");
+  const visualIds = await page.locator("#queue-grid .qg-tile").evaluateAll((els) => els.map((el) => el.dataset.id));
+  expect(visualIds.length).toBeGreaterThanOrEqual(2);
+  // Global filtered list has tile 2 first, but Grid view starts on tile 1 and Next goes to tile 2
+  expect(await page.evaluate(() => window.app.filtered[0].id)).toBe(visualIds[1]);
+  expect(await currentId(page)).toBe(visualIds[0]);
+  expect(await page.evaluate(() => window.app._neighbour(1)?.id)).toBe(visualIds[1]);
 });

@@ -129,12 +129,22 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return true;
   }
 
-  // While searching, Next walks down the matches: the row after the current one, or the first
-  // match when the item on the board isn't one of them
+  // The items in the exact order shown on screen: table rows in List view, or left-to-right
+  // tiles across sorted chapters in Grid view.
+  _visualQueueList() {
+    if (this._queueView() === "grid" && this._gridOrdered?.length) {
+      return this._gridOrdered;
+    }
+    return this.filtered;
+  }
+
+  // While searching, Next walks down the matches: the item after the current one in view, or the
+  // first match when the item on the board isn't one of them
   _searchNextRow() {
-    if (!this.currentRow) return this.filtered[0] || null;
-    const inList = this.filtered.some((e) => e.id === this.currentRow.id);
-    return inList ? this._neighbour(1) : (this.filtered[0] || null);
+    const list = this._visualQueueList();
+    if (!this.currentRow) return list[0] || null;
+    const inList = list.some((e) => e.id === this.currentRow.id);
+    return inList ? this._neighbour(1) : (list[0] || null);
   }
 
   rebuildQueueAndSelect(keepCurrent = true) {
@@ -156,7 +166,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     } else if (this._usesDailyQueue()) {
       this._loadPickOrPanel(this._pickReviewItem());
     } else {
-      this.loadExercise(this.filtered[0]);
+      this.loadExercise(this._visualQueueList()[0]);
     }
   }
 
@@ -459,6 +469,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       tbody.innerHTML = "";
       return;
     }
+    this._gridOrdered = null;
 
     const byPlayed = document.getElementById("filter-order")?.value === "played";
     tbody.innerHTML = games ? this._gameQueueRowsHtml(activeId) : this.filtered.map((ex) => {
@@ -559,6 +570,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.state.settings[key] = view;
     this.renderQueueTable();
     if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
+    this._updateActionButtons();
     try {
       await apiPost("/api/settings", { [key]: view });
     } catch (_) {}
@@ -628,6 +640,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isOp = this.isOpeningMode();
     const noun = isOp ? "lines" : "exercises";
     if (!this.filtered.length) {
+      this._gridOrdered = [];
       const query = document.getElementById("queue-search")?.value.trim();
       grid.innerHTML = `<div class="qg-empty">${query
         ? `No ${noun} match “${escapeHtml(query)}”. Press Escape to clear the search.`
@@ -670,8 +683,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       if (!book.chapters.has(ch)) book.chapters.set(ch, []);
       book.chapters.get(ch).push(ex);
     }
-    // Sort chapters inside each book by the active Order (while keeping tiles inside a chapter
-    // in canonical book order) and show a small caption when Next follows a non-book order
+    // Sort chapters inside each book by the active Order while keeping tiles inside each chapter
+    // in canonical book order; record the flattened visual order so Next walks tile-by-tile.
     const orderVal = document.getElementById("filter-order").value;
     const chGames = isOp ? this._lichessChapterGames() : new Map();
     const gamesOf = (dbName, ch) => chGames.get(`${dbName}\u0000${ch}`) || 0;
@@ -708,15 +721,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         book.chapters = new Map(entries);
       }
     }
-    const ORDER_NOTES = {
-      hardest: "Hardest / Leeches",
-      newest_added: "Newly added first",
-      played: "Most played on Lichess",
-      random: "Random",
-    };
-    const orderNoteHtml = ORDER_NOTES[orderVal]
-      ? `<div class="qg-order-note">Tiles stay in chapter order · Next follows ${escapeHtml(ORDER_NOTES[orderVal])}</div>`
-      : "";
+    const gridOrdered = [];
+    for (const book of books.values()) {
+      for (const items of book.chapters.values()) gridOrdered.push(...items);
+    }
+    this._gridOrdered = gridOrdered;
 
     // Due and new counts of the items in view; a book also shows its total (a chapter's tiles do)
     const counts = (items, withTotal = true) => {
@@ -817,7 +826,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       .filter(([st]) => seen.has(st))
       .map(([st, text]) => `<span class="qg-key"><span class="qg-swatch is-${st}"></span>${text}</span>`)
       .join("");
-    grid.innerHTML = `${orderNoteHtml}${html}<div class="qg-legend">${legend}</div>`;
+    grid.innerHTML = `${html}<div class="qg-legend">${legend}</div>`;
   }
 
   _onQueueGridClick(e) {

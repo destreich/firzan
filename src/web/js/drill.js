@@ -1284,10 +1284,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   _neighbour(step) {
     if (!this.currentRow) return null;
-    const idx = this.filtered.findIndex((e) => e.id === this.currentRow.id);
+    const list = this._visualQueueList();
+    const idx = list.findIndex((e) => e.id === this.currentRow.id);
     if (idx < 0) return null;
     const nxt = idx + step;
-    return nxt >= 0 && nxt < this.filtered.length ? this.filtered[nxt] : null;
+    return nxt >= 0 && nxt < list.length ? list[nxt] : null;
   }
 
   async actionNext() {
