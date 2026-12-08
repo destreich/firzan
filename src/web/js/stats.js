@@ -73,31 +73,6 @@ function upNextDayHeading(off, ts) {
     : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }
 
-// Compact inline SVG sparkline for KPI cards (ignores null points; empty when <2 active points)
-function sparklineSvg(values, stroke, { minVal = null, maxVal = null } = {}) {
-  const pts = [];
-  const arr = Array.isArray(values) ? values : [];
-  for (let i = 0; i < arr.length; i++) {
-    const v = arr[i];
-    if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
-      pts.push([i, Number(v)]);
-    }
-  }
-  if (pts.length < 2) return "";
-  const vals = pts.map((p) => p[1]);
-  const lo = minVal !== null ? minVal : Math.min(...vals);
-  const hi = maxVal !== null ? maxVal : Math.max(...vals);
-  if (hi <= lo && lo === 0) return "";
-  const span = Math.max(1e-6, hi - lo);
-  const denom = Math.max(1, arr.length - 1);
-  const coords = pts.map(([i, v]) => {
-    const x = 2 + (i / denom) * 52;
-    const y = 17 - ((v - lo) / span) * 14;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
-  return `<svg class="kpi-spark" viewBox="0 0 56 20" aria-hidden="true"><polyline fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" points="${coords}"/></svg>`;
-}
-
 // Stephen Few dual-layer bullet bar: tried % track with mastered % overlaid
 function bulletBarHtml(tried, mastered, total, kindCls) {
   const tPct = total > 0 ? Math.min(100, Math.round((tried / total) * 100)) : 0;
@@ -373,10 +348,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         (within2h > 1 ? ` · ${within2h} cards come due in the 2 hours from then` : "");
     }
 
-    // 6. Momentum (Streak + Today + 7d Avg Pace + 14d sparkline & delta)
+    // 6. Momentum (Streak + Today + 7d Avg Pace)
     const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
-    const revSpark = sparklineSvg(act.spark_14d, "var(--due-new)", { minVal: 0 });
-    const accSpark = sparklineSvg(act.spark_acc_14d, "var(--good)", { minVal: 0, maxVal: 100 });
     const prev7d = act.prev_7d_reviews || 0;
     const rec7d = act.recent_7d_reviews || 0;
     let momDelta = "";
@@ -400,12 +373,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card" title="${escapeHtml(retTip)}">
         <div class="kpi-label">Predicted Recall</div>
-        <div class="kpi-val-row"><div class="kpi-value ${retCls}">${retTxt}</div>${accSpark}</div>
+        <div class="kpi-value ${retCls}">${retTxt}</div>
         <div class="kpi-sub">${retSub}${accDelta}</div>
       </div>
       <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
         <div class="kpi-label">Coverage</div>
-        <div class="kpi-val-row"><div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>${bulletBarHtml(triedCnt, masteredCnt, totalCnt, scope === "openings" ? "op" : "ex")}</div>
+        <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
         <div class="kpi-sub">${escapeHtml(covSub)}</div>
       </div>
       <div class="kpi-card" title="Average FSRS memory stability across studied items (days until recall drops to 90%)">
@@ -424,7 +397,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
         <div class="kpi-label">Momentum</div>
-        <div class="kpi-val-row"><div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>${revSpark}</div>
+        <div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>
         <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}${momDelta}</div>
       </div>
     `;
@@ -578,7 +551,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
           <td title="${escapeHtml(b.db_label)}"><span class="src-cell">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span>${hoverCta}</span></td>
-          <td class="num">${progHtml}<span class="${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></td>
+          <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></span></td>
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${accCls}">${acc}</td>
@@ -907,7 +880,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
             <td>
               <span class="grp-chev">${chevSvg}</span><span class="src-name">${escapeHtml(f.fam)}</span><span class="grp-count">${f.items.length} ch</span><button type="button" class="stats-fam-drill" data-fam-idx="${famIdx}" title="Filter Openings queue to all ${f.items.length} ${escapeHtml(f.fam)} chapters">Drill</button>
             </td>
-            <td class="num">${progHtml}<span class="${f.tried > 0 ? "val-strong" : "is-dim"}">${f.tried}/${f.total}</span></td>
+            <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${f.tried > 0 ? "val-strong" : "is-dim"}">${f.tried}/${f.total}</span></span></td>
             <td class="num ${f.mastered > 0 ? "mastered" : "is-dim"}">${f.mastered > 0 ? f.mastered : "·"}</td>
             <td class="num ${f.due > 0 ? "due-now" : "is-dim"}">${f.due > 0 ? f.due : "·"}</td>
             <td class="num ${accCls}">${acc}</td>

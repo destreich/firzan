@@ -2833,7 +2833,7 @@ select:focus, input:focus {
 }
 
 .stats-table-breakdown .col-name { width: auto; }
-.stats-table-breakdown .col-done { width: 7.4rem; }
+.stats-table-breakdown .col-done { width: 9.2rem; }
 .stats-table-breakdown .col-mast { width: 3.1rem; }
 .stats-table-breakdown .col-due { width: 3.1rem; }
 .stats-table-breakdown .col-acc { width: 3.3rem; }
@@ -3513,10 +3513,9 @@ select:focus, input:focus {
     gap: 1.35rem;
   }
   .stats-table-breakdown .prog-track {
-    width: 2rem;
-    margin-right: 0.32rem;
+    width: 2.5rem;
   }
-  .stats-table-breakdown .col-done { width: 6.4rem; }
+  .stats-table-breakdown .col-done { width: 8.2rem; }
   .stats-table-breakdown .col-avgs { width: 3.7rem; }
   .stats-table-hardest .col-due { width: 3.9rem; }
 }
@@ -4073,7 +4072,7 @@ select:focus, input:focus {
 /* Desktop >= 1360px: 3-column Master-Detail (Board | Coach+Explorer | Full-Height Queue) */
 @media (min-width: 1360px) {
   #page-drills .drill-grid {
-    grid-template-columns: auto minmax(21.5rem, 1fr) minmax(22rem, 27rem);
+    grid-template-columns: auto minmax(21.5rem, 1fr) minmax(23rem, 30rem);
     grid-template-rows: 1fr;
   }
   #page-drills .board-column { grid-column: 1; grid-row: 1; }
@@ -4093,6 +4092,21 @@ select:focus, input:focus {
   .queue-card .queue-table:not(.is-games) .col-moves { width: 2.4rem; }
   .queue-card .queue-table:not(.is-games) .col-menu { width: 1.5rem; }
   .queue-card .queue-table:not(.is-games) .col-ch { width: auto; }
+}
+
+/* Wide desktop >= 1920px (e.g. 1440p fullscreen): cap Coach at a comfortable reading measure
+   and give the extra horizontal space to the Queue so chapters, tiles, and list columns breathe */
+@media (min-width: 1920px) {
+  #page-drills .drill-grid {
+    grid-template-columns: auto minmax(24rem, 33rem) minmax(28rem, 1fr);
+  }
+  .queue-card .filter-group select {
+    max-width: 14rem;
+  }
+  .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 7.5rem; }
+  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 3.2rem; }
+  .queue-card .queue-table:not(.is-games).is-op .col-ref { width: 9.5rem; }
+  .queue-card .queue-table:not(.is-games) .col-due { width: 4.2rem; }
 }
 
 /* Medium desktop 901..1359px: 2-column with Coach+Explorer top-right & Queue bottom-right */
@@ -4344,41 +4358,52 @@ select:focus, input:focus {
   flex: 0 1 20rem;
 }
 
-/* 7. Stats Sparklines, Deltas & Stripe Hover Chips */
-.kpi-val-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.kpi-spark {
-  width: 3.5rem;
-  height: 1.25rem;
-  flex-shrink: 0;
-  overflow: visible;
-}
+/* 7. Stats Deltas, Aligned Bullet Bars & Stripe Hover Chips */
 .kpi-delta {
   font-family: var(--mono);
   font-weight: 600;
 }
 .kpi-delta.up { color: var(--good); }
 .kpi-delta.down { color: var(--warn); }
-.kpi-val-row .prog-track {
-  width: 3.2rem;
+.src-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.35;
+}
+.src-cell .kind-dot {
+  margin-right: 0;
+  vertical-align: 0;
+}
+.src-cell .src-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.done-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+.done-cell .prog-track {
   margin-right: 0;
   flex-shrink: 0;
 }
-.src-cell {
-  display: inline-flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
+.done-nums {
+  min-width: 4.4rem;
+  text-align: right;
+  white-space: nowrap;
 }
 .row-hover-cta {
   margin-left: auto;
-  padding: 0.08rem 0.45rem;
+  padding: 0.05rem 0.42rem;
   border-radius: var(--radius-sm);
   font-size: 0.66rem;
+  line-height: 1.25;
   font-weight: 600;
   color: var(--accent-text);
   background: var(--accent-soft);
