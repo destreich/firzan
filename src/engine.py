@@ -33,13 +33,16 @@ DECENT_LOSS = 10.0         # up to this is "a decent alternative"; more is a mis
 MATE_CP = 100_000
 CACHE_SIZE = 512
 
-# Settings (Settings > Folders > Stockfish). Thinking time: seconds per search (a grade runs two)
-# and the hash table (MB) for searches that long.
+# Settings (Settings > Engine & Lichess > Stockfish).
+# Per preset: (search_seconds, hash_mb, scan_seconds, analysis_seconds)
+# - search_seconds: single-position calls (move grading and Lichess blunder refutation lines)
+# - scan_seconds: per-ply time during local Lichess blunder game scans
+# - analysis_seconds: per-ply time for whole-game eval graphs
 THINK_TIMES = {
-    "quick": (0.2, 16),
-    "normal": (0.35, 16),
-    "deep": (1.0, 64),
-    "thorough": (2.5, 128),
+    "quick":    (0.2,  16,  0.10, 0.15),
+    "normal":   (0.35, 16,  0.15, 0.25),
+    "deep":     (1.0,  64,  0.30, 0.40),
+    "thorough": (2.5,  128, 0.50, 0.65),
 }
 # Strictness: the win-% points a move may give up and still count as "as good" / "decent"
 STRICTNESS = {
@@ -80,6 +83,14 @@ class Options:
     @property
     def hash_mb(self):
         return THINK_TIMES[self.think][1]
+
+    @property
+    def scan_seconds(self):
+        return THINK_TIMES[self.think][2]
+
+    @property
+    def analysis_seconds(self):
+        return THINK_TIMES[self.think][3]
 
     @property
     def limits(self):
@@ -348,7 +359,7 @@ class Grader:
         }
         return result, loss, gain
 
-    def pv(self, engine_path, fen, options=None, search_seconds=0.15, max_plies=5):
+    def pv(self, engine_path, fen, options=None, search_seconds=None, max_plies=5):
         """Return the engine's top continuation (UCI moves) from `fen`, or [] if unavailable."""
         if not engine_path:
             return []
@@ -359,7 +370,8 @@ class Grader:
         if board.is_game_over():
             return []
         options = options or Options()
-        limit = chess.engine.Limit(time=float(search_seconds))
+        secs = options.search_seconds if search_seconds is None else float(search_seconds)
+        limit = chess.engine.Limit(time=secs)
         with self._lock:
             self._cancel_timer_locked()
             try:
@@ -373,8 +385,8 @@ class Grader:
 
 
 # ------------------------------------------------------------------ whole-game analysis
-ANALYSIS_IDLE_STOP = 15.0   # seconds without a progress request before an analysis gives up
-ANALYSIS_MAX_SECONDS = 0.25  # cap per-ply time so Deep/Thorough settings never stall the eval graph
+ANALYSIS_IDLE_STOP = 15.0                         # seconds without a progress request before an analysis gives up
+ANALYSIS_MAX_SECONDS = THINK_TIMES["thorough"][3] # per-ply ceiling across presets for whole-game eval graphs
 ANALYSIS_ERRORS = (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError)
 
 
@@ -488,7 +500,7 @@ class GameAnalyzer:
                 eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
             except chess.engine.EngineError:
                 pass
-            limit = chess.engine.Limit(time=min(options.search_seconds, ANALYSIS_MAX_SECONDS))
+            limit = chess.engine.Limit(time=options.analysis_seconds)
             for fen in fens[len(job["evals"]):]:
                 if job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop:
                     return

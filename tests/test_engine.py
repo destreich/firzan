@@ -188,6 +188,10 @@ class TestGrader(unittest.TestCase):
         self.assertTrue(made[0].quit_called and made[0].closed)
         self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": 64})
         self.assertEqual(made[1].limits, [1.0, 1.0])
+        # Grader.pv scales with options.search_seconds
+        pv_deep = grader.pv("sf", START, deep)
+        self.assertEqual(pv_deep, ["e2e4"])
+        self.assertEqual(made[1].limits[-1], 1.0)
         grader.close()
         self.assertTrue(made[1].quit_called and made[1].closed)
 
@@ -293,14 +297,17 @@ class TestGameAnalyzer(unittest.TestCase):
         # The mate is read off the board, with no search
         self.assertEqual(evals[-1], {"cp": engine.MATE_CP, "mate": None, "over": "1-0"})
         self.assertEqual(made[0].searches, 7)
-        self.assertTrue(all(t <= engine.ANALYSIS_MAX_SECONDS for t in made[0].limits))
+        self.assertTrue(all(t == engine.Options(think="normal").analysis_seconds for t in made[0].limits))
         self.assertTrue(made[0].closed)
 
-        # Even Thorough thinking time stays capped per ply for the eval graph
+        # Whole-game eval graphs scale proportionally with thinking time (while staying well below single-move grading)
         analyzer2, made2 = self._analyzer()
-        analyzer2.request("g_thorough", self.fens, "sf", engine.Options(think="thorough"))
+        thorough = engine.Options(think="thorough")
+        analyzer2.request("g_thorough", self.fens, "sf", thorough)
         self._join(analyzer2)
-        self.assertTrue(all(t == engine.ANALYSIS_MAX_SECONDS for t in made2[0].limits))
+        self.assertTrue(all(t == thorough.analysis_seconds for t in made2[0].limits))
+        self.assertGreater(thorough.analysis_seconds, engine.Options(think="normal").analysis_seconds)
+        self.assertLess(thorough.analysis_seconds, thorough.search_seconds)
 
         # Saved: another analyzer (the app restarted) answers without an engine
         again, made_again = self._analyzer()

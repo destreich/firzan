@@ -624,7 +624,6 @@ class AppState:
         if pv is None:
             pv = self.grader.pv(
                 eng_path, blunder_fen, options=opts,
-                search_seconds=blunders_mod.SCAN_SECONDS,
                 max_plies=blunders_mod.REFUTATION_PLIES,
             )
             if not pv:

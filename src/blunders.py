@@ -23,7 +23,7 @@ BLUNDER_DB = "__lichess_blunders__"
 BLUNDER_LABEL = "Lichess blunders"
 BLUNDER_WIN_DROP = 20.0  # win-% drop required to flag a blunder (matches Lichess's threshold)
 MIN_BEST_EVAL_CP = -300  # skip positions already dead lost (worse than -3.0 before your move)
-SCAN_SECONDS = 0.15      # per-ply Stockfish search time during local blunder scans
+SCAN_SECONDS = engine_mod.THINK_TIMES["normal"][2]  # default per-ply Stockfish search time for blunder scans
 MAX_PV_PLIES = 6
 REFUTATION_PLIES = 5     # plies appended after the blunder move (total 6 plies matching MAX_PV_PLIES)
 STORE_VERSION = 1
@@ -249,11 +249,11 @@ def unanalyzed_games(games, store, speeds, months, now_ms=None):
 class BlunderScanner:
     """Scans all unanalyzed eligible Lichess games in one background thread, saving after each game."""
 
-    def __init__(self, store, open_engine=engine_mod._open_engine, on_game_done=None, search_seconds=SCAN_SECONDS):
+    def __init__(self, store, open_engine=engine_mod._open_engine, on_game_done=None, search_seconds=None):
         self.store = store
         self._open = open_engine
         self.on_game_done = on_game_done
-        self._search_seconds = search_seconds
+        self._search_seconds = search_seconds  # None -> scale from options.scan_seconds
         self._lock = threading.Lock()
         self._thread = None
         self._stop = threading.Event()
@@ -313,9 +313,10 @@ class BlunderScanner:
                     with self._lock:
                         self._status["done"] += 1
                     continue
+                secs = self._search_seconds if self._search_seconds is not None else options.scan_seconds
                 blunders = scan_game_blunders(
                     eng, g, rep_index=rep_index,
-                    search_seconds=self._search_seconds, stop_event=self._stop,
+                    search_seconds=secs, stop_event=self._stop,
                 )
                 if blunders is None:
                     break  # stopped mid-game: don't record partial scan

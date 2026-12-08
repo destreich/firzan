@@ -30,11 +30,13 @@ class FakeEngine:
     def __init__(self, responses):
         self.responses = responses  # fen4 -> (cp_white, pv_ucis)
         self.closed = False
+        self.limits = []
 
     def configure(self, _opts):
         pass
 
-    def analyse(self, board, _limit):
+    def analyse(self, board, limit):
+        self.limits.append(limit.time)
         key = " ".join(board.fen().split()[:4])
         cp, pv_ucis = self.responses.get(key, (0, [next(iter(board.legal_moves)).uci()]))
         return {
@@ -230,10 +232,13 @@ class TestBlunderCardsAndStore(unittest.TestCase):
             fen_after: (-380, ["g8f6", "b1c3", "c7c5"]),
         })
         self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 1)
-        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: fake_eng, search_seconds=0.01)
-        self.assertTrue(scanner.start([g], "fake-sf"))
+        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: fake_eng)
+        import engine as engine_mod
+        deep = engine_mod.Options(think="deep")
+        self.assertTrue(scanner.start([g], "fake-sf", options=deep))
         scanner._thread.join(5)
         self.assertTrue(fake_eng.closed)
+        self.assertTrue(fake_eng.limits and all(t == deep.scan_seconds for t in fake_eng.limits))
         self.assertTrue(self.store.is_scanned("un0001"))
         self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 0)
         bl = self.store.scanned_blunders("un0001")
