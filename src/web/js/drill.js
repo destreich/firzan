@@ -117,9 +117,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.currentDetail = detail;
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
-      if (detail.blunder_uci && !detail.blunder_has_refutation && this._engineReady()) {
-        this._fetchBlunderRefutation(detail);
-      }
+      this._scheduleBlunderRefutation(detail, 400);
     } catch (err) {
       if (tok !== this._drillToken) return;
       // Nothing is loaded: forget the row, so clicking it again retries
@@ -130,23 +128,54 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
   }
 
+  _scheduleBlunderRefutation(detail, delayMs = 400) {
+    if (!detail?.blunder_uci || detail.blunder_has_refutation || !this._engineReady()) return;
+    if (this._refutationInFlight?.has(detail.id)) return;
+    if (delayMs > 0) {
+      this._schedule(delayMs, () => this._fetchBlunderRefutation(detail));
+    } else {
+      this._fetchBlunderRefutation(detail);
+    }
+  }
+
   async _fetchBlunderRefutation(detail) {
-    const id = detail.id;
+    const id = detail?.id;
+    if (!id || detail.blunder_has_refutation || !this._engineReady()) return;
+    if (!this._refutationInFlight) this._refutationInFlight = new Set();
+    if (this._refutationInFlight.has(id)) return;
+    this._refutationInFlight.add(id);
     try {
       const res = await apiPost("/api/lichess/blunder/refutation", { exercise_id: id });
       if (!res?.updated || !res.tree || this.currentDetail?.id !== id) return;
-      const curNid = this.currentNode?.nid;
-      this.currentDetail.tree = res.tree;
+      const curTree = this.currentDetail.tree;
+      const curBl = (curTree.children || []).find((c) => !c.is_mainline && c.uci === detail.blunder_uci);
+      const newBl = (res.tree.children || []).find((c) => !c.is_mainline && c.uci === detail.blunder_uci);
+      if (curBl && newBl) {
+        // Patch only the blunder sideline's children in place so root, mainline, and currentNode
+        // object references stay intact (never disrupting an in-flight Stockfish move grade).
+        curBl.children = newBl.children || [];
+      } else {
+        this.currentDetail.tree = res.tree;
+      }
       if (res.pgn) this.currentDetail.pgn = res.pgn;
       this.currentDetail.blunder_has_refutation = true;
-      this.nodeIndex = indexTree(res.tree);
-      this.currentNode = (curNid !== undefined && this.nodeIndex.get(curNid)) || res.tree;
+      this.nodeIndex = indexTree(this.currentDetail.tree);
+      if (this.currentNode && !this.nodeIndex.has(this.currentNode.nid)) {
+        this.currentNode = curBl || this.currentDetail.tree;
+        if (this.drillState === "completed") {
+          this.renderVariationTree();
+          this.selectVariationNode(this.currentNode, false);
+          return;
+        }
+      }
       if (this.drillState === "completed") {
         this.renderVariationTree();
         this._highlightVarNode(this.currentNode, false);
       }
     } catch (_) {
       // Non-critical: the blunder sideline already has its existing continuation
+    } finally {
+      this._refutationInFlight.delete(id);
     }
   }
 
@@ -1195,8 +1224,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       res = { available: false, error: err.message };
     }
     if (this._checkingMove === token) this._checkingMove = null;
-    if (token !== this._drillToken || this.currentDetail !== detail || this.currentNode !== node ||
-        this.drillState !== "awaiting_first") return null;
+    if (token !== this._drillToken || this.currentDetail !== detail ||
+        this.currentNode?.nid !== node?.nid || this.drillState !== "awaiting_first") return null;
     if (!res.available && !this._engineWarned) {
       this._engineWarned = true;
       const fallback = isBlunder ? "Only the top engine move counts for now." : "Only the game move counts for now.";
@@ -1271,6 +1300,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);
     this._updateBoardFooter();
     this._updateActionButtons();
+    if (this.currentDetail?.blunder_uci && !this.currentDetail.blunder_has_refutation) {
+      this._scheduleBlunderRefutation(this.currentDetail, 0);
+    }
   }
 
   // ------------------------------------------------------------- actions

@@ -1898,10 +1898,28 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
       });
     }
   });
+  await page.route("**/api/lichess/blunder/refutation", async (route) => {
+    // Return a freshly cloned tree with a refutation reply under Qa4+?? to verify that an
+    // overlapping refutation response never disrupts an in-flight /api/game/grade check.
+    const tree = await page.evaluate(() => {
+      const clone = JSON.parse(JSON.stringify(window.app.currentDetail.tree, (k, v) => (k === "_parent" ? undefined : v)));
+      const bl = clone.children.find((c) => !c.is_mainline && c.uci === "d1a4");
+      bl.children = [{
+        nid: 99, uci: "c8d7", san: "Bd7", fen: bl.fen, comment: "", nags: [], nag_text: "",
+        move_label: "4... Bd7", ply: 2, is_mainline: false, turn: "w", fullmove: 5,
+        check_sq: null, children: [], legal: {},
+      }];
+      return clone;
+    });
+    await route.fulfill({ json: { ok: true, updated: true, tree } });
+  });
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "a2a3");
   await expect(page.locator("#feedback-box")).toContainText("Checking a3 with Stockfish");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
+  // Let the refutation update land *while* /api/game/grade is still in flight
+  await page.evaluate(() => window.app._fetchBlunderRefutation(window.app.currentDetail));
+  await page.waitForFunction(() => window.app.currentDetail?.blunder_has_refutation === true);
   releaseGrade();
   await expect(page.locator("#feedback-box")).toContainText("a3 isn't strong enough here.");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
@@ -1914,6 +1932,7 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect(page.locator("#feedback-box")).toContainText("the top move Nf3");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
   await expect(page.locator("#var-tree")).toContainText("Qa4+??");
+  await expect(page.locator("#var-tree")).toContainText("Bd7");
   await expect(page.locator("#btn-open-lichess-game")).toBeVisible();
   await expect(page.locator("#btn-open-lichess")).toBeHidden();
 
