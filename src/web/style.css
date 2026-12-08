@@ -1787,8 +1787,8 @@ select:focus, input:focus {
 .queue-table.hide-book .col-book { display: none; }
 .queue-table.hide-book-filtered .col-book { display: none; }
 .queue-table.hide-ch-filtered .col-ch { display: none; }
-/* Exercise numbers ("3-8", "12 (13)") are short; give the freed width to Chapter */
-.queue-table:not(.is-op) .col-ref { width: 4.8rem; }
+/* Exercise refs ("3-8", "12 (13)", "3-2 (move 16)") stay untruncated while Chapter keeps the rest */
+.queue-table:not(.is-op) .col-ref { width: 9.2rem; }
 
 .queue-table th {
   position: sticky;
@@ -3444,8 +3444,8 @@ select:focus, input:focus {
   /* The "?" sits in the bar's top-right corner, so it never wraps onto a row of its own */
   .filter-bar { position: relative; padding-right: 2.3rem; }
   .shortcuts-btn { display: inline-flex; position: absolute; top: 0.45rem; right: 0; margin-left: 0; }
-  /* Exercises: the "#" column holds a short number, so the chapter name gets the room */
-  .queue-table:not(.is-op) .col-ref { width: 3.2rem; }
+  /* Exercises: keep "#" wide enough for blunder/missed refs ("3-2 (move 16)") while Chapter takes the rest */
+  .queue-table:not(.is-op) .col-ref { width: 8.2rem; }
   .queue-table:not(.is-op) .col-ch { width: auto; }
   .queue-table .col-rec,
   .queue-table .col-stab { display: none; }
@@ -3492,7 +3492,7 @@ select:focus, input:focus {
   .btn-reset-filters span { display: none; }
   .queue-table:not(.is-op) .col-book { width: 5.8rem; }
   .queue-table:not(.is-op) .col-due { width: 3.9rem; }
-  .queue-table:not(.is-op) .col-ref { width: 2.4rem; }
+  .queue-table:not(.is-op) .col-ref { width: 7.4rem; }
   .queue-table th,
   .queue-table td {
     padding: 0.38rem 0.45rem;
