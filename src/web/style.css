@@ -2834,6 +2834,22 @@ select:focus, input:focus {
 .lc-open:hover { color: var(--accent-text); background: var(--surface); }
 .lc-open:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
 .lc-empty { white-space: normal !important; }
+/* Games by Opening: side headings, single-chapter openings in line with the family names, and the
+   games that never reached a chapter */
+.stats-table tr.lc-side-head td {
+  padding: 0.8rem 0.25rem 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.stats-table tr.lc-side-head:first-child td { padding-top: 0.35rem; }
+.stats-table tr.lc-side-head .grp-count { text-transform: none; letter-spacing: 0; }
+.stats-table tr.lc-solo td:first-child { padding-left: 1.35rem; }
+.stats-table tr.lc-none-row td { color: var(--text-muted); }
+.stats-table tr.lc-none-row td:first-child { padding-left: 1.35rem; font-style: italic; }
 .stats-table tr.lc-more td { border-bottom: none; padding-top: 0.6rem; font-size: 0.76rem; }
 .sr-only {
   position: absolute;

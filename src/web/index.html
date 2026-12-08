@@ -452,6 +452,11 @@
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
           <div class="topbar-right">
+            <div class="scope-switcher scope-sm hidden" id="stats-lc-sides" role="group" aria-label="Your side" data-stats-lichess>
+              <button class="scope-btn active" data-lc-side="all">Both sides</button>
+              <button class="scope-btn" data-lc-side="White">As White</button>
+              <button class="scope-btn" data-lc-side="Black">As Black</button>
+            </div>
             <button class="btn btn-secondary btn-sm" id="btn-drill-hardest">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
@@ -604,18 +609,18 @@
           <div class="stats-tables-grid hidden" id="stats-lichess" data-stats-lichess>
             <section class="stats-sheet-section">
               <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Games by Chapter</span>
-                <span class="stats-sheet-meta">click a chapter to show its lines</span>
+                <span class="stats-sheet-title">Games by Opening</span>
+                <span class="stats-sheet-meta">click an opening to see its chapters</span>
               </div>
               <div class="stats-table-wrap">
                 <table class="stats-table stats-table-lichess">
                   <thead>
                     <tr>
-                      <th class="col-name">Chapter</th>
-                      <th class="num col-games" title="Your games that reached this chapter">Games</th>
+                      <th class="col-name">Opening</th>
+                      <th class="num col-games" title="Your games that reached this opening or chapter">Games</th>
                       <th class="num col-inbook" title="Your moves from the repertoire, on average, before the game left it">In book</th>
                       <th class="num col-score" title="Your score in these games (a draw counts half)">Score</th>
-                      <th class="num col-last" title="Your last game in this chapter">Last</th>
+                      <th class="num col-last" title="Your last game in it">Last</th>
                     </tr>
                   </thead>
                   <tbody id="stats-lc-chapters"></tbody>

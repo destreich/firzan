@@ -306,6 +306,9 @@ class ScidDrillsApp {
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
       btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
     });
+    document.querySelectorAll(".scope-btn[data-lc-side]").forEach((btn) => {
+      btn.addEventListener("click", () => this.setLichessSide(btn.dataset.lcSide));
+    });
 
     // Settings modal & tabs
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {

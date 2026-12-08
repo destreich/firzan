@@ -1415,10 +1415,23 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(kpi("You Left Book")).toHaveText("1");
   await expect(kpi("Opponents Left Book")).toHaveText("1");
   await expect(kpi("Lines Played Out")).toHaveText("4");
-  await expect(page.locator("#stats-lc-chapters tr")).toHaveCount(1);
-  await expect(page.locator("#stats-lc-chapters tr td").nth(0)).toContainText("W1 Ruy Lopez");
-  await expect(page.locator("#stats-lc-chapters tr td").nth(1)).toHaveText("4");
-  await expect(page.locator("#stats-lc-chapters tr td").nth(3)).toHaveText("100%");
+  // Games by Opening: every game was as White, so only that side's heading; the Ruy Lopez chapter,
+  // then the 2 games that left book before any chapter
+  const rows = page.locator("#stats-lc-chapters tr");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("As White6 games · 100%");
+  await expect(rows.nth(1).locator("td").nth(0)).toHaveText("W1 Ruy Lopez");
+  await expect(rows.nth(1).locator("td").nth(1)).toHaveText("4");
+  await expect(rows.nth(1).locator("td").nth(3)).toHaveText("100%");
+  await expect(rows.nth(2).locator("td").nth(0)).toHaveText("Left book before any chapter");
+  await expect(rows.nth(2).locator("td").nth(1)).toHaveText("2");
+
+  // As Black: no games, and the figures follow
+  await page.click('[data-lc-side="Black"]');
+  await expect(page.locator("#stats-lc-chapters")).toContainText("No games as Black in this period.");
+  await expect(kpi("Games")).toHaveText("0");
+  await expect(page.locator("#stats-lc-you")).toContainText("You stayed in book in every game.");
+  await page.click('[data-lc-side="all"]');
   await expect(page.locator("#stats-lc-you tr")).toHaveCount(1);
   await expect(page.locator("#stats-lc-you")).toContainText("3.Bc4");
   await expect(page.locator("#stats-lc-you")).toContainText("not 3.Bb5");
@@ -1452,4 +1465,57 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   // Exercises have no Most played order
   await page.click("#nav-drills");
   await expect(page.locator("#order-played")).toBeDisabled();
+});
+
+test("lichess: chapters of one opening fold into a family row for each side", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await page.evaluate(() => {
+    const app = window.app;
+    app.state.lichess = { ...app.state.lichess, enabled: true, state: "idle", username: "tester" };
+    const ch = (side, chapter, games, w, last) => ({
+      db_name: `${side}_Repertoire`, chapter, side, games, w, d: 0, l: games - w, avg_your_moves: 5, score: Math.round((100 * w) / games), last,
+    });
+    const tot = (games, w) => ({
+      games, covered: games, w, d: 0, l: games - w, score: Math.round((100 * w) / games), avg_your_moves: 5,
+      you: 0, opp: 0, end: games, short: 0,
+      no_chapter: { games: 0, w: 0, d: 0, l: 0, score: null, avg_your_moves: null, last: 0 },
+    });
+    app.statsData = {
+      scope: "lichess",
+      lichess: {
+        analysis: {
+          games: 10, covered: 10, you: [], opp: [], lines: {},
+          totals: { all: tot(10, 6), White: tot(7, 4), Black: tot(3, 2) },
+          chapters: [
+            ch("White", "E1 Ruy Lopez - Main Line", 3, 2, 3e12), ch("White", "E4 Ruy Lopez - Berlin", 2, 1, 2e12),
+            ch("White", "S1 Sicilian - 2...Nc6 3.d4", 2, 1, 1e12), ch("Black", "E1 Ruy Lopez - Neo-Arkhangelsk", 3, 2, 1e12),
+          ],
+        },
+      },
+    };
+    app.renderStats();
+  });
+  const rows = page.locator("#stats-lc-chapters tr");
+  // As White: Ruy Lopez (2 chapters, 5 games) folded, then the Sicilian chapter; As Black: its one Ruy chapter
+  await expect(rows.locator("td:first-child")).toHaveText([
+    "As White7 games · 57%", "Ruy Lopez2 ch", "S1 Sicilian - 2...Nc6 3.d4",
+    "As Black3 games · 67%", "E1 Ruy Lopez - Neo-Arkhangelsk",
+  ]);
+  const ruy = page.locator("#stats-lc-chapters .lc-fam-row");
+  await expect(ruy.locator("td").nth(1)).toHaveText("5");
+  await expect(ruy.locator("td").nth(3)).toHaveText("60%");
+  await ruy.click();
+  await expect(rows.nth(2)).toContainText("E1 Ruy Lopez - Main Line");
+  await expect(rows.nth(3)).toContainText("E4 Ruy Lopez - Berlin");
+  await expect(rows.nth(2)).toHaveClass(/in-fam/);
+
+  // As Black only
+  await page.click('[data-lc-side="Black"]');
+  await expect(rows.locator("td:first-child")).toHaveText(["E1 Ruy Lopez - Neo-Arkhangelsk"]);
+  await expect(page.locator("#stats-kpi-grid .kpi-card").first().locator(".kpi-value")).toHaveText("3");
+
+  // A chapter row opens its lines on the Openings page
+  await rows.first().click();
+  await expect(page.locator("#filter-db")).toHaveValue("Black");
 });

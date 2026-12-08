@@ -539,8 +539,9 @@ def analyze(games, lines, months=12, now_ms=None):
     """How your games (cached Lichess games) meet your repertoire lines.
 
     Returns {"games": games in the period, "covered": games with a repertoire for your colour,
-    "totals": {games as "White"/"Black", results "w"/"d"/"l", "score", "avg_your_moves", and how
-    covered games left book: "you", "opp", "end" (a line ended), "short" (the game did)},
+    "totals": {"all"/"White"/"Black": {"games", "covered", results "w"/"d"/"l", "score",
+    "avg_your_moves", how covered games left book: "you", "opp", "end" (a line ended), "short" (the
+    game did), and "no_chapter": the games that left book before reaching a chapter}},
     "lines": {line id: {"n", "last"}}, "chapters": [...], "you": [...], "opp": [...]}.
     """
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -555,16 +556,22 @@ def analyze(games, lines, months=12, now_ms=None):
     groups = {"you": {}, "opp": {}}
     in_period = 0
     covered = 0
-    totals = {"White": 0, "Black": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0,
-              "you": 0, "opp": 0, "end": 0, "short": 0}
+    def tally():
+        return {"games": 0, "covered": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0,
+                "you": 0, "opp": 0, "end": 0, "short": 0,
+                # games that left book before reaching any chapter
+                "no_chapter": {"games": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0, "last": 0}}
+
+    by_side = {"White": tally(), "Black": tally()}
     for g in games:
         if g.get("t", 0) < since:
             continue
         in_period += 1
         side = "White" if g.get("c") == "w" else "Black"
         res = g.get("res") if g.get("res") in ("w", "d", "l") else "d"
-        totals[side] += 1
-        totals[res] += 1
+        tot = by_side[side]
+        tot["games"] += 1
+        tot[res] += 1
         book = books[side]
         if not book:
             continue
@@ -573,15 +580,22 @@ def analyze(games, lines, months=12, now_ms=None):
         if walk is None:
             continue
         covered += 1
-        totals["your_moves"] += walk["your_moves"]
-        totals[walk["outcome"]] += 1
+        tot["covered"] += 1
+        tot["your_moves"] += walk["your_moves"]
+        tot[walk["outcome"]] += 1
         t = g.get("t", 0)
         for lid in _lines_for(walk, book):
             row = out_lines.setdefault(lid, {"n": 0, "last": 0})
             row["n"] += 1
             row["last"] = max(row["last"], t)
         ch = _chapter_for(walk, book)
-        if ch is not None:
+        if ch is None:
+            none = tot["no_chapter"]
+            none["games"] += 1
+            none[res] += 1
+            none["your_moves"] += walk["your_moves"]
+            none["last"] = max(none["last"], t)
+        else:
             row = chapters.setdefault(ch, {
                 "db_name": ch[0], "chapter": ch[1], "side": side, "games": 0, "your_moves": 0,
                 "last": 0, "w": 0, "d": 0, "l": 0, "order": book.chapter_order[ch],
@@ -604,7 +618,10 @@ def analyze(games, lines, months=12, now_ms=None):
                 grp["chapter"] = ch
 
     def finish(kind):
-        rows = sorted(groups[kind].values(), key=lambda r: (-r["count"], -r["last"]))[:TOP_ROWS]
+        ranked = sorted(groups[kind].values(), key=lambda r: (-r["count"], -r["last"]))
+        rows = [r for r in ranked if r["side"] == "White"][:TOP_ROWS]
+        rows += [r for r in ranked if r["side"] == "Black"][:TOP_ROWS]
+        rows.sort(key=lambda r: (-r["count"], -r["last"]))
         out = []
         for r in rows:
             board, key, side = r["_board"], r["_key"], r["side"]
@@ -639,9 +656,21 @@ def analyze(games, lines, months=12, now_ms=None):
         row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / n) if n else None
         chapter_rows.append(row)
     chapter_rows.sort(key=lambda r: (-r["games"], r["side"], r["order"]))
-    your_moves = totals.pop("your_moves")
-    totals["avg_your_moves"] = round(your_moves / covered, 1) if covered else None
-    totals["score"] = round(100.0 * (totals["w"] + 0.5 * totals["d"]) / in_period) if in_period else None
+    def rates(row, played, in_book):
+        moves = row.pop("your_moves")
+        row["avg_your_moves"] = round(moves / in_book, 1) if in_book else None
+        row["score"] = round(100.0 * (row["w"] + 0.5 * row["d"]) / played) if played else None
+
+    def combined(a, b):
+        out = {k: (max(a[k], b[k]) if k == "last" else a[k] + b[k]) for k in a if k != "no_chapter"}
+        if "no_chapter" in a:
+            out["no_chapter"] = combined(a["no_chapter"], b["no_chapter"])
+        return out
+
+    totals = {"all": combined(by_side["White"], by_side["Black"]), **by_side}
+    for tot in totals.values():
+        rates(tot, tot["games"], tot["covered"])
+        rates(tot["no_chapter"], tot["no_chapter"]["games"], tot["no_chapter"]["games"])
     return {
         "games": in_period,
         "covered": covered,

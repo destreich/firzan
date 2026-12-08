@@ -738,6 +738,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
     document.getElementById("stats-lc-side").classList.toggle("hidden", Boolean(msg));
     document.getElementById("stats-kpi-grid").classList.toggle("hidden", Boolean(msg));
+    document.getElementById("stats-lc-sides").classList.toggle("hidden", Boolean(msg));
     if (msg) {
       meta.textContent = lc.enabled ? `Lichess: ${lc.username || this.state?.settings?.lichess_username || ""}` : "";
       chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
@@ -751,7 +752,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const period = months ? `the last ${months} months` : "all time";
     const speeds = (cfg.lichess_speeds || []).join(", ");
     const who = lc.username || cfg.lichess_username;
-    meta.textContent = [`${who} · ${an.games} games`, months ? `last ${months} months` : "all time", speeds, fetching]
+    meta.textContent = [`${who} · ${an.games} games`, months ? `last ${months} months` : "all time", fetching]
       .filter(Boolean).join(" · ");
     meta.title = `${cfg.lichess_rated_only === false ? "Rated and casual" : "Rated"} ${speeds} games on Lichess as ` +
       `${who}, from ${period}` +
@@ -763,21 +764,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const sameYear = d.getFullYear() === new Date().getFullYear();
       return d.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
     };
-    const chapters = an.chapters || [];
-    chBody.innerHTML = chapters.length ? chapters.map((c, idx) => {
-      const scoreCls = c.score >= 60 ? "good" : (c.score < 40 ? "warn" : "");
-      return `<tr class="clickable-row" data-lc-ch="${idx}" title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
-        <td><span class="hard-side">${c.side[0]}</span><span class="src-name">${escapeHtml(c.chapter)}</span></td>
-        <td class="num val-strong">${c.games}</td>
-        <td class="num">${c.avg_your_moves.toFixed(1)}</td>
-        <td class="num ${scoreCls}" title="${c.w} won · ${c.d} drawn · ${c.l} lost">${c.score}%</td>
-        <td class="num is-muted">${escapeHtml(shortDate(c.last))}</td>
-      </tr>`;
-    }).join("") : `<tr><td colspan="5" class="stats-empty">None of these games reached a chapter of your repertoire.</td></tr>`;
-    chBody.querySelectorAll("[data-lc-ch]").forEach((tr) => {
-      const c = chapters[parseInt(tr.dataset.lcCh, 10)];
-      tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
-    });
+    this._renderLichessOpenings(chBody, an, shortDate);
+    const side = this.lcSide || "all";
+    const onSide = (r) => side === "all" || r.side === side;
 
     const extIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/>` +
       `<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`;
@@ -838,8 +827,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         });
       });
     };
-    leftBook("stats-lc-you", an.you || [], true);
-    leftBook("stats-lc-opp", an.opp || [], false);
+    leftBook("stats-lc-you", (an.you || []).filter(onSide), true);
+    leftBook("stats-lc-opp", (an.opp || []).filter(onSide), false);
   }
 
   // A card's name in the Stats tables: side and chapter for an opening, book and chapter for an
@@ -1144,10 +1133,108 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     });
   }
 
-  // The Lichess view's headline figures
+  // Both sides, or only your games as White or as Black, in the Lichess view
+  setLichessSide(side) {
+    if (!["all", "White", "Black"].includes(side)) return;
+    this.lcSide = side;
+    document.querySelectorAll(".scope-btn[data-lc-side]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lcSide === side);
+    });
+    this._renderLichessStats();
+  }
+
+  // Games by Opening: your chapters grouped by opening family (a click opens the family's chapters),
+  // under "As White" and "As Black" headings when both sides are shown. The last row of each side
+  // counts the games that left book before reaching any chapter.
+  _renderLichessOpenings(body, an, shortDate) {
+    const side = this.lcSide || "all";
+    const sides = side === "all" ? ["White", "Black"] : [side];
+    if (!this._lcFamOpen) this._lcFamOpen = new Set();
+    const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
+    const scoreCls = (score) => (score == null ? "is-dim" : score >= 60 ? "good" : score < 40 ? "warn" : "");
+    const figures = (r) => `
+        <td class="num val-strong">${r.games}</td>
+        <td class="num ${r.avg_your_moves == null ? "is-dim" : ""}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
+        <td class="num ${scoreCls(r.score)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
+        <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
+    const chapters = [];
+    let html = "";
+    for (const s of sides) {
+      const tot = an.totals?.[s] || {};
+      if (!tot.games && sides.length > 1) continue;
+      if (sides.length > 1) {
+        html += `<tr class="lc-side-head"><td colspan="5">As ${s}<span class="grp-count">${tot.games} game${tot.games === 1 ? "" : "s"}` +
+          `${tot.score == null ? "" : ` · ${tot.score}%`}</span></td></tr>`;
+      }
+      // Families, most played first; each adds up its chapters
+      const fams = new Map();
+      for (const c of (an.chapters || []).filter((x) => x.side === s)) {
+        const key = familyKey(c.chapter);
+        if (!fams.has(key)) fams.set(key, { key, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
+        const f = fams.get(key);
+        f.list.push(c);
+        f.games += c.games;
+        f.w += c.w;
+        f.d += c.d;
+        f.l += c.l;
+        f.moves += c.avg_your_moves * c.games;
+        f.last = Math.max(f.last, c.last);
+      }
+      const chapterRow = (c, cls) => {
+        chapters.push(c);
+        return `<tr class="clickable-row ${cls}" data-lc-ch="${chapters.length - 1}" ` +
+          `title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
+          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c)}</tr>`;
+      };
+      for (const f of [...fams.values()].sort((a, b) => b.games - a.games || b.last - a.last)) {
+        if (f.list.length === 1) {
+          html += chapterRow(f.list[0], "lc-solo");
+          continue;
+        }
+        const key = `${s}::${f.key}`;
+        const open = this._lcFamOpen.has(key);
+        const row = {
+          ...f, avg_your_moves: f.games ? f.moves / f.games : null,
+          score: f.games ? Math.round((100 * (f.w + 0.5 * f.d)) / f.games) : null,
+        };
+        html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
+          `title="${escapeHtml(`${f.key}: ${f.list.length} chapters reached · click to ${open ? "fold" : "show"} them`)}">
+          <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
+          ${figures(row)}</tr>`;
+        if (open) {
+          for (const c of [...f.list].sort((a, b) => b.games - a.games || b.last - a.last)) {
+            html += chapterRow(c, "stats-ch-row in-fam");
+          }
+        }
+      }
+      const none = tot.no_chapter;
+      if (none?.games) {
+        html += `<tr class="lc-none-row" title="Games that left your repertoire before reaching any chapter: ` +
+          `see Where you left book and Where opponents left book">
+          <td>Left book before any chapter</td>${figures(none)}</tr>`;
+      }
+    }
+    body.innerHTML = html || `<tr><td colspan="5" class="stats-empty">No games ${side === "all"
+      ? "" : `as ${side} `}in this period.</td></tr>`;
+    body.querySelectorAll("[data-lc-fam]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const key = tr.dataset.lcFam;
+        if (this._lcFamOpen.has(key)) this._lcFamOpen.delete(key);
+        else this._lcFamOpen.add(key);
+        this._renderLichessOpenings(body, an, shortDate);
+      });
+    });
+    body.querySelectorAll("[data-lc-ch]").forEach((tr) => {
+      const c = chapters[parseInt(tr.dataset.lcCh, 10)];
+      tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
+    });
+  }
+
+  // The Lichess view's headline figures, for both sides or the one picked
   _renderLichessKpis(an) {
-    const t = an.totals || {};
-    const covered = an.covered || 0;
+    const side = this.lcSide || "all";
+    const t = an.totals?.[side] || {};
+    const covered = t.covered || 0;
     const pct = (n) => (covered ? `${Math.round((100 * n) / covered)}%` : "");
     const share = (n) => (covered ? `${pct(n)} of games` : "");
     const card = (label, value, sub, tip, dim = false) => `<div class="kpi-card" title="${escapeHtml(tip)}">
@@ -1155,14 +1242,19 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-value ${dim ? "is-dim" : ""}">${value}</div>
         <div class="kpi-sub">${escapeHtml(sub)}</div>
       </div>`;
-    const topYou = an.you?.[0];
-    const topOpp = an.opp?.[0];
+    const onSide = (r) => side === "all" || r.side === side;
+    const topYou = (an.you || []).find(onSide);
+    const topOpp = (an.opp || []).find(onSide);
+    const all = an.totals?.all || {};
+    const gamesSub = side === "all"
+      ? `${an.totals?.White?.games || 0} as White · ${an.totals?.Black?.games || 0} as Black`
+      : `${all.games ? Math.round((100 * (t.games || 0)) / all.games) : 0}% of your games`;
     document.getElementById("stats-kpi-grid").innerHTML = [
-      card("Games", `${an.games}`, `${t.White || 0} as White · ${t.Black || 0} as Black`,
-        `${an.games} games in the period; ${covered} of them started in your repertoire`),
+      card("Games", `${t.games || 0}`, gamesSub,
+        `${t.games || 0} games in the period; ${covered} of them started in your repertoire`),
       card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
         "Your score in these games (a draw counts half)", t.score == null),
-      card("Moves in Book", t.avg_your_moves == null ? "—" : t.avg_your_moves.toFixed(1), "yours, on average per game",
+      card("Moves in Book", t.avg_your_moves == null ? "—" : t.avg_your_moves.toFixed(1), "your moves per game",
         "How many of your moves came from the repertoire before the game left it", t.avg_your_moves == null),
       card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
         "Games where you played a move that isn't in your repertoire", !t.you),

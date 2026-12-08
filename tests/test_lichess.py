@@ -232,11 +232,15 @@ class TestMatching(unittest.TestCase):
             game("d", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6"),                       # 4...d6: not covered
         ])
         self.assertEqual((res["games"], res["covered"]), (4, 4))
-        t = res["totals"]
-        self.assertEqual((t["White"], t["Black"], t["w"], t["d"], t["l"]), (4, 0, 2, 1, 1))
+        t = res["totals"]["all"]
+        self.assertEqual((t["games"], t["covered"], t["w"], t["d"], t["l"]), (4, 4, 2, 1, 1))
         self.assertEqual((t["end"], t["opp"], t["you"], t["short"]), (3, 1, 0, 0))
         self.assertEqual(t["score"], round(100 * 2.5 / 4))
         self.assertEqual(t["avg_your_moves"], round((6 + 5 + 4 + 4) / 4, 1))
+        self.assertEqual(res["totals"]["White"]["games"], 4)
+        self.assertEqual(res["totals"]["Black"]["games"], 0)
+        self.assertIsNone(res["totals"]["Black"]["score"])
+        self.assertEqual(t["no_chapter"]["games"], 0)
         lines = res["lines"]
         self.assertEqual(lines[self.by_ref[("W1 Ruy Lopez", "main")]]["n"], 2)  # a, and d left book on it
         self.assertEqual(lines[self.by_ref[("W1 Ruy Lopez", "3...Nf6")]]["n"], 1)
@@ -266,6 +270,11 @@ class TestMatching(unittest.TestCase):
         self.assertIn(you[0]["line_id"], {ln.id for ln in self.lines})
         self.assertEqual([g["id"] for g in you[0]["games"]], ["y2", "y1"])  # newest first
         self.assertEqual(you[0]["games"][0]["url"], "https://lichess.org/y2#4")
+        # 1...e6 and 1.c4 left book before any chapter: one game for each side
+        for side in ("White", "Black"):
+            none = res["totals"][side]["no_chapter"]
+            self.assertEqual((none["games"], none["w"], none["score"]), (1, 1, 100))
+        self.assertEqual(res["totals"]["all"]["no_chapter"]["games"], 2)
         opp = {r["move"]: r for r in res["opp"]}
         self.assertEqual(set(opp), {"4...d6", "1...e6", "1.c4"})
         self.assertEqual(opp["4...d6"]["chapter"], "W1 Ruy Lopez")
