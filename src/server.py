@@ -601,6 +601,54 @@ class AppState:
         self.blunder_scanner.stop(timeout=2)
         return self.blunder_status()
 
+    def ensure_blunder_refutation(self, ex_id):
+        """Compute and cache a short Stockfish refutation line after a Lichess blunder move."""
+        with self.lock:
+            ex = self.exercises_by_id.get(ex_id)
+            if ex is None or ex.db_name != blunders_mod.BLUNDER_DB or not ex.blunder_uci:
+                return {"ok": False, "updated": False}
+            if ex.blunder_has_refutation:
+                return {"ok": True, "updated": False}
+            blunder_node = next(
+                (c for c in ex.root.children if not c.is_mainline and c.uci == ex.blunder_uci),
+                None,
+            )
+            if blunder_node is None:
+                return {"ok": False, "updated": False}
+            blunder_fen = blunder_node.fen
+            eng_path = engine_mod.resolve_engine(self.cfg.get("engine_path"))
+            opts = engine_mod.Options.from_settings(self.cfg)
+        if not eng_path:
+            return {"ok": False, "updated": False}
+        pv = self.blunder_store.refutation(ex_id)
+        if pv is None:
+            pv = self.grader.pv(
+                eng_path, blunder_fen, options=opts,
+                search_seconds=blunders_mod.SCAN_SECONDS,
+                max_plies=blunders_mod.REFUTATION_PLIES,
+            )
+            if not pv:
+                return {"ok": False, "updated": False}
+            self.blunder_store.record_refutation(ex_id, pv)
+        with self.lock:
+            ex = self.exercises_by_id.get(ex_id)
+            if ex is None:
+                return {"ok": False, "updated": False}
+            blunder_node = next(
+                (c for c in ex.root.children if not c.is_mainline and c.uci == ex.blunder_uci),
+                None,
+            )
+            if blunder_node is None:
+                return {"ok": False, "updated": False}
+            blunders_mod.attach_blunder_refutation(blunder_node, pv)
+            ex.blunder_has_refutation = True
+            return {
+                "ok": True,
+                "updated": True,
+                "tree": serialize_tree(ex.root),
+                "pgn": ex.to_pgn(),
+            }
+
     def lichess_status(self):
         with self.lock:
             username = self._lichess_settings()[0]
@@ -965,6 +1013,7 @@ class AppState:
             row["tree"] = serialize_tree(ex.root)
             row["pgn"] = ex.to_pgn()
             row["mainline_san"] = ex.mainline_san()
+            row["blunder_has_refutation"] = ex.blunder_has_refutation
             return row
 
     def record_result(self, ex_id, solved, hinted=False):
@@ -1826,6 +1875,11 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/lichess/blunders/stop":
                     app_state.stop_blunder_scan()
                     self._send_json({"lichess": app_state.lichess_status()})
+                    return
+
+                if path == "/api/lichess/blunder/refutation":
+                    ex_id = str(body.get("exercise_id") or "")
+                    self._send_json(app_state.ensure_blunder_refutation(ex_id))
                     return
 
                 if path == "/api/databases":

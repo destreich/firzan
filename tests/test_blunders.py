@@ -227,7 +227,7 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         fake_eng = FakeEngine({
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": (20, ["d2d4"]),
             fen_before: (30, ["c2c4", "e7e6"]),
-            fen_after: (-380, ["g8f6"]),
+            fen_after: (-380, ["g8f6", "b1c3", "c7c5"]),
         })
         self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 1)
         scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: fake_eng, search_seconds=0.01)
@@ -239,6 +239,19 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         bl = self.store.scanned_blunders("un0001")
         self.assertEqual(len(bl), 1)
         self.assertEqual((bl[0]["ply"], bl[0]["played"], bl[0]["best"]), (3, "d1d3", "c2c4"))
+        self.assertEqual(bl[0]["refutation"], ["g8f6", "b1c3", "c7c5"])
+
+        # Card attaches the refutation moves under the blunder ?? sideline
+        cards = blunders.build_blunder_cards([g], self.store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
+        self.assertEqual(len(cards), 1)
+        self.assertTrue(cards[0].blunder_has_refutation)
+        bl_node = [ch for ch in cards[0].root.children if not ch.is_mainline][0]
+        chain = []
+        cur = bl_node
+        while cur.children:
+            cur = cur.children[0]
+            chain.append(cur.uci)
+        self.assertEqual(chain, ["g8f6", "b1c3", "c7c5"])
 
     def test_server_remove_blunder_card_and_settings(self):
         state = server.AppState(
@@ -269,6 +282,61 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         with state.lock:
             state._apply_blunder_cards()
         self.assertEqual(len(state.exercises), 0)
+
+    def test_blunder_refutation_fallback_and_on_demand_cache(self):
+        # Game continues after 4. Qa4+ with 4... Nc6 5. Nf3 Bd7 (no stored engine refutation yet)
+        g = self._sample_game(
+            "rap7777", speed="rapid",
+            moves="d4 d5 c4 e6 Nc3 Nf6 Qa4+ Nc6 Nf3 Bd7",
+            best="g1f3", pv=["g1f3", "f8e7"],
+        )
+        g["blunders"][0]["ply"] = 7
+        g["blunders"][0]["played"] = "d1a4"
+
+        cards = blunders.build_blunder_cards([g], self.store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
+        self.assertEqual(len(cards), 1)
+        self.assertFalse(cards[0].blunder_has_refutation)
+        bl_node = [ch for ch in cards[0].root.children if not ch.is_mainline][0]
+        fallback_ucis = []
+        cur = bl_node
+        while cur.children:
+            cur = cur.children[0]
+            fallback_ucis.append(cur.uci)
+        self.assertEqual(fallback_ucis, ["b8c6", "g1f3", "c8d7"])
+
+        # Server on-demand refutation upgrades the sideline, caches it in BlunderStore, and persists
+        state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings2.json"),
+            progress_path=os.path.join(self.tmp.name, "progress2.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync2.json"),
+            cache_dir=os.path.join(self.tmp.name, "cache2"),
+        )
+        state.cfg["lichess_username"] = "Me"
+        state.lichess.cache.reset("Me", ["blitz", "rapid", "classical"], True)
+        state.lichess.cache.add([g])
+        with state.lock:
+            state._apply_blunder_cards()
+        cid = state.exercises[0].id
+        fake_sf = os.path.join(self.tmp.name, "stockfish-fake.exe")
+        with open(fake_sf, "w", encoding="utf-8") as f:
+            f.write("")
+        state.cfg["engine_path"] = fake_sf
+        state.grader.pv = lambda *_a, **_kw: ["c8d7", "a4b3", "d5c4"]
+
+        res = state.ensure_blunder_refutation(cid)
+        self.assertTrue(res["ok"] and res["updated"])
+        self.assertEqual(state.blunder_store.refutation(cid), ["c8d7", "a4b3", "d5c4"])
+        # Rebuilding cards now picks up the cached engine refutation immediately
+        reloaded_store = blunders.BlunderStore(state.blunder_store.path)
+        cards2 = blunders.build_blunder_cards([g], reloaded_store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
+        self.assertTrue(cards2[0].blunder_has_refutation)
+        bl_node2 = [ch for ch in cards2[0].root.children if not ch.is_mainline][0]
+        cached_ucis = []
+        cur = bl_node2
+        while cur.children:
+            cur = cur.children[0]
+            cached_ucis.append(cur.uci)
+        self.assertEqual(cached_ucis, ["c8d7", "a4b3", "d5c4"])
 
 
 if __name__ == "__main__":

@@ -348,6 +348,29 @@ class Grader:
         }
         return result, loss, gain
 
+    def pv(self, engine_path, fen, options=None, search_seconds=0.15, max_plies=5):
+        """Return the engine's top continuation (UCI moves) from `fen`, or [] if unavailable."""
+        if not engine_path:
+            return []
+        try:
+            board = chess.Board(fen)
+        except (ValueError, TypeError):
+            return []
+        if board.is_game_over():
+            return []
+        options = options or Options()
+        limit = chess.engine.Limit(time=float(search_seconds))
+        with self._lock:
+            self._cancel_timer_locked()
+            try:
+                eng = self._get_engine_locked(engine_path, options)
+                info = eng.analyse(board, limit)
+            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
+                self._close_locked()
+                return []
+            self._arm_idle_locked()
+        return [m.uci() for m in (info.get("pv") or ())[:max_plies]]
+
 
 # ------------------------------------------------------------------ whole-game analysis
 ANALYSIS_IDLE_STOP = 15.0   # seconds without a progress request before an analysis gives up

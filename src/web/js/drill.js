@@ -117,6 +117,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.currentDetail = detail;
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
+      if (detail.blunder_uci && !detail.blunder_has_refutation && this._engineReady()) {
+        this._fetchBlunderRefutation(detail);
+      }
     } catch (err) {
       if (tok !== this._drillToken) return;
       // Nothing is loaded: forget the row, so clicking it again retries
@@ -124,6 +127,26 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.currentDetail = null;
       this._highlightQueueRow(null);
       this.showToast(`Could not load item: ${err.message}. Click it again to retry.`, "bad");
+    }
+  }
+
+  async _fetchBlunderRefutation(detail) {
+    const id = detail.id;
+    try {
+      const res = await apiPost("/api/lichess/blunder/refutation", { exercise_id: id });
+      if (!res?.updated || !res.tree || this.currentDetail?.id !== id) return;
+      const curNid = this.currentNode?.nid;
+      this.currentDetail.tree = res.tree;
+      if (res.pgn) this.currentDetail.pgn = res.pgn;
+      this.currentDetail.blunder_has_refutation = true;
+      this.nodeIndex = indexTree(res.tree);
+      this.currentNode = (curNid !== undefined && this.nodeIndex.get(curNid)) || res.tree;
+      if (this.drillState === "completed") {
+        this.renderVariationTree();
+        this._highlightVarNode(this.currentNode, false);
+      }
+    } catch (_) {
+      // Non-critical: the blunder sideline already has its existing continuation
     }
   }
 

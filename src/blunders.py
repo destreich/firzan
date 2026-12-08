@@ -25,6 +25,7 @@ BLUNDER_WIN_DROP = 20.0  # win-% drop required to flag a blunder (matches Liches
 MIN_BEST_EVAL_CP = -300  # skip positions already dead lost (worse than -3.0 before your move)
 SCAN_SECONDS = 0.15      # per-ply Stockfish search time during local blunder scans
 MAX_PV_PLIES = 6
+REFUTATION_PLIES = 5     # plies appended after the blunder move (total 6 plies matching MAX_PV_PLIES)
 STORE_VERSION = 1
 
 
@@ -106,7 +107,7 @@ class BlunderStore:
 
     @staticmethod
     def _empty():
-        return {"version": STORE_VERSION, "scanned": {}, "dismissed": []}
+        return {"version": STORE_VERSION, "scanned": {}, "dismissed": [], "refutations": {}}
 
     def load(self):
         try:
@@ -117,7 +118,13 @@ class BlunderStore:
         if isinstance(data, dict) and data.get("version") == STORE_VERSION:
             scanned = data.get("scanned") if isinstance(data.get("scanned"), dict) else {}
             dismissed = data.get("dismissed") if isinstance(data.get("dismissed"), list) else []
-            self.data = {"version": STORE_VERSION, "scanned": scanned, "dismissed": list(dict.fromkeys(dismissed))}
+            refutations = data.get("refutations") if isinstance(data.get("refutations"), dict) else {}
+            self.data = {
+                "version": STORE_VERSION,
+                "scanned": scanned,
+                "dismissed": list(dict.fromkeys(dismissed)),
+                "refutations": refutations,
+            }
 
     def _save_locked(self):
         common.ensure_parent_dir(self.path)
@@ -154,6 +161,17 @@ class BlunderStore:
             self.data["dismissed"].append(card_id)
             self._save_locked()
             return True
+
+    def refutation(self, card_id):
+        """Return cached refutation UCI list for `card_id`, or None if not computed yet."""
+        with self._lock:
+            val = self.data["refutations"].get(card_id)
+            return list(val) if isinstance(val, list) else None
+
+    def record_refutation(self, card_id, pv):
+        with self._lock:
+            self.data["refutations"][card_id] = list(pv)
+            self._save_locked()
 
 
 # ----------------------------------------------------------------- local Stockfish scanner
@@ -205,7 +223,7 @@ def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, s
                 eval_cache[i + 1] = (ea, cp_a, _pv_after)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
                 if drop >= BLUNDER_WIN_DROP:
-                    found.append({
+                    bl_rec = {
                         "ply": i + 1,
                         "played": uci,
                         "best": best_uci,
@@ -213,7 +231,10 @@ def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, s
                         "eb": eb,
                         "ea": ea,
                         "drop": round(drop, 1),
-                    })
+                    }
+                    if _pv_after:
+                        bl_rec["refutation"] = _pv_after[:REFUTATION_PLIES]
+                    found.append(bl_rec)
         else:
             board.push(mv)
     return found
@@ -319,7 +340,31 @@ class BlunderScanner:
 
 
 # ----------------------------------------------------------------- building Exercise cards
-def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
+def attach_blunder_refutation(blunder_node, ucis, max_plies=REFUTATION_PLIES, first_comment=""):
+    """Replace `blunder_node`'s continuation with up to `max_plies` legal UCI moves."""
+    blunder_node.children = []
+    b = chess.Board(blunder_node.fen)
+    cur = blunder_node
+    for idx, u in enumerate((ucis or ())[:max_plies]):
+        try:
+            mv = chess.Move.from_uci(str(u or "").strip())
+            if mv not in b.legal_moves:
+                break
+        except ValueError:
+            break
+        san = b.san(mv)
+        b.push(mv)
+        node = ex_mod.MoveNode(
+            uci=mv.uci(), san=san, fen=b.fen(),
+            comment=first_comment if idx == 0 else "",
+            nags=(), parent=cur, ply_from_start=cur.ply_from_start + 1, is_mainline=False,
+        )
+        cur.children.append(node)
+        cur = node
+    return len(blunder_node.children) > 0
+
+
+def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, refutation_pv=None):
     """Build one Exercise card for a single Lichess blunder, or None if invalid/in-book."""
     gid = game.get("id") or ""
     ucis = (game.get("m") or "").split()
@@ -399,7 +444,9 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
     if not root.children:
         return None
 
-    # Attach the game blunder as an annotated `??` sideline right under root
+    # Attach the game blunder as an annotated `??` sideline right under root, plus a short
+    # refutation continuation (engine PV when known, otherwise the game's next few plies until
+    # Stockfish upgrades it on first view).
     b_bl = board.copy(stack=False)
     blunder_san = b_bl.san(played_mv)
     b_bl.push(played_mv)
@@ -410,6 +457,20 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
         uci=played_uci, san=blunder_san, fen=b_bl.fen(), comment=blunder_comment,
         nags=(4,), parent=root, ply_from_start=1, is_mainline=False,
     )
+    bl_ref = blunder.get("refutation")
+    if isinstance(bl_ref, list) and bl_ref:
+        attach_blunder_refutation(blunder_node, bl_ref)
+        has_refutation = True
+    elif refutation_pv is not None:
+        attach_blunder_refutation(blunder_node, refutation_pv)
+        has_refutation = True
+    elif b_bl.is_game_over():
+        has_refutation = True
+    else:
+        game_tail = ucis[ply : ply + REFUTATION_PLIES]
+        if game_tail:
+            attach_blunder_refutation(blunder_node, game_tail, first_comment="Game continued.")
+        has_refutation = False
     root.children.append(blunder_node)
 
     # Metadata: month chapter, date, opponent, speed, direct Lichess URL at that ply
@@ -461,6 +522,7 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
         blunder_uci=played_uci,
         blunder_san=blunder_label,
         blunder_eval=eval_txt,
+        blunder_has_refutation=has_refutation,
         lichess_url=lichess_url,
     )
 
@@ -491,7 +553,10 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
             cid = f"blunder:{gid}:{bl.get('ply')}"
             if cid in dismissed or cid in seen:
                 continue
-            card = _build_blunder_card(g, bl, username, rep_index=rep_index, is_new=cid in new_ids)
+            card = _build_blunder_card(
+                g, bl, username, rep_index=rep_index, is_new=cid in new_ids,
+                refutation_pv=store.refutation(cid),
+            )
             if card is not None:
                 seen.add(cid)
                 game_cards.append(card)
