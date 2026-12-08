@@ -4,13 +4,12 @@
 
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // ------------------------------------------------------------- folding the card
-  // The title (or V) folds the card to its header, so the queue below gets the room; the
-  // position label and step buttons stay. While actively guessing a master game, the live
-  // scoresheet starts unfolded regardless of the Drills/Openings collapse preference (V still
-  // toggles it for that session). Show answer opens a folded card for that one item (_varPeek).
+  // The title (or V) folds the card to its header for the current item, so the queue below gets
+  // the room; the position label and step buttons stay. Every new solve/reveal resets to expanded
+  // so you always see the full solution for the next exercise.
   _varCollapsed() {
     if (this.drillState === "guessing") return !!this._gameVarCollapsed;
-    return !!this.state?.settings?.variation_collapsed && !this._varPeek;
+    return !!this._varCollapsedState;
   }
 
   _applyVarCollapsed() {
@@ -21,7 +20,7 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     btn.title = collapsed ? "Show the moves and notes (V)" : "Hide the moves and notes (V)";
   }
 
-  async toggleVariationCard() {
+  toggleVariationCard() {
     if (!this.state) return;
     if (this.drillState === "guessing") {
       this._gameVarCollapsed = !this._gameVarCollapsed;
@@ -31,17 +30,12 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       }
       return;
     }
-    const collapsed = !this._varCollapsed();
-    this._varPeek = false;
-    this.state.settings.variation_collapsed = collapsed;
+    this._varCollapsedState = !this._varCollapsedState;
     this._applyVarCollapsed();
     // The list was hidden while folded: bring the selected move back into view
-    if (!collapsed && !this._varTreeFollow) {
+    if (!this._varCollapsedState && !this._varTreeFollow) {
       document.querySelector("#var-tree .mv-btn.active")?.scrollIntoView({ block: "nearest" });
     }
-    try {
-      await apiPost("/api/settings", { variation_collapsed: collapsed });
-    } catch (_) {}
   }
 
   // ------------------------------------------------------------- variation explorer

@@ -91,10 +91,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const tok = ++this._drillToken;
     this._queuePanel = null;
     this._drillTouched = false;
-    if (this._varPeek) {
-      this._varPeek = false;
-      this._applyVarCollapsed();
-    }
+    this._varCollapsedState = false;
+    this._applyVarCollapsed();
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
@@ -616,7 +614,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     dotsEl.innerHTML = html;
 
     const srsEl = document.getElementById("srs-pill");
-    const duePart = row.due_text === "due" ? "Due now" : `Next in ${row.due_text}`;
+    const duePart = /^(due|now)$/i.test(String(row.due_text || "")) ? "Due now" : `Next in ${row.due_text}`;
     const pipHtml = (n, cls = "") => {
       let out = `<span class="srs-pips" aria-hidden="true">`;
       for (let i = 0; i < 4; i++) out += `<span class="srs-pip${i < n ? ` on ${cls}` : ""}"></span>`;
@@ -1305,6 +1303,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-open-lichess-game")?.classList.toggle("hidden", !showLichessGame);
     document.getElementById("btn-open-lichess")?.classList.toggle("hidden", showLichessGame);
     document.getElementById("variation-card").classList.remove("hidden");
+    this._varCollapsedState = false;
     this._applyVarCollapsed();
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);
     this._updateBoardFooter();
