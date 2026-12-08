@@ -350,6 +350,7 @@ class ScidDrillsApp {
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
     document.getElementById("btn-drill-now").addEventListener("click", () => this.actionDrillNow());
+    document.getElementById("btn-mark-easy")?.addEventListener("click", () => this.actionMarkEasy());
     document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
     document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
     document.getElementById("btn-show-all-statuses").addEventListener("click", () => this.actionShowAllStatuses());
@@ -558,6 +559,8 @@ class ScidDrillsApp {
       this.actionRestart();
     } else if (k === "s" && this.currentRow && this.drillState !== "completed") {
       this.actionShowAnswer();
+    } else if (k === "e" && this.drillState === "completed" && this.canMarkEasy && !this.drillMarkedEasy) {
+      this.actionMarkEasy();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();
     } else if (k === "z") {

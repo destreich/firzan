@@ -4224,6 +4224,27 @@ select:focus, input:focus {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 55%, transparent);
 }
+.btn-easy {
+  background: transparent;
+  color: var(--good);
+  border: 1px solid color-mix(in srgb, var(--good) 40%, var(--border));
+}
+.btn-easy:hover:not(:disabled) {
+  background: var(--good-bg);
+  border-color: color-mix(in srgb, var(--good) 65%, transparent);
+}
+.btn-easy.is-marked {
+  background: var(--good-bg);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  color: var(--good);
+  opacity: 0.9;
+}
+.action-row #btn-mark-easy:not(.hidden) {
+  margin-left: auto;
+}
+.action-row #btn-mark-easy:not(.hidden) ~ #btn-next {
+  margin-left: 0;
+}
 .action-row #btn-next,
 .action-row #btn-drill-now,
 .action-row #btn-game-start,

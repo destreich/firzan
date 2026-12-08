@@ -789,6 +789,38 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.assertEqual(st["games"][0]["attempts"], 0)
         self.assertIsNone(st["games"][0]["best_pct"])
 
+    def test_regrade_last_record_easy_updates_fsrs_without_double_counting(self):
+        os.makedirs(self.state.cache_dir, exist_ok=True)
+        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
+            f.write(
+                '[Event "Endgames"]\n[Round "1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n\n'
+                '[Event "Endgames"]\n[Round "2"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/3K4 w - - 0 1"]\n\n1. Ke1 *\n'
+            )
+        self.state.run_sync()
+        ex_id = self.state.exercises[0].id
+        good = self.state.record_result(ex_id, solved=True, hinted=False)
+        self.assertAlmostEqual(good["difficulty"], 5.28, places=1)
+        self.assertEqual(good["exercise"]["attempts"], 1)
+
+        easy = self.state.regrade_last_record_easy(ex_id)
+        self.assertIsNotNone(easy)
+        self.assertAlmostEqual(easy["difficulty"], 3.22, places=1)
+        self.assertGreater(easy["stability"], good["stability"])
+        self.assertEqual(easy["exercise"]["attempts"], 1)
+        self.assertEqual(easy["exercise"]["solved_count"], 1)
+        # Review log holds a single rating=4 entry (no duplicate)
+        log = self.state.progress.read_review_log()
+        ex_events = [ev for ev in log if ev.get("id") == ex_id]
+        self.assertEqual(len(ex_events), 1)
+        self.assertEqual(ex_events[0]["rating"], 4)
+        # Cannot re-apply twice, nor after a miss or hint
+        self.assertIsNone(self.state.regrade_last_record_easy(ex_id))
+        ex2 = self.state.exercises[1].id
+        self.state.record_result(ex2, solved=True, hinted=True)
+        self.assertIsNone(self.state.regrade_last_record_easy(ex2))
+        self.state.record_result(ex2, solved=False, hinted=False)
+        self.assertIsNone(self.state.regrade_last_record_easy(ex2))
+
 
 if __name__ == "__main__":
     unittest.main()

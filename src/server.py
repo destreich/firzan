@@ -1021,8 +1021,9 @@ class AppState:
                 return None
             now = time.time()
             prior_snap = self.progress.snapshot(ex_id)
+            rating = srs.AGAIN if not solved else (srs.HARD if hinted else srs.GOOD)
             stab, diff, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
-            self._last_record_undo = {"exercise_id": ex_id, "snapshot": prior_snap}
+            self._last_record_undo = {"exercise_id": ex_id, "snapshot": prior_snap, "ts": now, "rating": rating}
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
             summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
@@ -1058,6 +1059,37 @@ class AppState:
                 "exercise": self._serialize_exercise_row(ex, now),
                 "summary": summary,
                 "restored": True,
+            }
+
+    def regrade_last_record_easy(self, ex_id):
+        """Upgrade the just-recorded clean Good solve on ex_id to FSRS Easy without double-counting."""
+        with self.lock:
+            if ex_id not in self.exercises_by_id:
+                return None
+            last = self._last_record_undo
+            if not last or last.get("exercise_id") != ex_id or last.get("rating") != srs.GOOD:
+                return None
+            snap = last["snapshot"]
+            orig_ts = last.get("ts") or time.time()
+            self._last_record_undo = None
+            self.progress.restore(ex_id, snap)
+            self.progress.undo_last_log(ex_id)
+            stab, diff, due = self.progress.record(
+                ex_id, solved=True, hinted=False, rating=srs.EASY, now=orig_ts,
+            )
+            now = time.time()
+            ex = self.exercises_by_id[ex_id]
+            new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
+            summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.progress.new_today(now)
+            return {
+                "exercise": self._serialize_exercise_row(ex, now),
+                "stability": round(stab, 2),
+                "difficulty": round(diff, 2),
+                "due": due,
+                "due_text": srs.format_due(due, now),
+                "summary": summary,
             }
 
     def get_opening_detail(self, line_id):
@@ -1149,8 +1181,9 @@ class AppState:
                 return None
             now = time.time()
             prior_snap = self.rep_progress.snapshot(line_id)
+            rating = srs.AGAIN if not solved else (srs.HARD if hinted else srs.GOOD)
             stab, diff, due = self.rep_progress.record(line_id, solved=bool(solved), hinted=bool(hinted), now=now)
-            self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap}
+            self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap, "ts": now, "rating": rating}
             ln = self.openings_by_id[line_id]
             new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
             summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
@@ -1185,6 +1218,37 @@ class AppState:
                 "opening": self._serialize_opening_row(ln, now),
                 "summary": summary,
                 "restored": True,
+            }
+
+    def regrade_last_opening_record_easy(self, line_id):
+        """Upgrade the just-recorded clean Good solve on line_id to FSRS Easy without double-counting."""
+        with self.lock:
+            if line_id not in self.openings_by_id:
+                return None
+            last = self._last_opening_undo
+            if not last or last.get("line_id") != line_id or last.get("rating") != srs.GOOD:
+                return None
+            snap = last["snapshot"]
+            orig_ts = last.get("ts") or time.time()
+            self._last_opening_undo = None
+            self.rep_progress.restore(line_id, snap)
+            self.rep_progress.undo_last_log(line_id)
+            stab, diff, due = self.rep_progress.record(
+                line_id, solved=True, hinted=False, rating=srs.EASY, now=orig_ts,
+            )
+            now = time.time()
+            ln = self.openings_by_id[line_id]
+            new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
+            summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
+            summary["next_due_text"] = srs.format_due(summary["next_due"], now) if summary["next_due"] else ""
+            summary["new_today"] = self.rep_progress.new_today(now)
+            return {
+                "opening": self._serialize_opening_row(ln, now),
+                "stability": round(stab, 2),
+                "difficulty": round(diff, 2),
+                "due": due,
+                "due_text": srs.format_due(due, now),
+                "summary": summary,
             }
 
     def opening_action(self, line_id, action):
@@ -1565,8 +1629,8 @@ LOCAL_ONLY_ROUTES = {"/api/dialog/folder", "/api/dialog/file", "/api/open-cache"
 
 # Requests that change what other open windows show: each one bumps AppState.revision
 CHANGING_ROUTES = {
-    "/api/sync", "/api/record", "/api/record/undo", "/api/exercise/action",
-    "/api/opening/record", "/api/opening/record/undo", "/api/opening/action",
+    "/api/sync", "/api/record", "/api/record/undo", "/api/record/easy", "/api/exercise/action",
+    "/api/opening/record", "/api/opening/record/undo", "/api/opening/record/easy", "/api/opening/action",
     "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
 }
 
@@ -1761,6 +1825,14 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                         self._send_json(res)
                     return
 
+                if path == "/api/record/easy":
+                    res = app_state.regrade_last_record_easy(body.get("exercise_id"))
+                    if res is None:
+                        self._send_json({"error": "Cannot mark this exercise Easy"}, HTTPStatus.CONFLICT)
+                    else:
+                        self._send_json(res)
+                    return
+
                 if path == "/api/board/step":
                     try:
                         res = step_board_move(body.get("fen"), body.get("uci"))
@@ -1803,6 +1875,14 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     res = app_state.undo_last_opening_record(body.get("line_id"))
                     if res is None:
                         self._send_json({"error": "Nothing to undo for this opening line"}, HTTPStatus.CONFLICT)
+                    else:
+                        self._send_json(res)
+                    return
+
+                if path == "/api/opening/record/easy":
+                    res = app_state.regrade_last_opening_record_easy(body.get("line_id"))
+                    if res is None:
+                        self._send_json({"error": "Cannot mark this opening line Easy"}, HTTPStatus.CONFLICT)
                     else:
                         self._send_json(res)
                     return

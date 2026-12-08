@@ -1990,3 +1990,29 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
   await expect(page.locator(".app-shell")).not.toHaveClass(/zen-focus/);
   await expect(page.locator(".queue-card")).toBeVisible();
 });
+
+test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hidden after miss or hint", async ({ app: page }) => {
+  const easyBtn = page.locator("#btn-mark-easy");
+  await expect(easyBtn).toBeHidden();
+
+  // Clean solve reveals Easy right beside Next; pressing E upgrades Good -> Easy
+  const first = await currentId(page);
+  await solveCurrent(page);
+  await expect(easyBtn).toBeVisible();
+  await expect(easyBtn).toBeEnabled();
+  await expect(page.locator("#srs-pill")).toContainText("D 5.3");
+
+  await page.keyboard.press("e");
+  await expect(page.locator("#feedback-box")).toContainText("Marked Easy");
+  await expect(page.locator("#srs-pill")).toContainText("D 3.2");
+  await expect(easyBtn).toBeDisabled();
+  await expect(easyBtn).toContainText("Marked Easy");
+  expect(await page.evaluate((id) => window.app.state.exercises.find((e) => e.id === id).attempts, first)).toBe(1);
+
+  // Next exercise solved with a hint does NOT show Easy
+  await page.click("#btn-next");
+  await waitForNewDrill(page, first);
+  await page.click("#btn-hint");
+  await solveCurrent(page);
+  await expect(easyBtn).toBeHidden();
+});

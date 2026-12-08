@@ -168,6 +168,7 @@
             <dt><kbd>H</kbd></dt><dd>Hint (Drills &amp; Openings)</dd>
             <dt><kbd>R</kbd></dt><dd>Restart</dd>
             <dt><kbd>S</kbd></dt><dd>Show answer / Show game move</dd>
+            <dt><kbd>E</kbd></dt><dd>Mark cleanly solved card as Easy</dd>
             <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, step, start or next</dd>
             <dt><kbd>Z</kbd></dt><dd>Focus mode (hide sidebar &amp; queue)</dd>
             <dt><kbd>Esc</kbd></dt><dd>Exit focus / back to live game / close menu</dd>
@@ -306,6 +307,10 @@
                 <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill it (Space)">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+                <button class="btn btn-easy hidden" id="btn-mark-easy" title="Mark as Easy — lowers FSRS difficulty and extends the next interval (E)">
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" stroke-width="2.2"/></svg>
+                  <span>Easy</span>
                 </button>
                 <button class="btn btn-primary" id="btn-next" title="Next (Space)">
                   <span>Next</span>

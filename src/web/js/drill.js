@@ -40,6 +40,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.drillState = "idle";
     this.awaitingReply = false;
     this.canUndoSlip = false;
+    this.canMarkEasy = false;
+    this.drillMarkedEasy = false;
     this.freePlayStack = [];
     this.game = null;
     document.getElementById("game-setup").classList.add("hidden");
@@ -206,6 +208,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.openingMissed = false;
     this.openingStartPly = 0;
     this.canUndoSlip = false;
+    this.canMarkEasy = false;
+    this.drillMarkedEasy = false;
     this.freePlayStack = [];
 
     // Hide variations & comments until solved/revealed
@@ -272,6 +276,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.drillHinted = false;
     this.openingMissed = false;
     this.canUndoSlip = false;
+    this.canMarkEasy = false;
+    this.drillMarkedEasy = false;
     this.freePlayStack = [];
     this._lastMoveComment = "";
 
@@ -705,6 +711,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       undoBtn.classList.toggle("hidden", !showUndo);
       undoBtn.disabled = !showUndo;
     }
+
+    const easyBtn = document.getElementById("btn-mark-easy");
+    if (easyBtn) {
+      const showEasy = !games && this.drillState === "completed" && this.canMarkEasy;
+      easyBtn.classList.toggle("hidden", !showEasy);
+      easyBtn.disabled = !showEasy || this.drillMarkedEasy;
+      easyBtn.classList.toggle("is-marked", Boolean(this.drillMarkedEasy));
+      const lbl = easyBtn.querySelector("span");
+      if (lbl) lbl.textContent = this.drillMarkedEasy ? "Marked Easy" : "Easy";
+      easyBtn.title = this.drillMarkedEasy
+        ? "Rated Easy for this review"
+        : "Mark as Easy — lowers FSRS difficulty and extends the next interval (E)";
+    }
   }
 
   _patchExerciseFromServer(item, summary, isOpening = false) {
@@ -789,6 +808,48 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     } catch (err) {
       this.showToast(`Could not undo slip: ${err.message}`, "bad");
     }
+  }
+
+  async actionMarkEasy() {
+    if (!this.canMarkEasy || this.drillMarkedEasy || !this.currentRow || this.drillState !== "completed") return;
+    const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
+    const rowId = this.currentRow.id;
+    const tok = this._drillToken;
+    this.drillMarkedEasy = true;
+    this._updateActionButtons();
+    const run = async () => {
+      if (this._pendingSave) await this._pendingSave;
+      if (tok !== this._drillToken || this.currentRow?.id !== rowId) return null;
+      const res = isOp
+        ? await apiPost("/api/opening/record/easy", { line_id: rowId })
+        : await apiPost("/api/record/easy", { exercise_id: rowId });
+      if (tok !== this._drillToken || this.currentRow?.id !== rowId) return res;
+      this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
+      const subEl = document.querySelector("#feedback-box .fb-sub");
+      const easyTxt = `Marked Easy — next review in ${res.due_text}.`;
+      if (subEl) {
+        subEl.textContent = easyTxt;
+      } else {
+        const box = document.getElementById("feedback-box");
+        if (box) {
+          const span = document.createElement("span");
+          span.className = "fb-sub";
+          span.textContent = easyTxt;
+          box.appendChild(span);
+        }
+      }
+      this._updateActionButtons();
+      return res;
+    };
+    this._pendingSave = run().catch((err) => {
+      if (tok === this._drillToken) {
+        this.drillMarkedEasy = false;
+        this._updateActionButtons();
+      }
+      this.showToast(`Could not mark Easy: ${err.message}`, "bad");
+      return null;
+    });
+    return this._pendingSave;
   }
 
   _recordMove1(solved) {
@@ -1291,6 +1352,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._clearTimers();
     this.awaitingReply = false;
     this.canUndoSlip = false;
+    this.canMarkEasy = !this.isGamesMode() && this.drillGrade === "pass" && !this.drillHinted && !this.openingMissed;
     this.freePlayStack = [];
     this.drillState = "completed";
     this.setFeedback(kind, strongText, subText, noteText);
