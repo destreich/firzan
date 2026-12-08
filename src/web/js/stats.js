@@ -100,11 +100,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   }
 
   async loadStats() {
+    const tok = (this._statsToken = (this._statsToken || 0) + 1);
+    const scope = this.statsScope;
     try {
-      const data = await apiGet(`/api/stats?scope=${encodeURIComponent(this.statsScope)}`);
+      const data = await apiGet(`/api/stats?scope=${encodeURIComponent(scope)}`);
+      if (tok !== this._statsToken) return;
       this.statsData = data;
       this.renderStats();
     } catch (err) {
+      if (tok !== this._statsToken) return;
       this.showToast(`Could not load stats: ${err.message}`, "bad");
     }
   }

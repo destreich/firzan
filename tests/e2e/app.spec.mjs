@@ -750,6 +750,7 @@ test("stats: an opening family's row filters the queue to all its chapters", asy
     b.event = "W2 Ruy Lopez - Berlin";
   });
   await page.click("#nav-stats");
+  await page.waitForFunction(() => Boolean(window.app.statsData));
   // Two chapters of one family and one of their own, grouped by Side -> Opening Family -> Chapter
   await page.evaluate(() => {
     const row = (chapter, tried, due) => ({
@@ -770,6 +771,7 @@ test("stats: an opening family's row filters the queue to all its chapters", asy
   await expect(page.locator("#stats-books-body .stats-ch-row.in-fam")).toHaveCount(2);
   await expect(page.locator("#stats-books-body .stats-ch-row:not(.in-fam)")).toHaveText(/W3 Four Knights/);
 
+  await famRow.hover();
   await famRow.locator(".stats-fam-drill").click();
   await expect(page.locator("#filter-chapter")).toBeVisible();
   await expect(page.locator("#filter-chapter")).toHaveValue("family::White::Ruy Lopez");
@@ -783,6 +785,7 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
   await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 7, 12, 0, 0).getTime()));
   await page.click("#nav-stats");
   await page.click('[data-stats-scope="exercises"]');
+  await page.waitForFunction(() => window.app.statsData?.scope === "exercises");
   await expect(page.locator("#kpi-next-due")).toContainText("nothing scheduled");
   await expect(page.locator("#stats-upnext-body")).toContainText("Nothing scheduled");
   await expect(page.locator("#stats-kpi-grid > .kpi-card")).toHaveCount(6);
@@ -1226,6 +1229,7 @@ test("stats: the Games view, and a finished game on the All view's heatmap", asy
   // Back on Exercises, the FSRS panels return
   await page.click("#nav-stats");
   await page.click('[data-stats-scope="exercises"]');
+  await page.waitForFunction(() => window.app.statsData?.scope === "exercises");
   await expect(page.locator("#stats-forecast-chart")).toBeVisible();
   await expect(page.locator("#stats-gm-timeline")).toBeHidden();
 });
@@ -1421,6 +1425,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.click('.scope-btn[data-stats-scope="openings"]');
   await expect(page.locator("#stats-lichess")).toBeHidden(); // its own view, not under Openings
   await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await page.waitForFunction(() => window.app.statsData?.scope === "lichess");
   await expect(page.locator("#stats-lichess")).toBeVisible();
   await expect(page.locator("#stats-ribbon")).toBeHidden();
   await expect(page.locator("#stats-kpi-grid")).toBeHidden();
@@ -1511,6 +1516,7 @@ test("lichess: chapters of one opening fold into a family row for each side", as
   // (and a family also counts the games that left book before any one of its chapters)
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await page.waitForFunction(() => window.app.statsData?.scope === "lichess");
   await page.evaluate(() => {
     const app = window.app;
     app.state.lichess = { ...app.state.lichess, enabled: true, state: "idle", username: "tester" };
