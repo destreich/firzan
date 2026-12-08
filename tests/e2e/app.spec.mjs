@@ -1767,3 +1767,47 @@ test("another window: an item drilled there moves this window on, unless you've 
   expect(await currentId(page)).toBe(second);
   await other.close();
 });
+
+test("review order: new items stay in grid order and Next continues from the tile you finished", async ({ app: page }) => {
+  // Raise daily new limit so all 4 exercises can be drilled in sequence
+  await page.fill("#input-new-cap", "10");
+  await page.locator("#input-new-cap").dispatchEvent("change");
+  await expect.poll(() => page.evaluate(() => window.app.state.settings.new_per_day)).toBe(10);
+
+  // Marking the last item is_new (newly synced) keeps book order in Due for review, while
+  // Newly added first still puts it at the top
+  const ids = await page.evaluate(() => {
+    const ex = window.app.state.exercises;
+    ex[3].is_new = true;
+    window.app.rebuildQueueAndSelect(true);
+    return window.app.filtered.map((r) => r.id);
+  });
+  const bookIds = await page.evaluate(() =>
+    [...window.app.state.exercises]
+      .sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index)
+      .map((r) => r.id)
+  );
+  expect(ids).toEqual(bookIds);
+  await page.selectOption("#filter-order", "newest_added");
+  expect(await page.evaluate(() => window.app.filtered[0].id)).toBe(bookIds[3]);
+  await page.selectOption("#filter-order", "review");
+
+  // Pick tile 2 (index 1) in the grid: Next walks 2 -> 3 -> 4 -> wraps to 1
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await page.click(`#queue-grid .qg-tile[data-id="${bookIds[1]}"]`);
+  await page.waitForFunction((id) => window.app.currentDetail?.id === id && window.app.drillState === "awaiting_first", bookIds[1]);
+  await solveCurrent(page);
+  await page.click("#btn-next");
+  await waitForNewDrill(page, bookIds[1]);
+  expect(await currentId(page)).toBe(bookIds[2]);
+
+  await solveCurrent(page);
+  await page.click("#btn-next");
+  await waitForNewDrill(page, bookIds[2]);
+  expect(await currentId(page)).toBe(bookIds[3]);
+
+  await solveCurrent(page);
+  await page.click("#btn-next");
+  await waitForNewDrill(page, bookIds[3]);
+  expect(await currentId(page)).toBe(bookIds[0]);
+});

@@ -1300,11 +1300,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     } else if (this.isGamesMode()) {
       nxt = this._neighbour(1);
     } else if (order === "review") {
-      const curId = this.currentRow.id;
+      const curRow = this.currentRow;
+      const curId = curRow.id;
       this.filtered = this._computeFilteredQueue();
       this.renderQueueTable();
       if (this._usesDailyQueue()) {
-        this._loadPickOrPanel(this._pickReviewItem(curId));
+        this._loadPickOrPanel(this._pickReviewItem(curRow));
         return;
       }
       nxt = this.filtered.find((e) => e.id !== curId) || null;

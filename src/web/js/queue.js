@@ -76,7 +76,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (a.state === "later") {
           return (a.due || 0) - (b.due || 0);
         }
-        return (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+        return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
       });
     }
     return list;
@@ -190,13 +190,22 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       this._searchTerms().length === 0;
   }
 
-  _pickReviewItem(excludeId = null) {
+  _pickReviewItem(afterRow = null) {
+    const excludeId = typeof afterRow === "string" ? afterRow : afterRow?.id || null;
     const pool = this.filtered.filter((e) => e.id !== excludeId);
     const due = pool.find((e) => e.state === "due");
     if (due) return { row: due };
     const fresh = pool.filter((e) => e.state === "new");
     const info = this._newCapInfo();
-    if (fresh.length && (info.left > 0 || info.overridden)) return { row: fresh[0] };
+    if (fresh.length && (info.left > 0 || info.overridden)) {
+      if (afterRow && typeof afterRow === "object" && afterRow.db_name !== undefined) {
+        const after = fresh.find((e) =>
+          (e.db_name.localeCompare(afterRow.db_name) || (e.order_index - afterRow.order_index)) > 0
+        );
+        if (after) return { row: after };
+      }
+      return { row: fresh[0] };
+    }
     if (fresh.length) return { capReached: true, newRemaining: fresh.length, ...info };
     return { done: true };
   }
