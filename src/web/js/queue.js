@@ -654,9 +654,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const bookOrder = (a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
     const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
-    // A missed game move's ref is "move 16" (White) or "move 16…" (Black): its tile shows "16" / "16…"
+    // A missed game move's ref is "move 16" (White) or "move 16…" (Black): its tile shows "16" / "16…".
+    // A Lichess blunder's ref is "3-2 (move 16)": its tile shows "3-2".
     const shortRef = (ex) => {
-      const m = String(ex.ref || "").replace(/^move\s+/, "").match(/^([^\s(#]{1,4})(?:\s|$)/);
+      const m = String(ex.ref || "").replace(/^move\s+/, "").match(/^([^\s(#]{1,5})(?:\s|$)/);
       return m ? m[1] : null;
     };
     const ordinal = new Map();
@@ -918,6 +919,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       ? `/api/game/${encodeURIComponent(ex.id)}`
       : isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
     const isMissedCard = !isGame && !isOp && Boolean(ex.game_id);
+    const isBlunderCard = !isGame && !isOp && Boolean(ex.blunder_uci);
     const hasGameHistory = isGame && (ex.attempts || 0) > 0;
     menu.innerHTML = (isGame ? (hasGameHistory ? `
       <button class="ctx-item" data-act="clear_history">Clear attempt history</button>
@@ -926,7 +928,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       <button class="ctx-item" data-act="reset">Reset SRS progress</button>` +
       (isMissedCard ? `
       <button class="ctx-item" data-act="open_game">Open full game</button>
-      <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") + `
+      <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") +
+      (isBlunderCard ? `
+      ${ex.lichess_url ? `<button class="ctx-item" data-act="open_lichess_game">Open game on Lichess</button>` : ""}
+      <button class="ctx-item ctx-danger" data-act="remove">Remove blunder card</button>` : "") + `
       <div class="ctx-sep"></div>`) + `
       <button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>
       <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
@@ -946,6 +951,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         this.hideContextMenu();
         if (act === "open_game") {
           this._openGameFromStats(ex.game_id);
+        } else if (act === "open_lichess_game") {
+          try {
+            if (ex.lichess_url) await openLichessUrl(ex.lichess_url);
+          } catch (err) {
+            this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+          }
         } else if (act === "open_lichess") {
           if (this.currentDetail && this.currentDetail.id === ex.id) {
             await this.openCurrentOnLichess();
@@ -983,10 +994,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
             );
             if (!ok) return;
           } else if (act === "remove") {
-            const ok = window.confirm(
-              `Remove ${ex.event} (${ex.ref}) from Missed game moves?\n\n` +
-              "The card and its SRS history will be deleted. This can't be undone."
-            );
+            const msg = isBlunderCard
+              ? `Remove ${ex.players || ex.event} (${ex.ref}) from Lichess blunders?\n\n` +
+                "The card and its SRS history will be deleted, and future syncs won't re-add it."
+              : `Remove ${ex.event} (${ex.ref}) from Missed game moves?\n\n` +
+                "The card and its SRS history will be deleted. This can't be undone.";
+            const ok = window.confirm(msg);
             if (!ok) return;
           }
           try {

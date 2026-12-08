@@ -63,6 +63,8 @@ DEFAULTS = {
     "lichess_months": 12,              # Games from the last N months (0: all of them)
     "lichess_speeds": ["blitz", "rapid", "classical"],
     "lichess_rated_only": True,
+    "lichess_blunders_enabled": True,  # Create blunder drill cards from your Lichess games
+    "lichess_blunder_speeds": ["rapid", "classical"],  # Speeds eligible for blunder cards
     # This PC as the home of your training: reachable from your other devices over Tailscale,
     # kept running in the tray after its window closes, and started with Windows
     "remote_access": False,

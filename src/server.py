@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import chess
 import chess.svg
 
+import blunders as blunders_mod
 import common
 import engine as engine_mod
 import games as games_mod
@@ -258,7 +259,19 @@ class AppState:
         self._rep_index = None  # repertoire moves by position, built when first needed
         # Your Lichess games (fetched in the background with each sync) and how they meet your lines
         self.lichess = lichess_mod.Fetcher(
-            common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json")
+            common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json"),
+            on_done=self._on_lichess_fetch_done,
+        )
+        # Blunder drill cards from your Lichess games (server-analyzed + opt-in local Stockfish scan)
+        blunders_path = (
+            common.LICHESS_BLUNDERS_PATH
+            if progress_path is None
+            else os.path.join(base_data_dir, "lichess_blunders.json")
+        )
+        self.blunder_store = blunders_mod.BlunderStore(blunders_path)
+        self._blunder_new_ids = set()
+        self.blunder_scanner = blunders_mod.BlunderScanner(
+            self.blunder_store, on_game_done=self._on_blunder_game_done,
         )
         self._openings_gen = 0  # bumped whenever self.openings is replaced
         self._lichess_cache = (None, None)
@@ -454,6 +467,7 @@ class AppState:
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
                 self._rep_index = None
                 self._openings_gen += 1
+                self._apply_blunder_cards()
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
@@ -532,6 +546,61 @@ class AppState:
             return False
         return self.lichess.start(username, speeds, rated, months)
 
+    def _on_lichess_fetch_done(self):
+        with self.lock:
+            self._apply_blunder_cards()
+        self.bump_revision()
+
+    def _on_blunder_game_done(self, _game_id, found_count):
+        if found_count > 0:
+            with self.lock:
+                self._apply_blunder_cards()
+            self.bump_revision()
+
+    def _get_rep_index(self):
+        if self._rep_index is None:
+            self._rep_index = games_mod.build_repertoire_index(self.openings)
+        return self._rep_index
+
+    def blunder_status(self):
+        with self.lock:
+            username, speeds, rated, months = self._lichess_settings()
+            enabled = bool(username) and bool(self.cfg.get("lichess_blunders_enabled", True))
+            bl_speeds = lichess_mod.clean_blunder_speeds(self.cfg.get("lichess_blunder_speeds"))
+            games = self.lichess.games(username, speeds, rated) if enabled else []
+            un_count = (
+                len(blunders_mod.unanalyzed_games(games, self.blunder_store, bl_speeds, months))
+                if enabled else 0
+            )
+            cards = sum(1 for e in self.exercises if e.db_name == blunders_mod.BLUNDER_DB)
+            eng_ok = bool(engine_mod.resolve_engine(self.cfg.get("engine_path")))
+        st = self.blunder_scanner.status()
+        st.update({
+            "enabled": enabled,
+            "cards": cards,
+            "unanalyzed": un_count,
+            "engine_available": eng_ok,
+            "speeds": bl_speeds,
+        })
+        return st
+
+    def start_blunder_scan(self):
+        with self.lock:
+            username, speeds, rated, months = self._lichess_settings()
+            if not username or not self.cfg.get("lichess_blunders_enabled", True):
+                return False
+            bl_speeds = lichess_mod.clean_blunder_speeds(self.cfg.get("lichess_blunder_speeds"))
+            games = self.lichess.games(username, speeds, rated)
+            todo = blunders_mod.unanalyzed_games(games, self.blunder_store, bl_speeds, months)
+            eng_path = engine_mod.resolve_engine(self.cfg.get("engine_path"))
+            opts = engine_mod.Options.from_settings(self.cfg)
+            rep_idx = self._get_rep_index()
+        return self.blunder_scanner.start(todo, eng_path, options=opts, rep_index=rep_idx)
+
+    def stop_blunder_scan(self):
+        self.blunder_scanner.stop(timeout=2)
+        return self.blunder_status()
+
     def lichess_status(self):
         with self.lock:
             username = self._lichess_settings()[0]
@@ -540,6 +609,7 @@ class AppState:
         st["version"] = self.lichess.version
         if st.get("username", "").lower() != username.lower():
             st["cached"] = 0
+        st["blunders"] = self.blunder_status()
         return st
 
     def _lichess_analysis(self):
@@ -612,9 +682,26 @@ class AppState:
         return moves
 
     def _apply_missed_cards(self):
-        """Rebuild the "Missed game moves" cards and put them after the synced exercises."""
-        base = [e for e in self.exercises if e.db_name != games_mod.MISSED_DB]
+        """Rebuild the "Missed game moves" cards and keep them right before Lichess blunders."""
+        base = [e for e in self.exercises if e.db_name not in (games_mod.MISSED_DB, blunders_mod.BLUNDER_DB)]
+        blunder_cards = [e for e in self.exercises if e.db_name == blunders_mod.BLUNDER_DB]
         cards = self.missed_moves.build_cards(self.games_by_id, new_ids=self._missed_new_ids)
+        self.exercises = base + cards + blunder_cards
+        self.exercises_by_id = {e.id: e for e in self.exercises}
+
+    def _apply_blunder_cards(self):
+        """Rebuild the "Lichess blunders" cards and put them after synced exercises & missed moves."""
+        base = [e for e in self.exercises if e.db_name != blunders_mod.BLUNDER_DB]
+        cards = []
+        if self.cfg.get("lichess_blunders_enabled", True):
+            username, speeds, rated, months = self._lichess_settings()
+            if username:
+                bl_speeds = lichess_mod.clean_blunder_speeds(self.cfg.get("lichess_blunder_speeds"))
+                games = self.lichess.games(username, speeds, rated)
+                cards = blunders_mod.build_blunder_cards(
+                    games, self.blunder_store, username, bl_speeds, months,
+                    rep_index=self._get_rep_index(), new_ids=self._blunder_new_ids,
+                )
         self.exercises = base + cards
         self.exercises_by_id = {e.id: e for e in self.exercises}
 
@@ -647,6 +734,11 @@ class AppState:
             "is_new": ex.is_new,
             "game_id": ex.game_id,
             "source_label": ex.source_label,
+            "single_move": ex.single_move,
+            "blunder_uci": ex.blunder_uci,
+            "blunder_san": ex.blunder_san,
+            "blunder_eval": ex.blunder_eval,
+            "lichess_url": ex.lichess_url,
             "state": st,
             "status": self.progress.status(ex.id),
             "stability": round(stab, 2) if stab is not None else None,
@@ -1086,12 +1178,18 @@ class AppState:
             elif action == "reset":
                 self.progress.reset(ex_id)
             elif action == "remove":
-                if ex.db_name != games_mod.MISSED_DB:
-                    raise ValueError("Only missed game move cards can be removed")
-                self.missed_moves.remove(ex_id)
-                self._missed_new_ids.discard(ex_id)
-                self.progress.reset(ex_id)
-                self._apply_missed_cards()
+                if ex.db_name == games_mod.MISSED_DB:
+                    self.missed_moves.remove(ex_id)
+                    self._missed_new_ids.discard(ex_id)
+                    self.progress.reset(ex_id)
+                    self._apply_missed_cards()
+                elif ex.db_name == blunders_mod.BLUNDER_DB:
+                    self.blunder_store.dismiss(ex_id)
+                    self._blunder_new_ids.discard(ex_id)
+                    self.progress.reset(ex_id)
+                    self._apply_blunder_cards()
+                else:
+                    raise ValueError("Only missed game move or Lichess blunder cards can be removed")
             else:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
@@ -1170,6 +1268,7 @@ class AppState:
     def update_settings(self, payload, remote=False):
         resync = False
         refetch = False
+        rebuild_blunders = False
         if remote:
             # Whether this PC stays reachable is decided on this PC, not from another device
             payload = {k: v for k, v in payload.items() if k not in LOCAL_ONLY_SETTINGS}
@@ -1192,6 +1291,7 @@ class AppState:
                 "queue_view", "opening_queue_view", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
+                "lichess_blunders_enabled", "lichess_blunder_speeds",
                 *LOCAL_ONLY_SETTINGS,
             ):
                 if key not in payload:
@@ -1234,6 +1334,7 @@ class AppState:
                     "auto_sync_on_startup",
                     "auto_import_new_dbs", "sound_enabled", "filter_hide_retired",
                     "opening_filter_hide_retired", "variation_collapsed", "lichess_rated_only",
+                    "lichess_blunders_enabled",
                     "remote_access", "run_in_background", "start_with_windows",
                 ):
                     val = bool(val)
@@ -1259,6 +1360,10 @@ class AppState:
                     if not isinstance(val, list):
                         continue
                     val = lichess_mod.clean_speeds(val)
+                elif key == "lichess_blunder_speeds":
+                    if not isinstance(val, list):
+                        continue
+                    val = lichess_mod.clean_blunder_speeds(val)
                 elif key == "theme" and val not in ("slate", "solarized", "light"):
                     continue
                 elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
@@ -1304,8 +1409,11 @@ class AppState:
                         val = settings_mod.DEFAULTS[key]
                 if val != old and key in RESYNC_SETTINGS:
                     resync = True
-                if val != old and key.startswith("lichess_"):
+                if val != old and key in ("lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only"):
                     refetch = True
+                    rebuild_blunders = True
+                elif val != old and key in ("lichess_blunders_enabled", "lichess_blunder_speeds"):
+                    rebuild_blunders = True
                 self.cfg[key] = val
             if not self.cfg.get("run_in_background"):
                 self.cfg["start_with_windows"] = False  # it starts the app in the tray
@@ -1318,6 +1426,8 @@ class AppState:
                     enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
                 )
             self.save_cfg()
+            if rebuild_blunders:
+                self._apply_blunder_cards()
             if resync:
                 self.refresh_discovered_dbs()
             desktop_changed = any(self.cfg.get(k) != v for k, v in desktop_before.items())
@@ -1708,6 +1818,16 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_json({"started": started, "lichess": app_state.lichess_status()})
                     return
 
+                if path == "/api/lichess/blunders/scan":
+                    started = app_state.start_blunder_scan()
+                    self._send_json({"started": started, "lichess": app_state.lichess_status()})
+                    return
+
+                if path == "/api/lichess/blunders/stop":
+                    app_state.stop_blunder_scan()
+                    self._send_json({"lichess": app_state.lichess_status()})
+                    return
+
                 if path == "/api/databases":
                     res = app_state.update_databases(body)
                     self._send_json(res)
@@ -1800,4 +1920,5 @@ class DrillsServer:
         # No engine or background fetch left running behind the app
         self.app_state.grader.close()
         self.app_state.analyzer.stop(wait=5.0)
+        self.app_state.blunder_scanner.stop(timeout=2)
         self.app_state.lichess.stop(timeout=2)

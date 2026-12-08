@@ -1,0 +1,484 @@
+"""Lichess blunder drill cards: extracted from Lichess server analysis or scanned locally with Stockfish.
+
+Blunders live as a virtual book ("Lichess blunders") on the Drills page, mirroring "Missed game
+moves". Each card is a single-move solve with Stockfish alternative-move grading; once solved, the
+Variation Explorer unlocks the full engine PV alongside the blunder played in the game (`??`) and a
+link directly to that move on Lichess.
+"""
+import json
+import os
+import threading
+import time
+from datetime import UTC, datetime
+
+import chess
+import chess.engine
+
+import common
+import engine as engine_mod
+import exercises as ex_mod
+import lichess as lichess_mod
+
+BLUNDER_DB = "__lichess_blunders__"
+BLUNDER_LABEL = "Lichess blunders"
+BLUNDER_WIN_DROP = 20.0  # win-% drop required to flag a blunder (matches Lichess's threshold)
+SCAN_SECONDS = 0.15      # per-ply Stockfish search time during local blunder scans
+MAX_PV_PLIES = 6
+STORE_VERSION = 1
+
+
+def format_eval_short(ev):
+    """Compact human eval from White's side, e.g. '+1.2', '-3.8', '#3', '-#2'."""
+    if not isinstance(ev, dict):
+        return ""
+    mate = ev.get("mate")
+    if mate is not None:
+        return f"#{mate}" if mate > 0 else f"-#{abs(mate)}"
+    cp = ev.get("cp")
+    if cp is not None:
+        val = cp / 100.0
+        return f"+{val:.1f}" if val >= 0 else f"{val:.1f}"
+    return ""
+
+
+def eval_change_text(eb, ea):
+    a = format_eval_short(eb)
+    b = format_eval_short(ea)
+    if a and b:
+        return f"{a} → {b}"
+    return b or a
+
+
+def _position_key(fen):
+    return " ".join(fen.split()[:4])
+
+
+def _in_repertoire(board, rep_index, side):
+    if not rep_index:
+        return False
+    side_idx = rep_index.get(side)
+    return bool(side_idx and _position_key(board.fen()) in side_idx)
+
+
+def _eligible_games(games, speeds, months, now_ms=None):
+    """Games matching the blunder speeds and time window, newest first."""
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    cutoff = lichess_mod.window_start_ms(months, now_ms)
+    speed_set = set(lichess_mod.clean_blunder_speeds(speeds))
+    out = [
+        g for g in games
+        if g.get("s") in speed_set and (not cutoff or (g.get("t") or 0) >= cutoff)
+    ]
+    out.sort(key=lambda g: -(g.get("t") or 0))
+    return out
+
+
+# ----------------------------------------------------------------- persistent store
+class BlunderStore:
+    """Persists locally Stockfish-scanned Lichess blunders and permanently dismissed card IDs."""
+
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.Lock()
+        self.data = self._empty()
+        self.load()
+
+    @staticmethod
+    def _empty():
+        return {"version": STORE_VERSION, "scanned": {}, "dismissed": []}
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and data.get("version") == STORE_VERSION:
+            scanned = data.get("scanned") if isinstance(data.get("scanned"), dict) else {}
+            dismissed = data.get("dismissed") if isinstance(data.get("dismissed"), list) else []
+            self.data = {"version": STORE_VERSION, "scanned": scanned, "dismissed": list(dict.fromkeys(dismissed))}
+
+    def _save_locked(self):
+        common.ensure_parent_dir(self.path)
+        tmp = f"{self.path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, separators=(",", ":"))
+        os.replace(tmp, self.path)
+
+    def is_scanned(self, game_id):
+        with self._lock:
+            return game_id in self.data["scanned"]
+
+    def scanned_blunders(self, game_id):
+        with self._lock:
+            return list(self.data["scanned"].get(game_id) or ())
+
+    def record_scan(self, game_id, blunders):
+        with self._lock:
+            self.data["scanned"][game_id] = list(blunders)
+            self._save_locked()
+
+    def is_dismissed(self, card_id):
+        with self._lock:
+            return card_id in self.data["dismissed"]
+
+    def dismissed_set(self):
+        with self._lock:
+            return set(self.data["dismissed"])
+
+    def dismiss(self, card_id):
+        with self._lock:
+            if card_id in self.data["dismissed"]:
+                return False
+            self.data["dismissed"].append(card_id)
+            self._save_locked()
+            return True
+
+
+# ----------------------------------------------------------------- local Stockfish scanner
+def _eval_position(eng, board, limit, turn):
+    info = eng.analyse(board, limit)
+    score = info["score"]
+    white = score.white()
+    ev = {"cp": white.score(), "mate": white.mate()}
+    mover_cp = score.pov(turn).score(mate_score=engine_mod.MATE_CP)
+    pv = [m.uci() for m in (info.get("pv") or ())[:MAX_PV_PLIES]]
+    return ev, mover_cp, pv
+
+
+def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None):
+    """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped)."""
+    ucis = (game.get("m") or "").split()
+    if not ucis:
+        return []
+    color = game.get("c")
+    side = "White" if color == "w" else "Black"
+    turn_bool = chess.WHITE if color == "w" else chess.BLACK
+    limit = chess.engine.Limit(time=search_seconds)
+    board = chess.Board()
+    found = []
+    # Cache White-POV + mover-POV eval by ply so consecutive moves don't double-evaluate when adjacent
+    eval_cache = {}
+    for i, uci in enumerate(ucis):
+        if stop_event is not None and stop_event.is_set():
+            return None
+        try:
+            mv = chess.Move.from_uci(uci)
+            if mv not in board.legal_moves:
+                break
+        except ValueError:
+            break
+        is_yours = board.turn == turn_bool
+        if is_yours and not _in_repertoire(board, rep_index, side):
+            if i in eval_cache:
+                eb, cp_b, pv = eval_cache[i]
+            else:
+                eb, cp_b, pv = _eval_position(eng, board, limit, turn_bool)
+                eval_cache[i] = (eb, cp_b, pv)
+            best_uci = pv[0] if pv else ""
+            board.push(mv)
+            if stop_event is not None and stop_event.is_set():
+                return None
+            if best_uci and uci != best_uci:
+                ea, cp_a, _pv_after = _eval_position(eng, board, limit, turn_bool)
+                eval_cache[i + 1] = (ea, cp_a, _pv_after)
+                drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
+                if drop >= BLUNDER_WIN_DROP:
+                    found.append({
+                        "ply": i + 1,
+                        "played": uci,
+                        "best": best_uci,
+                        "pv": pv,
+                        "eb": eb,
+                        "ea": ea,
+                        "drop": round(drop, 1),
+                    })
+        else:
+            board.push(mv)
+    return found
+
+
+def unanalyzed_games(games, store, speeds, months, now_ms=None):
+    """Games in the blunder scope that have neither Lichess server analysis nor a local scan yet."""
+    elig = _eligible_games(games, speeds, months, now_ms=now_ms)
+    return [g for g in elig if not g.get("analyzed") and not store.is_scanned(g.get("id", ""))]
+
+
+class BlunderScanner:
+    """Scans all unanalyzed eligible Lichess games in one background thread, saving after each game."""
+
+    def __init__(self, store, open_engine=engine_mod._open_engine, on_game_done=None, search_seconds=SCAN_SECONDS):
+        self.store = store
+        self._open = open_engine
+        self.on_game_done = on_game_done
+        self._search_seconds = search_seconds
+        self._lock = threading.Lock()
+        self._thread = None
+        self._stop = threading.Event()
+        self._status = {"state": "idle", "done": 0, "total": 0, "found": 0, "error": ""}
+
+    def busy(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def status(self):
+        with self._lock:
+            return dict(self._status)
+
+    def start(self, games, engine_path, options=None, rep_index=None):
+        """Start scanning `games` (newest first). Returns False if already scanning or nothing to scan."""
+        if not engine_path:
+            with self._lock:
+                self._status = {
+                    "state": "error", "done": 0, "total": 0, "found": 0,
+                    "error": "Stockfish isn't configured. Set it under Settings → Engine & Lichess.",
+                }
+            return False
+        if not games:
+            return False
+        with self._lock:
+            if self.busy():
+                return False
+            self._stop.clear()
+            self._status = {"state": "scanning", "done": 0, "total": len(games), "found": 0, "error": ""}
+            self._thread = threading.Thread(
+                target=self._run,
+                args=(list(games), engine_path, options or engine_mod.Options(), rep_index),
+                name="lichess-blunder-scan",
+                daemon=True,
+            )
+            self._thread.start()
+        return True
+
+    def stop(self, timeout=5):
+        self._stop.set()
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+
+    def _run(self, games, engine_path, options, rep_index):
+        eng = None
+        try:
+            eng = self._open(engine_path)
+            try:
+                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+            except chess.engine.EngineError:
+                pass
+            for g in games:
+                if self._stop.is_set():
+                    break
+                gid = g.get("id")
+                if not gid or self.store.is_scanned(gid):
+                    with self._lock:
+                        self._status["done"] += 1
+                    continue
+                blunders = scan_game_blunders(
+                    eng, g, rep_index=rep_index,
+                    search_seconds=self._search_seconds, stop_event=self._stop,
+                )
+                if blunders is None:
+                    break  # stopped mid-game: don't record partial scan
+                self.store.record_scan(gid, blunders)
+                with self._lock:
+                    self._status["done"] += 1
+                    self._status["found"] += len(blunders)
+                if self.on_game_done:
+                    self.on_game_done(gid, len(blunders))
+            with self._lock:
+                self._status["state"] = "idle"
+        except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
+            with self._lock:
+                self._status.update(state="error", error=f"Stockfish stopped during scan: {exc}")
+        finally:
+            if eng is not None:
+                try:
+                    eng.quit()
+                except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
+                    pass
+                eng.close()
+
+
+# ----------------------------------------------------------------- building Exercise cards
+def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False):
+    """Build one Exercise card for a single Lichess blunder, or None if invalid/in-book."""
+    gid = game.get("id") or ""
+    ucis = (game.get("m") or "").split()
+    try:
+        ply = int(blunder.get("ply") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not gid or ply < 1 or ply > len(ucis):
+        return None
+
+    board = chess.Board()
+    last_move = None
+    for u in ucis[: ply - 1]:
+        try:
+            mv = chess.Move.from_uci(u)
+            if mv not in board.legal_moves:
+                return None
+            board.push(mv)
+            last_move = u
+        except ValueError:
+            return None
+
+    side = "White" if board.turn == chess.WHITE else "Black"
+    expected_side = "White" if game.get("c") == "w" else "Black"
+    if side != expected_side:
+        return None
+    if _in_repertoire(board, rep_index, side):
+        return None
+
+    best_uci = str(blunder.get("best") or "").strip()
+    played_uci = str(blunder.get("played") or ucis[ply - 1]).strip()
+    if not best_uci or best_uci == played_uci:
+        return None
+    try:
+        best_mv = chess.Move.from_uci(best_uci)
+        played_mv = chess.Move.from_uci(played_uci)
+    except ValueError:
+        return None
+    if best_mv not in board.legal_moves or played_mv not in board.legal_moves:
+        return None
+
+    pos_fen = board.fen()
+    move_num = board.fullmove_number
+    eval_txt = eval_change_text(blunder.get("eb"), blunder.get("ea"))
+    best_eval = format_eval_short(blunder.get("eb"))
+
+    # Build mainline from PV (best_uci + follow-up plies)
+    root = ex_mod.MoveNode(
+        uci="", san="", fen=pos_fen, comment="", nags=(), ply_from_start=0, is_mainline=True,
+    )
+    pv = [u for u in (blunder.get("pv") or [best_uci]) if u]
+    if not pv or pv[0] != best_uci:
+        pv = [best_uci]
+    b_pv = board.copy(stack=False)
+    cur = root
+    for idx, u in enumerate(pv[:MAX_PV_PLIES]):
+        try:
+            mv = chess.Move.from_uci(u)
+            if mv not in b_pv.legal_moves:
+                break
+        except ValueError:
+            break
+        san = b_pv.san(mv)
+        b_pv.push(mv)
+        comment = ""
+        if idx == 0:
+            prefix = f"{move_num}. " if side == "White" else f"{move_num}… "
+            comment = f"Best move: {prefix}{san}" + (f" ({best_eval})." if best_eval else ".")
+        node = ex_mod.MoveNode(
+            uci=u, san=san, fen=b_pv.fen(), comment=comment,
+            nags=(1,) if idx == 0 else (), parent=cur, ply_from_start=idx + 1, is_mainline=True,
+        )
+        cur.children.append(node)
+        cur = node
+    if not root.children:
+        return None
+
+    # Attach the game blunder as an annotated `??` sideline right under root
+    b_bl = board.copy(stack=False)
+    blunder_san = b_bl.san(played_mv)
+    b_bl.push(played_mv)
+    prefix = f"{move_num}. " if side == "White" else f"{move_num}… "
+    blunder_label = f"{prefix}{blunder_san}"
+    blunder_comment = f"Played in your game: {blunder_label}??" + (f" ({eval_txt})." if eval_txt else ".")
+    blunder_node = ex_mod.MoveNode(
+        uci=played_uci, san=blunder_san, fen=b_bl.fen(), comment=blunder_comment,
+        nags=(4,), parent=root, ply_from_start=1, is_mainline=False,
+    )
+    root.children.append(blunder_node)
+
+    # Metadata: month chapter, date, opponent, speed, direct Lichess URL at that ply
+    ts_s = (game.get("t") or 0) / 1000.0
+    if ts_s > 0:
+        dt = datetime.fromtimestamp(ts_s, tz=UTC).astimezone()
+        month_ch = dt.strftime("%Y-%m")
+        date_str = dt.strftime("%Y-%m-%d")
+    else:
+        month_ch = "Undated"
+        date_str = ""
+    speed = str(game.get("s") or "").capitalize()
+    opp = str(game.get("opp") or "Opponent")
+    me = username or "You"
+    white = me if side == "White" else opp
+    black = opp if side == "White" else me
+    speed_part = f"{speed.lower()} " if speed else ""
+    date_part = f" ({date_str})" if date_str else ""
+    prompt = f"In your {speed_part}game vs {opp}{date_part}, you blundered here. Find a better move."
+    lichess_url = f"https://lichess.org/{gid}#{ply}"
+    card_id = f"blunder:{gid}:{ply}"
+
+    return ex_mod.Exercise(
+        id=card_id,
+        db_name=BLUNDER_DB,
+        db_label=BLUNDER_LABEL,
+        game_index=0,
+        order_index=0,
+        event=month_ch,
+        site=lichess_url,
+        ref=f"move {move_num}{'' if side == 'White' else '…'}",
+        white=white,
+        black=black,
+        date=date_str,
+        fen=pos_fen,
+        fen4=ex_mod.fen4_key(pos_fen),
+        side=side,
+        last_move=last_move,
+        prompt=prompt,
+        marker_label="",
+        root=root,
+        mainline_plies=1,
+        solver_moves=1,
+        is_new=is_new,
+        game_id="",
+        source_label="",
+        single_move=True,
+        blunder_uci=played_uci,
+        blunder_san=blunder_label,
+        blunder_eval=eval_txt,
+        lichess_url=lichess_url,
+    )
+
+
+def build_blunder_cards(games, store, username, speeds, months, rep_index=None, new_ids=(), now_ms=None):
+    """Build Exercise cards for all eligible Lichess blunders (newest month/game first).
+
+    Within each month, games with blunders are numbered 1, 2, 3... and blunders within each game
+    are numbered 1, 2, 3..., giving grid tile labels like "3-2" ("3-2 (move 16)" in lists/tooltips).
+    """
+    elig = _eligible_games(games, speeds, months, now_ms=now_ms)
+    dismissed = store.dismissed_set()
+    cards = []
+    seen = set()
+    month_game_counts = {}
+    for g in elig:
+        gid = g.get("id") or ""
+        if not gid:
+            continue
+        if g.get("analyzed"):
+            bl_list = g.get("blunders") or ()
+        elif store.is_scanned(gid):
+            bl_list = store.scanned_blunders(gid)
+        else:
+            continue
+        game_cards = []
+        for bl in sorted(bl_list, key=lambda b: int(b.get("ply") or 0)):
+            cid = f"blunder:{gid}:{bl.get('ply')}"
+            if cid in dismissed or cid in seen:
+                continue
+            card = _build_blunder_card(g, bl, username, rep_index=rep_index, is_new=cid in new_ids)
+            if card is not None:
+                seen.add(cid)
+                game_cards.append(card)
+        if not game_cards:
+            continue
+        month_ch = game_cards[0].event
+        g_num = month_game_counts.get(month_ch, 0) + 1
+        month_game_counts[month_ch] = g_num
+        for b_idx, card in enumerate(game_cards, start=1):
+            card.ref = f"{g_num}-{b_idx} ({card.ref})"
+            cards.append(card)
+    for i, card in enumerate(cards):
+        card.order_index = i
+    return cards

@@ -150,6 +150,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       btn.addEventListener("click", () => this._startDbRename(btn));
     });
     container.querySelector("[data-db-lichess-fetch]")?.addEventListener("click", () => this.triggerLichessFetch());
+    container.querySelector("[data-db-lichess-scan]")?.addEventListener("click", () => this.triggerBlunderScan());
+    container.querySelector("[data-db-lichess-stop]")?.addEventListener("click", () => this.stopBlunderScan());
+    container.querySelector("[data-db-lichess-drill]")?.addEventListener("click", () => this.drillLichessBlunders());
     container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("engine"));
   }
 
@@ -169,8 +172,30 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const months = cfg.lichess_months ?? 12;
       const period = months ? `last ${months} mo` : "all time";
       const when = lc.last_fetch ? formatRelativeTime(lc.last_fetch) : "Never";
-      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.covered ?? 0} in book · synced ${escapeHtml(when)}</span>`;
+      const bl = lc.blunders || {};
+      let blPart = "";
+      if (bl.enabled) {
+        if (bl.state === "scanning") {
+          blPart = ` · scanning ${bl.done || 0}/${bl.total || 0} (${bl.found || 0} blunders)`;
+        } else {
+          const bits = [];
+          if (bl.cards) bits.push(`${bl.cards} blunder${bl.cards === 1 ? "" : "s"}`);
+          if (bl.unanalyzed) bits.push(`${bl.unanalyzed} unanalyzed`);
+          if (bits.length) blPart = ` · ${bits.join(", ")}`;
+        }
+      }
+      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.covered ?? 0} in book${escapeHtml(blPart)} · synced ${escapeHtml(when)}</span>`;
     }
+    const bl = lc.blunders || {};
+    const scanning = bl.state === "scanning";
+    const scanBtn = bl.enabled && (scanning || (bl.unanalyzed > 0 && bl.engine_available))
+      ? (scanning
+        ? `<button type="button" class="btn btn-warn btn-xs" data-db-lichess-stop>Stop scan</button>`
+        : `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-scan title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
+      : "";
+    const drillBtn = bl.enabled && bl.cards > 0
+      ? `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-drill>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      : "";
     return `
       <section class="stats-sheet-section db-rep-section">
         <div class="stats-sheet-head">
@@ -180,6 +205,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         <div class="db-lichess-bar">
           <div class="db-lichess-status">${statusHtml}</div>
           <div class="db-lichess-actions">
+            ${drillBtn}
+            ${scanBtn}
             ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-fetch ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
             <button type="button" class="btn btn-ghost btn-xs" data-db-lichess-settings>Settings</button>
           </div>
@@ -415,6 +442,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       cb.checked = speeds.includes(cb.dataset.lichessSpeed);
     });
     document.getElementById("set-lichess-rated").checked = cfg.lichess_rated_only !== false;
+    document.getElementById("set-lichess-blunders").checked = cfg.lichess_blunders_enabled !== false;
+    const blSpeeds = cfg.lichess_blunder_speeds || ["rapid", "classical"];
+    document.querySelectorAll("[data-lichess-blunder-speed]").forEach((cb) => {
+      cb.checked = blSpeeds.includes(cb.dataset.lichessBlunderSpeed);
+    });
     this._renderLichessHint();
     document.getElementById("set-run-bg").checked = !!cfg.run_in_background;
     document.getElementById("set-autostart").checked = !!cfg.start_with_windows;
@@ -697,6 +729,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       lichess_speeds: [...document.querySelectorAll("[data-lichess-speed]")]
         .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessSpeed),
       lichess_rated_only: document.getElementById("set-lichess-rated").checked,
+      lichess_blunders_enabled: document.getElementById("set-lichess-blunders").checked,
+      lichess_blunder_speeds: [...document.querySelectorAll("[data-lichess-blunder-speed]")]
+        .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessBlunderSpeed),
     };
     if (!SCID_REMOTE) {
       Object.assign(payload, {

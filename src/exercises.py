@@ -94,6 +94,11 @@ class Exercise:
     is_new: bool = False
     game_id: str = ""             # Set on missed-move cards from guess-the-move (games.py)
     source_label: str = ""        # Missed-move cards: the collection the game came from
+    single_move: bool = False     # True on Lichess blunder cards: move 1 completes & unlocks PV
+    blunder_uci: str = ""         # Lichess blunder cards: the blunder played in the game
+    blunder_san: str = ""         # Formatted move label, e.g. "18. Qd2"
+    blunder_eval: str = ""        # Eval swing, e.g. "+0.4 → -3.8"
+    lichess_url: str = ""         # Direct link to the blunder move on Lichess
 
     @property
     def players(self):

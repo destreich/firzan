@@ -188,7 +188,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
 
     const mvWord = d.solver_moves === 1 ? "move" : "moves";
-    if (d.game_id) {
+    if (d.blunder_uci) {
+      this.setFeedback(
+        "neutral",
+        `Find a better move for ${d.side}.`,
+        this._engineReady() ? "Any move Stockfish rates as good also passes." : ""
+      );
+    } else if (d.game_id) {
       this.setFeedback(
         "neutral",
         `Find the game move for ${d.side}.`,
@@ -820,14 +826,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
 
         const missed = this._gradedMiss();
-        if (!getMainlineChild(this.currentNode)) {
+        if (!getMainlineChild(this.currentNode) || this.currentDetail.single_move) {
           this.sound.complete();
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
           this._enterCompleted(
             missed ? "warn" : "good",
             missed
-              ? `${expected.move_label} — Variation complete.`
-              : `✓ ${expected.move_label} — Variation complete.`,
+              ? `${expected.move_label} — ${this.currentDetail.blunder_uci ? "Best move found." : "Variation complete."}`
+              : `✓ ${expected.move_label} — ${this.currentDetail.blunder_uci ? "Best move found." : "Variation complete."}`,
             missed ? this._missNote() : `Next review in ${dueTxt}.`,
             this.currentNode
           );
@@ -889,10 +895,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           return;
         }
 
-        // A missed-move card from guess-the-move: a move Stockfish rates as good as the game
-        // move passes too
+        // Lichess blunder card: if you repeat the exact blunder you played in the game, call it out
+        const isRepeatedBlunder = Boolean(this.currentDetail.blunder_uci && uci === this.currentDetail.blunder_uci);
+        // Missed-move or Lichess blunder card: a move Stockfish rates as good as the best/game
+        // move passes too (skip Stockfish when you repeated the known game blunder)
+        const engineGraded = Boolean(this.currentDetail.game_id || this.currentDetail.blunder_uci);
         let engineText = "";
-        if (this.currentDetail.game_id && this._engineReady()) {
+        if (!isRepeatedBlunder && engineGraded && this._engineReady()) {
           const res = await this._checkCardMove(uci, san, expected);
           if (!res) return;
           if (res.available && (res.verdict === "equal" || res.verdict === "better")) {
@@ -913,8 +922,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         });
         let headline = this.currentDetail.game_id
           ? `✗ ${san || uci} isn't the game move.`
-          : `✗ ${san || uci} isn't the book move.`;
-        if (sideline) {
+          : this.currentDetail.blunder_uci
+            ? `✗ ${san || uci} isn't strong enough here.`
+            : `✗ ${san || uci} isn't the book move.`;
+        if (isRepeatedBlunder) {
+          const ev = this.currentDetail.blunder_eval ? ` (${this.currentDetail.blunder_eval})` : "";
+          headline = `✗ ${this.currentDetail.blunder_san || san || uci}?? — That's the blunder you played in the game${ev}.`;
+          engineText = "Try again to find a better move.";
+        } else if (sideline) {
           const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
           headline = slKind === "bad"
             ? `✗ ${slLabel} is an inferior book sideline.`
@@ -1167,10 +1182,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const missed = this._gradedMiss();
     this.sound.complete();
     this.currentNode = expected;
+    const refLabel = this.currentDetail?.blunder_uci ? "the top move" : "the game move";
     const better = res.verdict === "better";
     const strong = better
-      ? `${missed ? "" : "✓ "}${san || uci}: Stockfish prefers it to the game move, ${expected.move_label}.`
-      : `${missed ? "" : "✓ "}${san || uci} is as good as the game move, ${expected.move_label}.`;
+      ? `${missed ? "" : "✓ "}${san || uci}: Stockfish prefers it to ${refLabel}, ${expected.move_label}.`
+      : `${missed ? "" : "✓ "}${san || uci} is as good as ${refLabel}, ${expected.move_label}.`;
     this._enterCompleted(
       missed ? "warn" : "good",
       strong,
@@ -1210,6 +1226,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-open-game")?.classList.toggle(
       "hidden",
       !(this.currentDetail?.game_id && !this.isGamesMode())
+    );
+    document.getElementById("btn-open-lichess-game")?.classList.toggle(
+      "hidden",
+      !(this.currentDetail?.lichess_url && !this.isGamesMode())
     );
     document.getElementById("variation-card").classList.remove("hidden");
     this._applyVarCollapsed();

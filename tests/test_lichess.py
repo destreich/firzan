@@ -100,7 +100,7 @@ class TestReadingTheExport(unittest.TestCase):
     def test_keeps_only_the_opening(self):
         board = chess.Board()
         sans = []
-        for _ in range(60):  # knights out and back: 120 plies
+        for _ in range(85):  # knights out and back: 340 plies (> MAX_PLIES)
             for uci in ("g1f3", "g8f6", "f3g1", "f6g8"):
                 mv = chess.Move.from_uci(uci)
                 sans.append(board.san(mv))

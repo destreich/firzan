@@ -1,0 +1,234 @@
+"""Tests for blunders.py: Lichess server-analyzed blunder extraction, local Stockfish scanning,
+BlunderStore dismissal, opening-book skipping, and Drills card generation."""
+import os
+import sys
+import tempfile
+import unittest
+
+import chess
+import chess.engine
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+import blunders
+import games as games_mod
+import lichess
+import repertoire
+import server
+
+NOW = 1_800_000_000_000
+DAY = 86400 * 1000
+
+
+def _score(cp_white):
+    return chess.engine.PovScore(chess.engine.Cp(cp_white), chess.WHITE)
+
+
+class FakeEngine:
+    """Deterministic fake UCI engine keyed by board FEN (first 4 fields)."""
+
+    def __init__(self, responses):
+        self.responses = responses  # fen4 -> (cp_white, pv_ucis)
+        self.closed = False
+
+    def configure(self, _opts):
+        pass
+
+    def analyse(self, board, _limit):
+        key = " ".join(board.fen().split()[:4])
+        cp, pv_ucis = self.responses.get(key, (0, [next(iter(board.legal_moves)).uci()]))
+        return {
+            "score": _score(cp),
+            "pv": [chess.Move.from_uci(u) for u in pv_ucis],
+        }
+
+    def quit(self):
+        self.closed = True
+
+    def close(self):
+        self.closed = True
+
+
+class TestLichessApiBlunders(unittest.TestCase):
+    def test_extracts_only_your_blunders_from_api_analysis(self):
+        # 1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3 h6 6. Bh4 O-O 7. Qa4?? (blunder)
+        moves = "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 Nf3 h6 Bh4 O-O Qa4"
+        analysis = [
+            {"eval": 20}, {"eval": 20}, {"eval": 25}, {"eval": 25},
+            {"eval": 30}, {"eval": 25}, {"eval": 30}, {"eval": 25},
+            {"eval": 30}, {"eval": 35, "best": "b8d7", "judgment": {"name": "Blunder"}},  # opponent's blunder -> skip
+            {"eval": 40, "best": "g5f6", "judgment": {"name": "Mistake"}},                # Mistake, not Blunder -> skip
+            {"eval": 45},
+            {"eval": -320, "best": "e2e3", "variation": "e3 Nbd7 Rc1", "judgment": {"name": "Blunder"}},
+        ]
+        rec = {
+            "id": "game0001", "rated": True, "variant": "standard", "speed": "rapid",
+            "createdAt": NOW - 2 * DAY, "status": "resign", "winner": "black",
+            "players": {
+                "white": {"user": {"name": "Me", "id": "me"}},
+                "black": {"user": {"name": "Rival", "id": "rival"}},
+            },
+            "moves": moves,
+            "analysis": analysis,
+        }
+        g = lichess.game_from_api(rec, "me")
+        self.assertTrue(g["analyzed"])
+        self.assertEqual(g["opp"], "Rival")
+        self.assertEqual(len(g["blunders"]), 1)
+        bl = g["blunders"][0]
+        self.assertEqual(bl["ply"], 13)
+        self.assertEqual(bl["played"], "d1a4")
+        self.assertEqual(bl["best"], "e2e3")
+        self.assertEqual(bl["pv"], ["e2e3", "b8d7", "a1c1"])
+        self.assertGreater(bl["drop"], 20.0)
+
+
+class TestBlunderCardsAndStore(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = blunders.BlunderStore(os.path.join(self.tmp.name, "blunders.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _sample_game(self, gid="rap0001", speed="rapid", moves="d4 d5 c4 e6 Nc3 Nf6 Qa4", best="g1f3", pv=None):
+        b = chess.Board()
+        ucis = []
+        for s in moves.split():
+            mv = b.parse_san(s)
+            ucis.append(mv.uci())
+            b.push(mv)
+        return {
+            "id": gid, "t": NOW - 2 * DAY, "c": "w", "s": speed, "r": True, "res": "l",
+            "opp": "Rival", "m": " ".join(ucis), "analyzed": True,
+            "blunders": [{
+                "ply": len(ucis),
+                "played": ucis[-1],
+                "best": best,
+                "pv": pv or [best],
+                "eb": {"cp": 40, "mate": None},
+                "ea": {"cp": -350, "mate": None},
+                "drop": 38.5,
+            }],
+        }
+
+    def test_builds_cards_skips_blitz_skips_repertoire_and_dismisses(self):
+        rapid = self._sample_game("rap0001", speed="rapid", pv=["g1f3", "f8e7", "e2e3"])
+        blitz = self._sample_game("blz0001", speed="blitz")
+        cards = blunders.build_blunder_cards(
+            [rapid, blitz], self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
+        )
+        self.assertEqual(len(cards), 1)
+        c = cards[0]
+        self.assertEqual(c.db_name, blunders.BLUNDER_DB)
+        self.assertEqual(c.db_label, blunders.BLUNDER_LABEL)
+        self.assertEqual(c.ref, "1-1 (move 4)")
+        self.assertTrue(c.single_move)
+
+        # Multiple games in the same month number as 1-1, 2-1, 2-2
+        rapid2 = self._sample_game(
+            "rap0002", speed="rapid", moves="d4 d5 c4 e6 Nc3 Nf6 Qa4 c6 Bg5", best="g1f3", pv=["g1f3"],
+        )
+        rapid2["t"] = NOW - 3 * DAY  # older than rap0001 -> game 2 of the month
+        rapid2["blunders"] = [
+            {"ply": 7, "played": "d1a4", "best": "g1f3", "pv": ["g1f3"],
+             "eb": {"cp": 40, "mate": None}, "ea": {"cp": -300, "mate": None}, "drop": 35.0},
+            {"ply": 9, "played": "c1g5", "best": "g1f3", "pv": ["g1f3"],
+             "eb": {"cp": 30, "mate": None}, "ea": {"cp": -280, "mate": None}, "drop": 32.0},
+        ]
+        multi = blunders.build_blunder_cards(
+            [rapid, rapid2], self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
+        )
+        self.assertEqual([x.ref for x in multi], ["1-1 (move 4)", "2-1 (move 4)", "2-2 (move 5)"])
+        self.assertEqual(c.blunder_uci, "d1a4")
+        self.assertEqual(c.lichess_url, "https://lichess.org/rap0001#7")
+        # Mainline holds full PV, plus blunder ?? sideline under root
+        self.assertEqual([n.uci for n in c.mainline_nodes()], ["g1f3", "f8e7", "e2e3"])
+        sidelines = [ch for ch in c.root.children if not ch.is_mainline]
+        self.assertEqual(len(sidelines), 1)
+        self.assertEqual(sidelines[0].uci, "d1a4")
+        self.assertIn(4, sidelines[0].nags)
+
+        # If the blunder position is inside the opening repertoire, skip it
+        rep_pgn = '[Event "W1 QGD"]\n[Site "Rep_White"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 *\n'
+        lines, _ = repertoire.load_repertoire_pgn_text(rep_pgn, db_name="White_Rep")
+        rep_idx = games_mod.build_repertoire_index(lines)
+        skipped = blunders.build_blunder_cards(
+            [rapid], self.store, "Me", speeds=["rapid", "classical"], months=12, rep_index=rep_idx, now_ms=NOW,
+        )
+        self.assertEqual(skipped, [])
+
+        # Dismissing persists across reloads and excludes the card permanently
+        self.assertTrue(self.store.dismiss(c.id))
+        reloaded = blunders.BlunderStore(self.store.path)
+        self.assertTrue(reloaded.is_dismissed(c.id))
+        after_dismiss = blunders.build_blunder_cards(
+            [rapid], reloaded, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
+        )
+        self.assertEqual(after_dismiss, [])
+
+    def test_local_stockfish_scanner_records_blunders_and_marks_scanned(self):
+        # 1. d4 d5 2. Qd3?? (eval drops from +30 to -380; best is c2c4)
+        b = chess.Board()
+        m1 = b.parse_san("d4")
+        b.push(m1)
+        m2 = b.parse_san("d5")
+        b.push(m2)
+        fen_before = " ".join(b.fen().split()[:4])
+        m3 = b.parse_san("Qd3")
+        b.push(m3)
+        fen_after = " ".join(b.fen().split()[:4])
+
+        g = {
+            "id": "un0001", "t": NOW - DAY, "c": "w", "s": "rapid", "r": True, "res": "l",
+            "opp": "Foe", "m": f"{m1.uci()} {m2.uci()} {m3.uci()}",
+        }
+        fake_eng = FakeEngine({
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": (20, ["d2d4"]),
+            fen_before: (30, ["c2c4", "e7e6"]),
+            fen_after: (-380, ["g8f6"]),
+        })
+        self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 1)
+        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: fake_eng, search_seconds=0.01)
+        self.assertTrue(scanner.start([g], "fake-sf"))
+        scanner._thread.join(5)
+        self.assertTrue(fake_eng.closed)
+        self.assertTrue(self.store.is_scanned("un0001"))
+        self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 0)
+        bl = self.store.scanned_blunders("un0001")
+        self.assertEqual(len(bl), 1)
+        self.assertEqual((bl[0]["ply"], bl[0]["played"], bl[0]["best"]), (3, "d1d3", "c2c4"))
+
+    def test_server_remove_blunder_card_and_settings(self):
+        state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync.json"),
+            cache_dir=os.path.join(self.tmp.name, "cache"),
+        )
+        g = self._sample_game("rap9999", speed="rapid", pv=["g1f3", "f8e7"])
+        state.cfg["lichess_username"] = "Me"
+        state.lichess.cache.reset("Me", ["blitz", "rapid", "classical"], True)
+        state.lichess.cache.add([g])
+        with state.lock:
+            state._apply_blunder_cards()
+        self.assertEqual(len(state.exercises), 1)
+        cid = state.exercises[0].id
+        st = state.lichess_status()
+        self.assertEqual(st["blunders"]["cards"], 1)
+        self.assertEqual(st["blunders"]["unanalyzed"], 0)
+        # Disabling blunders clears them
+        state.update_settings({"lichess_blunders_enabled": False})
+        self.assertEqual(len(state.exercises), 0)
+        # Re-enabling brings them back, then Remove permanently dismisses
+        state.update_settings({"lichess_blunders_enabled": True})
+        self.assertEqual(len(state.exercises), 1)
+        state.exercise_action(cid, "remove")
+        self.assertEqual(len(state.exercises), 0)
+        with state.lock:
+            state._apply_blunder_cards()
+        self.assertEqual(len(state.exercises), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

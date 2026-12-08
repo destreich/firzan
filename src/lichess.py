@@ -9,6 +9,7 @@ stayed in book and who left it: which chapters and lines you actually reach, whe
 something other than your repertoire move, and where opponents play moves it doesn't cover.
 """
 import json
+import math
 import os
 import re
 import threading
@@ -24,16 +25,19 @@ import common
 API_URL = "https://lichess.org/api/games/user/{}"
 SPEEDS = ("bullet", "blitz", "rapid", "classical")
 DEFAULT_SPEEDS = ("blitz", "rapid", "classical")
+DEFAULT_BLUNDER_SPEEDS = ("rapid", "classical")
 MONTH_CHOICES = (3, 6, 12, 24, 0)  # 0: every game
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$")
-MAX_PLIES = 80
-CACHE_VERSION = 1
+MAX_PLIES = 300
+MAX_PV_PLIES = 6
+CACHE_VERSION = 2
 SAVE_EVERY = 250  # games: a long first fetch is kept even if the app closes part way
 RETRY_WAIT_S = 60  # Lichess asks clients to wait a minute after a 429
 REQUEST_TIMEOUT_S = 30
 MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
+_MATE_CP = 10_000
 # "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (canonical definition in common.py)
 FAMILY_RE = common.FAMILY_RE
 family_of = common.family_of
@@ -49,6 +53,110 @@ def clean_speeds(speeds):
     return picked or list(DEFAULT_SPEEDS)
 
 
+def clean_blunder_speeds(speeds):
+    picked = [s for s in SPEEDS if s in (speeds or ())]
+    return picked or list(DEFAULT_BLUNDER_SPEEDS)
+
+
+def _eval_from_entry(entry):
+    """Extract {'cp': int|None, 'mate': int|None} (from White's POV) from one Lichess analysis item."""
+    if not isinstance(entry, dict):
+        return {"cp": None, "mate": None}
+    if "mate" in entry and entry["mate"] is not None:
+        try:
+            return {"cp": None, "mate": int(entry["mate"])}
+        except (TypeError, ValueError):
+            return {"cp": None, "mate": None}
+    if "eval" in entry and entry["eval"] is not None:
+        try:
+            return {"cp": int(entry["eval"]), "mate": None}
+        except (TypeError, ValueError):
+            return {"cp": None, "mate": None}
+    return {"cp": None, "mate": None}
+
+
+def _mover_cp(ev, color):
+    """Convert White-POV {'cp', 'mate'} dict to mover-POV centipawns (or None)."""
+    sign = 1 if color == "w" else -1
+    if ev.get("mate") is not None:
+        m = ev["mate"]
+        if m == 0:
+            return 0
+        return sign * (_MATE_CP if m > 0 else -_MATE_CP)
+    if ev.get("cp") is not None:
+        return sign * ev["cp"]
+    return None
+
+
+def _win_pct(cp):
+    cp = max(-_MATE_CP, min(_MATE_CP, cp))
+    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-common.WIN_PCT_K * cp)) - 1.0)
+
+
+def _parse_variation_pv(board_before, best_uci, variation_san):
+    """Parse Lichess's SAN variation string into up to MAX_PV_PLIES UCI moves starting with best_uci."""
+    pv = []
+    if variation_san:
+        b = board_before.copy(stack=False)
+        for token in str(variation_san).split()[:MAX_PV_PLIES]:
+            try:
+                mv = b.parse_san(token)
+            except ValueError:
+                break
+            pv.append(mv.uci())
+            b.push(mv)
+    if not pv or (best_uci and pv[0] != best_uci):
+        try:
+            mv = chess.Move.from_uci(best_uci)
+            if mv in board_before.legal_moves:
+                return [best_uci]
+        except (TypeError, ValueError):
+            return []
+        return []
+    return pv
+
+
+def _extract_api_blunders(ucis, analysis, color):
+    """Extract your blunders from Lichess's per-ply `analysis` array."""
+    if not isinstance(analysis, list) or not analysis:
+        return []
+    out = []
+    board = chess.Board()
+    limit = min(len(ucis), len(analysis))
+    for i in range(limit):
+        uci = ucis[i]
+        is_yours = (i % 2 == 0) == (color == "w")
+        entry = analysis[i] if isinstance(analysis[i], dict) else {}
+        if is_yours:
+            jname = str(((entry.get("judgment") or {}).get("name")) or "").lower()
+            best_uci = str(entry.get("best") or "").strip()
+            if jname == "blunder" and best_uci and best_uci != uci:
+                pv = _parse_variation_pv(board, best_uci, entry.get("variation") or "")
+                if pv:
+                    eb = _eval_from_entry(analysis[i - 1]) if i > 0 else {"cp": 20, "mate": None}
+                    ea = _eval_from_entry(entry)
+                    cp_b = _mover_cp(eb, color)
+                    cp_a = _mover_cp(ea, color)
+                    drop = (
+                        max(0.0, _win_pct(cp_b) - _win_pct(cp_a))
+                        if (cp_b is not None and cp_a is not None) else 20.0
+                    )
+                    out.append({
+                        "ply": i + 1,
+                        "played": uci,
+                        "best": pv[0],
+                        "pv": pv,
+                        "eb": eb,
+                        "ea": ea,
+                        "drop": round(drop, 1),
+                    })
+        try:
+            board.push_uci(uci)
+        except ValueError:
+            break
+    return out
+
+
 def window_start_ms(months, now_ms):
     return 0 if not months else max(0, now_ms - int(months) * MONTH_MS)
 
@@ -58,7 +166,8 @@ def game_from_api(obj, username):
     """A cached game from one NDJSON record of the export, or None to skip it.
 
     {"id", "t": created (ms), "c": "w"/"b" (your colour), "s": speed, "r": rated,
-     "res": "w"/"d"/"l" (your result), "m": the first MAX_PLIES moves as UCI, space-separated}
+     "res": "w"/"d"/"l" (your result), "m": up to MAX_PLIES moves as UCI, space-separated,
+     "opp": opponent's name, "analyzed": bool, "blunders": [...]}
     """
     if not isinstance(obj, dict) or obj.get("variant", "standard") != "standard" or obj.get("initialFen"):
         return None
@@ -70,10 +179,16 @@ def game_from_api(obj, username):
     def pid(color):
         return str(((players.get(color) or {}).get("user") or {}).get("id") or "").lower()
 
+    def pname(color):
+        u = (players.get(color) or {}).get("user") or {}
+        return str(u.get("name") or u.get("id") or "").strip()
+
     if pid("white") == uid:
         color = "w"
+        opp = pname("black")
     elif pid("black") == uid:
         color = "b"
+        opp = pname("white")
     else:
         return None
     winner = obj.get("winner")
@@ -93,7 +208,9 @@ def game_from_api(obj, username):
     gid = str(obj.get("id") or "")
     if not gid or not ucis:
         return None
-    return {
+    analysis = obj.get("analysis")
+    analyzed = isinstance(analysis, list) and len(analysis) > 0
+    rec = {
         "id": gid,
         "t": int(obj.get("createdAt") or 0),
         "c": color,
@@ -102,6 +219,14 @@ def game_from_api(obj, username):
         "res": res,
         "m": " ".join(ucis),
     }
+    if opp:
+        rec["opp"] = opp
+    if analyzed:
+        rec["analyzed"] = True
+        bl = _extract_api_blunders(ucis, analysis, color)
+        if bl:
+            rec["blunders"] = bl
+    return rec
 
 
 # ----------------------------------------------------------------- the cache
@@ -246,24 +371,27 @@ class Fetcher:
 
     def _run(self, username, speeds, rated, months, now_ms):
         changed = False
+        err_state = None
         try:
             changed = self._fetch(username, speeds, rated, months, now_ms)
             with self._lock:
                 self.cache.data["last_fetch"] = time.time()
                 self.cache.save()
-                self._status["state"] = "idle"
         except LichessError as exc:
-            with self._lock:
-                self._status.update(state="error", error=str(exc))
+            err_state = str(exc)
         except (OSError, ValueError) as exc:
-            with self._lock:
-                self._status.update(state="error", error=f"Could not fetch your Lichess games: {exc}")
+            err_state = f"Could not fetch your Lichess games: {exc}"
         finally:
             if changed:
                 with self._lock:
                     self.version += 1
                 if self.on_done:
                     self.on_done()
+            with self._lock:
+                if err_state is not None:
+                    self._status.update(state="error", error=err_state)
+                else:
+                    self._status["state"] = "idle"
 
     def _fetch(self, username, speeds, rated, months, now_ms):
         now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -294,7 +422,7 @@ class Fetcher:
 
     def _fetch_span(self, username, speeds, rated, since, until, track_until):
         params = {
-            "since": since, "moves": "true", "tags": "false", "clocks": "false", "evals": "false",
+            "since": since, "moves": "true", "tags": "false", "clocks": "false", "evals": "true",
             "opening": "false", "sort": "dateAsc", "finished": "true", "perfType": ",".join(speeds),
         }
         if until is not None:

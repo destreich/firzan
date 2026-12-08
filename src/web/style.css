@@ -3677,7 +3677,13 @@ select:focus, input:focus {
   flex-shrink: 0;
 }
 
-/* Destructive context-menu action (remove missed-move card) */
+/* Destructive context-menu action (remove missed-move / blunder card) */
 .ctx-item.ctx-danger {
   color: var(--bad);
+}
+
+.field-inline-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-right: 0.2rem;
 }

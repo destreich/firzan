@@ -321,6 +321,15 @@ class ScidDrillsApp {
     document.getElementById("btn-open-game")?.addEventListener("click", () => {
       if (this.currentDetail?.game_id) this._openGameFromStats(this.currentDetail.game_id);
     });
+    document.getElementById("btn-open-lichess-game")?.addEventListener("click", async () => {
+      const url = this.currentDetail?.lichess_url;
+      if (!url) return;
+      try {
+        await openLichessUrl(url);
+      } catch (err) {
+        this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+      }
+    });
     document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
     document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
@@ -946,30 +955,92 @@ class ScidDrillsApp {
     }
   }
 
-  // Your Lichess games are fetched in the background with each sync. While that runs, check on it
-  // every 2 s; when it brings new games, take the new counts into the Openings list and Stats.
+  async triggerBlunderScan() {
+    if (!this.state?.lichess?.enabled) {
+      this.openSettings("engine");
+      return;
+    }
+    try {
+      const res = await apiPost("/api/lichess/blunders/scan");
+      if (res.lichess && this.state) {
+        Object.assign(this.state.lichess, res.lichess);
+      }
+      this._renderLichessHint();
+      if (this.activePage === "databases") this.renderDatabases();
+      if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
+      this._watchLichessFetch();
+      if (res.started) {
+        this.showToast("Scanning unanalyzed Lichess games with Stockfish…", "info", 3000);
+      } else if (res.lichess?.blunders?.state === "error") {
+        this.showToast(res.lichess.blunders.error, "bad", 6000);
+      }
+    } catch (err) {
+      this.showToast(`Could not start blunder scan: ${err.message}`, "bad");
+    }
+  }
+
+  async stopBlunderScan() {
+    try {
+      const res = await apiPost("/api/lichess/blunders/stop");
+      if (res.lichess && this.state) {
+        Object.assign(this.state.lichess, res.lichess);
+      }
+      await this._refreshLichessCounts();
+      this.showToast("Stopped blunder scan. Scanned games were saved.", "info", 3000);
+    } catch (err) {
+      this.showToast(`Could not stop blunder scan: ${err.message}`, "bad");
+    }
+  }
+
+  drillLichessBlunders() {
+    if (!this.state) return;
+    this.state.settings.filter_db = "Lichess blunders";
+    this.state.settings.filter_chapter = "__all__";
+    this.state.settings.filter_status = "all";
+    this.showPage("drills");
+    this.refreshBookOptions();
+    document.getElementById("filter-db").value = "Lichess blunders";
+    this.refreshChapterOptions("Lichess blunders");
+    document.getElementById("filter-chapter").value = "__all__";
+    document.getElementById("filter-status").value = "all";
+    this._persistFilters();
+    this.rebuildQueueAndSelect(false);
+  }
+
+  // Your Lichess games (and any local Stockfish blunder scan) run in the background. While either
+  // is running, check on it every 2 s; when new games or blunders land, refresh counts & cards.
   _watchLichessFetch() {
     const lc = this.state?.lichess;
-    if (this._lichessTimer || !lc?.enabled || lc.state !== "fetching") return;
+    const busy = lc?.state === "fetching" || lc?.blunders?.state === "scanning";
+    if (this._lichessTimer || !lc?.enabled || !busy) return;
+    let lastCards = lc.blunders?.cards ?? 0;
     const tick = async () => {
       const st = await apiGet("/api/lichess/status").catch(() => null);
-      if (st?.state === "fetching") {
+      const stillBusy = st?.state === "fetching" || st?.blunders?.state === "scanning";
+      if (stillBusy) {
         Object.assign(this.state.lichess, st);
-        this._renderLichessHint();
-        if (this.activePage === "databases") this.renderDatabases();
-        if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
+        const nowCards = st.blunders?.cards ?? 0;
+        if (nowCards !== lastCards) {
+          lastCards = nowCards;
+          await this._refreshLichessCounts();
+        } else {
+          this._renderLichessHint();
+          if (this.activePage === "databases") this.renderDatabases();
+          if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
+        }
         this._lichessTimer = setTimeout(tick, 2000);
         return;
       }
       this._lichessTimer = null;
       if (!st) return;
       if (st.state === "error") this.showToast(`Lichess: ${st.error}`, "bad", 7000);
+      if (st.blunders?.state === "error") this.showToast(`Blunder scan: ${st.blunders.error}`, "bad", 7000);
       await this._refreshLichessCounts();
     };
     this._lichessTimer = setTimeout(tick, 1500);
   }
 
-  // New Lichess counts without disturbing the item on the board: copy them into the lines
+  // New Lichess counts and blunder cards without disturbing the item on the board
   async _refreshLichessCounts() {
     let fresh;
     try {
@@ -979,6 +1050,11 @@ class ScidDrillsApp {
     }
     if (!this.state) return;
     this.state.lichess = fresh.lichess;
+    this.state.revision = fresh.revision;
+    if (Array.isArray(fresh.exercises)) {
+      this.state.exercises = fresh.exercises;
+      this.state.summary = fresh.summary;
+    }
     const byId = new Map((fresh.openings || []).map((r) => [r.id, r]));
     for (const row of this.state.openings || []) {
       const f = byId.get(row.id);
@@ -986,8 +1062,10 @@ class ScidDrillsApp {
     }
     this._renderLichessHint();
     if (this.activePage === "databases") this.renderDatabases();
-    if (this.isOpeningMode()) {
+    if (this._onTrainerPage() && !this.isGamesMode()) {
+      this.refreshBookOptions();
       this.filtered = this._computeFilteredQueue();
+      this.renderSummary();
       this.renderQueueTable();
       if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
     }

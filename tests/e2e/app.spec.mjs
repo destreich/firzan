@@ -1838,3 +1838,54 @@ test("review order: new items stay in grid order and Next continues from the til
   expect(await currentId(page)).toBe(visualIds[0]);
   expect(await page.evaluate(() => window.app._neighbour(1)?.id)).toBe(visualIds[1]);
 });
+
+test("lichess blunders: analyzed rapid game creates a drill card, calls out repeated blunder, and links to Lichess", async ({ app: page }) => {
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="engine"]');
+  await expect(page.locator("#set-lichess-blunders")).toBeChecked();
+  await expect(page.locator('[data-lichess-blunder-speed="rapid"]')).toBeChecked();
+  await expect(page.locator('[data-lichess-blunder-speed="blitz"]')).not.toBeChecked();
+  await page.fill("#set-lichess-user", "blunderer");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 drill card", { timeout: 10_000 });
+  await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 unanalyzed game");
+
+  // Jump straight to Drills -> Lichess blunders
+  await page.locator("[data-lc-drill-blunders]").click();
+  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "d1a4" && window.app.drillState === "awaiting_first");
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await expect(page.locator("#queue-grid .qg-tile").first()).toHaveText("1-1");
+  await page.click('.queue-view-btn[data-queue-view="list"]');
+
+  // Repeating the blunder played in the game calls it out specifically
+  await clickMove(page, "d1a4");
+  await expect(page.locator("#feedback-box")).toContainText("That's the blunder you played in the game");
+
+  // Playing the best move (Nf3) solves in one move and unlocks the PV + ?? sideline + Lichess game link
+  await page.waitForFunction(() => window.app.board.interactive);
+  await clickMove(page, "g1f3");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#var-tree")).toContainText("Qa4+??");
+  await expect(page.locator("#btn-open-lichess-game")).toBeVisible();
+
+  const opened = [];
+  await page.route("**/api/open-url", async (route) => {
+    opened.push(route.request().postDataJSON().url);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.click("#btn-open-lichess-game");
+  expect(opened).toEqual(["https://lichess.org/blund001#7"]);
+
+  // Removing the blunder card via context menu permanently dismisses it
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#queue-body tr .row-menu-btn").first().click();
+  await page.locator('#context-menu [data-act="remove"]').click();
+  await expect.poll(() => page.evaluate(() =>
+    window.app.state.exercises.filter((e) => e.db_name === "__lichess_blunders__").length
+  )).toBe(0);
+});

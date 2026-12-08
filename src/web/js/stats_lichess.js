@@ -43,6 +43,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       const lbl = fetchBtn.querySelector("span");
       if (lbl) lbl.textContent = lc.state === "fetching" ? "Fetching…" : "Fetch games";
     }
+    this._renderLichessBlundersBar(lc);
 
     let msg = "";
     if (!lc.enabled) {
@@ -275,6 +276,47 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       const c = chapters[parseInt(tr.dataset.lcCh, 10)];
       tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
     });
+  }
+
+  _renderLichessBlundersBar(lc) {
+    const bar = document.getElementById("stats-lc-blunders-bar");
+    if (!bar) return;
+    const bl = lc?.blunders;
+    if (!lc?.enabled || !bl?.enabled) {
+      bar.classList.add("hidden");
+      return;
+    }
+    bar.classList.remove("hidden");
+    const scanning = bl.state === "scanning";
+    const speedTxt = (bl.speeds || ["rapid", "classical"]).join(" / ");
+    let text;
+    if (scanning) {
+      text = `<strong>Lichess blunders</strong> · Scanning ${bl.done || 0} / ${bl.total || 0} ${escapeHtml(speedTxt)} games… ` +
+        `${bl.found || 0} new blunder${bl.found === 1 ? "" : "s"} found`;
+    } else if (bl.state === "error") {
+      text = `<strong>Lichess blunders</strong> · <span class="due-now">${escapeHtml(bl.error)}</span>`;
+    } else {
+      const parts = [
+        `<strong>Lichess blunders</strong>`,
+        `${bl.cards || 0} drill card${bl.cards === 1 ? "" : "s"} (${escapeHtml(speedTxt)}, out of book)`,
+      ];
+      if (bl.unanalyzed > 0) {
+        parts.push(`${bl.unanalyzed} unanalyzed game${bl.unanalyzed === 1 ? "" : "s"}`);
+      }
+      text = parts.join(" · ");
+    }
+    const drillBtn = bl.cards > 0
+      ? `<button type="button" class="btn btn-primary btn-xs" data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      : "";
+    const scanBtn = scanning
+      ? `<button type="button" class="btn btn-warn btn-xs" data-lc-stop-scan>Stop scan</button>`
+      : (bl.unanalyzed > 0 && bl.engine_available
+        ? `<button type="button" class="btn btn-secondary btn-xs" data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
+        : "");
+    bar.innerHTML = `<div class="db-lichess-status">${text}</div><div class="db-lichess-actions">${drillBtn}${scanBtn}</div>`;
+    bar.querySelector("[data-lc-drill-blunders]")?.addEventListener("click", () => this.drillLichessBlunders());
+    bar.querySelector("[data-lc-scan-blunders]")?.addEventListener("click", () => this.triggerBlunderScan());
+    bar.querySelector("[data-lc-stop-scan]")?.addEventListener("click", () => this.stopBlunderScan());
   }
 
   // The Lichess view's headline figures, for both sides or the one picked

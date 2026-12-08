@@ -39,12 +39,45 @@ LICHESS_GAMES = [
 
 
 def fake_lichess(username, params):
-    """The export API for "tester" (any other name: no games)."""
-    if username.lower() != "tester":
-        return iter(())
+    """The export API for "tester" and "blunderer" (any other name: no games)."""
+    uid = username.lower()
     now = int(time.time() * 1000)
     since = int(params.get("since", 0))
     until = int(params.get("until", now + 1))
+    if uid == "blunderer":
+        # One analyzed rapid game with a clear blunder out of book (4. Qa4?? instead of 4. Nf3),
+        # plus one unanalyzed rapid game so the blunder bar shows both drillable & unanalyzed counts
+        out = []
+        created1 = now - 2 * 86400 * 1000
+        if since <= created1 <= until:
+            out.append({
+                "id": "blund001", "rated": True, "variant": "standard", "speed": "rapid",
+                "createdAt": created1, "status": "resign", "winner": "black",
+                "players": {
+                    "white": {"user": {"name": "blunderer", "id": "blunderer"}},
+                    "black": {"user": {"name": "Tactician", "id": "tactician"}},
+                },
+                "moves": "d4 d5 c4 e6 Nc3 Nf6 Qa4",
+                "analysis": [
+                    {"eval": 20}, {"eval": 20}, {"eval": 25}, {"eval": 25},
+                    {"eval": 30}, {"eval": 30},
+                    {"eval": -340, "best": "g1f3", "variation": "Nf3 Be7 e3", "judgment": {"name": "Blunder"}},
+                ],
+            })
+        created2 = now - 1 * 86400 * 1000
+        if since <= created2 <= until:
+            out.append({
+                "id": "unana001", "rated": True, "variant": "standard", "speed": "rapid",
+                "createdAt": created2, "status": "resign", "winner": "white",
+                "players": {
+                    "white": {"user": {"name": "blunderer", "id": "blunderer"}},
+                    "black": {"user": {"name": "ClubPlayer", "id": "clubplayer"}},
+                },
+                "moves": "d4 d5 c4 c6 Nf3 Nf6",
+            })
+        return iter(out)
+    if uid != "tester":
+        return iter(())
     out = []
     for gid, moves, colour, days in LICHESS_GAMES:
         created = now - days * 86400 * 1000
