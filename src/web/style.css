@@ -4083,14 +4083,14 @@ select:focus, input:focus {
   .queue-card .queue-table td {
     padding: 0.34rem 0.36rem;
   }
-  .queue-card .queue-table:not(.is-games) .col-res { width: 1.55rem; }
-  .queue-card .queue-table:not(.is-games) .col-due { width: 3.3rem; }
+  .queue-card .queue-table:not(.is-games) .col-res { width: 2.25rem; }
+  .queue-card .queue-table:not(.is-games) .col-due { width: 3.6rem; }
   .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 4.8rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 2.3rem; }
+  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 2.4rem; }
   .queue-card .queue-table:not(.is-games).is-op .col-ref { width: 6.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-side { width: 1.85rem; }
-  .queue-card .queue-table:not(.is-games) .col-moves { width: 2.4rem; }
-  .queue-card .queue-table:not(.is-games) .col-menu { width: 1.5rem; }
+  .queue-card .queue-table:not(.is-games) .col-side { width: 2.65rem; }
+  .queue-card .queue-table:not(.is-games) .col-moves { width: 3.4rem; }
+  .queue-card .queue-table:not(.is-games) .col-menu { width: 1.6rem; }
   .queue-card .queue-table:not(.is-games) .col-ch { width: auto; }
 }
 
@@ -4103,10 +4103,16 @@ select:focus, input:focus {
   .queue-card .filter-group select {
     max-width: 14rem;
   }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 7.5rem; }
-  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 3.2rem; }
+  .queue-card .queue-table:not(.is-games) .col-res { width: 2.5rem; }
+  .queue-card .queue-table:not(.is-games) .col-due { width: 4.4rem; }
+  .queue-card .queue-table:not(.is-games):not(.is-op) .col-book { width: 8.5rem; }
+  .queue-card .queue-table:not(.is-games):not(.is-op) .col-ref { width: 3.4rem; }
   .queue-card .queue-table:not(.is-games).is-op .col-ref { width: 9.5rem; }
-  .queue-card .queue-table:not(.is-games) .col-due { width: 4.2rem; }
+  .queue-card .queue-table:not(.is-games) .col-side { width: 2.9rem; }
+  .queue-card .queue-table:not(.is-games) .col-moves { width: 3.7rem; }
+  .queue-card .queue-table:not(.is-games) .col-rec { width: 3.4rem; }
+  .queue-card .queue-table:not(.is-games) .col-stab { width: 3.8rem; }
+  .queue-card .queue-table:not(.is-games) .col-menu { width: 1.8rem; }
 }
 
 /* Medium desktop 901..1359px: 2-column with Coach+Explorer top-right & Queue bottom-right */
