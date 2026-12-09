@@ -429,8 +429,12 @@ class Fetcher:
                 self.cache.data["fetched_from"] = want_from
             changed |= self._fetch_span(username, speeds, rated, want_from, None, track_until=True)
             return changed
-        # Newer games
-        changed |= self._fetch_span(username, speeds, rated, have_until + 1, None, track_until=True)
+        # Newer games: omit perfType/rated on incremental fetches so Lichess reads its live store
+        # instead of the secondary search index (which can lag 3-5 min behind newly finished games),
+        # then filter speed/rated locally in _consume.
+        changed |= self._fetch_span(
+            username, speeds, rated, have_until + 1, None, track_until=True, filter_remote=False,
+        )
         # A longer period than before: the older games too
         if have_from is not None and want_from < have_from:
             changed |= self._fetch_span(username, speeds, rated, want_from, have_from - 1, track_until=False)
@@ -438,18 +442,22 @@ class Fetcher:
                 self.cache.data["fetched_from"] = want_from
         return changed
 
-    def _fetch_span(self, username, speeds, rated, since, until, track_until):
+    def _fetch_span(self, username, speeds, rated, since, until, track_until, filter_remote=True):
         params = {
             "since": since, "moves": "true", "tags": "false", "clocks": "false", "evals": "true",
-            "opening": "false", "sort": "dateAsc", "finished": "true", "perfType": ",".join(speeds),
+            "opening": "false", "sort": "dateAsc", "finished": "true",
         }
+        if filter_remote:
+            params["perfType"] = ",".join(speeds)
+            if rated:
+                params["rated"] = "true"
         if until is not None:
             params["until"] = until
-        if rated:
-            params["rated"] = "true"
         for attempt in range(2):
             try:
-                return self._consume(self._stream(username, params), username, track_until)
+                return self._consume(
+                    self._stream(username, params), username, track_until, speeds=speeds, rated=rated,
+                )
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
                     raise LichessError(f"There is no Lichess account called “{username}”.") from exc
@@ -470,20 +478,27 @@ class Fetcher:
                 raise LichessError(f"Could not reach Lichess: {exc.reason}") from exc
         return False
 
-    def _consume(self, records, username, track_until):
+    def _consume(self, records, username, track_until, speeds=(), rated=False):
         batch = []
         changed = False
+        speed_set = set(speeds) if speeds else None
         for obj in records:
             if self._stop.is_set():
                 break
             g = game_from_api(obj, username)
             created = int(obj.get("createdAt") or 0) if isinstance(obj, dict) else 0
-            if g is not None:
+            status = obj.get("status") if isinstance(obj, dict) else None
+            matches = (
+                g is not None
+                and (speed_set is None or g["s"] in speed_set)
+                and (not rated or g["r"])
+            )
+            if matches:
                 batch.append(g)
             with self._lock:
-                if track_until and created:
+                if track_until and created and status not in ("created", "started"):
                     self.cache.data["fetched_until"] = max(self.cache.data.get("fetched_until") or 0, created)
-                self._status["fetched"] += 1 if g is not None else 0
+                self._status["fetched"] += 1 if matches else 0
             if len(batch) >= SAVE_EVERY:
                 changed |= self._commit(batch)
                 batch = []

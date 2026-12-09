@@ -1112,8 +1112,22 @@ class ScidDrillsApp {
       this._renderLichessHint();
       if (this.activePage === "databases") this.renderDatabases();
       if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
-      this._watchLichessFetch();
-      if (res.started) this.showToast("Fetching new Lichess games…", "info", 2500);
+      if (res.started) {
+        this._manualLichessFetch = true;
+        this.showToast("Fetching new Lichess games…", "info", 2500);
+      }
+      if (res.lichess?.state === "fetching") {
+        this._watchLichessFetch();
+      } else if (res.started) {
+        this._manualLichessFetch = false;
+        const n = res.lichess?.fetched || 0;
+        await this._refreshLichessCounts();
+        this.showToast(
+          n > 0 ? `Fetched ${n} new Lichess game${n === 1 ? "" : "s"}.` : "Lichess games are up to date.",
+          n > 0 ? "good" : "info",
+          3000
+        );
+      }
     } catch (err) {
       this.showToast(`Could not start Lichess fetch: ${err.message}`, "bad");
     }
@@ -1197,7 +1211,17 @@ class ScidDrillsApp {
       }
       this._lichessTimer = null;
       if (!st) return;
+      const manual = Boolean(this._manualLichessFetch);
+      this._manualLichessFetch = false;
       if (st.state === "error") this.showToast(`Lichess: ${st.error}`, "bad", 7000);
+      else if (manual) {
+        const n = st.fetched || 0;
+        this.showToast(
+          n > 0 ? `Fetched ${n} new Lichess game${n === 1 ? "" : "s"}.` : "Lichess games are up to date.",
+          n > 0 ? "good" : "info",
+          3000
+        );
+      }
       if (st.blunders?.state === "error") this.showToast(`Blunder scan: ${st.blunders.error}`, "bad", 7000);
       await this._refreshLichessCounts();
     };

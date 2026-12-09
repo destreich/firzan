@@ -158,12 +158,21 @@ class TestFetching(unittest.TestCase):
         self.assertEqual(f.status()["state"], "idle")
         v = f.version
 
-        # Saved to disk, and the next fetch asks only for games after the newest one
-        api.records.append(api_record("g3", "c4", created=NOW + DAY))
+        # Saved to disk, and the next fetch asks only for games after the newest one,
+        # omitting perfType/rated (avoiding Lichess's search-index lag) and filtering locally
+        api.records.extend([
+            api_record("g_bullet", "e4", created=NOW + DAY - 2000, speed="bullet"),
+            api_record("g_casual", "e4", created=NOW + DAY - 1000, rated=False),
+            api_record("g3", "c4", created=NOW + DAY),
+        ])
         f2 = self.fetcher(api)
         f2.run_now("me", ["rapid", "blitz"], True, 12, now_ms=NOW + 2 * DAY)
-        self.assertEqual(api.calls[-1]["since"], NOW - 2 * DAY + 1)
+        inc = api.calls[-1]
+        self.assertEqual(inc["since"], NOW - 2 * DAY + 1)
+        self.assertNotIn("perfType", inc)
+        self.assertNotIn("rated", inc)
         self.assertEqual([g["id"] for g in f2.games("me", ["blitz", "rapid"], True)], ["g1", "g2", "g3"])
+        self.assertEqual(f2.status()["fetched"], 1)
         self.assertGreater(f.version + f2.version, v)
 
     def test_longer_period_fetches_the_older_games(self):
