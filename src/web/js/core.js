@@ -72,6 +72,12 @@ class ScidDrillsApp {
       this._ro = new ResizeObserver(scheduleUpdate);
       this._ro.observe(grid);
     }
+    const sidebar = document.querySelector(".sidebar");
+    if (sidebar) {
+      sidebar.addEventListener("transitionend", (e) => {
+        if (e.propertyName === "width") scheduleUpdate();
+      });
+    }
     window.addEventListener("resize", scheduleUpdate);
     scheduleUpdate();
   }
@@ -139,8 +145,8 @@ class ScidDrillsApp {
       raw = Math.max(280, Math.min(availH, availW, 920));
     } else {
       const availH = Math.max(264, rect.height - footerH - graphH - padY);
-      // Keep generous breathing room for the right column while letting the board dominate large screens
-      const minCoachW = Math.max(350, Math.min(620, rect.width * 0.43));
+      // Right pane (Coach + Solution + Queue) always gets at least half the space to the right of the sidebar
+      const minCoachW = Math.max(350, rect.width * 0.5);
       const availW = Math.max(264, rect.width - minCoachW - padX);
       raw = Math.max(264, Math.min(availH, availW, 920));
     }

@@ -2036,21 +2036,20 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   await expect(easyBtn).toBeHidden();
 });
 
-test("board scaling: never clips rank 1 or overflows viewport at 1080p or 720p", async ({ app: page }) => {
-  // Expand sidebar to match desktop usage and check 1080p (100% & 125% DPI) + 720p viewports
-  await page.click("#btn-toggle-sidebar");
-  for (const vp of [{ width: 1920, height: 1008 }, { width: 1536, height: 806 }, { width: 1366, height: 720 }]) {
-    await page.setViewportSize(vp);
-    // Allow ResizeObserver + RAF to settle
+test("board scaling: never clips rank 1, keeps right pane >= 50%, and dynamically resizes with sidebar", async ({ app: page }) => {
+  const measure = async () => {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const metrics = await page.evaluate(() => {
+    return page.evaluate(() => {
       const grid = document.querySelector(".drill-grid").getBoundingClientRect();
+      const coach = document.querySelector(".coach-column").getBoundingClientRect();
       const frame = document.querySelector(".board-frame").getBoundingClientRect();
       const board = document.querySelector(".chess-board").getBoundingClientRect();
       const footer = document.querySelector(".board-footer").getBoundingClientRect();
       return {
+        gridW: grid.width,
         gridTop: grid.top,
         gridBottom: grid.bottom,
+        coachW: coach.width,
         frameTop: frame.top,
         frameH: frame.height,
         boardH: board.height,
@@ -2058,9 +2057,29 @@ test("board scaling: never clips rank 1 or overflows viewport at 1080p or 720p",
         footerBottom: footer.bottom,
       };
     });
-    expect(metrics.boardH).toBe(metrics.boardW);
-    expect(metrics.frameH).toBeGreaterThanOrEqual(metrics.boardH);
-    expect(metrics.frameTop).toBeGreaterThanOrEqual(metrics.gridTop);
-    expect(metrics.footerBottom).toBeLessThanOrEqual(metrics.gridBottom + 1);
+  };
+
+  for (const vp of [{ width: 1920, height: 1008 }, { width: 1536, height: 806 }, { width: 1366, height: 720 }]) {
+    await page.setViewportSize(vp);
+    // Sidebar collapsed
+    const collapsed = await measure();
+    expect(collapsed.boardH).toBe(collapsed.boardW);
+    expect(collapsed.frameH).toBeGreaterThanOrEqual(collapsed.boardH);
+    expect(collapsed.frameTop).toBeGreaterThanOrEqual(collapsed.gridTop);
+    expect(collapsed.footerBottom).toBeLessThanOrEqual(collapsed.gridBottom + 1);
+    expect(collapsed.coachW).toBeGreaterThanOrEqual(collapsed.gridW * 0.5 - 1);
+
+    // Expand sidebar -> board shrinks dynamically so right pane still keeps >= 50%
+    await page.click("#btn-toggle-sidebar");
+    await expect.poll(async () => (await measure()).boardW).toBeLessThan(collapsed.boardW);
+    const expanded = await measure();
+    expect(expanded.boardH).toBe(expanded.boardW);
+    expect(expanded.frameH).toBeGreaterThanOrEqual(expanded.boardH);
+    expect(expanded.footerBottom).toBeLessThanOrEqual(expanded.gridBottom + 1);
+    expect(expanded.coachW).toBeGreaterThanOrEqual(expanded.gridW * 0.5 - 1);
+
+    // Collapse sidebar back -> board grows back dynamically
+    await page.click("#btn-toggle-sidebar");
+    await expect.poll(async () => (await measure()).boardW).toBe(collapsed.boardW);
   }
 });
