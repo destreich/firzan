@@ -161,7 +161,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         divTop = `<span class="lc-who is-none">No rep</span>`;
       }
 
-      const actionHtml = r.outcome === "you" && r.line_id
+      const showDrill = Boolean(r.line_id && (r.in_book || r.outcome === "you"));
+      const actionHtml = showDrill
         ? `<button type="button" class="lc-drill-btn" data-line-id="${escapeHtml(r.line_id)}" ` +
           `title="Drill this repertoire line in Openings" aria-label="Drill this repertoire line">${drillIcon}</button>`
         : `<span class="lc-ext-hint" aria-hidden="true">${extIcon}</span>`;

@@ -1478,6 +1478,10 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.click('[data-lc-filter="offbook"]');
   await expect(page.locator("#stats-lc-recent tr.lc-recent-row")).toHaveCount(2);
 
+  // Drill icon appears on all in-book games (including played-out lines) and "you left" games
+  await page.click('[data-lc-filter="all"]');
+  await expect(page.locator("#stats-lc-recent .lc-drill-btn")).toHaveCount(5);
+
   // Clicking a row opens the game on Lichess at the divergence move; clicking Drill jumps to Openings
   await page.click('[data-lc-filter="you"]');
   const opened = [];

@@ -826,9 +826,14 @@ def analyze(games, lines, months=12, now_ms=None):
 
         in_book = (ch is not None) or (fam is not None)
         ply = walk["ply"]
+        leaf = book.leaf_of.get(walk["key"], []) if walk["outcome"] == "end" else []
         through = book.through.get(walk["key"], [])
-        in_ch = [lid for lid in through if book.line_chapter.get(lid) == ch]
-        line_id = (in_ch or through or [None])[0]
+        in_ch = [lid for lid in (leaf or through) if book.line_chapter.get(lid) == ch]
+        in_fam = (
+            [lid for lid in through if family_of(book.line_chapter[lid][1]) == fam]
+            if fam is not None and not in_ch else []
+        )
+        line_id = (in_ch or in_fam or leaf or through or [None])[0]
         div_move = _move_label(walk["board"], walk["move"]) if walk["outcome"] in ("you", "opp") else ""
         book_moves = (
             [_move_label(walk["board"], u) for u in sorted(book.moves.get(walk["key"], ()))]
