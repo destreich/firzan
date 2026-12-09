@@ -2035,3 +2035,32 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   await solveCurrent(page);
   await expect(easyBtn).toBeHidden();
 });
+
+test("board scaling: never clips rank 1 or overflows viewport at 1080p or 720p", async ({ app: page }) => {
+  // Expand sidebar to match desktop usage and check 1080p (100% & 125% DPI) + 720p viewports
+  await page.click("#btn-toggle-sidebar");
+  for (const vp of [{ width: 1920, height: 1008 }, { width: 1536, height: 806 }, { width: 1366, height: 720 }]) {
+    await page.setViewportSize(vp);
+    // Allow ResizeObserver + RAF to settle
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const metrics = await page.evaluate(() => {
+      const grid = document.querySelector(".drill-grid").getBoundingClientRect();
+      const frame = document.querySelector(".board-frame").getBoundingClientRect();
+      const board = document.querySelector(".chess-board").getBoundingClientRect();
+      const footer = document.querySelector(".board-footer").getBoundingClientRect();
+      return {
+        gridTop: grid.top,
+        gridBottom: grid.bottom,
+        frameTop: frame.top,
+        frameH: frame.height,
+        boardH: board.height,
+        boardW: board.width,
+        footerBottom: footer.bottom,
+      };
+    });
+    expect(metrics.boardH).toBe(metrics.boardW);
+    expect(metrics.frameH).toBeGreaterThanOrEqual(metrics.boardH);
+    expect(metrics.frameTop).toBeGreaterThanOrEqual(metrics.gridTop);
+    expect(metrics.footerBottom).toBeLessThanOrEqual(metrics.gridBottom + 1);
+  }
+});

@@ -84,29 +84,64 @@ class ScidDrillsApp {
 
     const stacked = window.innerWidth <= 900;
     const isZen = Boolean(document.querySelector(".app-shell.zen-focus"));
+    const boardCol = document.querySelector(".board-column");
+    const colCS = boardCol ? getComputedStyle(boardCol) : null;
+    const colPadY = colCS ? (parseFloat(colCS.paddingTop) || 0) + (parseFloat(colCS.paddingBottom) || 0) : 0;
+    const colPadX = colCS ? (parseFloat(colCS.paddingLeft) || 0) + (parseFloat(colCS.paddingRight) || 0) : 0;
+
+    const boardFrame = document.querySelector(".board-frame");
+    const frameCS = boardFrame ? getComputedStyle(boardFrame) : null;
+    const frameChromeY = frameCS
+      ? (parseFloat(frameCS.paddingTop) || 0) + (parseFloat(frameCS.paddingBottom) || 0)
+        + (parseFloat(frameCS.borderTopWidth) || 0) + (parseFloat(frameCS.borderBottomWidth) || 0)
+      : 2;
+    const frameChromeX = frameCS
+      ? (parseFloat(frameCS.paddingLeft) || 0) + (parseFloat(frameCS.paddingRight) || 0)
+        + (parseFloat(frameCS.borderLeftWidth) || 0) + (parseFloat(frameCS.borderRightWidth) || 0)
+      : 2;
+
+    const outside = document.documentElement.dataset.coords === "outside";
+    const outerFilesEl = outside ? document.querySelector(".outer-files") : null;
+    const outerRanksEl = outside ? document.querySelector(".outer-ranks") : null;
+    const outerExtraY = outside ? Math.max(20, outerFilesEl?.getBoundingClientRect().height || 0) : 0;
+    const outerExtraX = outside ? Math.max(20, outerRanksEl?.getBoundingClientRect().width || 0) : 0;
+
     const footer = document.querySelector(".board-footer");
-    const footerH = footer ? Math.max(30, footer.getBoundingClientRect().height + 12) : 44;
+    let footerH = 44;
+    if (footer) {
+      const fCS = getComputedStyle(footer);
+      const fMargins = (parseFloat(fCS.marginTop) || 0) + (parseFloat(fCS.marginBottom) || 0);
+      footerH = Math.max(30, footer.getBoundingClientRect().height + fMargins);
+    }
+
     // The evaluation graph after a game takes its height from the board while it's shown
     const graph = document.getElementById("eval-graph");
-    const graphH = graph && !graph.classList.contains("hidden") ? graph.getBoundingClientRect().height + 10 : 0;
-    const outerExtra = document.documentElement.dataset.coords === "outside" ? 22 : 0;
-    const framePad = 14 + outerExtra;
+    let graphH = 0;
+    if (graph && !graph.classList.contains("hidden")) {
+      const gCS = getComputedStyle(graph);
+      const gMargins = (parseFloat(gCS.marginTop) || 0) + (parseFloat(gCS.marginBottom) || 0);
+      graphH = graph.getBoundingClientRect().height + gMargins;
+    }
+
+    // Sub-pixel / DPI safety cushion so the bottom rank never clips at 1080p or 125%/150% scaling
+    const padY = colPadY + frameChromeY + outerExtraY + 4;
+    const padX = colPadX + frameChromeX + outerExtraX + 4;
 
     let raw;
     if (stacked) {
-      const maxW = rect.width - framePad;
+      const maxW = rect.width - padX;
       const maxH = Math.max(300, window.innerHeight * 0.56);
       raw = Math.max(256, Math.min(maxW, maxH, 584));
     } else if (isZen) {
-      const availH = Math.max(280, rect.height - footerH - graphH - framePad - 12);
+      const availH = Math.max(280, rect.height - footerH - graphH - padY - 12);
       const minCoachW = Math.max(360, Math.min(460, rect.width * 0.30));
-      const availW = Math.max(280, rect.width - minCoachW - 64 - framePad);
+      const availW = Math.max(280, rect.width - minCoachW - 64 - padX);
       raw = Math.max(280, Math.min(availH, availW, 920));
     } else {
-      const availH = Math.max(264, rect.height - footerH - graphH - framePad);
+      const availH = Math.max(264, rect.height - footerH - graphH - padY);
       // Keep generous breathing room for the right column while letting the board dominate large screens
       const minCoachW = Math.max(350, Math.min(620, rect.width * 0.43));
-      const availW = Math.max(264, rect.width - minCoachW - 22 - framePad);
+      const availW = Math.max(264, rect.width - minCoachW - padX);
       raw = Math.max(264, Math.min(availH, availW, 920));
     }
 

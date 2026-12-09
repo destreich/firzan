@@ -788,6 +788,7 @@ select:focus, input:focus {
   background: var(--surface);
   border: 1px solid var(--border);
   display: inline-block;
+  flex-shrink: 0;
   overflow: hidden;
 }
 
@@ -854,6 +855,7 @@ select:focus, input:focus {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 0.5rem;
   margin-top: 0.55rem;
   padding: 0 0.1rem;
