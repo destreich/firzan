@@ -418,6 +418,35 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(t["no_chapter"]["games"], 2)
         self.assertEqual(t["covered"], 1 + 1 + 2)
 
+    def test_recent_games_list_orders_newest_first_and_flags_offbook(self):
+        g_old = game("old_ruy", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5", days_ago=3, res="w")
+        g_mid = game("mid_you", "e4 e5 Nf3 Nc6 Bc4 Bc5", days_ago=2, res="l")
+        g_new = game("new_scandi", "e4 d5 exd5 Qxd5", days_ago=1, res="d")
+        res = self.analyze([g_old, g_mid, g_new])
+        recent = res["recent"]
+        self.assertEqual([r["id"] for r in recent], ["new_scandi", "mid_you", "old_ruy"])
+
+        scandi, italian, ruy = recent
+        self.assertFalse(scandi["in_book"])
+        self.assertEqual(scandi["outcome"], "opp")
+        self.assertEqual(scandi["div_move"], "1...d5")
+        self.assertEqual(scandi["opening_moves"], "1.e4 d5")
+        self.assertEqual(scandi["res"], "d")
+        self.assertEqual(scandi["url"], "https://lichess.org/new_scandi#1")
+
+        self.assertTrue(italian["in_book"])
+        self.assertEqual(italian["chapter"], "W1 Ruy Lopez")
+        self.assertEqual(italian["outcome"], "you")
+        self.assertEqual(italian["div_move"], "3.Bc4")
+        self.assertEqual(italian["book_moves"], ["3.Bb5"])
+        self.assertTrue(italian["line_id"])
+        self.assertEqual(italian["url"], "https://lichess.org/mid_you#4")
+
+        self.assertTrue(ruy["in_book"])
+        self.assertEqual(ruy["chapter"], "W1 Ruy Lopez")
+        self.assertEqual(ruy["outcome"], "end")
+        self.assertEqual(ruy["your_moves"], 6)
+
 
 class TestServerLichess(unittest.TestCase):
     def setUp(self):

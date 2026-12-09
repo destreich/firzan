@@ -1,6 +1,7 @@
 """Stats payload aggregation for FSRS drills/openings, guess-the-move games, and Lichess."""
 import time
 
+import blunders as blunders_mod
 import games as games_mod
 import srs
 
@@ -115,9 +116,33 @@ def build_stats_payload(app_state, scope="all", now=None):
     scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
     if scope == "lichess":
         with app_state.lock:
+            an = app_state._lichess_analysis()
+            if an is not None and an.get("recent"):
+                by_game = {}
+                for ex in app_state.exercises:
+                    if ex.db_name != blunders_mod.BLUNDER_DB:
+                        continue
+                    parts = ex.id.split(":")
+                    if len(parts) >= 3 and parts[0] == "blunder":
+                        try:
+                            ply = int(parts[2])
+                        except ValueError:
+                            ply = 0
+                        by_game.setdefault(parts[1], []).append((ply, ex.id))
+                if by_game:
+                    for items in by_game.values():
+                        items.sort(key=lambda pair: pair[0])
+                    enriched = []
+                    for row in an["recent"]:
+                        bl = by_game.get(row["id"])
+                        if bl:
+                            enriched.append({**row, "blunder_count": len(bl), "first_blunder_id": bl[0][1]})
+                        else:
+                            enriched.append(row)
+                    an = {**an, "recent": enriched}
             return {
                 "scope": "lichess",
-                "lichess": {"status": app_state.lichess_status(), "analysis": app_state._lichess_analysis()},
+                "lichess": {"status": app_state.lichess_status(), "analysis": an},
             }
     if scope == "games":
         with app_state.lock:

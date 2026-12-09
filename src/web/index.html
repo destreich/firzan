@@ -703,42 +703,27 @@
 
             <div class="stats-side-stack" id="stats-lc-side">
               <section class="stats-sheet-section">
-                <div class="stats-sheet-head">
-                  <span class="stats-sheet-title">Where You Left Book</span>
-                  <span class="stats-sheet-meta">click a row to drill the line</span>
+                <div class="stats-sheet-head stats-sheet-head-wrap">
+                  <span class="stats-sheet-title">Recent Games</span>
+                  <div class="scope-switcher lc-filter-bar" id="stats-lc-filter" role="group" aria-label="Filter recent games">
+                    <button type="button" class="scope-btn active" data-lc-filter="all">All</button>
+                    <button type="button" class="scope-btn" data-lc-filter="you">You left</button>
+                    <button type="button" class="scope-btn" data-lc-filter="opp">Opp left</button>
+                    <button type="button" class="scope-btn" data-lc-filter="offbook">Not in book</button>
+                  </div>
                 </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-lcbook">
-                  <thead>
-                    <tr>
-                      <th class="col-pos">Position</th>
-                      <th class="num col-games">Games</th>
-                      <th class="num col-last">Last</th>
-                      <th class="col-link"><span class="sr-only">Open on Lichess</span></th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-lc-you"></tbody>
-                </table>
-              </div>
-              </section>
-              <section class="stats-sheet-section">
-                <div class="stats-sheet-head">
-                  <span class="stats-sheet-title">Where Opponents Left Book</span>
-                  <span class="stats-sheet-meta">moves your repertoire doesn't cover</span>
+                <div class="stats-table-wrap">
+                  <table class="stats-table stats-table-lcrecent">
+                    <thead>
+                      <tr>
+                        <th class="col-game">Game &amp; Opening</th>
+                        <th class="col-div">Divergence</th>
+                        <th class="col-link"><span class="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="stats-lc-recent"></tbody>
+                  </table>
                 </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-lcbook">
-                  <thead>
-                    <tr>
-                      <th class="col-pos">Position</th>
-                      <th class="num col-games">Games</th>
-                      <th class="num col-last">Last</th>
-                      <th class="col-link"><span class="sr-only">Open on Lichess</span></th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-lc-opp"></tbody>
-                </table>
-              </div>
               </section>
             </div>
           </div>

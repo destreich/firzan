@@ -434,6 +434,9 @@ class ScidDrillsApp {
     document.querySelectorAll(".scope-btn[data-lc-side]").forEach((btn) => {
       btn.addEventListener("click", () => this.setLichessSide(btn.dataset.lcSide));
     });
+    document.querySelectorAll(".scope-btn[data-lc-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => this.setLichessFilter(btn.dataset.lcFilter));
+    });
 
     // Settings modal & tabs
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {

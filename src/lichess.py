@@ -37,6 +37,7 @@ REQUEST_TIMEOUT_S = 30
 MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
+RECENT_MAX = 500  # most recent games kept in the per-game breakdown
 _MATE_CP = 10_000
 # "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (canonical definition in common.py)
 FAMILY_RE = common.FAMILY_RE
@@ -665,12 +666,16 @@ def _san_path(moves):
     board = chess.Board()
     parts = []
     for uci in moves:
-        mv = chess.Move.from_uci(uci)
+        try:
+            mv = chess.Move.from_uci(uci)
+            san = board.san(mv)
+        except ValueError:
+            break
         if board.turn == chess.WHITE:
             parts.append(f"{board.fullmove_number}.")
         elif not parts:
             parts.append(f"{board.fullmove_number}...")
-        parts.append(board.san(mv))
+        parts.append(san)
         board.push(mv)
     return " ".join(parts).replace(". ", ".")
 
@@ -750,27 +755,45 @@ def analyze(games, lines, months=12, now_ms=None):
                 "no_chapter": {"games": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0, "last": 0}}
 
     by_side = {"White": tally(), "Black": tally()}
+    recent = []
     for g in games:
         if g.get("t", 0) < since:
             continue
         in_period += 1
-        side = "White" if g.get("c") == "w" else "Black"
+        gid = g["id"]
+        t = g.get("t", 0)
+        color = g.get("c")
+        side = "White" if color == "w" else "Black"
         res = g.get("res") if g.get("res") in ("w", "d", "l") else "d"
+        opp = str(g.get("opp") or "")
+        speed = str(g.get("s") or "")
+        base_url = f"https://lichess.org/{gid}{'/black' if color == 'b' else ''}"
+        moves = str(g.get("m") or "").split()
         tot = by_side[side]
         tot["games"] += 1
         tot[res] += 1
         book = books[side]
         if not book:
+            recent.append({
+                "id": gid, "t": t, "side": side, "res": res, "opp": opp, "speed": speed,
+                "url": base_url, "in_book": False, "chapter": "", "family": "",
+                "opening_moves": _san_path(moves[:4]), "outcome": "none", "ply": 0,
+                "your_moves": 0, "div_move": "", "book_moves": [], "line_id": None,
+            })
             continue
-        moves = str(g.get("m") or "").split()
         walk = walk_game(moves, book, side == "White")
         if walk is None:
+            recent.append({
+                "id": gid, "t": t, "side": side, "res": res, "opp": opp, "speed": speed,
+                "url": base_url, "in_book": False, "chapter": "", "family": "",
+                "opening_moves": _san_path(moves[:4]), "outcome": "none", "ply": 0,
+                "your_moves": 0, "div_move": "", "book_moves": [], "line_id": None,
+            })
             continue
         covered += 1
         tot["covered"] += 1
         tot["your_moves"] += walk["your_moves"]
         tot[walk["outcome"]] += 1
-        t = g.get("t", 0)
         for lid in _lines_for(walk, book):
             row = out_lines.setdefault(lid, {"n": 0, "last": 0})
             row["n"] += 1
@@ -800,6 +823,40 @@ def analyze(games, lines, months=12, now_ms=None):
             row["your_moves"] += walk["your_moves"]
             row["last"] = max(row["last"], t)
             row[res] += 1
+
+        in_book = (ch is not None) or (fam is not None)
+        ply = walk["ply"]
+        through = book.through.get(walk["key"], [])
+        in_ch = [lid for lid in through if book.line_chapter.get(lid) == ch]
+        line_id = (in_ch or through or [None])[0]
+        div_move = _move_label(walk["board"], walk["move"]) if walk["outcome"] in ("you", "opp") else ""
+        book_moves = (
+            [_move_label(walk["board"], u) for u in sorted(book.moves.get(walk["key"], ()))]
+            if walk["outcome"] in ("you", "opp") else []
+        )
+        opening_moves = ""
+        if not in_book:
+            span = moves[:min(len(moves), max(2, min(ply + 1, 6)))]
+            opening_moves = _san_path(span)
+        recent.append({
+            "id": gid,
+            "t": t,
+            "side": side,
+            "res": res,
+            "opp": opp,
+            "speed": speed,
+            "url": f"{base_url}#{ply}" if ply > 0 else base_url,
+            "in_book": in_book,
+            "chapter": ch[1] if ch is not None else "",
+            "family": fam if fam is not None else (family_of(ch[1]) if ch is not None else ""),
+            "opening_moves": opening_moves,
+            "outcome": walk["outcome"],
+            "ply": ply,
+            "your_moves": walk["your_moves"],
+            "div_move": div_move,
+            "book_moves": book_moves,
+            "line_id": line_id,
+        })
         if walk["outcome"] in ("you", "opp"):
             gk = (side, walk["key"], walk["move"])
             grp = groups[walk["outcome"]].setdefault(gk, {
@@ -808,7 +865,7 @@ def analyze(games, lines, months=12, now_ms=None):
                 "move_uci": walk["move"],
             })
             grp["count"] += 1
-            grp["games"].append((t, g["id"], g.get("c"), walk["ply"]))
+            grp["games"].append((t, gid, color, walk["ply"]))
             grp["last"] = max(grp["last"], t)
             if ch is not None and grp["chapter"] is None:
                 grp["chapter"] = ch
@@ -879,6 +936,7 @@ def analyze(games, lines, months=12, now_ms=None):
     for tot in totals.values():
         rates(tot, tot["games"], tot["covered"])
         rates(tot["no_chapter"], tot["no_chapter"]["games"], tot["no_chapter"]["games"])
+    recent.sort(key=lambda r: (-r["t"], r["id"]))
     return {
         "games": in_period,
         "covered": covered,
@@ -888,4 +946,5 @@ def analyze(games, lines, months=12, now_ms=None):
         "families": family_rows,
         "you": finish("you"),
         "opp": finish("opp"),
+        "recent": recent[:RECENT_MAX],
     }

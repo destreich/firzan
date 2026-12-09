@@ -7,23 +7,21 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
   setLichessSide(side) {
     if (!["all", "White", "Black"].includes(side)) return;
     this.lcSide = side;
+    this._lcRecentLimit = 20;
     document.querySelectorAll(".scope-btn[data-lc-side]").forEach((b) => {
       b.classList.toggle("active", b.dataset.lcSide === side);
     });
     this._renderLichessStats();
   }
 
-  _lichessAnalysisUrlForRow(r) {
-    const colorQ = r.side === "Black" ? "?color=black" : "";
-    if (r.analysis_path) {
-      const encoded = encodeURIComponent(r.analysis_path).replace(/%20/g, "_");
-      const url = `https://lichess.org/analysis/pgn/${encoded}${colorQ}`;
-      if (url.length <= 1900) return url;
-    }
-    const fen = r.after_fen || r.fen;
-    if (!fen) return r.games?.[0]?.url || null;
-    const encoded = encodeURIComponent(fen.trim()).replace(/%20/g, "_").replace(/%2F/gi, "/");
-    return `https://lichess.org/analysis/${encoded}${colorQ}`;
+  setLichessFilter(filter) {
+    if (!["all", "you", "opp", "offbook"].includes(filter)) return;
+    this.lcFilter = filter;
+    this._lcRecentLimit = 20;
+    document.querySelectorAll(".scope-btn[data-lc-filter]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lcFilter === filter);
+    });
+    this._renderLichessStats();
   }
 
   // The Lichess view: headline figures, the chapters you reach, and where you or your opponents
@@ -86,84 +84,163 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       return d.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
     };
     this._renderLichessOpenings(chBody, an, shortDate);
-    const side = this.lcSide || "all";
-    const onSide = (r) => side === "all" || r.side === side;
+    this._renderLichessRecent(an, shortDate);
+  }
 
+  _renderLichessRecent(an, shortDate) {
+    const body = document.getElementById("stats-lc-recent");
+    if (!body) return;
+    const side = this.lcSide || "all";
+    const filter = this.lcFilter || "all";
+    const limit = this._lcRecentLimit || 20;
+    document.querySelectorAll(".scope-btn[data-lc-filter]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lcFilter === filter);
+    });
+
+    const allRecent = (an.recent || []).filter((r) => side === "all" || r.side === side);
+    const filtered = allRecent.filter((r) => {
+      if (filter === "you") return r.outcome === "you";
+      if (filter === "opp") return r.outcome === "opp";
+      if (filter === "offbook") return !r.in_book;
+      return true;
+    });
+
+    if (!filtered.length) {
+      const emptyMsg = !allRecent.length
+        ? `No games ${side === "all" ? "" : `as ${side} `}in this period.`
+        : filter === "you" ? "No games where you left book."
+          : filter === "opp" ? "No games where opponents left book."
+            : "Every game matched your repertoire.";
+      body.innerHTML = `<tr><td colspan="3" class="stats-empty">${emptyMsg}</td></tr>`;
+      return;
+    }
+
+    const drillIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`;
     const extIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/>` +
       `<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`;
-    const LC_ROWS = 8; // rows shown before "Show all"
-    const leftBook = (bodyId, allRows, mine) => {
-      const body = document.getElementById(bodyId);
-      const expanded = this._lcExpanded?.has(bodyId);
-      const rows = expanded ? allRows : allRows.slice(0, LC_ROWS);
-      if (!rows.length) {
-        body.innerHTML = `<tr><td colspan="4" class="stats-empty">${mine
-          ? "You stayed in book in every game."
-          : "Your opponents stayed in book in every game."}</td></tr>`;
-        return;
+    const resLabel = { w: "W", d: "D", l: "L" };
+    const resWord = { w: "Won", d: "Drawn", l: "Lost" };
+
+    const shown = filtered.slice(0, limit);
+    const rowsHtml = shown.map((r, idx) => {
+      const colorCls = r.side === "White" ? "is-white" : "is-black";
+      const res = resLabel[r.res] || "D";
+      const resCls = `is-${r.res || "d"}`;
+      const openingHtml = r.in_book
+        ? `<span class="lc-opening">${escapeHtml(r.chapter || r.family)}</span>`
+        : `<span class="lc-offbook-badge">Not in book</span>` +
+          (r.opening_moves ? `<span class="lc-offbook-moves">${escapeHtml(r.opening_moves)}</span>` : "");
+
+      const metaParts = [];
+      if (r.opp) metaParts.push(`vs ${escapeHtml(r.opp)}`);
+      if (r.speed) metaParts.push(escapeHtml(r.speed));
+      if (r.t) metaParts.push(escapeHtml(shortDate(r.t)));
+      const blunderBtn = r.blunder_count > 0 && r.first_blunder_id
+        ? `<button type="button" class="lc-blunder-btn" data-blunder-id="${escapeHtml(r.first_blunder_id)}" ` +
+          `title="Drill blunder from this game in Drills">${r.blunder_count} blunder${r.blunder_count === 1 ? "" : "s"}</button>`
+        : "";
+      const metaHtml = `<div class="lc-game-meta">${metaParts.join(" · ")}${blunderBtn}</div>`;
+
+      let divTop;
+      let divSub = "";
+      if (r.outcome === "you") {
+        divTop = `<span class="lc-who is-you">You</span><span class="lc-move">${escapeHtml(r.div_move)}</span>`;
+        if (r.book_moves?.length) {
+          divSub = `<div class="lc-div-sub">book: ${escapeHtml(r.book_moves.join(", "))}</div>`;
+        }
+      } else if (r.outcome === "opp") {
+        divTop = `<span class="lc-who is-opp">Opp</span><span class="lc-move">${escapeHtml(r.div_move)}</span>`;
+        if (r.your_moves > 0) {
+          divSub = `<div class="lc-div-sub">${r.your_moves} move${r.your_moves === 1 ? "" : "s"} in book</div>`;
+        }
+      } else if (r.outcome === "end" || r.outcome === "short") {
+        divTop = `<span class="lc-who is-book">In book</span>` +
+          `<span class="lc-move">${r.your_moves} move${r.your_moves === 1 ? "" : "s"}</span>`;
+        divSub = `<div class="lc-div-sub">${r.outcome === "end" ? "Line played out" : "Ended in book"}</div>`;
+      } else {
+        divTop = `<span class="lc-who is-none">No rep</span>`;
       }
-      body.innerHTML = rows.map((r, idx) => {
-        const after = r.path ? `after ${r.path}` : "the first move";
-        const book = r.book_moves.join(", ");
-        const what = mine
-          ? `<span class="lc-move">${escapeHtml(r.move)}</span><span class="stats-row-sub">not ${escapeHtml(book)}</span>`
-          : `<span class="lc-move">${escapeHtml(r.move)}</span>`;
-        const clickable = mine ? Boolean(r.line_id) : Boolean(this._lichessAnalysisUrlForRow(r));
-        const actionHint = mine
-          ? (r.line_id ? "Click to drill the line" : "")
-          : "Click to analyze on Lichess";
-        const tip = [
-          `${mine ? "You played" : "Your opponent played"} ${r.move} ${r.path ? `after ${r.path}` : "on move 1"}`,
-          `Your repertoire: ${book}`,
-          r.chapter ? `Chapter: ${r.chapter}` : "",
-          actionHint,
-        ].filter(Boolean).join("\n");
-        const last = r.games[0];
-        return `<tr class="${clickable ? "clickable-row" : ""}" data-lc-row="${idx}" title="${escapeHtml(tip)}">
-          <td><span class="hard-side">${r.side[0]}</span>${what}<span class="stats-row-sub">${escapeHtml(after)}</span></td>
-          <td class="num val-strong">${r.count}</td>
-          <td class="num is-muted">${escapeHtml(shortDate(r.last))}</td>
-          <td class="col-link">${last ? `<button type="button" class="lc-open" data-url="${escapeHtml(last.url)}" ` +
-            `title="Open your last such game on Lichess" aria-label="Open your last such game on Lichess">${extIcon}</button>` : ""}</td>
-        </tr>`;
-      }).join("") + (allRows.length > LC_ROWS
-        ? `<tr class="lc-more"><td colspan="4"><button type="button" class="stats-inline-btn" data-lc-more>${expanded
-          ? "Show fewer" : `Show all ${allRows.length}`}</button></td></tr>`
-        : "");
-      body.querySelector("[data-lc-more]")?.addEventListener("click", () => {
-        this._lcExpanded = this._lcExpanded || new Set();
-        if (expanded) this._lcExpanded.delete(bodyId);
-        else this._lcExpanded.add(bodyId);
-        leftBook(bodyId, allRows, mine);
+
+      const actionHtml = r.outcome === "you" && r.line_id
+        ? `<button type="button" class="lc-drill-btn" data-line-id="${escapeHtml(r.line_id)}" ` +
+          `title="Drill this repertoire line in Openings" aria-label="Drill this repertoire line">${drillIcon}</button>`
+        : `<span class="lc-ext-hint" aria-hidden="true">${extIcon}</span>`;
+
+      const tipLines = [
+        `${r.side} (${resWord[r.res] || "Drawn"})${r.opp ? ` vs ${r.opp}` : ""}${r.speed ? ` · ${r.speed}` : ""}`,
+        r.in_book
+          ? `Repertoire: ${r.chapter || r.family}`
+          : `Not in repertoire${r.opening_moves ? ` (${r.opening_moves})` : ""}`,
+        r.outcome === "you"
+          ? `You left book with ${r.div_move}${r.book_moves?.length ? ` (book: ${r.book_moves.join(", ")})` : ""}`
+          : r.outcome === "opp"
+            ? `Opponent left book with ${r.div_move}`
+            : r.outcome === "end"
+              ? `Played out in book (${r.your_moves} moves)`
+              : "",
+        "Click to open this game on Lichess at the divergence move",
+      ].filter(Boolean).join("\n");
+
+      return `<tr class="clickable-row lc-recent-row${r.in_book ? "" : " is-offbook"}" data-lc-recent="${idx}" title="${escapeHtml(tipLines)}">
+        <td class="col-game">
+          <div class="lc-game-top">
+            <span class="lc-color ${colorCls}" title="Played as ${r.side}" aria-label="${r.side}"></span>
+            <span class="lc-res ${resCls}" title="${resWord[r.res] || "Drawn"}">${res}</span>
+            ${openingHtml}
+          </div>
+          ${metaHtml}
+        </td>
+        <td class="col-div">
+          <div class="lc-div-top">${divTop}</div>
+          ${divSub}
+        </td>
+        <td class="col-link">${actionHtml}</td>
+      </tr>`;
+    }).join("");
+
+    const remaining = filtered.length - shown.length;
+    const moreHtml = remaining > 0
+      ? `<tr class="lc-more"><td colspan="3">` +
+        `<button type="button" class="stats-inline-btn" data-lc-more>Show ${Math.min(25, remaining)} more</button>` +
+        (remaining > 25
+          ? ` · <button type="button" class="stats-inline-btn" data-lc-all>Show all ${filtered.length}</button>`
+          : "") +
+        ` <span class="is-muted">(${shown.length} of ${filtered.length})</span></td></tr>`
+      : "";
+
+    body.innerHTML = rowsHtml + moreHtml;
+
+    body.querySelector("[data-lc-more]")?.addEventListener("click", () => {
+      this._lcRecentLimit = shown.length + 25;
+      this._renderLichessRecent(an, shortDate);
+    });
+    body.querySelector("[data-lc-all]")?.addEventListener("click", () => {
+      this._lcRecentLimit = filtered.length;
+      this._renderLichessRecent(an, shortDate);
+    });
+    body.querySelectorAll("[data-lc-recent]").forEach((tr) => {
+      const r = shown[parseInt(tr.dataset.lcRecent, 10)];
+      tr.addEventListener("click", async (e) => {
+        const drillBtn = e.target.closest(".lc-drill-btn");
+        if (drillBtn) {
+          e.stopPropagation();
+          this._openStatsItem({ kind: "opening", id: drillBtn.dataset.lineId });
+          return;
+        }
+        const blBtn = e.target.closest(".lc-blunder-btn");
+        if (blBtn) {
+          e.stopPropagation();
+          this._openStatsItem({ kind: "exercise", id: blBtn.dataset.blunderId });
+          return;
+        }
+        if (!r?.url) return;
+        try {
+          await openLichessUrl(r.url);
+        } catch (err) {
+          this.showToast(`Could not open Lichess: ${err.message}`, "bad");
+        }
       });
-      body.querySelectorAll("[data-lc-row]").forEach((tr) => {
-        const r = rows[parseInt(tr.dataset.lcRow, 10)];
-        tr.addEventListener("click", async (e) => {
-          const open = e.target.closest(".lc-open");
-          if (open) {
-            try {
-              await openLichessUrl(open.dataset.url);
-            } catch (err) {
-              this.showToast(`Could not open Lichess: ${err.message}`, "bad");
-            }
-            return;
-          }
-          if (mine) {
-            if (r.line_id) this._openStatsItem({ kind: "opening", id: r.line_id });
-          } else {
-            const url = this._lichessAnalysisUrlForRow(r);
-            if (!url) return;
-            try {
-              await openLichessUrl(url);
-            } catch (err) {
-              this.showToast(`Could not open Lichess: ${err.message}`, "bad");
-            }
-          }
-        });
-      });
-    };
-    leftBook("stats-lc-you", (an.you || []).filter(onSide), true);
-    leftBook("stats-lc-opp", (an.opp || []).filter(onSide), false);
+    });
   }
 
   // Games by Opening: your chapters grouped by opening family (a click opens the family's chapters),
@@ -253,8 +330,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       }
       const none = tot.no_chapter;
       if (none?.games) {
-        html += `<tr class="lc-none-row" title="Games that left your repertoire before reaching any opening: ` +
-          `see Where you left book and Where opponents left book">
+        html += `<tr class="clickable-row lc-none-row" data-lc-offbook="${s}" title="Games that left your repertoire before reaching any opening — click to filter Recent Games to Not in book">
           <td>Left book before any opening</td>${figures(none)}</tr>`;
       }
     }
@@ -275,6 +351,9 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     body.querySelectorAll("[data-lc-ch]").forEach((tr) => {
       const c = chapters[parseInt(tr.dataset.lcCh, 10)];
       tr.addEventListener("click", () => this._openOpeningsFiltered(c.side, c.chapter));
+    });
+    body.querySelectorAll("[data-lc-offbook]").forEach((tr) => {
+      tr.addEventListener("click", () => this.setLichessFilter("offbook"));
     });
   }
 

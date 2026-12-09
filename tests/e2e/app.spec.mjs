@@ -1460,27 +1460,35 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.click('[data-lc-side="Black"]');
   await expect(page.locator("#stats-lc-chapters")).toContainText("No games as Black in this period.");
   await expect(kpi("Games")).toHaveText("0");
-  await expect(page.locator("#stats-lc-you")).toContainText("You stayed in book in every game.");
+  await expect(page.locator("#stats-lc-recent")).toContainText("No games as Black in this period.");
   await page.click('[data-lc-side="all"]');
-  await expect(page.locator("#stats-lc-you tr")).toHaveCount(1);
-  await expect(page.locator("#stats-lc-you")).toContainText("3.Bc4");
-  await expect(page.locator("#stats-lc-you")).toContainText("not 3.Bb5");
-  await expect(page.locator("#stats-lc-opp")).toContainText("1...c5");
+  await expect(page.locator("#stats-lc-recent tr.lc-recent-row")).toHaveCount(6);
 
-  // A "you" row opens the line it left; an "opp" row opens Lichess analysis; the arrow opens the game
+  // Quick filter pills narrow Recent Games cleanly
+  await page.click('[data-lc-filter="you"]');
+  await expect(page.locator("#stats-lc-recent tr.lc-recent-row")).toHaveCount(1);
+  await expect(page.locator("#stats-lc-recent")).toContainText("3.Bc4");
+  await expect(page.locator("#stats-lc-recent")).toContainText("book: 3.Bb5");
+
+  await page.click('[data-lc-filter="opp"]');
+  await expect(page.locator("#stats-lc-recent tr.lc-recent-row")).toHaveCount(1);
+  await expect(page.locator("#stats-lc-recent")).toContainText("1...c5");
+  await expect(page.locator("#stats-lc-recent")).toContainText("Not in book");
+
+  await page.click('[data-lc-filter="offbook"]');
+  await expect(page.locator("#stats-lc-recent tr.lc-recent-row")).toHaveCount(2);
+
+  // Clicking a row opens the game on Lichess at the divergence move; clicking Drill jumps to Openings
+  await page.click('[data-lc-filter="you"]');
   const opened = [];
   await page.route("**/api/open-url", async (route) => {
     opened.push(route.request().postDataJSON().url);
     await route.fulfill({ json: { ok: true } });
   });
-  await page.locator("#stats-lc-you .lc-open").click();
+  await page.locator("#stats-lc-recent tr.lc-recent-row").click();
   expect(opened).toEqual(["https://lichess.org/italian1#4"]);
   await expect(page.locator("#page-stats")).toBeVisible();
-  await page.locator("#stats-lc-opp tr").click();
-  expect(opened).toHaveLength(2);
-  expect(opened[1]).toMatch(/^https:\/\/lichess\.org\/analysis\//);
-  await expect(page.locator("#page-stats")).toBeVisible();
-  await page.locator("#stats-lc-you tr").click();
+  await page.locator("#stats-lc-recent .lc-drill-btn").click();
   await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
 
   // Openings: Most played puts the main line (3 games) first; the grid shows the chapter's games

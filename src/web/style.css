@@ -2849,32 +2849,214 @@ select:focus, input:focus {
 
 /* Your Lichess games (Openings stats) */
 .stats-table-lichess,
-.stats-table-lcbook { table-layout: fixed; }
+.stats-table-lcrecent { table-layout: fixed; }
 .stats-table-lichess .col-name { width: auto; }
 .stats-table-lichess .col-games { width: 3.6rem; }
 .stats-table-lichess .col-inbook { width: 4.2rem; }
 .stats-table-lichess .col-score { width: 3.8rem; }
-.stats-table-lichess .col-last,
-.stats-table-lcbook .col-last { width: 4.4rem; }
-.stats-table-lcbook .col-pos { width: auto; }
-.stats-table-lcbook .col-games { width: 3.6rem; }
-.stats-table-lcbook .col-link { width: 2rem; padding-left: 0; padding-right: 0; }
+.stats-table-lichess .col-last { width: 4.4rem; }
+.stats-sheet-head-wrap {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+}
+.lc-filter-bar {
+  padding: 2px;
+}
+.lc-filter-bar .scope-btn {
+  padding: 0.18rem 0.5rem;
+  font-size: 0.7rem;
+}
+.stats-table-lcrecent .col-game { width: auto; }
+.stats-table-lcrecent .col-div { width: 9.8rem; }
+.stats-table-lcrecent .col-link { width: 2.1rem; padding-left: 0; padding-right: 0; text-align: right; }
+.stats-table-lcrecent td {
+  padding-top: 0.46rem;
+  padding-bottom: 0.46rem;
+  vertical-align: middle;
+}
+.stats-table-lcrecent tr.lc-recent-row.is-offbook {
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+.stats-table-lcrecent tr.lc-recent-row.is-offbook:hover {
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+}
+.stats-table-lcrecent tr.lc-recent-row.is-offbook td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+  padding-left: 0.55rem;
+}
+.lc-game-top {
+  display: flex;
+  align-items: center;
+  gap: 0.36rem;
+  min-width: 0;
+}
+.lc-color {
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.lc-color.is-white {
+  background: #f1f5f9;
+  border: 1px solid #94a3b8;
+}
+.lc-color.is-black {
+  background: #18181b;
+  border: 1px solid #71717a;
+}
+.lc-res {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.08rem;
+  padding: 0 0.22rem;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.lc-res.is-w { background: var(--good-bg); color: var(--good); }
+.lc-res.is-d { background: var(--surface-hi); color: var(--text-muted); }
+.lc-res.is-l { background: var(--bad-bg); color: var(--bad); }
+.lc-opening {
+  color: var(--text-strong);
+  font-weight: 500;
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.lc-offbook-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.36rem;
+  border-radius: 3px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+  flex-shrink: 0;
+}
+.lc-offbook-moves {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.lc-game-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.16rem;
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lc-blunder-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.36rem;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, transparent);
+  background: var(--bad-bg);
+  color: var(--bad);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.lc-blunder-btn:hover {
+  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 65%, transparent);
+}
+.lc-div-top {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.lc-who {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.34rem;
+  border-radius: 3px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.lc-who.is-you {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.lc-who.is-opp {
+  background: var(--surface-hi);
+  color: var(--text-muted);
+}
+.lc-who.is-book {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.lc-who.is-none {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+}
+.lc-div-sub {
+  margin-top: 0.16rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .stats-table td.is-muted { color: var(--text-muted); }
 .lc-move { font-weight: 600; color: var(--text-strong); font-family: var(--mono); font-size: 0.78rem; }
-.lc-open {
+.lc-drill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.lc-drill-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.lc-drill-btn:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+.lc-ext-hint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 1.6rem;
   height: 1.4rem;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
+  opacity: 0.35;
+  transition: opacity 100ms ease, color 100ms ease;
 }
-.lc-open:hover { color: var(--accent-text); background: var(--surface); }
-.lc-open:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+.lc-recent-row:hover .lc-ext-hint {
+  opacity: 1;
+  color: var(--accent-text);
+}
 .lc-empty { white-space: normal !important; }
 /* Games by Opening: side headings, single-chapter openings in line with the family names, and the
    games that never reached a chapter */
