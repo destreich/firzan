@@ -2153,23 +2153,28 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
     return page.evaluate(() => {
       const wrap = document.getElementById("stats-activity-heatmap");
       const anki = wrap.querySelector(".hm-anki");
-      const bar = document.querySelector(".stats-graphs-pane .forecast-bar");
+      const bar = document.querySelector(".stats-graphs-pane .forecast-bar, .stats-graphs-pane .forecast-bar-stack");
+      const allBars = [...document.querySelectorAll(".stats-graphs-pane .forecast-bar, .stats-graphs-pane .forecast-bar-stack")]
+        .map((el) => Math.round(el.getBoundingClientRect().width));
       return {
         wrapW: wrap.clientWidth,
         ankiW: anki ? Math.ceil(anki.getBoundingClientRect().width) : 0,
         barW: bar ? bar.getBoundingClientRect().width : 0,
+        uniqueBarWidths: [...new Set(allBars)],
       };
     });
   };
   await page.setViewportSize({ width: 1200, height: 820 });
   const winM = await measureGraphs();
   expect(winM.ankiW).toBeLessThanOrEqual(winM.wrapW + 1);
+  expect(winM.uniqueBarWidths.length).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 2560, height: 1368 });
   const hiM = await measureGraphs();
   expect(hiM.ankiW).toBeGreaterThanOrEqual(hiM.wrapW * 0.85);
   expect(hiM.ankiW).toBeLessThanOrEqual(hiM.wrapW + 1);
   expect(hiM.barW).toBeGreaterThan(winM.barW);
+  expect(hiM.uniqueBarWidths.length).toBeLessThanOrEqual(1);
 
   // Openings tab All/White/Black and Started buttons persist across sessions
   await page.click('.scope-btn[data-stats-scope="openings"]');

@@ -2,6 +2,28 @@
  * SCID Drills: Stats page — Games (guess-the-move) view.
  */
 
+// Viridis score scale (blue -> teal -> green -> yellowish-green, never white) using theme --hm-s1..s4 stops.
+// Anchored around realistic guess-the-move scores (<=50% blue, 75% teal, 90% green, 100% yellow-green).
+function gameScoreColor(score) {
+  const s = Math.max(0, Math.min(100, Number(score) || 0));
+  const top = "color-mix(in oklab, var(--hm-s3) 40%, var(--hm-s4))";
+  const stops = [
+    [50, "var(--hm-s1)"],
+    [75, "var(--hm-s2)"],
+    [90, "var(--hm-s3)"],
+    [100, top],
+  ];
+  if (s <= stops[0][0]) return stops[0][1];
+  if (s >= stops[stops.length - 1][0]) return stops[stops.length - 1][1];
+  let i = 0;
+  while (s >= stops[i + 1][0]) i++;
+  const [lo, loCol] = stops[i];
+  const [hi, hiCol] = stops[i + 1];
+  const f = (s - lo) / (hi - lo);
+  if (f <= 0) return loCol;
+  return `color-mix(in oklab, ${loCol} ${Math.round((1 - f) * 1000) / 10}%, ${hiCol})`;
+}
+
 mixinMethods(ScidDrillsApp, class StatsGamesMethods {
   // The Games view: guess-the-move practice (never part of FSRS)
   _renderGameStats(st) {
@@ -59,9 +81,10 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
       : "";
     const bars = timeline.map((a) => {
       const h = Math.max(1.5, a.score_pct || 0);
+      const col = gameScoreColor(a.score_pct);
       const tip = `${formatTimestamp(a.ts)} · ${a.game} as ${a.side}: score ${Math.round(a.score_pct)}%, ` +
         `game move first try ${Math.round(a.match_pct)}% (${a.guessed} ${a.guessed === 1 ? "move" : "moves"})`;
-      return `<div class="gm-col" title="${escapeHtml(tip)}"><div class="gm-bar" style="height:${h}%"></div></div>`;
+      return `<div class="gm-col" title="${escapeHtml(tip)}"><div class="gm-bar" style="height:${h}%;background:${col}"></div></div>`;
     }).join("");
     // A fixed 0-100% scale with reference lines at 50% and 100%
     const ticks = [50, 100];

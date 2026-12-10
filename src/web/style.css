@@ -4680,7 +4680,9 @@ select:focus, input:focus {
 .stats-graphs-pane .forecast-chart {
   height: clamp(7.4rem, 15vh, 11.2rem);
 }
-.stats-graphs-pane .forecast-bar {
+.stats-graphs-pane .forecast-bar,
+.stats-graphs-pane .forecast-bar.empty,
+.stats-graphs-pane .forecast-bar-stack {
   width: min(64%, 2.4rem);
 }
 .stats-graphs-pane .gm-timeline {
