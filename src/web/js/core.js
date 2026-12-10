@@ -66,11 +66,16 @@ class ScidDrillsApp {
     if (!grid) return;
     const scheduleUpdate = () => {
       if (this._resizeRaf) cancelAnimationFrame(this._resizeRaf);
-      this._resizeRaf = requestAnimationFrame(() => this._updateBoardSize());
+      this._resizeRaf = requestAnimationFrame(() => {
+        this._updateBoardSize();
+        this._fitActivityHeatmap?.();
+      });
     };
     if (typeof ResizeObserver !== "undefined") {
       this._ro = new ResizeObserver(scheduleUpdate);
       this._ro.observe(grid);
+      const hmWrap = document.getElementById("stats-activity-heatmap");
+      if (hmWrap) this._ro.observe(hmWrap);
     }
     const sidebar = document.querySelector(".sidebar");
     if (sidebar) {
@@ -481,12 +486,20 @@ class ScidDrillsApp {
         document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
           b.classList.toggle("active", b.dataset.chSide === this.statsChSide);
         });
+        if (this.state?.settings) {
+          this.state.settings.stats_ch_side = this.statsChSide;
+          apiPost("/api/settings", { stats_ch_side: this.statsChSide }).catch(() => {});
+        }
         this.renderStats();
       });
     });
     document.getElementById("btn-ch-started")?.addEventListener("click", () => {
       this.statsChStartedOnly = !this.statsChStartedOnly;
       document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
+      if (this.state?.settings) {
+        this.state.settings.stats_ch_started_only = this.statsChStartedOnly;
+        apiPost("/api/settings", { stats_ch_started_only: this.statsChStartedOnly }).catch(() => {});
+      }
       this.renderStats();
     });
     document.getElementById("btn-ch-expand")?.addEventListener("click", () => {
@@ -1338,6 +1351,12 @@ class ScidDrillsApp {
     });
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
+    this.statsChSide = ["all", "White", "Black"].includes(cfg.stats_ch_side) ? cfg.stats_ch_side : "all";
+    this.statsChStartedOnly = Boolean(cfg.stats_ch_started_only);
+    document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.chSide === this.statsChSide);
+    });
+    document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
     this._applySidebarCollapsed();
     this._applyStatsCollapsed?.();
     this._applyVarCollapsed();

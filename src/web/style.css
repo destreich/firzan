@@ -4678,19 +4678,31 @@ select:focus, input:focus {
   gap: 0.8rem;
 }
 .stats-graphs-pane .forecast-chart {
-  height: 7.4rem;
+  height: clamp(7.4rem, 15vh, 11.2rem);
+}
+.stats-graphs-pane .forecast-bar {
+  width: min(64%, 2.4rem);
 }
 .stats-graphs-pane .gm-timeline {
-  height: 8.5rem;
+  height: clamp(8.5rem, 17vh, 12.5rem);
 }
 .stats-graphs-pane .heatmap-wrap {
-  overflow-x: auto;
+  overflow: hidden;
   max-width: 100%;
+  padding: 3px 3px 3px 0;
 }
 .stats-graphs-pane .hm-anki {
   --hm-cell: 14px;
   --hm-gap: 3px;
-  gap: 11px;
+  --hm-month-gap: 11px;
+  gap: var(--hm-month-gap);
+}
+.stats-graphs-pane .hm-anki.is-compact .hm-month-title,
+.stats-graphs-pane .hm-anki.is-compact .hm-dow-lbl {
+  font-size: 9px;
+}
+.stats-graphs-pane .hm-anki.is-compact .hm-cell {
+  border-radius: 2px;
 }
 
 .stats-lists-pane {
@@ -4828,14 +4840,7 @@ select:focus, input:focus {
   display: none;
 }
 
-/* Smooth heatmap scaling for medium desktop windows (1120px - 1520px) */
-@media (max-width: 1520px) {
-  .stats-graphs-pane .hm-anki {
-    --hm-cell: 12px;
-    --hm-gap: 3px;
-    gap: 8px;
-  }
-}
+/* Medium desktop windows (1120px - 1320px): tighter split padding */
 @media (max-width: 1320px) {
   .stats-split-workspace {
     grid-template-columns: minmax(21rem, 44%) minmax(0, 56%);
@@ -4845,11 +4850,6 @@ select:focus, input:focus {
   }
   .stats-lists-pane {
     padding: 0.45rem 0.95rem 1rem;
-  }
-  .stats-graphs-pane .hm-anki {
-    --hm-cell: 10px;
-    --hm-gap: 2px;
-    gap: 6px;
   }
 }
 

@@ -2146,4 +2146,46 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
     });
     expect(rects.lTop).toBeGreaterThanOrEqual(rects.gBottom - 2);
   }
+
+  // Dynamic heatmap fits cleanly with zero horizontal overflow when windowed (1200x820) and expands on 1440p
+  const measureGraphs = async () => {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    return page.evaluate(() => {
+      const wrap = document.getElementById("stats-activity-heatmap");
+      const anki = wrap.querySelector(".hm-anki");
+      const bar = document.querySelector(".stats-graphs-pane .forecast-bar");
+      return {
+        wrapW: wrap.clientWidth,
+        ankiW: anki ? Math.ceil(anki.getBoundingClientRect().width) : 0,
+        barW: bar ? bar.getBoundingClientRect().width : 0,
+      };
+    });
+  };
+  await page.setViewportSize({ width: 1200, height: 820 });
+  const winM = await measureGraphs();
+  expect(winM.ankiW).toBeLessThanOrEqual(winM.wrapW + 1);
+
+  await page.setViewportSize({ width: 2560, height: 1368 });
+  const hiM = await measureGraphs();
+  expect(hiM.ankiW).toBeGreaterThanOrEqual(hiM.wrapW * 0.85);
+  expect(hiM.ankiW).toBeLessThanOrEqual(hiM.wrapW + 1);
+  expect(hiM.barW).toBeGreaterThan(winM.barW);
+
+  // Openings tab All/White/Black and Started buttons persist across sessions
+  await page.click('.scope-btn[data-stats-scope="openings"]');
+  await page.waitForFunction(() => window.app?.statsData?.scope === "openings");
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    page.click('#stats-ch-side .scope-btn[data-ch-side="White"]'),
+  ]);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    page.click("#btn-ch-started"),
+  ]);
+  await page.reload();
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="openings"]');
+  await page.waitForFunction(() => window.app?.statsData?.scope === "openings");
+  await expect(page.locator('#stats-ch-side .scope-btn[data-ch-side="White"]')).toHaveClass(/active/);
+  await expect(page.locator("#btn-ch-started")).toHaveClass(/active/);
 });

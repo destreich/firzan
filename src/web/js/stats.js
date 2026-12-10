@@ -231,7 +231,44 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       }
       html += `</div>`;
       hmEl.innerHTML = html;
+      this._fitActivityHeatmap();
+      requestAnimationFrame(() => this._fitActivityHeatmap());
     }
+  }
+
+  // Dynamically fit the 7-month activity heatmap to the available pane width:
+  // expands crisply to fill high-res 1440p screens and scales down when windowed (never scrolls horizontally).
+  _fitActivityHeatmap() {
+    const wrap = document.getElementById("stats-activity-heatmap");
+    const anki = wrap?.querySelector(".hm-anki");
+    if (!wrap || !anki) return;
+    const availW = wrap.clientWidth - 6;
+    if (availW <= 0) return;
+
+    const grids = [...anki.querySelectorAll(".hm-month-grid")];
+    if (!grids.length) return;
+    const totalCols = grids.reduce((acc, g) => acc + (parseInt(g.style.getPropertyValue("--m-cols"), 10) || 5), 0);
+    if (totalCols <= 0) return;
+
+    const nMonths = grids.length;
+    const dowEl = anki.querySelector(".hm-dow-col");
+    const dowW = dowEl ? Math.ceil(dowEl.getBoundingClientRect().width) : 28;
+    let cellGap = availW >= 760 ? 4 : availW >= 480 ? 3 : 2;
+    let monthGap = Math.max(4, Math.min(16, Math.round(availW * 0.014)));
+    let overhead = dowW + nMonths * monthGap + (totalCols - nMonths) * cellGap + 2;
+    let cell = Math.floor((availW - overhead) / totalCols);
+    if (cell < 7) {
+      cellGap = 1;
+      monthGap = 3;
+      overhead = dowW + nMonths * monthGap + (totalCols - nMonths) * cellGap + 2;
+      cell = Math.floor((availW - overhead) / totalCols);
+    }
+    cell = Math.max(5, Math.min(26, cell));
+
+    anki.style.setProperty("--hm-cell", `${cell}px`);
+    anki.style.setProperty("--hm-gap", `${cellGap}px`);
+    anki.style.setProperty("--hm-month-gap", `${monthGap}px`);
+    anki.classList.toggle("is-compact", cell <= 10);
   }
 
   // Collapsible right-pane list sections on Stats (persisted in settings.json)
