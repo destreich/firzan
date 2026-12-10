@@ -2318,11 +2318,13 @@ select:focus, input:focus {
 .gm-phases .diff-bar.middlegame { background: var(--diff-medium); }
 .gm-phases .diff-bar.endgame { background: var(--diff-easy); }
 .gm-phases .diff-val { min-width: 2.6rem; }
-.stats-table-games .col-side { width: 3.6rem; color: var(--text-muted); }
+.stats-table-games { width: 100%; table-layout: fixed; }
+.stats-table-games .col-name { width: auto; }
+.stats-table-games .col-side { width: 3.8rem; color: var(--text-muted); }
+.stats-table-games th.num { width: 3.6rem; }
+.stats-table-games th.col-when { width: 5.6rem; }
 /* Long player names give way to the numbers: cut short with an ellipsis */
 .stats-table-games td.col-name {
-  width: 100%;
-  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4589,4 +4591,339 @@ select:focus, input:focus {
 }
 .clickable-row:hover .row-hover-cta {
   opacity: 1;
+}
+
+/* 8. Stats Split Workspace: Pinned KPIs + Graphs Left | Collapsible Lists Right */
+#page-stats {
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+#page-stats .topbar {
+  padding: 0.5rem 1.15rem;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+#page-stats .stats-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+#page-stats .stats-kpi-grid {
+  padding: 0.68rem 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  gap: 1rem;
+}
+#page-stats .kpi-value {
+  font-size: 1.5rem;
+}
+#page-stats .db-lichess-bar {
+  margin: 0;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  padding: 0.45rem 1.25rem;
+  flex-shrink: 0;
+}
+
+.stats-split-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(24rem, 45%) minmax(0, 55%);
+  overflow: hidden;
+}
+.stats-graphs-pane {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.9rem 1.25rem 1.1rem;
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+  min-height: 0;
+  min-width: 0;
+}
+.stats-graphs-pane .stats-ribbon {
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.stats-graphs-pane .stats-ribbon > section:not(.hidden) {
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.stats-graphs-pane .stats-ribbon > section:last-child,
+.stats-graphs-pane .stats-ribbon > .stats-ribbon-memory {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.stats-graphs-pane .stats-ribbon-memory {
+  grid-column: auto;
+  padding-top: 0;
+  border-top: none;
+}
+.stats-graphs-pane .memory-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.8rem;
+}
+.stats-graphs-pane .forecast-chart {
+  height: 7.4rem;
+}
+.stats-graphs-pane .gm-timeline {
+  height: 8.5rem;
+}
+.stats-graphs-pane .heatmap-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.stats-graphs-pane .hm-anki {
+  --hm-cell: 14px;
+  --hm-gap: 3px;
+  gap: 11px;
+}
+
+.stats-lists-pane {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.55rem 1.25rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  min-width: 0;
+}
+.stats-lists-pane .stats-tables-grid:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.stats-lists-pane .stats-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.stats-lists-pane .stats-sheet-section {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.5rem 0;
+}
+.stats-lists-pane .stats-sheet-section:last-child {
+  border-bottom: none;
+}
+.stats-acc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.2rem 0.15rem;
+  user-select: none;
+  min-width: 0;
+}
+.stats-acc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  background: transparent;
+  border: none;
+  padding: 0.1rem 0;
+  cursor: pointer;
+  color: var(--text-strong);
+  font: inherit;
+  min-width: 0;
+  text-align: left;
+}
+.stats-acc-toggle:hover .stats-sheet-title {
+  color: var(--accent-text);
+}
+.stats-acc-toggle:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.stats-acc-chev {
+  color: var(--text-muted);
+  transition: transform 120ms ease;
+  flex-shrink: 0;
+}
+.stats-sheet-section.is-collapsed .stats-acc-chev {
+  transform: rotate(-90deg);
+}
+.stats-lists-pane .stats-sheet-section.is-collapsed .stats-table-wrap,
+.stats-lists-pane .stats-sheet-section.is-collapsed .stats-upnext-later {
+  display: none;
+}
+.stats-lists-pane .stats-sheet-section.is-collapsed .stats-bd-controls {
+  display: none;
+}
+.stats-acc-pill {
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  padding: 0.06rem 0.4rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.stats-lists-pane .stats-table-wrap {
+  margin-top: 0.35rem;
+}
+
+/* Lichess view on desktop: two independently scrollable side-by-side panes with sticky headers */
+#stats-lichess:not(.hidden) {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 48%) minmax(0, 52%);
+  gap: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+#stats-lichess > .lc-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.7rem 1.2rem 0;
+}
+#stats-lichess > .lc-pane:first-child {
+  border-right: 1px solid var(--border-subtle);
+}
+#stats-lichess #stats-lc-side > .stats-sheet-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#stats-lichess .stats-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 0.4rem;
+  padding-bottom: 0.8rem;
+}
+#stats-lichess thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 2;
+}
+#stats-lichess .stats-acc-narrow-only {
+  pointer-events: none;
+  cursor: default;
+}
+#stats-lichess .stats-acc-narrow-only .stats-acc-chev {
+  display: none;
+}
+
+/* Smooth heatmap scaling for medium desktop windows (1120px - 1520px) */
+@media (max-width: 1520px) {
+  .stats-graphs-pane .hm-anki {
+    --hm-cell: 12px;
+    --hm-gap: 3px;
+    gap: 8px;
+  }
+}
+@media (max-width: 1320px) {
+  .stats-split-workspace {
+    grid-template-columns: minmax(21rem, 44%) minmax(0, 56%);
+  }
+  .stats-graphs-pane {
+    padding: 0.75rem 0.95rem 0.95rem;
+  }
+  .stats-lists-pane {
+    padding: 0.45rem 0.95rem 1rem;
+  }
+  .stats-graphs-pane .hm-anki {
+    --hm-cell: 10px;
+    --hm-gap: 2px;
+    gap: 6px;
+  }
+}
+
+/* Smaller / half-screen / short windowed views: unpin KPIs and stack cleanly into one scrollable column */
+@media (max-width: 1120px), (max-height: 640px) {
+  #page-stats {
+    overflow-y: auto;
+  }
+  #page-stats .stats-sheet {
+    flex: none;
+    overflow: visible;
+  }
+  #page-stats .stats-kpi-grid {
+    padding: 0.65rem 1rem;
+    gap: 0.75rem 1rem;
+  }
+  .stats-split-workspace {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    flex: none;
+  }
+  .stats-graphs-pane {
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 0.85rem 1rem;
+  }
+  .stats-lists-pane {
+    overflow: visible;
+    padding: 0.5rem 1rem 1.25rem;
+  }
+  #stats-lichess:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    flex: none;
+  }
+  #stats-lichess > .lc-pane {
+    overflow: visible;
+    padding: 0.55rem 1rem;
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  #stats-lichess > .lc-pane:first-child {
+    border-right: none;
+  }
+  #stats-lichess > .lc-pane:last-child {
+    border-bottom: none;
+  }
+  #stats-lichess #stats-lc-side > .stats-sheet-section {
+    overflow: visible;
+  }
+  #stats-lichess .stats-table-wrap {
+    overflow: visible;
+    padding-bottom: 0.2rem;
+  }
+  #stats-lichess thead th {
+    position: static;
+  }
+  #stats-lichess .stats-acc-narrow-only {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  #stats-lichess .stats-acc-narrow-only .stats-acc-chev {
+    display: inline-block;
+  }
+  #stats-lichess .stats-sheet-section.is-collapsed .stats-table-wrap {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  #page-stats .stats-kpi-grid,
+  #page-stats .stats-kpi-grid.kpi-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

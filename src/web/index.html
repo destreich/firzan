@@ -539,150 +539,225 @@
         </header>
 
         <div class="stats-sheet">
-          <!-- 1. Pure Typographic Telemetry Row (5 columns, bottom hairline rule) -->
+          <!-- 1. Pure Typographic Telemetry Row (5 or 6 columns, pinned at top on desktop) -->
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
-          <!-- 2. Flat Inline Analytics Ribbon (Activity + 14-Day Forecast + Memory & Maturity) -->
-          <div class="stats-ribbon" id="stats-ribbon">
-            <section class="stats-ribbon-activity">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title" id="stats-activity-title">Activity · 7 Months</span>
-                <span class="stats-sheet-meta" id="stats-activity-meta"></span>
-              </div>
-              <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
-              <div class="heatmap-foot">
-                <span class="heatmap-meta" id="stats-activity-foot-meta"></span>
-                <div class="heatmap-legend" id="stats-heatmap-legend" aria-hidden="true"></div>
-              </div>
-            </section>
-
-            <section class="stats-ribbon-forecast" data-stats-fsrs>
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">14-Day FSRS Forecast</span>
-                <div class="forecast-head-right">
-                  <span class="forecast-legend hidden" id="stats-forecast-legend">
-                    <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
-                    <span class="fl-item"><span class="fl-dot op"></span>Op</span>
-                  </span>
-                  <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
-                </div>
-              </div>
-              <div class="forecast-chart" id="stats-forecast-chart"></div>
-            </section>
-
-            <section class="stats-ribbon-memory" data-stats-fsrs>
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Memory &amp; Maturity</span>
-                <span class="stats-sheet-meta" id="stats-memory-meta"></span>
-              </div>
-              <div class="memory-panel" id="stats-memory-body"></div>
-            </section>
-
-            <!-- Games view: score over time and by phase of the game -->
-            <section class="stats-ribbon-forecast hidden" data-stats-games>
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Score per Attempt</span>
-                <span class="stats-sheet-meta" id="stats-gm-timeline-meta"></span>
-              </div>
-              <div class="gm-timeline" id="stats-gm-timeline"></div>
-            </section>
-            <section class="stats-ribbon-memory hidden" data-stats-games>
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">By Phase of the Game</span>
-                <span class="stats-sheet-meta" id="stats-gm-phase-meta"></span>
-              </div>
-              <div class="diff-chart gm-phases" id="stats-gm-phases"></div>
-              <div class="gm-phase-note">Opening: the first 12 moves. Endgame: from 20 points of pieces left (queen 9, rook 5, bishop or knight 3).</div>
-            </section>
-          </div>
-
-          <!-- 3. Side-by-Side Open Editorial Tables (No boxes, pure horizontal rules) -->
-          <div class="stats-tables-grid" data-stats-fsrs>
-            <section class="stats-sheet-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title" id="stats-breakdown-title">Progress by Source</span>
-                <div class="stats-sheet-head-right">
-                  <span class="stats-sheet-meta" id="stats-breakdown-meta"></span>
-                  <div class="stats-bd-controls hidden" id="stats-bd-controls">
-                    <div class="scope-switcher scope-sm" id="stats-ch-side" role="tablist" aria-label="Chapter side filter">
-                      <button class="scope-btn active" data-ch-side="all">All</button>
-                      <button class="scope-btn" data-ch-side="White">White</button>
-                      <button class="scope-btn" data-ch-side="Black">Black</button>
-                    </div>
-                    <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
-                    <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand</button>
+          <!-- 2. Two-Column Split Workspace for FSRS & Games: Graphs Left | Collapsible Lists Right -->
+          <div class="stats-split-workspace" id="stats-split-workspace">
+            <div class="stats-graphs-pane">
+              <div class="stats-ribbon" id="stats-ribbon">
+                <section class="stats-ribbon-activity">
+                  <div class="stats-sheet-head">
+                    <span class="stats-sheet-title" id="stats-activity-title">Activity · 7 Months</span>
+                    <span class="stats-sheet-meta" id="stats-activity-meta"></span>
                   </div>
+                  <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
+                  <div class="heatmap-foot">
+                    <span class="heatmap-meta" id="stats-activity-foot-meta"></span>
+                    <div class="heatmap-legend" id="stats-heatmap-legend" aria-hidden="true"></div>
+                  </div>
+                </section>
+
+                <section class="stats-ribbon-forecast" data-stats-fsrs>
+                  <div class="stats-sheet-head">
+                    <span class="stats-sheet-title">14-Day FSRS Forecast</span>
+                    <div class="forecast-head-right">
+                      <span class="forecast-legend hidden" id="stats-forecast-legend">
+                        <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
+                        <span class="fl-item"><span class="fl-dot op"></span>Op</span>
+                      </span>
+                      <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
+                    </div>
+                  </div>
+                  <div class="forecast-chart" id="stats-forecast-chart"></div>
+                </section>
+
+                <section class="stats-ribbon-memory" data-stats-fsrs>
+                  <div class="stats-sheet-head">
+                    <span class="stats-sheet-title">Memory &amp; Maturity</span>
+                    <span class="stats-sheet-meta" id="stats-memory-meta"></span>
+                  </div>
+                  <div class="memory-panel" id="stats-memory-body"></div>
+                </section>
+
+                <!-- Games view: score over time and by phase of the game -->
+                <section class="stats-ribbon-forecast hidden" data-stats-games>
+                  <div class="stats-sheet-head">
+                    <span class="stats-sheet-title">Score per Attempt</span>
+                    <span class="stats-sheet-meta" id="stats-gm-timeline-meta"></span>
+                  </div>
+                  <div class="gm-timeline" id="stats-gm-timeline"></div>
+                </section>
+                <section class="stats-ribbon-memory hidden" data-stats-games>
+                  <div class="stats-sheet-head">
+                    <span class="stats-sheet-title">By Phase of the Game</span>
+                    <span class="stats-sheet-meta" id="stats-gm-phase-meta"></span>
+                  </div>
+                  <div class="diff-chart gm-phases" id="stats-gm-phases"></div>
+                  <div class="gm-phase-note">Opening: the first 12 moves. Endgame: from 20 points of pieces left (queen 9, rook 5, bishop or knight 3).</div>
+                </section>
+              </div>
+            </div>
+
+            <div class="stats-lists-pane">
+              <!-- FSRS collapsible lists -->
+              <div class="stats-tables-grid" data-stats-fsrs>
+                <section class="stats-sheet-section" data-stats-section="progress">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="progress" aria-expanded="true">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title" id="stats-breakdown-title">Progress by Source</span>
+                      <span class="stats-acc-pill" id="stats-acc-pill-progress"></span>
+                    </button>
+                    <div class="stats-sheet-head-right">
+                      <span class="stats-sheet-meta" id="stats-breakdown-meta"></span>
+                      <div class="stats-bd-controls hidden" id="stats-bd-controls">
+                        <div class="scope-switcher scope-sm" id="stats-ch-side" role="tablist" aria-label="Chapter side filter">
+                          <button class="scope-btn active" data-ch-side="all">All</button>
+                          <button class="scope-btn" data-ch-side="White">White</button>
+                          <button class="scope-btn" data-ch-side="Black">Black</button>
+                        </div>
+                        <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
+                        <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="stats-table-wrap">
+                    <table class="stats-table stats-table-breakdown">
+                      <thead>
+                        <tr>
+                          <th class="col-name" id="stats-breakdown-col">Name</th>
+                          <th class="num col-done" title="Items reviewed at least once">Done</th>
+                          <th class="num col-mast" title="Mastered: stability of 21 days or more">Mast</th>
+                          <th class="num col-due" title="Due for review now">Due</th>
+                          <th class="num col-acc" title="Accuracy: share of all reviews passed">Acc</th>
+                          <th class="num col-avgs" title="Average stability: days until predicted recall drops to 90%">Avg S</th>
+                        </tr>
+                      </thead>
+                      <tbody id="stats-books-body"></tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <div class="stats-side-stack">
+                  <section class="stats-sheet-section" id="stats-upnext" data-stats-section="upnext">
+                    <div class="stats-sheet-head stats-acc-head">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="upnext" aria-expanded="true">
+                        <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                        <span class="stats-sheet-title">Up Next</span>
+                        <span class="stats-acc-pill" id="stats-acc-pill-upnext"></span>
+                      </button>
+                      <span class="stats-sheet-meta" id="stats-upnext-meta"></span>
+                    </div>
+                    <div class="stats-table-wrap">
+                      <table class="stats-table stats-table-upnext">
+                        <thead>
+                          <tr>
+                            <th class="num col-in" title="Time until it comes due">In</th>
+                            <th class="num col-at" title="When it comes due">At</th>
+                            <th class="col-pos">Position</th>
+                          </tr>
+                        </thead>
+                        <tbody id="stats-upnext-body"></tbody>
+                      </table>
+                    </div>
+                    <div class="stats-upnext-later" id="stats-upnext-later"></div>
+                  </section>
+
+                  <section class="stats-sheet-section" data-stats-section="hardest">
+                    <div class="stats-sheet-head stats-acc-head">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="hardest" aria-expanded="true">
+                        <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                        <span class="stats-sheet-title">Hardest / Leeches</span>
+                        <span class="stats-acc-pill" id="stats-acc-pill-hardest"></span>
+                      </button>
+                      <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
+                    </div>
+                    <div class="stats-table-wrap">
+                      <table class="stats-table stats-table-hardest">
+                        <thead>
+                          <tr>
+                            <th class="col-pos">Position</th>
+                            <th class="num col-laps" title="Lapses: times you failed it after having learned it">Laps</th>
+                            <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
+                            <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
+                            <th class="num col-due">Due</th>
+                          </tr>
+                        </thead>
+                        <tbody id="stats-hardest-body"></tbody>
+                      </table>
+                    </div>
+                  </section>
                 </div>
               </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-breakdown">
-                  <thead>
-                    <tr>
-                      <th class="col-name" id="stats-breakdown-col">Name</th>
-                      <th class="num col-done" title="Items reviewed at least once">Done</th>
-                      <th class="num col-mast" title="Mastered: stability of 21 days or more">Mast</th>
-                      <th class="num col-due" title="Due for review now">Due</th>
-                      <th class="num col-acc" title="Accuracy: share of all reviews passed">Acc</th>
-                      <th class="num col-avgs" title="Average stability: days until predicted recall drops to 90%">Avg S</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-books-body"></tbody>
-                </table>
-              </div>
-            </section>
 
-            <div class="stats-side-stack">
-            <section class="stats-sheet-section" id="stats-upnext">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Up Next</span>
-                <span class="stats-sheet-meta" id="stats-upnext-meta"></span>
+              <!-- Games collapsible lists -->
+              <div class="stats-tables-grid hidden" data-stats-games>
+                <section class="stats-sheet-section" data-stats-section="games_played">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="games_played" aria-expanded="true">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">Games Played</span>
+                      <span class="stats-acc-pill" id="stats-acc-pill-games_played"></span>
+                    </button>
+                    <span class="stats-sheet-meta" id="stats-gm-games-meta">click a game to play it again</span>
+                  </div>
+                  <div class="stats-table-wrap">
+                    <table class="stats-table stats-table-games">
+                      <thead>
+                        <tr>
+                          <th class="col-name">Game</th>
+                          <th class="col-side">Side</th>
+                          <th class="num" title="Attempts">Tries</th>
+                          <th class="num" title="Best score">Best</th>
+                          <th class="num" title="Score on the last attempt">Last</th>
+                          <th class="num col-when">Played</th>
+                        </tr>
+                      </thead>
+                      <tbody id="stats-gm-games-body"></tbody>
+                    </table>
+                  </div>
+                </section>
+                <section class="stats-sheet-section" data-stats-section="games_recent">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="games_recent" aria-expanded="true">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">Recent Attempts</span>
+                      <span class="stats-acc-pill" id="stats-acc-pill-games_recent"></span>
+                    </button>
+                    <span class="stats-sheet-meta" id="stats-gm-recent-meta"></span>
+                  </div>
+                  <div class="stats-table-wrap">
+                    <table class="stats-table stats-table-games">
+                      <thead>
+                        <tr>
+                          <th class="col-name">Game</th>
+                          <th class="col-side">Side</th>
+                          <th class="num" title="Your moves guessed">Moves</th>
+                          <th class="num" title="Score: points per move">Score</th>
+                          <th class="num" title="The game move on the first try">Match</th>
+                          <th class="num col-when">When</th>
+                        </tr>
+                      </thead>
+                      <tbody id="stats-gm-recent-body"></tbody>
+                    </table>
+                  </div>
+                </section>
               </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-upnext">
-                  <thead>
-                    <tr>
-                      <th class="num col-in" title="Time until it comes due">In</th>
-                      <th class="num col-at" title="When it comes due">At</th>
-                      <th class="col-pos">Position</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-upnext-body"></tbody>
-                </table>
-              </div>
-              <div class="stats-upnext-later" id="stats-upnext-later"></div>
-            </section>
-
-            <section class="stats-sheet-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Hardest / Leeches</span>
-                <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
-              </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-hardest">
-                  <thead>
-                    <tr>
-                      <th class="col-pos">Position</th>
-                      <th class="num col-laps" title="Lapses: times you failed it after having learned it">Laps</th>
-                      <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
-                      <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
-                      <th class="num col-due">Due</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-hardest-body"></tbody>
-                </table>
-              </div>
-            </section>
             </div>
           </div>
 
           <!-- Lichess blunders bar (scan unanalyzed games + jump to Drills -> Lichess blunders) -->
           <div class="db-lichess-bar hidden" id="stats-lc-blunders-bar" data-stats-lichess></div>
 
-          <!-- Lichess view: your Lichess games measured against the repertoire -->
+          <!-- Lichess view: two independently scrollable panes on desktop, collapsible when stacked -->
           <div class="stats-tables-grid hidden" id="stats-lichess" data-stats-lichess>
-            <section class="stats-sheet-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Games by Opening</span>
+            <section class="stats-sheet-section lc-pane" data-stats-section="lc_openings">
+              <div class="stats-sheet-head stats-acc-head">
+                <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_openings" aria-expanded="true">
+                  <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                  <span class="stats-sheet-title">Games by Opening</span>
+                </button>
                 <span class="stats-sheet-meta">click an opening to see its chapters</span>
               </div>
               <div class="stats-table-wrap">
@@ -701,10 +776,13 @@
               </div>
             </section>
 
-            <div class="stats-side-stack" id="stats-lc-side">
-              <section class="stats-sheet-section">
-                <div class="stats-sheet-head stats-sheet-head-wrap">
-                  <span class="stats-sheet-title">Recent Games</span>
+            <div class="stats-side-stack lc-pane" id="stats-lc-side">
+              <section class="stats-sheet-section" data-stats-section="lc_recent">
+                <div class="stats-sheet-head stats-sheet-head-wrap stats-acc-head">
+                  <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_recent" aria-expanded="true">
+                    <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                    <span class="stats-sheet-title">Recent Games</span>
+                  </button>
                   <div class="scope-switcher lc-filter-bar" id="stats-lc-filter" role="group" aria-label="Filter recent games">
                     <button type="button" class="scope-btn active" data-lc-filter="all">All</button>
                     <button type="button" class="scope-btn" data-lc-filter="you">You left</button>
@@ -726,52 +804,6 @@
                 </div>
               </section>
             </div>
-          </div>
-
-          <!-- Games view tables -->
-          <div class="stats-tables-grid hidden" data-stats-games>
-            <section class="stats-sheet-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Games Played</span>
-                <span class="stats-sheet-meta" id="stats-gm-games-meta">click a game to play it again</span>
-              </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-games">
-                  <thead>
-                    <tr>
-                      <th class="col-name">Game</th>
-                      <th class="col-side">Side</th>
-                      <th class="num" title="Attempts">Tries</th>
-                      <th class="num" title="Best score">Best</th>
-                      <th class="num" title="Score on the last attempt">Last</th>
-                      <th class="num">Played</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-gm-games-body"></tbody>
-                </table>
-              </div>
-            </section>
-            <section class="stats-sheet-section">
-              <div class="stats-sheet-head">
-                <span class="stats-sheet-title">Recent Attempts</span>
-                <span class="stats-sheet-meta" id="stats-gm-recent-meta"></span>
-              </div>
-              <div class="stats-table-wrap">
-                <table class="stats-table stats-table-games">
-                  <thead>
-                    <tr>
-                      <th class="col-name">Game</th>
-                      <th class="col-side">Side</th>
-                      <th class="num" title="Your moves guessed">Moves</th>
-                      <th class="num" title="Score: points per move">Score</th>
-                      <th class="num" title="The game move on the first try">Match</th>
-                      <th class="num">When</th>
-                    </tr>
-                  </thead>
-                  <tbody id="stats-gm-recent-body"></tbody>
-                </table>
-              </div>
-            </section>
           </div>
         </div>
       </section>

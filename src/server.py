@@ -1418,7 +1418,7 @@ class AppState:
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
                 "opening_filter_side", "opening_filter_chapter", "opening_filter_status",
                 "opening_filter_order", "opening_filter_hide_retired",
-                "queue_view", "opening_queue_view", "sidebar_collapsed", "variation_collapsed",
+                "queue_view", "opening_queue_view", "sidebar_collapsed", "stats_collapsed", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
                 "lichess_blunders_enabled", "lichess_blunder_speeds",
@@ -1486,6 +1486,14 @@ class AppState:
                         continue
                     if val not in lichess_mod.MONTH_CHOICES:
                         continue
+                elif key == "stats_collapsed":
+                    if not isinstance(val, list):
+                        continue
+                    valid = {
+                        "progress", "upnext", "hardest",
+                        "games_played", "games_recent", "lc_openings", "lc_recent",
+                    }
+                    val = list(dict.fromkeys(str(x) for x in val if str(x) in valid))
                 elif key == "lichess_speeds":
                     if not isinstance(val, list):
                         continue

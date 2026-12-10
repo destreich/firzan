@@ -2095,3 +2095,55 @@ test("board scaling: never clips rank 1, keeps right pane >= 50%, and dynamicall
     await expect.poll(async () => (await measure()).boardW).toBe(collapsed.boardW);
   }
 });
+
+test("stats split layout: graphs left, collapsible lists right with persistence, and clean windowed stacking", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => Boolean(window.app?.statsData));
+
+  // Desktop 1080p and medium desktop (1280x800): graphs sit left of lists
+  for (const vp of [{ width: 1920, height: 1008 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(vp);
+    const rects = await page.evaluate(() => {
+      const g = document.querySelector(".stats-graphs-pane").getBoundingClientRect();
+      const l = document.querySelector(".stats-lists-pane").getBoundingClientRect();
+      return { gRight: g.right, lLeft: l.left, gTop: g.top, lTop: l.top };
+    });
+    expect(rects.lLeft).toBeGreaterThanOrEqual(rects.gRight - 1);
+    expect(Math.abs(rects.gTop - rects.lTop)).toBeLessThanOrEqual(2);
+  }
+
+  // Collapsing Progress hides its table and persists in settings.json across reload
+  const progSec = page.locator('[data-stats-section="progress"]');
+  const progTable = progSec.locator(".stats-table-wrap");
+  await expect(progTable).toBeVisible();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    progSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await expect(progSec).toHaveClass(/is-collapsed/);
+  await expect(progTable).toBeHidden();
+
+  await page.reload();
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => Boolean(window.app?.statsData));
+  await expect(progSec).toHaveClass(/is-collapsed/);
+  await expect(progTable).toBeHidden();
+
+  // Re-expand cleanly
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    progSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await expect(progTable).toBeVisible();
+
+  // Narrow / half-screen (960x800) and short (1280x600) windows stack cleanly into one column
+  for (const vp of [{ width: 960, height: 800 }, { width: 1280, height: 600 }]) {
+    await page.setViewportSize(vp);
+    const rects = await page.evaluate(() => {
+      const g = document.querySelector(".stats-graphs-pane").getBoundingClientRect();
+      const l = document.querySelector(".stats-lists-pane").getBoundingClientRect();
+      return { gBottom: g.bottom, lTop: l.top };
+    });
+    expect(rects.lTop).toBeGreaterThanOrEqual(rects.gBottom - 2);
+  }
+});

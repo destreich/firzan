@@ -437,6 +437,9 @@ class ScidDrillsApp {
     document.querySelectorAll(".scope-btn[data-lc-filter]").forEach((btn) => {
       btn.addEventListener("click", () => this.setLichessFilter(btn.dataset.lcFilter));
     });
+    document.querySelectorAll(".stats-acc-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => this.toggleStatsSection(btn.dataset.accTarget));
+    });
 
     // Settings modal & tabs
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {
@@ -1336,6 +1339,7 @@ class ScidDrillsApp {
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this._applySidebarCollapsed();
+    this._applyStatsCollapsed?.();
     this._applyVarCollapsed();
     this._syncPlayedOrderOption();
     this._updateSoundButton();

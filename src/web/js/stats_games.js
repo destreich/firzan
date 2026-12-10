@@ -91,6 +91,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     const gameRow = (cells, r) => `<tr${r.synced ? ` data-game-id="${escapeHtml(r.game_id)}"` : ""}` +
       `${r.synced ? "" : ' title="This game is no longer synced"'}>${cells}</tr>`;
     const byGame = gm.by_game || [];
+    this._setStatsAccPill("games_played", byGame.length ? `${byGame.length}` : "");
     document.getElementById("stats-gm-games-body").innerHTML = byGame.length
       ? byGame.map((r) => gameRow(`
           <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>
@@ -101,6 +102,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
           <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_played))}">${escapeHtml(formatRelativeTime(r.last_played))}</td>`, r)).join("")
       : `<tr><td colspan="6" class="is-muted">No games played yet.</td></tr>`;
     const recentRows = gm.recent || [];
+    this._setStatsAccPill("games_recent", recentRows.length ? `${recentRows.length}` : "");
     document.getElementById("stats-gm-recent-meta").textContent = recentRows.length ? `last ${recentRows.length}` : "";
     document.getElementById("stats-gm-recent-body").innerHTML = recentRows.length
       ? recentRows.map((r) => gameRow(`

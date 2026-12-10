@@ -234,6 +234,43 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
   }
 
+  // Collapsible right-pane list sections on Stats (persisted in settings.json)
+  _statsCollapsedSet() {
+    const arr = this.state?.settings?.stats_collapsed;
+    return new Set(Array.isArray(arr) ? arr : []);
+  }
+
+  _applyStatsCollapsed() {
+    const collapsed = this._statsCollapsedSet();
+    document.querySelectorAll("[data-stats-section]").forEach((sec) => {
+      const key = sec.dataset.statsSection;
+      const isCollapsed = collapsed.has(key);
+      sec.classList.toggle("is-collapsed", isCollapsed);
+      const btn = sec.querySelector(".stats-acc-toggle");
+      if (btn) btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    });
+  }
+
+  toggleStatsSection(key) {
+    if (!key) return;
+    const set = this._statsCollapsedSet();
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
+    const next = [...set];
+    if (this.state?.settings) this.state.settings.stats_collapsed = next;
+    this._applyStatsCollapsed();
+    if (this.state) {
+      apiPost("/api/settings", { stats_collapsed: next }).catch(() => {});
+    }
+  }
+
+  _setStatsAccPill(key, text) {
+    const el = document.getElementById(`stats-acc-pill-${key}`);
+    if (!el) return;
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+  }
+
   // The Games and Lichess views live in stats_games.js and stats_lichess.js.
   renderStats() {
     const st = this.statsData;
@@ -245,12 +282,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.querySelectorAll("[data-stats-fsrs]").forEach((el) => el.classList.toggle("hidden", games || lichess));
     document.querySelectorAll("[data-stats-games]").forEach((el) => el.classList.toggle("hidden", !games));
     document.querySelectorAll("[data-stats-lichess]").forEach((el) => el.classList.toggle("hidden", !lichess));
+    document.getElementById("stats-split-workspace")?.classList.toggle("hidden", lichess);
     document.getElementById("stats-ribbon").classList.toggle("hidden", lichess);
     document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games || lichess);
     document.getElementById("stats-meta-summary").title = "";
     const kpiGrid = document.getElementById("stats-kpi-grid");
     kpiGrid.classList.toggle("kpi-6", !games);
     kpiGrid.classList.remove("hidden");
+    this._applyStatsCollapsed();
     if (lichess) {
       this._stopUpNextTick();
       this._renderLichessStats();
@@ -585,6 +624,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
 
     // Hardest / Leeches
+    this._setStatsAccPill("progress", s.total ? `${s.tried || 0} / ${s.total}` : "");
     const hardMeta = document.getElementById("stats-hardest-meta");
     if (hardMeta) {
       hardMeta.textContent = leechCnt > 0
@@ -593,6 +633,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
     const hardBody = document.getElementById("stats-hardest-body");
     const hardest = st.hardest || [];
+    this._setStatsAccPill(
+      "hardest",
+      leechCnt > 0 ? `${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}` : (hardest.length ? `${hardest.length}` : "")
+    );
     if (!hardest.length) {
       hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
     } else {
@@ -673,6 +717,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     metaEl.textContent = upcoming.length || dueNow
       ? `${laterToday} later today · click to drill early`
       : "";
+    const upPill = dueNow > 0 && laterToday > 0
+      ? `${dueNow} due · +${laterToday} today`
+      : dueNow > 0 ? `${dueNow} due`
+        : laterToday > 0 ? `${laterToday} today`
+          : upcoming.length ? `${upcoming.length} scheduled` : "";
+    this._setStatsAccPill("upnext", upPill);
 
     const groups = groupUpcoming(upcoming);
     const shown = groups.slice(0, UPNEXT_ROWS);

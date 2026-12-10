@@ -55,6 +55,7 @@ DEFAULTS = {
     "queue_view": "list",              # Exercise queue: "list" (table) | "grid" (tiles by chapter)
     "opening_queue_view": "list",      # The same for repertoire lines
     "sidebar_collapsed": True,         # Left navigation rail collapsed to icon-only mode
+    "stats_collapsed": [],             # Collapsed list sections on the Stats page
     "variation_collapsed": False,      # Solution & Variations card folded to its header (all pages)
     "game_filter_db": "__all__",       # Games page: collection
     "game_filter_era": "__all__",      # "__all__" | a decade ("1920") | "unknown" (no year)
