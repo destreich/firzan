@@ -88,6 +88,7 @@ class SoundFX {
   constructor() {
     this.enabled = true;
     this._ctx = null;
+    this._noiseBuf = null;
   }
 
   _getCtx() {
@@ -103,7 +104,17 @@ class SoundFX {
     return this._ctx;
   }
 
-  _tone(freq, duration, type = "triangle", gainPeak = 0.08, delay = 0, freqEnd = null) {
+  _getNoiseBuffer(ctx) {
+    if (this._noiseBuf && this._noiseBuf.sampleRate === ctx.sampleRate) return this._noiseBuf;
+    const len = Math.floor(ctx.sampleRate * 0.25);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this._noiseBuf = buf;
+    return buf;
+  }
+
+  _tone(freq, duration, type = "triangle", gainPeak = 0.08, delay = 0, freqEnd = null, attack = 0.008) {
     const ctx = this._getCtx();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
@@ -115,12 +126,33 @@ class SoundFX {
       osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + duration + 0.01);
+    osc.stop(now + duration + 0.012);
+  }
+
+  _noiseBurst(duration, filterType, freq, q, gainPeak, delay = 0, attack = 0.002) {
+    const ctx = this._getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this._getNoiseBuffer(ctx);
+    const flt = ctx.createBiquadFilter();
+    flt.type = filterType;
+    flt.frequency.setValueAtTime(freq, now);
+    flt.Q.setValueAtTime(q, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(flt);
+    flt.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.015);
   }
 
   move() {
@@ -128,12 +160,16 @@ class SoundFX {
   }
 
   capture() {
-    this._tone(165, 0.085, "sawtooth", 0.065, 0, 72);
-    this._tone(310, 0.045, "triangle", 0.05, 0, 140);
+    this._noiseBurst(0.026, "bandpass", 1450, 1.3, 0.16, 0, 0.0015);
+    this._tone(175, 0.068, "triangle", 0.11, 0, 82, 0.004);
+    this._tone(380, 0.024, "sine", 0.045, 0, 180, 0.002);
   }
 
-  check() {
-    this._tone(660, 0.11, "sine", 0.065, 0, 520);
+  check(isCapture = false) {
+    if (isCapture) this.capture();
+    else this.move();
+    this._tone(392, 0.075, "triangle", 0.055, 0.015);
+    this._tone(587.33, 0.12, "sine", 0.055, 0.065);
   }
 
   correct() {

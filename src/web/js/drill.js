@@ -892,9 +892,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   _playMoveSound(san, node) {
+    const isCapture = Boolean(san && san.includes("x"));
     if (node?.check_sq || (san && (san.includes("+") || san.includes("#")))) {
-      this.sound.check();
-    } else if (san && san.includes("x")) {
+      this.sound.check(isCapture);
+    } else if (isCapture) {
       this.sound.capture();
     } else {
       this.sound.move();
