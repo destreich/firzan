@@ -167,7 +167,7 @@ class TestServerAPI(unittest.TestCase):
 
         # /api/stats returns valid structure even when empty
         stats = self._get_json("/api/stats")
-        self.assertEqual(len(stats["forecast"]), 14)
+        self.assertEqual(len(stats["forecast"]), 21)
         self.assertIn("activity", stats)
         self.assertEqual(len(stats["activity"]["weeks"]), 26)
         self.assertGreaterEqual(len(stats["activity"]["months"]), 6)
