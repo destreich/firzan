@@ -163,8 +163,8 @@ def build_stats_payload(app_state, scope="all", now=None):
         ex_summ = app_state.progress.summary(app_state.exercises, now=now_ts, new_per_day=new_cap)
         op_summ = app_state.rep_progress.summary(app_state.openings, now=now_ts, new_per_day=op_new_cap)
 
-        ex_fc = app_state.progress.forecast(app_state.exercises, days=14, now=now_ts)
-        op_fc = app_state.rep_progress.forecast(app_state.openings, days=14, now=now_ts)
+        ex_fc = app_state.progress.forecast(app_state.exercises, days=21, now=now_ts)
+        op_fc = app_state.rep_progress.forecast(app_state.openings, days=21, now=now_ts)
 
         ex_books = app_state.progress.book_stats(app_state.exercises, now=now_ts)
         for b in ex_books:

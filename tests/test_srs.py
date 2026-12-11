@@ -157,9 +157,9 @@ class TestFSRS(unittest.TestCase):
         self.prog.record(exs[1].id, solved=False, now=t0 + 600)
         self.assertTrue(self.prog.is_leech(exs[1].id))
 
-        # Forecast has 14 days and includes both scheduled cards
-        fc = self.prog.forecast(exs, days=14, now=t0 + 700)
-        self.assertEqual(len(fc), 14)
+        # Forecast defaults to 21 days and includes both scheduled cards
+        fc = self.prog.forecast(exs, now=t0 + 700)
+        self.assertEqual(len(fc), 21)
         self.assertEqual(sum(d["count"] for d in fc), 2)
 
         # Per-book stats reports attempts, lapses, accuracy

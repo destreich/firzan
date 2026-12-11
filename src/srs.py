@@ -508,8 +508,8 @@ class Progress:
             "next_due": min(later) if later else None,
         }
 
-    def forecast(self, exercises, days=14, now=None):
-        """Return a 14-day review due forecast bucketed by local calendar day."""
+    def forecast(self, exercises, days=21, now=None):
+        """Return a multi-day review due forecast bucketed by local calendar day."""
         now = time.time() if now is None else now
         lt = time.localtime(now)
         # Local midnight at start of today

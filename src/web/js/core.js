@@ -69,6 +69,7 @@ class ScidDrillsApp {
       this._resizeRaf = requestAnimationFrame(() => {
         this._updateBoardSize();
         this._fitActivityHeatmap?.();
+        this._fitForecastLabels?.();
       });
     };
     if (typeof ResizeObserver !== "undefined") {

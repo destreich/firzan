@@ -128,8 +128,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   _fitForecastLabels() {
     const short = { Today: "Tdy", Tmrw: "Tm" };
     document.querySelectorAll("#stats-forecast-chart .forecast-lbl").forEach((el) => {
+      const full = el.dataset.fullLbl || el.textContent;
+      el.dataset.fullLbl = full;
+      el.textContent = full;
       if (el.scrollWidth <= el.clientWidth + 1) return;
-      const full = el.textContent;
       el.textContent = short[full] || full.slice(0, 2);
       if (el.scrollWidth > el.clientWidth + 1) el.textContent = full.slice(0, 1);
       el.closest(".forecast-col")?.setAttribute("aria-label", full);
@@ -480,15 +482,16 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     this._renderActivity(act, scope);
 
-    // 14-day forecast bar chart (stacked ex/op in 'all' mode)
+    // 21-day forecast bar chart (stacked ex/op in 'all' mode)
     const forecast = st.forecast || [];
-    const total14 = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
-    document.getElementById("stats-forecast-total").textContent = `${total14} scheduled`;
+    const totalFc = forecast.reduce((acc, d) => acc + (d.count || 0), 0);
+    document.getElementById("stats-forecast-total").textContent = `${totalFc} scheduled`;
     const legendEl = document.getElementById("stats-forecast-legend");
     if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
 
     const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
     const chartEl = document.getElementById("stats-forecast-chart");
+    chartEl.style.setProperty("--fc-days", String(forecast.length || 21));
     chartEl.innerHTML = forecast.map((d) => {
       const cnt = d.count || 0;
       const pct = cnt > 0 ? Math.max(8, Math.round((cnt / maxCnt) * 100)) : 2;
@@ -512,10 +515,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const tip = scope === "all" && cnt > 0
         ? `${d.date}: ${cnt} (${d.ex_count || 0} exercises, ${d.op_count || 0} openings)`
         : `${d.date}: ${cnt} review${cnt === 1 ? "" : "s"}`;
-      return `<div class="forecast-col" title="${escapeHtml(tip)}">
+      const weekSep = d.day_offset > 0 && d.day_offset % 7 === 0 ? " week-start" : "";
+      return `<div class="forecast-col${weekSep}" title="${escapeHtml(tip)}">
         <span class="forecast-val ${cnt > 0 ? (d.day_offset === 0 ? "today" : "") : "zero"}">${cnt > 0 ? cnt : ""}</span>
         <div class="forecast-bar-wrap">${barHtml}</div>
-        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}">${escapeHtml(shortLbl)}</span>
+        <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}" data-full-lbl="${escapeHtml(shortLbl)}">${escapeHtml(shortLbl)}</span>
       </div>`;
     }).join("");
     this._fitForecastLabels();
