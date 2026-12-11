@@ -439,13 +439,28 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     todayText.textContent = summaryLine;
 
     // Session progress bar (in topbar session pill + Zen focus mode top edge)
-    const remaining = due + newLeft;
-    const doneToday = activeSummary?.reviewed_today ?? newToday;
-    const progPct = !total ? 0 : remaining === 0 ? 100 : (doneToday + remaining > 0 ? Math.round((doneToday / (doneToday + remaining)) * 100) : 0);
+    // Tracks real items completed today (both due reviews and new cards) against today's goal.
+    const remaining = (activeSummary?.due ?? due) + (activeSummary?.new_left ?? newLeft);
+    const doneToday = activeSummary?.reviewed_today ?? 0;
+    const goalTotal = doneToday + remaining;
+    const isGoalDone = goalTotal > 0 && remaining === 0;
+    const progPct = !total || goalTotal === 0 ? 0 : isGoalDone ? 100 : Math.round((doneToday / goalTotal) * 100);
+    const progTip = isGoalDone
+      ? `Today's session complete: ${doneToday} solved (${newToday}/${newCap} new)`
+      : goalTotal > 0
+        ? `Today's progress: ${doneToday} / ${goalTotal} solved (${progPct}%) · ${remaining} left`
+        : "Nothing due today";
+    pill.title = progTip;
     const spFill = document.getElementById("session-progress-fill");
-    if (spFill) spFill.style.width = `${progPct}%`;
+    if (spFill) {
+      spFill.style.width = `${progPct}%`;
+      spFill.classList.toggle("is-done", isGoalDone);
+    }
     const zenFill = document.getElementById("zen-progress-fill");
-    if (zenFill) zenFill.style.width = `${progPct}%`;
+    if (zenFill) {
+      zenFill.style.width = `${progPct}%`;
+      zenFill.classList.toggle("is-done", isGoalDone);
+    }
     const zenText = document.getElementById("zen-session-text");
     if (zenText) zenText.textContent = summaryLine;
   }

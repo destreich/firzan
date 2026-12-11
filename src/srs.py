@@ -476,6 +476,16 @@ class Progress:
             if "first" in e and e.get("attempts") and _day(e["first"]) == today
         )
 
+    def reviewed_today(self, exercises=None, now=None):
+        """Distinct non-retired items solved today (both due reviews and new cards)."""
+        today = _day(time.time() if now is None else now)
+        entries = self.data.values() if exercises is None else (self.data.get(e.id) for e in exercises)
+        return sum(
+            1 for e in entries
+            if e and not e.get("retired") and e.get("last") == "solved"
+            and e.get("seen") and _day(e["seen"]) == today
+        )
+
     def summary(self, exercises, now=None, new_per_day=NEW_PER_DAY):
         now = time.time() if now is None else now
         tried = [e for e in exercises if self.status(e.id)]
@@ -491,6 +501,7 @@ class Progress:
             "due": states.count("due"),
             "new": new_count,
             "new_left": min(new_count, max(0, new_per_day - self.new_today(now))),
+            "reviewed_today": self.reviewed_today(exercises, now),
             "later": states.count("later"),
             "retired": states.count("retired"),
             "mastered": mastered,

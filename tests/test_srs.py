@@ -344,6 +344,33 @@ class TestCorruptProgressRecovery(unittest.TestCase):
         self.assertIn("did not contain a JSON object", prog.load_warning)
         self.assertEqual(len(self._quarantined()), 1)
 
+    def test_summary_reviewed_today_counts_both_due_reviews_and_new_cards(self):
+        prog = srs.Progress(self.path, log_path=self.log, enable_fuzz=False)
+        exs = [type("Ex", (), {"id": f"e{i}"})() for i in range(4)]
+        t_prev = 1_700_000_000.0
+        # e0 and e1 were learned 10 days ago and are due today
+        prog.record("e0", solved=True, now=t_prev)
+        prog.record("e1", solved=True, now=t_prev)
+        t_today = t_prev + 10 * srs.DAY
+
+        s0 = prog.summary(exs, now=t_today, new_per_day=2)
+        self.assertEqual(s0["reviewed_today"], 0)
+        self.assertEqual((s0["due"], s0["new_left"]), (2, 2))
+
+        # Solving a due card increments reviewed_today (even though new_today is still 0)
+        prog.record("e0", solved=True, now=t_today)
+        s1 = prog.summary(exs, now=t_today, new_per_day=2)
+        self.assertEqual(s1["reviewed_today"], 1)
+        self.assertEqual(prog.new_today(t_today), 0)
+
+        # Missing a card does not count as solved today
+        prog.record("e1", solved=False, now=t_today + 5)
+        self.assertEqual(prog.summary(exs, now=t_today + 5, new_per_day=2)["reviewed_today"], 1)
+
+        # Solving a brand-new card increments reviewed_today too
+        prog.record("e2", solved=True, now=t_today + 10)
+        self.assertEqual(prog.summary(exs, now=t_today + 10, new_per_day=2)["reviewed_today"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

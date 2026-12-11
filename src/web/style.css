@@ -4074,7 +4074,12 @@ select:focus, input:focus {
   height: 100%;
   width: 0%;
   background: linear-gradient(90deg, var(--accent), var(--due-new));
-  transition: width 220ms ease;
+  transition: width 220ms ease, background 220ms ease;
+}
+.session-progress-fill.is-done,
+.zen-progress-fill.is-done {
+  background: var(--good);
+  opacity: 0.72;
 }
 
 .session-cap-popover {
