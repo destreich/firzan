@@ -1772,7 +1772,11 @@ test("another window: an item drilled there moves this window on, unless you've 
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
   await drillThere(second);
   await comeBack();
-  await page.waitForFunction((rowId) => window.app.state.exercises.find((r) => r.id === rowId).attempts === 2, second);
+  // Replaying before the ten-minute retry is ungraded, even in another window.
+  await expect(other.locator("#feedback-box")).toContainText("Ungraded");
+  expect(await attempts(second)).toBe(1);
+  await other.evaluate(() => window.app._checkForChanges());
+  expect(await other.evaluate(() => window.app.currentRow.attempts)).toBe(1);
   expect(await currentId(page)).toBe(second);
   await other.close();
 });

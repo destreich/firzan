@@ -35,6 +35,7 @@ import scid_sync
 import settings as settings_mod
 import srs
 import stats as stats_mod
+import training
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 NEW_PER_DAY_MAX = 200  # Same ceiling as the number boxes in the page
@@ -204,6 +205,7 @@ class AppState:
 
         self.lock = threading.RLock()
         self.cfg = settings_mod.load(self.settings_path)
+        self.cfg["training"] = training.options(self.cfg.get("training") or {})
         self.progress = srs.Progress(
             self.progress_path,
             retention=self.cfg.get("fsrs_retention", srs.DEFAULT_RETENTION),
@@ -471,6 +473,7 @@ class AppState:
                 self._rep_index = None
                 self._openings_gen += 1
                 self._apply_blunder_cards()
+                training.rebuild(self)
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
@@ -752,8 +755,14 @@ class AppState:
                 cards = blunders_mod.build_blunder_cards(
                     games, self.blunder_store, username, bl_speeds, months,
                     rep_index=self._get_rep_index(), new_ids=self._blunder_new_ids,
+                    threshold=self.cfg["training"]["drop"],
                 )
-        self.exercises = base + cards
+        # Prefer a studied card when the same position occurred in several games.
+        unique = {}
+        for card in cards:
+            if card.fen4 not in unique or self.progress.attempts(card.id)>self.progress.attempts(unique[card.fen4].id):
+                unique[card.fen4] = card
+        self.exercises = base + list(unique.values())
         self.exercises_by_id = {e.id: e for e in self.exercises}
 
     def _serialize_exercise_row(self, ex, now):
@@ -784,6 +793,7 @@ class AppState:
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
             "personal": ex.db_name.startswith("__"),
+            "source_id": getattr(ex,"source_id",None),
             "game_id": ex.game_id,
             "source_label": ex.source_label,
             "single_move": ex.single_move,
@@ -959,6 +969,7 @@ class AppState:
             return {
                 "revision": revision,
                 "study_day": self.progress.day(now),
+                "training": training.dashboard(self),
                 "settings": dict(self.cfg),
                 "desktop": self.desktop_status(),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
@@ -1334,7 +1345,10 @@ class AppState:
             elif action == "reset":
                 self.progress.reset(ex_id)
             elif action == "remove":
-                if ex.db_name == games_mod.MISSED_DB:
+                if ex.db_name in (training.OPEN,training.CALC):
+                    self.ledger.extra.setdefault("dismissed",{})[ex.id] = True
+                    training.rebuild(self)
+                elif ex.db_name == games_mod.MISSED_DB:
                     self.missed_moves.remove(ex_id)
                     self._missed_new_ids.discard(ex_id)
                     self.progress.reset(ex_id)
@@ -1422,6 +1436,24 @@ class AppState:
         self.run_sync(force=False)
         return self.get_state_payload()
 
+    @atomic
+    def training_action(self, body):
+        action = body.get("action")
+        if action in ("touch","end"):
+            return {"session":training.session(self,action,float(body.get("seconds",0)))}
+        if action not in ("drill","priority","intentional","dismiss","restore"):
+            raise ValueError("Unknown training action")
+        row = next((r for r in training.inbox(self)[0] if r["id"]==body.get("id")),None)
+        if row is None:
+            raise ValueError("Refresh your opening inbox")
+        key = training.identify(row["fen"])
+        if action=="drill":
+            self.ledger.extra.setdefault("pinned",{})[key] = dict(fen=row["fen"],source=row["source"])
+            self.ledger.extra.setdefault("dismissed",{}).pop(key,None)
+            training.rebuild(self)
+        self.ledger.extra.setdefault("decisions",{})[row["id"]] = "" if action=="restore" else action
+        return {"id":key}
+
     def update_settings(self, payload, remote=False):
         resync = False
         refetch = False
@@ -1430,6 +1462,10 @@ class AppState:
             # Whether this PC stays reachable is decided on this PC, not from another device
             payload = {k: v for k, v in payload.items() if k not in LOCAL_ONLY_SETTINGS}
         with self.lock:
+            if "training" in payload:
+                self.cfg["training"] = training.options(payload["training"])
+                self.progress.day_hour = self.rep_progress.day_hour = self.cfg["training"]["hour"]
+                rebuild_blunders = True
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
@@ -1857,6 +1893,12 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 return
 
             try:
+                if path == "/api/training":
+                    result = app_state.training_action(body)
+                    if body.get("action") not in ("touch","end"):
+                        app_state.bump_revision()
+                    self._send_json(result)
+                    return
                 if path == "/api/sync":
                     app_state.run_sync(force=bool(body.get("force", False)))
                     self._send_json(app_state.get_state_payload())

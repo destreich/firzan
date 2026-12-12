@@ -972,6 +972,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       <div class="ctx-sep"></div>` : "") : `
       <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
       <button class="ctx-item" data-act="reset">Reset SRS progress</button>` +
+      (ex.source_id ? '<button class="ctx-item ctx-danger" data-act="remove">Dismiss weakness</button>' : "") +
       (isMissedCard ? `
       <button class="ctx-item" data-act="open_game">Open full game</button>
       <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") +
@@ -1041,7 +1042,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
             );
             if (!ok) return;
           } else if (act === "remove") {
-            const msg = isBlunderCard
+            const msg = ex.source_id ? "Permanently dismiss this decision card?" : isBlunderCard
               ? `Remove ${ex.players || ex.event} (${ex.ref}) from Lichess blunders?\n\n` +
                 "The card and its SRS history will be deleted, and future syncs won't re-add it."
               : `Remove ${ex.event} (${ex.ref}) from Missed game moves?\n\n` +

@@ -205,7 +205,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     const hinted = this.drillHinted;
     const body = {[key]:this.currentDetail.id,solved,hinted,version:study.version,attempt_id:study.id,
       study:{...study,seconds:Math.round((Date.now()-study.started)/1000),
-        personal:this.currentDetail.personal, moves:opening?(this.currentDetail.player_moves_full-this.openingStartPly/2):this.currentDetail.solver_moves}};
+        personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?(this.currentDetail.player_moves_full-this.openingStartPly/2):this.currentDetail.solver_moves}};
     this._savingToken = token;
     this.board.lock();
     const res = await this._reliablePost(opening?"/api/opening/record":"/api/record",body);
@@ -219,6 +219,7 @@ mixinMethods(ScidDrillsApp, class Recall {
       return null;
     }
     this.drillRecorded = true;
+    if (res.training) this.state.training = res.training;
     this.drillGrade = solved?"pass":"miss";
     study.rating = solved?(hinted?2:3):1;
     this._patchExerciseFromServer(res.opening || res.exercise,res.summary,opening);

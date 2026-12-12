@@ -13,7 +13,7 @@ def games_by_day(guess_history):
     out = {}
     for _, a in guess_history.all_attempts():
         if a.get("ts"):
-            d = srs._day(a["ts"])
+            d = guess_history.ledger.app.progress.day(a["ts"]) if hasattr(guess_history,"ledger") else srs._day(a["ts"])
             out[d] = out.get(d, 0) + 1
     return out
 

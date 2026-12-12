@@ -787,6 +787,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         ? await this._reliablePost("/api/opening/record/undo", { ...edit, line_id: this.currentRow.id })
         : await this._reliablePost("/api/record/undo", { ...edit, exercise_id: this.currentRow.id });
       if (!res || token !== this._drillToken) return;
+      if (res.training) this.state.training=res.training;
       this.study.errors = this.study.errors.filter(e=>e.type==="hint");
       this.study.version = (res.opening || res.exercise).version;
       this.study.id = this._uid();
@@ -827,6 +828,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         ? await this._reliablePost("/api/opening/record/easy", { ...edit,line_id: rowId, easy: nextEasy })
         : await this._reliablePost("/api/record/easy", { ...edit,exercise_id: rowId, easy: nextEasy });
       if (!res || tok !== this._drillToken || this.currentRow?.id !== rowId) return res;
+      if (res.training) this.state.training=res.training;
       this.study.rating = res.rating;
       this.drillGrade = res.rating===1?"miss":"pass";
       this.canMarkEasy = res.rating>=3;

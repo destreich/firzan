@@ -185,7 +185,7 @@ def _eval_position(eng, board, limit, turn):
     return ev, mover_cp, pv
 
 
-def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None):
+def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None, threshold=BLUNDER_WIN_DROP):
     """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped)."""
     ucis = (game.get("m") or "").split()
     if not ucis:
@@ -222,7 +222,7 @@ def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, s
                 ea, cp_a, _pv_after = _eval_position(eng, board, limit, turn_bool)
                 eval_cache[i + 1] = (ea, cp_a, _pv_after)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
-                if drop >= BLUNDER_WIN_DROP:
+                if drop >= threshold:
                     bl_rec = {
                         "ply": i + 1,
                         "played": uci,
@@ -316,7 +316,7 @@ class BlunderScanner:
                 secs = self._search_seconds if self._search_seconds is not None else options.scan_seconds
                 blunders = scan_game_blunders(
                     eng, g, rep_index=rep_index,
-                    search_seconds=secs, stop_event=self._stop,
+                    search_seconds=secs, stop_event=self._stop, threshold=5,
                 )
                 if blunders is None:
                     break  # stopped mid-game: don't record partial scan
@@ -528,7 +528,7 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
     )
 
 
-def build_blunder_cards(games, store, username, speeds, months, rep_index=None, new_ids=(), now_ms=None):
+def build_blunder_cards(games, store, username, speeds, months, rep_index=None, new_ids=(), now_ms=None, threshold=0):
     """Build Exercise cards for all eligible Lichess blunders (newest month/game first).
 
     Within each month, games with blunders are numbered 1, 2, 3... and blunders within each game
@@ -551,6 +551,8 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
             continue
         game_cards = []
         for bl in sorted(bl_list, key=lambda b: int(b.get("ply") or 0)):
+            if bl.get("drop",20) < threshold:
+                continue
             cid = f"blunder:{gid}:{bl.get('ply')}"
             if cid in dismissed or cid in seen:
                 continue

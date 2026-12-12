@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 import common
+import training
 
 
 class Ledger:
@@ -121,9 +122,16 @@ class Ledger:
                             raise ValueError("This review is no longer current.")
                     result = operation(app, *args, **kwargs)
                     if result is not None:
+                        if operation.__name__ != "training_action":
+                            fn_name = operation.__name__
+                            if fn_name=="record_game_attempt":
+                                training.session(app,"touch")["games"] += 1
+                            if fn_name.startswith(("record_","undo_","regrade_")):
+                                training.rebuild(app)
+                                result["training"] = training.dashboard(app)
                         self.persist(db)
                         if req_id:
-                            db.execute("INSERT INTO requests VALUES (?,?)", (req_id, json.dumps(result)))
+                            db.execute("INSERT INTO requests VALUES (?,?)", (req_id, json.dumps({k:v for k,v in result.items() if k!="training"})))
             except Exception:
                 for key, store in self.stores.items():
                     store.data = saved[key]
@@ -141,6 +149,8 @@ class Ledger:
     def append(self, event):
         event["attempt_id"] = self.meta.get("attempt_id") or uuid.uuid4().hex
         event["study"] = self.meta.get("study") or {}
+        if event["study"] and not event["study"].get("session"):
+            event["study"]["session"] = training.session(self.app,"touch")["id"]
         prog = self.app.rep_progress if event["kind"] == "opening" else self.app.progress
         prog.data[event["id"]].update(version=uuid.uuid4().hex, attempt_id=event["attempt_id"])
         self.events.append(event)

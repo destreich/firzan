@@ -131,7 +131,7 @@ def _extract_api_blunders(ucis, analysis, color):
         if is_yours:
             jname = str(((entry.get("judgment") or {}).get("name")) or "").lower()
             best_uci = str(entry.get("best") or "").strip()
-            if jname == "blunder" and best_uci and best_uci != uci:
+            if jname in ("blunder","mistake","inaccuracy") and best_uci and best_uci != uci:
                 pv = _parse_variation_pv(board, best_uci, entry.get("variation") or "")
                 if pv:
                     eb = _eval_from_entry(analysis[i - 1]) if i > 0 else {"cp": 20, "mate": None}
@@ -167,7 +167,8 @@ def _extract_api_blunders(ucis, analysis, color):
                                 ref_pv = _parse_variation_pv(b_after, nxt_best, nxt_var)
                                 if ref_pv:
                                     bl_item["refutation"] = ref_pv[: MAX_PV_PLIES - 1]
-                    out.append(bl_item)
+                    if jname=="blunder" or drop >= 5:
+                        out.append(bl_item)
         try:
             board.push_uci(uci)
         except ValueError:
