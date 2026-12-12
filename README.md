@@ -4,6 +4,8 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 
 ## Daily training
 
+Select **Drills** or **Openings** in the sidebar to browse the full queue without loading a position or using a hint. Select a row or tile to open it, or choose **Start queue** to train with the current filters and order. Click the sidebar entry again to return to browsing.
+
 **Today** opens by default. Use Space or Start training for four-card blocks of due work followed by new material. Choose Due only, Interleave, New only or a master game. The category buttons start separate queues. Training settings controls the landing page, optional per-position timer, new personal cards, blind recall, review start mix and book rules. The original Drills, Openings and Games pages remain available.
 
 - **Study day.** New multi-day intervals come due at 04:00 local server time by default. Existing due timestamps stay intact. Short retries use elapsed minutes. The laptop follows the PC's study day.

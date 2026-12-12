@@ -148,11 +148,22 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return inList ? this._neighbour(1) : (list[0] || null);
   }
 
+  _setBrowsing(browse) {
+    this._browsing = browse;
+    document.getElementById("page-drills").classList.toggle("browsing", browse);
+  }
+
+  startQueue() {
+    this._setBrowsing(false);
+    this.rebuildQueueAndSelect(false);
+  }
+
   rebuildQueueAndSelect(keepCurrent = true) {
     this.filtered = this._computeFilteredQueue();
     this.renderSummary();
     this.renderQueueTable();
 
+    if (this._browsing) return;
     if (keepCurrent && this.currentRow) {
       const updated = this.filtered.find((e) => e.id === this.currentRow.id);
       if (updated) {
@@ -326,7 +337,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     document.getElementById("filter-status").value = "due";
     document.getElementById("filter-order").value = "review";
     this._persistFilters();
-    this.rebuildQueueAndSelect(false);
+    this.startQueue();
   }
 
   // Every filter on this page back to its default (All, the default order, retired hidden) and
@@ -500,6 +511,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   renderQueueTable() {
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
+    document.getElementById("btn-start-queue").disabled = !this.filtered.length;
     const activeId = this.currentRow?.id;
     const isOp = this.isOpeningMode();
     const dbVal = document.getElementById("filter-db")?.value || "__all__";
@@ -581,7 +593,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       </tr>`;
     }).join("");
     const query = document.getElementById("queue-search")?.value.trim();
-    if (!this.filtered.length && query) {
+    if (!this.filtered.length && this._browsing && !query) {
+      const noun = isOp ? "opening lines" : "exercises";
+      const any = (isOp ? this.state?.openings : this.state?.exercises)?.length;
+      const message = any ? "No " + noun + " match these filters." : "No " + noun + " available. Check your databases or sync SCID.";
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">${message}</td></tr>`;
+    } else if (!this.filtered.length && query) {
       tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
         `“${escapeHtml(query)}”. Press Escape to clear the search.</td></tr>`;
     }

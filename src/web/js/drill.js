@@ -89,6 +89,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async loadExercise(row, manual = false) {
+    this._setBrowsing(false);
     this._calc = null;
     this._evalGraphHide();
     this._clearTimers();

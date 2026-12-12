@@ -96,6 +96,7 @@ test("explorer: V folds the Solution & Variations card; solving the next item ex
 // Open the Openings page and wait for its first line to finish loading
 async function openOpenings(page) {
   await page.click("#nav-openings");
+  await page.click("#btn-start-queue");
   await page.waitForFunction(() => {
     const a = window.app;
     return a.isOpeningMode() && a.currentRow?.id?.startsWith("rep:") && a.currentDetail?.id === a.currentRow.id &&
@@ -308,7 +309,7 @@ test("a move played while the next item loads is ignored, not saved under the ne
   const saves = trackSaves(page);
   const oldMove = await page.evaluate(() => getMainlineChild(window.app.currentNode).uci);
 
-  await page.click("#nav-openings");
+  await page.evaluate(() => window.app.showPage("openings"));
   await page.waitForFunction(() => window.app.currentRow?.id?.startsWith("rep:") && window.app.drillState === "loading");
   await clickMove(page, oldMove);
   await page.waitForFunction(() => window.app.currentDetail?.id === window.app.currentRow.id && window.app.drillState !== "loading");
@@ -627,6 +628,8 @@ test("exercises: missed game moves can be filtered to one collection", async ({ 
 });
 
 test("review due: one button shows every due card, whatever the filters, and starts the first", async ({ app: page }) => {
+  await page.click("#nav-drills");
+  await expect(page.locator(".board-column")).toBeHidden();
   const btn = page.locator("#btn-review-due");
   // Nothing due in the fixture yet
   await page.evaluate(() => {
@@ -1398,6 +1401,7 @@ test("games: replies are manual by default, separately from the other modes", as
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
   await page.click("#nav-drills");
+  await page.click("#btn-start-queue");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");

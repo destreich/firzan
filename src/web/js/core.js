@@ -189,7 +189,10 @@ class ScidDrillsApp {
   _bindControls() {
     // Sidebar navigation
     document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.addEventListener("click", () => this.showPage(btn.dataset.page));
+      btn.addEventListener("click", () => {
+        const page = btn.dataset.page;
+        this.showPage(page, false, page === "drills" || page === "openings");
+      });
     });
 
     // Theme pills + rail theme cycle + collapsible sidebar rail
@@ -348,6 +351,7 @@ class ScidDrillsApp {
     grid.addEventListener("keydown", (e) => this._onQueueGridKeydown(e));
 
     document.getElementById("btn-review-due").addEventListener("click", () => this.reviewDue());
+    document.getElementById("btn-start-queue").addEventListener("click", () => this.startQueue());
     document.getElementById("btn-reset-filters").addEventListener("click", () => this.resetFilters());
     this._bindEvalGraph();
 
@@ -363,7 +367,7 @@ class ScidDrillsApp {
       } else if (e.key === "Enter") {
         e.preventDefault();
         const first = this.filtered[0];
-        if (first && first.id !== this.currentRow?.id) this.loadExercise(first);
+        if (first && first.id !== this.currentRow?.id) this.loadExercise(first, this._browsing);
         search.blur();
       }
     });
@@ -783,7 +787,7 @@ class ScidDrillsApp {
     this.refreshBookOptions();
   }
 
-  showPage(page, skipRebuild = false) {
+  showPage(page, skipRebuild = false, browse = false) {
     if (!skipRebuild && ["openings","drills","games","today"].includes(page)) this._plan=null;
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
@@ -798,17 +802,24 @@ class ScidDrillsApp {
         this._pauseActiveGame();
       }
       this.trainerMode = nextMode;
+      this._setBrowsing(browse);
       if (modeChanged) {
         // A search belongs to the list it was typed in
         document.getElementById("queue-search").value = "";
         this._syncModeChrome();
         this._updateReplyModeButton();
-        if (!skipRebuild) {
-          if (nextMode === "games" && this._pausedGame) this._resumePausedGame();
-          else this.rebuildQueueAndSelect(false);
-        }
       } else {
         this._updateStartModeButton();
+      }
+      if (browse) {
+        this.toggleZenMode(false);
+        this._calc = null;
+        this.study = null;
+        this.showEmptyState();
+        this.rebuildQueueAndSelect(false);
+      } else if (modeChanged && !skipRebuild) {
+        if (nextMode === "games" && this._pausedGame) this._resumePausedGame();
+        else this.rebuildQueueAndSelect(false);
       }
       requestAnimationFrame(() => this._updateBoardSize());
     } else if (page === "today") {
@@ -854,7 +865,7 @@ class ScidDrillsApp {
     const shell = document.querySelector(".app-shell");
     if (!shell) return;
     const next = typeof force === "boolean" ? force : !shell.classList.contains("zen-focus");
-    if (next && !this._onTrainerPage()) return;
+    if (next && (!this._onTrainerPage() || this._browsing)) return;
     shell.classList.toggle("zen-focus", next);
     const btn = document.getElementById("btn-zen-mode");
     if (btn) btn.setAttribute("aria-pressed", next ? "true" : "false");
