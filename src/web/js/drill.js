@@ -201,7 +201,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       return;
     }
 
-    this.currentNode = d.tree;
+    this.currentNode = getNodeAtPly(d.tree,this.study?.practicePly||0) || d.tree;
     this._setCoachComplete(false);
     this.drillState = "awaiting_first";
     this.awaitingReply = false;
@@ -290,6 +290,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
     let startPly = fromBranch ? (d.branch_ply || 0) : (d.side === "Black" ? 1 : 0);
+    if (this.study?.practicePly != null) startPly=this.study.practicePly;
     const startNode = getNodeAtPly(d.tree, startPly);
     if (!startNode || !getMainlineChild(startNode)) {
       startPly = 0;
@@ -318,7 +319,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       preEl.classList.add("hidden");
     }
 
-    if (this._wantsLearnStep(d)) {
+    if (this._wantsLearnStep(d) && !this.study?.replay) {
+      if (this._onTrainerPage()) this._pulse(true);
       this._beginLearnStep(startPly);
       return;
     }
@@ -680,9 +682,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const order = document.getElementById("filter-order").value;
     const games = this.isGamesMode();
     let more;
-    if (this._searchTerms().length) more = this._searchNextRow() !== null;
+    if (this._plan) more = true;
+    else if (this._searchTerms().length) more = this._searchNextRow() !== null;
     else if (games) more = this._neighbour(1) !== null;
-    else if (order !== "review") more = this._neighbour(1) !== null;
+    else if (!["review","smart"].includes(order)) more = this._neighbour(1) !== null;
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
     else more = this.filtered.length > 1;
 
@@ -912,6 +915,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
     if (this._savingToken === this._drillToken) return;
     this._drillTouched = true;
+    this._pulse(!this._lastActivity);
     if (this._calc) return this._calcMove(uci);
     if (this.study?.repair) {
       const target = getMainlineChild(this.currentNode);
@@ -1429,6 +1433,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._drillTouched = true;
     const expected = getMainlineChild(this.currentNode);
     if (!expected) return;
+    this._pulse(!this._lastActivity);
     this.study.hints++;
     this._missAt("hint");
     if (this.drillState !== "playing_line" || this._bookRules().grade !== "first") this.drillHinted = true;
@@ -1470,6 +1475,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._calc = null;
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this._drillTouched = true;
+    this._pulse(!this._lastActivity);
     if (this.currentDetail.kind === "game") {
       if (this.drillState === "guessing") this.gameReveal();
       return;
@@ -1529,7 +1535,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       nxt = this._searchNextRow();
     } else if (this.isGamesMode()) {
       nxt = this._neighbour(1);
-    } else if (order === "review") {
+    } else if (["smart","review"].includes(order)) {
       const curRow = this.currentRow;
       const curId = curRow.id;
       this.filtered = this._computeFilteredQueue();

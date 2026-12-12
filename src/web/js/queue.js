@@ -66,6 +66,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         const rb = rank[b.state] ?? 9;
         if (ra !== rb) return ra - rb;
         if (a.state === "due") {
+          if (orderVal==="smart") return this._smartScore(b)-this._smartScore(a);
           const fa = a.status === "failed" ? 0 : 1;
           const fb = b.status === "failed" ? 0 : 1;
           if (fa !== fb) return fa - fb;
@@ -197,7 +198,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (this.isGamesMode()) return false;
     const order = document.getElementById("filter-order").value;
     const status = document.getElementById("filter-status").value;
-    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status) &&
+    return ["review","smart"].includes(order) && ["all", "due_new", "due", "new", "added"].includes(status) &&
       this._searchTerms().length === 0;
   }
 
@@ -206,9 +207,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const pool = this.filtered.filter((e) => e.id !== excludeId);
     const due = pool.find((e) => e.state === "due");
     if (due) return { row: due };
-    const fresh = pool.filter((e) => e.state === "new");
+    const allNew=pool.filter(e=>e.state==="new");
     const info = this._newCapInfo();
-    if (fresh.length && (info.left > 0 || info.overridden)) {
+    const fresh=allNew.filter(e=>info.overridden || this._left(this._kind(e))>0);
+    if (fresh.length) {
       if (afterRow && typeof afterRow === "object" && afterRow.db_name !== undefined) {
         const after = fresh.find((e) =>
           (e.db_name.localeCompare(afterRow.db_name) || (e.order_index - afterRow.order_index)) > 0
@@ -217,7 +219,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       }
       return { row: fresh[0] };
     }
-    if (fresh.length) return { capReached: true, newRemaining: fresh.length, ...info };
+    if (allNew.length) {
+      const l=this.state.training.limits[this._kind(allNew[0])];
+      return { capReached:true,newRemaining:allNew.length,...info,cap:this._training().adaptive?l.recommended:l.cap,newToday:l.started };
+    }
     return { done: true };
   }
 
@@ -441,7 +446,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
     // Session progress bar (in topbar session pill + Zen focus mode top edge)
     // Tracks real items completed today (both due reviews and new cards) against today's goal.
-    const remaining = (activeSummary?.due ?? due) + (activeSummary?.new_left ?? newLeft);
+    const modeRows=isOp?this.state.openings:this.state.exercises;
+    const waiting=modeRows.filter(e=>e.status==="failed" && e.state==="later").length;
+    const slots=(isOp?["opening"]:["exercise","personal"]).reduce((sum,k)=>sum+Math.min(this._left(k),modeRows.filter(e=>this._kind(e)===k && e.state==="new").length),0);
+    const remaining = (activeSummary?.due ?? due) + slots + waiting;
+    if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
+    else if (total!==modeRows.length) todayText.textContent=due+" due here · "+slots+" new across mode";
+    pill.classList.toggle("done",remaining===0);
     const doneToday = activeSummary?.reviewed_today ?? 0;
     const goalTotal = doneToday + remaining;
     const isGoalDone = goalTotal > 0 && remaining === 0;

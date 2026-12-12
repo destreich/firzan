@@ -17,7 +17,8 @@ mixinMethods(ScidDrillsApp, class Recall {
       hints: 0, errors: [], manual, acquisition: detail.state === "new",
       full: detail.kind === "opening" && detail.state === "due" &&
         Math.random() * 100 < (cfg.full ?? 20),
-      replay: detail.status === "failed" && detail.state === "later",
+      practicePly:this._practicePly,
+      replay: this._practicePly!=null || detail.status === "failed" && detail.state === "later",
     };
     this._calc = null;
     this._savingToken = null;
@@ -52,6 +53,7 @@ mixinMethods(ScidDrillsApp, class Recall {
       box.append(b);
       return b;
     };
+    if (this._plan) box.append("Session "+(this._planTotal-this._plan.length)+" / "+this._planTotal+" ");
     if (this.study?.replay) box.append("Ungraded practice ");
     if (blind) button("Show plan · hint (P)", () => this._peek());
     if (this.study?.manual && this.drillState === "playing_opening" && !this._drillTouched)
@@ -87,6 +89,7 @@ mixinMethods(ScidDrillsApp, class Recall {
 
   _peek() {
     if (!this._blind() || this.awaitingReply || this._savingToken === this._drillToken) return;
+    this._pulse(!this._lastActivity);
     this.study.peek = true;
     this.study.hints++;
     this._missAt("hint");

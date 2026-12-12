@@ -386,6 +386,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
   }
 
   openSettings(initialTab = "drills") {
+    this._renderTrainingSettings();
     const cfg = this.state?.settings || {};
     const modal = document.getElementById("settings-modal");
     if (modal.classList.contains("hidden")) this._settingsOpener = document.activeElement;
@@ -697,6 +698,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const rawRelearn = parseInt(document.getElementById("set-fsrs-relearn").value, 10);
     const prev = this.state?.settings || {};
     const payload = {
+      training:this._readTrainingSettings(),
       scid_dir: document.getElementById("set-scid-dir").value.trim(),
       exercises_dir: document.getElementById("set-ex-dir").value.trim(),
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
@@ -756,6 +758,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const st = await apiPost("/api/settings", payload);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
+      if (this.activePage === "today") this._renderToday();
       if (this.activePage === "stats") this.loadStats();
       this._watchLichessFetch();
       this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");

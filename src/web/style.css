@@ -4953,3 +4953,31 @@ select:focus, input:focus {
 .blind :is(#coach-breadcrumb,#coach-title,#pre-prompt,.queue-card,.fb-note,#srs-pill,#move-dots) {display:none!important}
 .blind .coach-title-row::before {content:"Recall your line";font-size:18px;font-weight:600}
 .blind .coach-head {justify-content:flex-end}
+
+.study-scroll {overflow:auto;min-height:0;flex:1;padding:1rem 0 3rem}
+#today-content {max-width:1120px;margin:auto;display:grid;gap:1rem;line-height:1.55}
+.study-hero,.study-card {background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.2rem;min-width:0}
+.study-hero {display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  padding:1.5rem;background:linear-gradient(110deg,var(--accent-soft),var(--surface));border-color:var(--accent-border)}
+.study-hero h2 {margin:.5rem 0;font-size:1.7rem;letter-spacing:-.035em;color:var(--text-strong)}
+.study-hero small {color:var(--accent-text);font: .83rem var(--mono)}
+.study-actions,.pref-row {display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.study-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+#today-content h3,#today-content summary {font-size:1rem;font-weight:600;color:var(--text-strong);margin:0}
+#today-content p,#training-options p {font-size:.86rem;color:var(--text-muted);margin:.35rem 0}
+#today-content summary,#training-options summary {cursor:pointer}
+.study-count {font-size:1.8rem;font-weight:650;color:var(--accent-text);margin:.5rem 0}
+.study-count small,.study-count span {font-size:.9rem;font-weight:500}
+.study-count span {color:var(--due-new);margin-left:1rem}
+.study-card progress {width:100%;height:.45rem;accent-color:var(--due-new)}
+.study-card button {margin-top:.5rem}
+.study-card table {width:100%;font-size:.88rem;text-align:left;margin:1rem 0}
+.study-card td,.study-card th {border-bottom:1px solid var(--border);padding:.45rem}
+.decision {display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;border-top:1px solid var(--border);padding:.8rem 0}
+.decision b {font-size:.9rem}
+.pref-row {margin:.6rem 0}
+#training-options .pref-row label {font-size:.82rem;display:flex;gap:.35rem;align-items:center;margin:0}
+#training-options .pref-row input[type=number] {width:5rem}
+#training-options select {width:auto}
+#training-options b {flex:1}
+@media(max-width:900px){.study-grid{grid-template-columns:1fr} .study-card{overflow:auto}}

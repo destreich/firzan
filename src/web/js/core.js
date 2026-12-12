@@ -54,6 +54,7 @@ class ScidDrillsApp {
     });
 
     this._bindControls();
+    this._initToday();
     this._applySidebarCollapsed();
     this._initBoardResizer();
     this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
@@ -178,6 +179,7 @@ class ScidDrillsApp {
       } else {
         this.rebuildQueueAndSelect();
       }
+      if (this._training().home) this.showPage("today");
     } catch (err) {
       this.showToast(`Startup error: ${err.message}`, "bad");
     }
@@ -548,6 +550,10 @@ class ScidDrillsApp {
       else if (e.key === "Tab") this._trapSettingsFocus(e);
       return;
     }
+    if (this.activePage==="today" && e.key===" " && e.target===document.body) {
+      e.preventDefault();
+      document.querySelector('[data-start="preset"]')?.click();
+    }
     if (!this._onTrainerPage()) return;
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
@@ -778,6 +784,7 @@ class ScidDrillsApp {
   }
 
   showPage(page, skipRebuild = false) {
+    if (!skipRebuild) this._plan=null;
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
@@ -804,6 +811,10 @@ class ScidDrillsApp {
         this._updateStartModeButton();
       }
       requestAnimationFrame(() => this._updateBoardSize());
+    } else if (page === "today") {
+      this.toggleZenMode(false);
+      this._renderToday();
+      this._refreshToday();
     } else if (page === "databases") {
       this.toggleZenMode(false);
       this.renderDatabases();
@@ -1327,6 +1338,7 @@ class ScidDrillsApp {
     fresh.settings.ui_scale = this.state.settings.ui_scale;
     this.applyServerState(fresh);
     if (this.activePage === "stats") this.loadStats();
+    if (this.activePage === "today") { this._renderToday(); return; }
 
     const moveOn = !this.isGamesMode() &&
       (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));

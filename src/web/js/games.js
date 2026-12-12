@@ -453,6 +453,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
 
   // ------------------------------------------------------------- guessing
   gameStart() {
+    this._pulse(true);
     const d = this.currentDetail;
     const p = this._gamePrefs;
     if (this.drillState !== "game_setup" || !d || !p) return;

@@ -36,6 +36,10 @@
       </div>
 
       <nav class="nav-list">
+        <button class="nav-item" data-page="today" id="nav-today" title="Today">
+          <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>
+          <span class="nav-label">Today</span>
+        </button>
         <button class="nav-item active" data-page="drills" id="nav-drills" title="Exercise Drills">
           <svg class="icon" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="15" rx="2"/><path d="M5 7v11a3 3 0 0 0 3 3h8"/><path d="m11 10.5 2 2 3.5-3.5"/></svg>
           <span class="nav-label">Drills</span>
@@ -103,6 +107,13 @@
       <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
 
       <!-- DRILLS PAGE -->
+      <section class="page" id="page-today">
+        <header class="topbar"><h1 class="page-title">Today</h1>
+          <div class="study-actions"><button class="btn btn-secondary btn-sm" id="end-study">End session</button>
+          <button class="btn btn-secondary btn-sm" id="study-options">Training settings</button></div>
+        </header>
+        <div class="study-scroll"><div id="today-content"></div></div>
+      </section>
       <section class="page active" id="page-drills">
         <!-- Zen / Focus mode hairline progress bar & minimal top bar (visible only in Focus mode) -->
         <div class="zen-progress-bar" aria-hidden="true"><div class="zen-progress-fill" id="zen-progress-fill"></div></div>
@@ -122,6 +133,7 @@
             <span class="meta-summary" id="drill-summary-text"></span>
           </div>
           <div class="topbar-right">
+            <button id="session-end" class="btn btn-ghost btn-xs" title="Finish and show session summary">End session</button>
             <div class="session-pill hide-in-games" id="session-pill">
               <button type="button" class="btn btn-primary btn-xs session-due-btn" id="btn-review-due" disabled>
                 <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
@@ -452,6 +464,7 @@
                 <label for="filter-order">Order</label>
                 <select id="filter-order">
                   <option value="review">Due for review</option>
+                  <option value="smart">Smart review</option>
                   <option value="book">Book order</option>
                   <option value="newest_added">Newly added first</option>
                   <option value="hardest">Hardest / Leeches</option>
@@ -516,6 +529,7 @@
               <button class="scope-btn" data-stats-scope="games">Games</button>
               <button class="scope-btn" data-stats-scope="lichess" title="Your Lichess games against your repertoire">Lichess</button>
             </div>
+            <button class="btn btn-ghost btn-xs" id="study-trends">Recall trends</button>
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
           <div class="topbar-right">
@@ -876,6 +890,7 @@
       <div class="modal-body">
         <!-- Tab 1: Drills & FSRS -->
         <div class="settings-panel active" data-settings-panel="drills">
+          <div class="settings-group" id="training-options"></div>
           <div class="settings-group">
             <div class="settings-group-head">
               <span>Drill Behavior</span>
@@ -1203,6 +1218,7 @@
   <script src="/static/js/settings.js"></script>
   <div id="save-status"></div>
   <script src="/static/js/recall.js"></script>
+  <script src="/static/js/today.js"></script>
   <script src="/static/js/main.js"></script>
 </body>
 </html>
