@@ -139,7 +139,8 @@ mixinMethods(ScidDrillsApp, class Today {
         <button data-start="${k}" class="btn btn-secondary btn-sm" ${count+can?"":"disabled"}>Study ${label.toLowerCase()}</button>
         ${fresh && !can?`<button data-extra="${k}" class="btn btn-ghost btn-sm">Keep going</button>`:""}</article>`;
     }).join("");
-    const open=inbox.filter(r=>!r.decision);
+    const open=inbox.filter(r=>!r.decision && r.recent>0);
+    const reviewed=inbox.filter(r=>r.decision);
     const latest=sessions[0];
     const summary=latest?this._sessionHtml(latest):"";
     const inboxRow=r=>`<div class="decision"><div><b>${escapeHtml(r.side+" · "+r.path)}</b>
@@ -148,7 +149,7 @@ mixinMethods(ScidDrillsApp, class Today {
         ["drill","Drill position"],["priority","Prioritize"],["intentional","Intentional"],["dismiss","Dismiss"]])
         .map(([k,v])=>`<button class="btn btn-secondary btn-xs" data-decide="${k}">${v}</button>`).join("")}</div></div>`;
     el.innerHTML=`<div class="study-hero">
-      <div><small>${escapeHtml(this.state.study_day)} · ${this._training().adaptive?"Adaptive":"Advisory"} limits</small>
+      <div><small>${escapeHtml(this.state.study_day)} · ${this._training().adaptive?"Using suggested limits":"Using your daily limits"}</small>
       <h2>${due?due+" reviews due":plan.length?"Ready for new material":"No reviews due now"}</h2>
       <p>${plan.length} items · about ${mins} min ${retries.length?" · "+retries.length+" retries pending · next in "+escapeHtml(retries[0].due_text):""}</p></div>
       <div class="study-actions"><select id="study-preset" aria-label="Session preset">
@@ -162,8 +163,9 @@ mixinMethods(ScidDrillsApp, class Today {
       ${!this._finished?summary:""}
       <details class="study-card" ${this._showHistory?"open":""} id="history-panel"><summary>Recall trends & session history</summary>${this._historyHtml()}</details>
       <div class="study-card"><h3>Opening inbox · ${open.length}</h3>
-      ${open.map(inboxRow).join("")||"<p>No recurring deviations waiting for review.</p>"}
-      ${inbox.length>open.length?"<details><summary>Reviewed decisions</summary>"+inbox.filter(r=>r.decision).map(inboxRow).join("")+"</details>":""}</div>`;
+      <p>Repeated deviations played at least once in the last 30 days.</p>
+      ${open.map(inboxRow).join("")||"<p>No recent deviations waiting for review.</p>"}
+      ${reviewed.length?"<details><summary>Reviewed decisions</summary>"+reviewed.map(inboxRow).join("")+"</details>":""}</div>`;
     document.getElementById("study-preset").value=selected;
     document.getElementById("end-study").disabled=!latest?.current;
     el.querySelector("#history-panel").ontoggle=e=>{this._showHistory=e.target.open;};

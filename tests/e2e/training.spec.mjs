@@ -110,3 +110,28 @@ test("restart preserves assistance before save and becomes ungraded after save",
   await expect(page.locator("#feedback-box")).toContainText("Ungraded");
   expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
 });
+
+test("Today filters old deviations without hiding reviewed decisions or changing limits", async ({app:page})=>{
+  await page.evaluate(()=>{
+    const a=window.app;
+    const row={side:"White",path:"1.e4",move:"Bc4",expected:"Bb5",count:3,exposure:5,recent:0};
+    a.state.training.inbox=[{...row,id:"old"},{...row,id:"new",recent:1},{...row,id:"done",decision:"dismiss"}];
+    a.activePage="today";
+    a._renderToday();
+  });
+  const today=page.locator("#today-content");
+  await expect(today).toContainText("Opening inbox · 1");
+  await expect(today.locator('[data-inbox="old"]')).toHaveCount(0);
+  await expect(today.locator('[data-inbox="new"]')).toHaveCount(1);
+  await expect(today.locator('[data-inbox="done"]')).toHaveCount(1);
+  await expect(today).toContainText("Using your daily limits");
+  await page.evaluate(()=>{
+    const a=window.app;
+    a.state.settings.training.adaptive=true;
+    a.state.training.inbox=a.state.training.inbox.slice(0,1);
+    a._renderToday();
+  });
+  await expect(today).toContainText("Using suggested limits");
+  await expect(today).toContainText("Opening inbox · 0");
+  await expect(today).not.toContainText("Reviewed decisions");
+});
