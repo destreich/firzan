@@ -215,7 +215,8 @@ class MissedMoves:
         return added
 
     def _save(self):
-        common.atomic_write_json(self.path, self.data)
+        if not hasattr(self, "ledger"):
+            common.atomic_write_json(self.path, self.data)
 
     def add_attempt(self, game_id, results, now=None):
         """Add the misses of one finished attempt; returns the ids of new cards."""
@@ -492,7 +493,8 @@ class GuessHistory:
         attempts = self.data.setdefault(game_id, [])
         attempts.append(attempt)
         del attempts[:-self.MAX_ATTEMPTS_PER_GAME]
-        common.atomic_write_json(self.path, self.data)
+        if not hasattr(self, "ledger"):
+            common.atomic_write_json(self.path, self.data)
         return attempt
 
     def last(self, game_id):
@@ -506,7 +508,8 @@ class GuessHistory:
         if game_id not in self.data:
             return False
         del self.data[game_id]
-        common.atomic_write_json(self.path, self.data)
+        if not hasattr(self, "ledger"):
+            common.atomic_write_json(self.path, self.data)
         return True
 
     def all_attempts(self):

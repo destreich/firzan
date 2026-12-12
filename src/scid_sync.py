@@ -406,8 +406,10 @@ def sync_repertoires(
         }
 
         now_ts = time.time()
-        if not needs_export or name in exported_dbs:
-            state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts, extra={"line_paths": cur_paths})
+        # Keep path history even for a standalone cache, but retry the failed export.
+        fresh = not needs_export or name in exported_dbs
+        state.update(name, fp if fresh else (prev or {}).get("fingerprint"), pgn_path, cur_ids, game_count,
+                     now=now_ts if fresh else (prev or {}).get("last_synced", 0), extra={"line_paths": cur_paths})
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],

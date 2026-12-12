@@ -10,6 +10,7 @@ Automatic chess-drill rating mapping:
     - Solved cleanly                     -> Rating 3 (Good)
     - Rating 4 (Easy) is also supported by the scheduler.
 """
+import datetime
 import copy
 import json
 import math
@@ -192,6 +193,14 @@ class Progress:
         self._save_blocked = False    # True if the on-disk file is unreadable and could not be set aside
         self.data = self._load()
 
+    day_hour = None
+
+    def date(self, ts):
+        return (datetime.datetime.fromtimestamp(ts) - datetime.timedelta(hours=self.day_hour or 0)).date()
+
+    def day(self, ts):
+        return self.date(ts).isoformat()
+
     def _load(self):
         """Load progress JSON; never silently discard an existing-but-unreadable file.
 
@@ -336,6 +345,9 @@ class Progress:
             else:
                 interval_days = float(max(1, min(self.max_interval, round(raw_ivl))))
             due = now + interval_days * DAY
+            if self.day_hour is not None:
+                date = self.date(now) + datetime.timedelta(days=interval_days)
+                due = datetime.datetime.combine(date, datetime.time(self.day_hour)).timestamp()
 
         entry["attempts"] = entry.get("attempts", 0) + 1
         entry["solved"] = entry.get("solved", 0) + int(passed)
@@ -354,7 +366,7 @@ class Progress:
         self.save()
         self._append_review_log({
             "ts": round(now, 3),
-            "day": _day(now),
+            "day": self.day(now),
             "kind": self.kind,
             "id": ex_id,
             "rating": rating,
@@ -470,20 +482,20 @@ class Progress:
         return "due" if due <= (time.time() if now is None else now) else "later"
 
     def new_today(self, now=None):
-        today = _day(time.time() if now is None else now)
+        today = self.day(time.time() if now is None else now)
         return sum(
             1 for e in self.data.values()
-            if "first" in e and e.get("attempts") and _day(e["first"]) == today
+            if "first" in e and e.get("attempts") and self.day(e["first"]) == today
         )
 
     def reviewed_today(self, exercises=None, now=None):
         """Distinct non-retired items solved today (both due reviews and new cards)."""
-        today = _day(time.time() if now is None else now)
+        today = self.day(time.time() if now is None else now)
         entries = self.data.values() if exercises is None else (self.data.get(e.id) for e in exercises)
         return sum(
             1 for e in entries
             if e and not e.get("retired") and e.get("last") == "solved"
-            and e.get("seen") and _day(e["seen"]) == today
+            and e.get("seen") and self.day(e["seen"]) == today
         )
 
     def summary(self, exercises, now=None, new_per_day=NEW_PER_DAY):
@@ -511,26 +523,18 @@ class Progress:
     def forecast(self, exercises, days=21, now=None):
         """Return a multi-day review due forecast bucketed by local calendar day."""
         now = time.time() if now is None else now
-        lt = time.localtime(now)
-        # Local midnight at start of today
-        start_of_today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, lt.tm_wday, lt.tm_yday, lt.tm_isdst))
+        start = self.date(now)
         counts = [0] * days
         for ex in exercises:
-            if self.data.get(ex.id, {}).get("retired"):
-                continue
             due = self.due(ex.id)
-            if due is None:
+            if due is None or self.data.get(ex.id, {}).get("retired"):
                 continue
-            if due <= start_of_today + DAY:
-                counts[0] += 1
-            else:
-                offset = int((due - start_of_today) // DAY)
-                if 0 <= offset < days:
-                    counts[offset] += 1
+            offset = max(0, (self.date(due) - start).days)
+            if offset < days:
+                counts[offset] += 1
         out = []
         for idx in range(days):
-            day_ts = start_of_today + idx * DAY + 43200  # noon avoids DST boundary edge cases
-            d_lt = time.localtime(day_ts)
+            d_lt = (start + datetime.timedelta(days=idx)).timetuple()
             if idx == 0:
                 label = "Today"
             elif idx == 1:
@@ -700,7 +704,7 @@ class Progress:
         if not self.data:
             return
         try:
-            today = _day(time.time() if now is None else now)
+            today = self.day(time.time() if now is None else now)
             bdir = self._backup_dir()
             os.makedirs(bdir, exist_ok=True)
             target = os.path.join(bdir, f"{self._backup_prefix()}{today}.json")
@@ -721,10 +725,14 @@ class Progress:
             raise OSError(
                 f"Refusing to overwrite unreadable progress file {self.path}; restart the app after fixing it."
             )
+        if hasattr(self, "ledger"):
+            return self.ledger.flush()
         common.atomic_write_json(self.path, self.data)
         self._maybe_backup()
 
     def _append_review_log(self, event):
+        if hasattr(self, "ledger"):
+            return self.ledger.append(event)
         try:
             common.ensure_parent_dir(self.log_path)
             with open(self.log_path, "a", encoding="utf-8") as f:
@@ -734,6 +742,8 @@ class Progress:
 
     def undo_last_log(self, ex_id):
         """Remove the trailing review_log.jsonl entry if it belongs to ex_id (mouse-slip undo)."""
+        if hasattr(self, "ledger"):
+            return self.ledger.undo(ex_id)
         if not os.path.isfile(self.log_path):
             return False
         try:
@@ -756,6 +766,8 @@ class Progress:
 
     def read_review_log(self):
         """Read all recorded review events from review_log.jsonl."""
+        if hasattr(self, "ledger"):
+            return list(self.ledger.events)
         if not os.path.isfile(self.log_path):
             return []
         events = []
@@ -786,7 +798,7 @@ class Progress:
         import datetime
 
         now = time.time() if now is None else now
-        today_dt = datetime.date.fromtimestamp(now)
+        today_dt = self.date(now)
         today_str = today_dt.isoformat()
 
         counts_by_day = {}
@@ -813,7 +825,7 @@ class Progress:
             ev_kind = ev.get("kind") or "exercise"
             if kind is not None and ev_kind != kind:
                 continue
-            d_str = ev.get("day") or (_day(ev["ts"]) if ev.get("ts") else None)
+            d_str = self.day(ev["ts"]) if ev.get("ts") else ev.get("day")
             if not d_str:
                 continue
             counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1
@@ -847,7 +859,7 @@ class Progress:
                 seen_ts = entry.get("seen")
                 if not seen_ts:
                     continue
-                d_str = _day(seen_ts)
+                d_str = self.day(seen_ts)
                 # A migrated entry's last review was logged under its previous ID
                 if (d_str, ex_id) not in logged_pairs and (d_str, entry.get("migrated_from")) not in logged_pairs:
                     counts_by_day[d_str] = counts_by_day.get(d_str, 0) + 1

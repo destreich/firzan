@@ -1300,8 +1300,8 @@ class ScidDrillsApp {
       // (the next check sees that save too)
       const save = this._pendingSave;
       await save?.catch(() => {});
-      const { revision } = await apiGet("/api/revision");
-      if (revision === this.state.revision) return;
+      const { revision, study_day } = await apiGet("/api/revision");
+      if (revision === this.state.revision && study_day === this.state.study_day) return;
       const fresh = await apiGet("/api/state");
       if (this.state && this._pendingSave === save && this.drillState !== "loading") this._takeFreshState(fresh);
     } catch {

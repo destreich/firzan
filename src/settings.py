@@ -38,6 +38,7 @@ DEFAULTS = {
     "game_start_repertoire": False,  # Games: start guessing where the game leaves your repertoire
     "unmarked_sideline_mode": "retry",  # "retry" (no FSRS penalty) | "miss" (count as FSRS lapse)
     "opening_start_mode": "branch",     # "branch" (start at branch point) | "start" (from move 1)
+    "training": {},
     "opening_learn_new": True,          # Walk through a never-drilled opening line once before testing it
     "auto_sync_on_startup": True,
     "sound_enabled": True,

@@ -30,6 +30,7 @@ import games as games_mod
 import lichess as lichess_mod
 import remote as remote_mod
 import repertoire as rep_mod
+from ledger import Ledger, atomic
 import scid_sync
 import settings as settings_mod
 import srs
@@ -250,6 +251,8 @@ class AppState:
             os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "missed_moves.json"),
             history=self.guess_history,
         )
+        self.ledger = Ledger(self, base_data_dir)
+        self.progress.day_hour = self.rep_progress.day_hour = self.cfg.get("training", {}).get("hour", 4)
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
         # The evaluation graph after guess the move: every position of a game, in the background
@@ -674,6 +677,7 @@ class AppState:
             self._lichess_cache = (key, lichess_mod.analyze(games, self.openings, months=months))
         return self._lichess_cache[1]
 
+    @atomic
     def _carry_over_opening_progress(self, line_history):
         """Move FSRS progress to opening lines whose IDs changed after a repertoire edit in SCID.
 
@@ -797,6 +801,8 @@ class AppState:
             "mastered": self.progress.is_mastered(ex.id),
             "due": due_ts,
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
+            "attempt_id": self.progress.data.get(ex.id, {}).get("attempt_id"),
+            "version": self.progress.data.get(ex.id, {}).get("version", ""),
             "attempts": self.progress.attempts(ex.id),
             "solved_count": self.progress.solved_count(ex.id),
         }
@@ -837,6 +843,8 @@ class AppState:
             "mastered": self.rep_progress.is_mastered(ln.id),
             "due": due_ts,
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
+            "attempt_id": self.rep_progress.data.get(ln.id, {}).get("attempt_id"),
+            "version": self.rep_progress.data.get(ln.id, {}).get("version", ""),
             "attempts": self.rep_progress.attempts(ln.id),
             "solved_count": self.rep_progress.solved_count(ln.id),
         }
@@ -949,6 +957,7 @@ class AppState:
 
             return {
                 "revision": revision,
+                "study_day": self.progress.day(now),
                 "settings": dict(self.cfg),
                 "desktop": self.desktop_status(),
                 "scid_exe_found": bool(common.find_scid_exe(self.cfg.get("scid_dir"))),
@@ -975,7 +984,7 @@ class AppState:
                     "games_dir": settings_mod.DEFAULTS["games_dir"],
                 },
                 "warnings": [
-                    w for w in (self.progress.load_warning, self.rep_progress.load_warning) if w
+                    w for w in (self.progress.load_warning, self.rep_progress.load_warning, self.ledger.warning) if w
                 ],
                 "fsrs_defaults": {
                     "fsrs_retention": srs.DEFAULT_RETENTION,
@@ -1015,6 +1024,7 @@ class AppState:
             row["blunder_has_refutation"] = ex.blunder_has_refutation
             return row
 
+    @atomic
     def record_result(self, ex_id, solved, hinted=False):
         with self.lock:
             if ex_id not in self.exercises_by_id:
@@ -1038,6 +1048,7 @@ class AppState:
                 "summary": summary,
             }
 
+    @atomic
     def undo_last_record(self, ex_id):
         """Restore the previous FSRS state for ex_id (one-click mouse-slip undo)."""
         with self.lock:
@@ -1061,14 +1072,17 @@ class AppState:
                 "restored": True,
             }
 
+    @atomic
     def regrade_last_record_easy(self, ex_id, easy=True):
         """Toggle the just-recorded clean solve on ex_id between FSRS Good and Easy without double-counting."""
         with self.lock:
             if ex_id not in self.exercises_by_id:
                 return None
             last = self._last_record_undo
-            target = srs.EASY if easy else srs.GOOD
-            expected_prev = srs.GOOD if easy else srs.EASY
+            target = int(self.ledger.meta.get("rating") or (srs.EASY if easy else srs.GOOD))
+            expected_prev = last.get("rating") if last and self.ledger.meta.get("rating") else (srs.GOOD if easy else srs.EASY)
+            if target not in (1, 2, 3, 4):
+                raise ValueError("Invalid rating")
             if not last or last.get("exercise_id") != ex_id or last.get("rating") != expected_prev:
                 return None
             snap = last["snapshot"]
@@ -1130,6 +1144,7 @@ class AppState:
             }
             return row
 
+    @atomic
     def record_game_attempt(self, game_id, side, start_ply, results):
         """Save one finished guess-the-move attempt; returns it and the game's updated row."""
         with self.lock:
@@ -1184,6 +1199,7 @@ class AppState:
     def stop_game_analysis(self, game_id=None):
         return self.analyzer.stop(game_id or None)
 
+    @atomic
     def record_opening_result(self, line_id, solved, hinted=False):
         with self.lock:
             if line_id not in self.openings_by_id:
@@ -1207,6 +1223,7 @@ class AppState:
                 "summary": summary,
             }
 
+    @atomic
     def undo_last_opening_record(self, line_id):
         with self.lock:
             if line_id not in self.openings_by_id:
@@ -1229,14 +1246,17 @@ class AppState:
                 "restored": True,
             }
 
+    @atomic
     def regrade_last_opening_record_easy(self, line_id, easy=True):
         """Toggle the just-recorded clean solve on line_id between FSRS Good and Easy without double-counting."""
         with self.lock:
             if line_id not in self.openings_by_id:
                 return None
             last = self._last_opening_undo
-            target = srs.EASY if easy else srs.GOOD
-            expected_prev = srs.GOOD if easy else srs.EASY
+            target = int(self.ledger.meta.get("rating") or (srs.EASY if easy else srs.GOOD))
+            expected_prev = last.get("rating") if last and self.ledger.meta.get("rating") else (srs.GOOD if easy else srs.EASY)
+            if target not in (1, 2, 3, 4):
+                raise ValueError("Invalid rating")
             if not last or last.get("line_id") != line_id or last.get("rating") != expected_prev:
                 return None
             snap = last["snapshot"]
@@ -1269,6 +1289,7 @@ class AppState:
                 "summary": summary,
             }
 
+    @atomic
     def opening_action(self, line_id, action):
         with self.lock:
             if line_id not in self.openings_by_id:
@@ -1296,6 +1317,7 @@ class AppState:
             webbrowser.open(target)
         return {"ok": True, "url": target, "open_here": not here}
 
+    @atomic
     def exercise_action(self, ex_id, action):
         with self.lock:
             ex = self.exercises_by_id.get(ex_id)
@@ -1324,6 +1346,7 @@ class AppState:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
 
+    @atomic
     def game_action(self, game_id, action):
         with self.lock:
             if game_id not in self.games_by_id:
@@ -1762,7 +1785,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/revision":
-                    self._send_json({"revision": app_state.revision})
+                    self._send_json({"revision": app_state.revision, "study_day": app_state.progress.day(time.time())})
                     return
 
                 if path == "/api/desktop/status":
@@ -1838,6 +1861,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/record":
                     res = app_state.record_result(
                         body.get("exercise_id"),
+                        request=body,
                         solved=bool(body.get("solved", False)),
                         hinted=bool(body.get("hinted", False)),
                     )
@@ -1848,7 +1872,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/record/undo":
-                    res = app_state.undo_last_record(body.get("exercise_id"))
+                    res = app_state.undo_last_record(body.get("exercise_id"), request=body)
                     if res is None:
                         self._send_json({"error": "Nothing to undo for this exercise"}, HTTPStatus.CONFLICT)
                     else:
@@ -1858,7 +1882,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/record/easy":
                     res = app_state.regrade_last_record_easy(
                         body.get("exercise_id"),
-                        easy=bool(body.get("easy", True)),
+                        easy=bool(body.get("easy", True)), request=body,
                     )
                     if res is None:
                         self._send_json({"error": "Cannot update Easy rating for this exercise"}, HTTPStatus.CONFLICT)
@@ -1895,6 +1919,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/opening/record":
                     res = app_state.record_opening_result(
                         body.get("line_id"),
+                        request=body,
                         solved=bool(body.get("solved", False)),
                         hinted=bool(body.get("hinted", False)),
                     )
@@ -1905,7 +1930,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/opening/record/undo":
-                    res = app_state.undo_last_opening_record(body.get("line_id"))
+                    res = app_state.undo_last_opening_record(body.get("line_id"), request=body)
                     if res is None:
                         self._send_json({"error": "Nothing to undo for this opening line"}, HTTPStatus.CONFLICT)
                     else:
@@ -1915,7 +1940,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/opening/record/easy":
                     res = app_state.regrade_last_opening_record_easy(
                         body.get("line_id"),
-                        easy=bool(body.get("easy", True)),
+                        easy=bool(body.get("easy", True)), request=body,
                     )
                     if res is None:
                         self._send_json(
@@ -1937,6 +1962,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/game/record":
                     res = app_state.record_game_attempt(
                         body.get("game_id"),
+                        request=body,
                         side=body.get("side"),
                         start_ply=body.get("start_ply", 0),
                         results=body.get("results") or [],
