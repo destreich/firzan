@@ -29,7 +29,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       if (statusVal === "new" && ex.state !== "new") return false;
       if (statusVal === "added" && !ex.is_new) return false;
       if (statusVal === "failed" && ex.status !== "failed") return false;
-      if (statusVal === "leeches" && !(ex.leech || (ex.lapses || 0) >= 1)) return false;
+      if (statusVal === "leeches" && !ex.leech) return false;
       if (statusVal === "mastered" && !ex.mastered) return false;
       if (statusVal === "retired" && ex.state !== "retired") return false;
       return true;

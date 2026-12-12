@@ -158,7 +158,7 @@ class TestFetching(unittest.TestCase):
         self.assertEqual(f.status()["state"], "idle")
         v = f.version
 
-        # Saved to disk, and the next fetch asks only for games after the newest one,
+        # Saved to disk, and the next fetch asks with a week of overlap for late analyses,
         # omitting perfType/rated (avoiding Lichess's search-index lag) and filtering locally
         api.records.extend([
             api_record("g_bullet", "e4", created=NOW + DAY - 2000, speed="bullet"),
@@ -168,7 +168,7 @@ class TestFetching(unittest.TestCase):
         f2 = self.fetcher(api)
         f2.run_now("me", ["rapid", "blitz"], True, 12, now_ms=NOW + 2 * DAY)
         inc = api.calls[-1]
-        self.assertEqual(inc["since"], NOW - 2 * DAY + 1)
+        self.assertEqual(inc["since"], NOW - 9 * DAY)
         self.assertNotIn("perfType", inc)
         self.assertNotIn("rated", inc)
         self.assertEqual([g["id"] for g in f2.games("me", ["blitz", "rapid"], True)], ["g1", "g2", "g3"])

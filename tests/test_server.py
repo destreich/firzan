@@ -379,7 +379,7 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(stats_op["total_attempts"], 1)
         self.assertGreater(len(stats_op["breakdown"]), 0)
         self.assertEqual(stats_op["breakdown"][0]["kind"], "opening_chapter")
-        self.assertEqual(len(stats_all["forecast"]), 14)
+        self.assertEqual(len(stats_all["forecast"]), 21)
         self.assertIn("ex_count", stats_all["forecast"][0])
         self.assertIn("op_count", stats_all["forecast"][0])
 

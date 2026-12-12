@@ -1490,7 +1490,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         this._loadPickOrPanel(this._pickReviewItem(curRow));
         return;
       }
-      nxt = this.filtered.find((e) => e.id !== curId) || null;
+      nxt = this.filtered.some(e => e.id === curId) ? this._neighbour(1) : this.filtered[0];
     } else {
       nxt = this._neighbour(1);
     }

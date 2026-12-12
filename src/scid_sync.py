@@ -307,7 +307,8 @@ def sync_databases(
             new_exercise_ids.extend(added_ids)
 
         now_ts = time.time()
-        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
+        if not needs_export or name in exported_dbs:
+            state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],
@@ -318,7 +319,8 @@ def sync_databases(
             "exported": name in exported_dbs,
             "initial": name in initial_dbs,
             "added_count": len(added_ids),
-            "last_synced": now_ts,
+            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
@@ -404,7 +406,8 @@ def sync_repertoires(
         }
 
         now_ts = time.time()
-        state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts, extra={"line_paths": cur_paths})
+        if not needs_export or name in exported_dbs:
+            state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts, extra={"line_paths": cur_paths})
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],
@@ -414,7 +417,8 @@ def sync_repertoires(
             "line_count": len(lines_list),
             "exported": name in exported_dbs,
             "added_count": len(added_ids),
-            "last_synced": now_ts,
+            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
@@ -474,7 +478,8 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
         for g in game_list:
             g.db_label = db["display_name"]
         now_ts = time.time()
-        state.update(name, fp, pgn_path, [g.id for g in game_list], game_count, now=now_ts)
+        if not needs_export or name in exported_dbs:
+            state.update(name, fp, pgn_path, [g.id for g in game_list], game_count, now=now_ts)
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],
@@ -482,7 +487,8 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
             "pgn_path": pgn_path,
             "game_count": len(game_list),
             "exported": name in exported_dbs,
-            "last_synced": now_ts,
+            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }

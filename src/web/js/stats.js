@@ -737,7 +737,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     this.refreshChapterOptions();
     document.getElementById("filter-chapter").value = "__all__";
     document.getElementById("filter-status").value = "all";
-    this._persistFilters();
+    this._statsReturn = true;
     this.filtered = this._computeFilteredQueue();
     this.renderSummary();
     this.renderQueueTable();

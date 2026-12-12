@@ -297,11 +297,16 @@ class GameCache:
         self.data = self._empty(username, speeds, rated)
 
     def add(self, games):
-        known = {g["id"] for g in self.data["games"]}
-        fresh = [g for g in games if g["id"] not in known]
-        if fresh:
-            self.data["games"] = sorted(self.data["games"] + fresh, key=lambda g: g["t"])
-        return len(fresh)
+        by_id = {g["id"]: g for g in self.data["games"]}
+        count = 0
+        for g in games:
+            old = by_id.get(g["id"])
+            if old is None or (g.get("analyzed") and old != g):
+                by_id[g["id"]] = g
+                count += 1
+        if count:
+            self.data["games"] = sorted(by_id.values(), key=lambda g: g["t"])
+        return count
 
 
 # ----------------------------------------------------------------- fetching
@@ -433,7 +438,7 @@ class Fetcher:
         # instead of the secondary search index (which can lag 3-5 min behind newly finished games),
         # then filter speed/rated locally in _consume.
         changed |= self._fetch_span(
-            username, speeds, rated, have_until + 1, None, track_until=True, filter_remote=False,
+            username, speeds, rated, max(want_from, have_until - 7 * 86400000), None, track_until=True, filter_remote=False,
         )
         # A longer period than before: the older games too
         if have_from is not None and want_from < have_from:
@@ -481,6 +486,7 @@ class Fetcher:
     def _consume(self, records, username, track_until, speeds=(), rated=False):
         batch = []
         changed = False
+        cursor = 0
         speed_set = set(speeds) if speeds else None
         for obj in records:
             if self._stop.is_set():
@@ -495,21 +501,29 @@ class Fetcher:
             )
             if matches:
                 batch.append(g)
-            with self._lock:
-                if track_until and created and status not in ("created", "started"):
-                    self.cache.data["fetched_until"] = max(self.cache.data.get("fetched_until") or 0, created)
-                self._status["fetched"] += 1 if matches else 0
+            if track_until and created and status not in ("created", "started"):
+                cursor = max(cursor, created)
             if len(batch) >= SAVE_EVERY:
-                changed |= self._commit(batch)
+                changed |= self._commit(batch, cursor)
                 batch = []
-        if batch:
-            changed |= self._commit(batch)
+        if batch or cursor:
+            changed |= self._commit(batch, cursor)
         return changed
 
-    def _commit(self, batch):
+    def _commit(self, batch, cursor):
         with self._lock:
-            added = self.cache.add(batch)
-            self.cache.save()
+            previous = self.cache.data.copy()
+            try:
+                added = self.cache.add(batch)
+                if cursor:
+                    self.cache.data["fetched_until"] = max(previous.get("fetched_until") or 0, cursor)
+                self.cache.save()
+            except Exception:
+                self.cache.data = previous
+                raise
+            self._status["fetched"] += added
+            if added:
+                self.version += 1
         return added > 0
 
 

@@ -1051,6 +1051,7 @@ class ScidDrillsApp {
     }
 
     this._updateSidebarDueBadges();
+    if (!this.isGamesMode()) this.filtered = this._computeFilteredQueue();
     this.renderSummary();
     this.renderQueueTable();
     this._updateBoardFooter();
