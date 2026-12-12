@@ -4974,6 +4974,8 @@ select:focus, input:focus {
 .study-card table {width:100%;font-size:.88rem;text-align:left;margin:1rem 0}
 .study-card td,.study-card th {border-bottom:1px solid var(--border);padding:.45rem}
 .decision {display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;border-top:1px solid var(--border);padding:.8rem 0}
+.decision > div:first-child {flex:1 1 18rem;min-width:0;overflow-wrap:anywhere}
+.decision .study-actions button {margin-top:0}
 .decision b {font-size:.9rem}
 .pref-row {margin:.6rem 0}
 #training-options .pref-row label {font-size:.82rem;display:flex;gap:.35rem;align-items:center;margin:0}

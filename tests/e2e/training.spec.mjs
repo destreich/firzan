@@ -111,6 +111,34 @@ test("restart preserves assistance before save and becomes ungraded after save",
   expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
 });
 
+test("Opening inbox keeps actions aligned across short and long lines",async({app:page})=>{
+  await page.setViewportSize({width:1450,height:900});
+  await page.click("#nav-today");
+  await expect(page.locator("#today-content")).toContainText("Opening inbox");
+  await page.evaluate(()=>{
+    const a=window.app;
+    const row={side:"White",move:"Qd2",expected:"f3",count:2,exposure:2,recent:1};
+    a.state.training.inbox=[
+      {...row,id:"short",path:"1.e4"},
+      {...row,id:"long",path:"1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6 6.Be3 e5 7.Nb3 Be6 8.f3 Be7 9.Qd2 O-O 10.O-O-O Nbd7 11.g4 b5"}
+    ];
+    a._renderToday();
+  });
+  const rows=page.locator("#today-content .decision");
+  await expect(rows).toHaveCount(2);
+  for (const narrow of [false,true]) {
+    const positions=await rows.evaluateAll((items,compact)=>items.map(item=>{
+      if (compact) item.style.width="26rem";
+      const [moves,actions]=item.children;
+      const box=actions.getBoundingClientRect();
+      return {left:box.left,below:box.top>=moves.getBoundingClientRect().bottom,
+        overflow:item.scrollWidth>item.clientWidth};
+    }),narrow);
+    expect(positions[0]).toMatchObject({below:narrow,overflow:false});
+    expect(positions[1]).toEqual(positions[0]);
+  }
+});
+
 test("Today filters old deviations without hiding reviewed decisions or changing limits", async ({app:page})=>{
   await page.evaluate(()=>{
     const a=window.app;
