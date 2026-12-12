@@ -172,6 +172,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   // ------------------------------------------------------------- daily new cap
   _todayKey() {
+    if (this.state?.study_day) return this.state.study_day;
     const d = new Date();
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   }
@@ -573,7 +574,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (e.target.closest(".row-menu-btn")) return;
         const ex = this.filtered.find((x) => x.id === id);
         if (ex && (!this.currentRow || ex.id !== this.currentRow.id)) {
-          this.loadExercise(ex);
+          this.loadExercise(ex,true);
         }
       });
       tr.addEventListener("contextmenu", (e) => {
@@ -884,7 +885,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const tile = e.target.closest(".qg-tile");
     if (!tile) return;
     const ex = this.filtered.find((x) => x.id === tile.dataset.id);
-    if (ex && ex.id !== this.currentRow?.id) this.loadExercise(ex);
+    if (ex && ex.id !== this.currentRow?.id) this.loadExercise(ex,true);
   }
 
   _onQueueGridKeydown(e) {

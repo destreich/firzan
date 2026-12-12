@@ -554,6 +554,9 @@ class ScidDrillsApp {
     if (tag === "input" || tag === "select" || tag === "textarea") return;
 
     const k = e.key.toLowerCase();
+    if (k==="p" && this._blind()) return this._peek();
+    if (/^[1-4]$/.test(k) && this.drillState==="completed" && !this.isGamesMode()) return this.actionMarkEasy(Number(k));
+    if (this._calc && e.key==="Enter") return this._checkCalculation();
     // A button reached with Tab keeps Space / Enter for itself (one clicked with the mouse does not)
     if ((k === " " || k === "enter") && e.target?.matches?.("button:focus-visible, a:focus-visible, summary:focus-visible")) return;
     if (e.key === "/" && this._focusQueueSearch()) {
@@ -672,7 +675,7 @@ class ScidDrillsApp {
     this._updateStartModeButton();
     if (this.isOpeningMode() && this.currentDetail) {
       this.renderQueueTable();
-      this.startFreshDrill();
+      this.actionRestart();
     }
     try {
       await apiPost("/api/settings", { opening_start_mode: next });

@@ -954,12 +954,13 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     if (!g || g.recorded) return null;
     g.recorded = true;
     try {
-      const res = await apiPost("/api/game/record", {
+      const res = await this._reliablePost("/api/game/record", {
         game_id: g.id,
         side: g.side,
         start_ply: g.startPly,
         results: g.results,
       });
+      if (!res) return null;
       this._patchGameRow(res.game, res.game_collections);
       // Restart, then "Review last attempt", shows this one
       if (this.currentDetail?.id === g.id && res.attempt) this.currentDetail.last_attempt = res.attempt;

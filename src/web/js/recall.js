@@ -1,0 +1,227 @@
+/* Review identity, assistance and calculation are scoped to a single board load. */
+mixinMethods(ScidDrillsApp, class Recall {
+  _uid() {
+    return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  }
+
+  _training() { return this.state?.settings.training || {}; }
+
+  _bookRules() {
+    return this._training().books?.[this.currentDetail?.db_name] || {};
+  }
+
+  _newAttempt(detail, manual) {
+    const cfg = this._training();
+    this.study = {
+      started: Date.now(), id: this._uid(), version: detail.version || "",
+      hints: 0, errors: [], manual, acquisition: detail.state === "new",
+      full: detail.kind === "opening" && detail.state === "due" &&
+        Math.random() * 100 < (cfg.full ?? 20),
+      replay: detail.status === "failed" && detail.state === "later",
+    };
+    this._calc = null;
+    this._savingToken = null;
+    this._pendingSave = null;
+  }
+
+  _missAt(type, move = "", node = this.currentNode) {
+    if (!node || !this.study || this.study.replay) return;
+    const expected = getMainlineChild(node);
+    if (!expected) return;
+    this.study.errors.push({type, move, fen:node.fen, expected:expected.uci, ply:node.ply, last:node.uci});
+  }
+
+  _blind() {
+    return this.drillState === "playing_opening" && !this.study?.peek &&
+      !this.study?.manual && this._training().blind !== false;
+  }
+
+  _recallControls() {
+    const blind = this._blind();
+    document.getElementById("page-drills").classList.toggle("blind", blind);
+    const box = document.getElementById("review-tools");
+    box.replaceChildren();
+    if (!this.currentDetail || this.isGamesMode() || this._isLearning() ||
+        ["loading","idle"].includes(this.drillState)) return;
+    const button = (label, fn, title = "") => {
+      const b = document.createElement("button");
+      b.className = "btn btn-secondary btn-xs";
+      b.textContent = label;
+      b.title = title;
+      b.onclick = fn;
+      box.append(b);
+      return b;
+    };
+    if (this.study?.replay) box.append("Ungraded practice ");
+    if (blind) button("Show plan · hint (P)", () => this._peek());
+    if (this.study?.manual && this.drillState === "playing_opening" && !this._drillTouched)
+      button("Blind practice", () => {this.study.manual = false; this.startFreshDrill();});
+    if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
+        !this.currentDetail.personal && !this.study?.hints) {
+      button("Calculate", () => this._startCalculation(), "Enter both sides before checking the line");
+    }
+    if (this._calc) {
+      button("Undo ply", () => this._calcUndo());
+      button("Check line", () => this._checkCalculation());
+      button("Cancel", () => {this._calc = null; this.actionRestart();});
+    }
+    if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
+      for (const [i,label] of ["Again","Hard","Good","Easy"].entries()) {
+        const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), "Override this grade");
+        btn.disabled = this._easySaving || this.study.rating === i+1;
+      }
+      if (this.study.errors.length) button("Repair", () => this._repair());
+      if (this.currentDetail.source_id) button("Continue source", () => this._openSource());
+    }
+    if (this._statsReturn) button("Back to Stats", () => {
+      this._statsReturn = false;
+      this._restoreModeFiltersFromSettings();
+      this.showPage("stats");
+    });
+    if (this._training().timer && this.drillState !== "completed") {
+      const clock = document.createElement("span");
+      clock.id = "thinking-clock";
+      box.append(clock);
+    }
+  }
+
+  _peek() {
+    if (!this._blind() || this.awaitingReply || this._savingToken === this._drillToken) return;
+    this.study.peek = true;
+    this.study.hints++;
+    this._missAt("hint");
+    this.drillHinted = this._drillTouched = true;
+    this._recallControls();
+    this.setFeedback("warn","Plan and queue revealed","Counts as a hint.");
+  }
+
+  _repair() {
+    const error = this.study.errors[0];
+    const node = [...this.nodeIndex.values()].find(n => n.fen === error.fen);
+    if (!node) return;
+    this.actionRestart();
+    this.currentNode = node;
+    this.study.repair = true;
+    this._renderBoardForNode(node, {interactive:true});
+    this.setFeedback("neutral","Try that decision again.","Ungraded practice");
+    this._updateActionButtons();
+  }
+
+  _startCalculation() {
+    this._calc = [this.currentNode];
+    this._drillTouched = true;
+    this._showCalculation();
+  }
+
+  _showCalculation() {
+    const node = this._calc.at(-1);
+    this._renderBoardForNode(node,{interactive:true,showBadge:false});
+    this.setFeedback("neutral","Enter both sides, then check your line.",
+      this._calc.slice(1).map(n=>n.move_label).join(" "));
+    this._recallControls();
+    document.getElementById("btn-hint").disabled = true;
+  }
+
+  async _calcMove(uci) {
+    const list = this._calc, node = list.at(-1);
+    this.board.lock();
+    try {
+      const next = await apiPost("/api/board/step",{fen:node.fen,uci});
+      if (this._calc === list && list.at(-1) === node) {
+        list.push({...next,nid:-list.length});
+        this._showCalculation();
+      }
+    } catch (err) {
+      if (this._calc === list) this._showCalculation();
+      this.showToast(err.message,"bad");
+    }
+  }
+
+  _calcUndo() {
+    if (this._calc.length>1) this._calc.pop();
+    this._showCalculation();
+  }
+
+  async _checkCalculation() {
+    if (!this._calc || this._calc.length < 2) return;
+    let node = this.currentDetail.tree, i = 1;
+    const line = this._calc;
+    this._calc = null;
+    while (getMainlineChild(node) && getMainlineChild(node).uci === line[i]?.uci) {
+      node = getMainlineChild(node);
+      i++;
+    }
+    const complete = !getMainlineChild(node);
+    this.study.prediction = line.slice(1).map(n=>n.uci);
+    if (!complete) this._missAt("calculation",line[i]?.uci,node);
+    const pass = complete || (i>1 && this._bookRules().grade !== "strict");
+    this.drillHinted = pass && !complete && this._bookRules().grade !== "first";
+    const token = this._drillToken;
+    const res = await this._recordMove1(pass);
+    if (token !== this._drillToken || !res) return;
+    this._enterCompleted(complete?"good":"warn",complete?"Full line found.":"First difference at ply "+i,
+      (complete?"":"Expected "+getMainlineChild(node).move_label+". ")+"Your line · "+line.slice(1).map(n=>n.san).join(" "),node);
+  }
+
+  // Keep the original continuation suspended on a transient failure. Retrying
+  // the same request ID is safe even if the acknowledgement was lost.
+  async _reliablePost(path, body) {
+    const payload = {...body,request_id:this._uid()};
+    const bar = document.createElement("div");
+    bar.className = "save-notice";
+    bar.setAttribute("role","status");
+    document.getElementById("save-status").append(bar);
+    try {
+      for (;;) {
+        bar.textContent = "Saving…";
+        try {
+          return await apiPost(path,payload);
+        } catch (err) {
+          if (/changed in another|no longer current|Cannot update|Nothing to undo|not found/i.test(err.message)) {
+            this.showToast(err.message,"bad",10000);
+            this._checkForChanges();
+            return null;
+          }
+          bar.textContent = "Save unconfirmed · "+err.message+" ";
+          const retry = document.createElement("button");
+          retry.textContent = "Retry save";
+          retry.className = "btn btn-primary btn-xs";
+          bar.append(retry);
+          await new Promise(resolve=>{retry.onclick=resolve;});
+        }
+      }
+    } finally { bar.remove(); }
+  }
+
+  async _saveReview(solved, opening) {
+    const token = this._drillToken, study = this.study;
+    if (!study || !this.currentDetail) return null;
+    if (study.replay) {
+      this.drillRecorded = true;
+      return {due_text:"practice"};
+    }
+    if (opening && study.hints >= 2) solved = false;
+    const key = opening?"line_id":"exercise_id";
+    const hinted = this.drillHinted;
+    const body = {[key]:this.currentDetail.id,solved,hinted,version:study.version,attempt_id:study.id,
+      study:{...study,seconds:Math.round((Date.now()-study.started)/1000),
+        personal:this.currentDetail.personal, moves:opening?(this.currentDetail.player_moves_full-this.openingStartPly/2):this.currentDetail.solver_moves}};
+    this._savingToken = token;
+    this.board.lock();
+    const res = await this._reliablePost(opening?"/api/opening/record":"/api/record",body);
+    if (token !== this._drillToken) {
+      this._checkForChanges();
+      return null;
+    }
+    this._savingToken = null;
+    if (!res) {
+      this.loadExercise(this.currentRow);
+      return null;
+    }
+    this.drillRecorded = true;
+    this.drillGrade = solved?"pass":"miss";
+    study.rating = solved?(hinted?2:3):1;
+    this._patchExerciseFromServer(res.opening || res.exercise,res.summary,opening);
+    return res;
+  }
+});

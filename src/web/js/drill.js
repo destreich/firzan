@@ -88,7 +88,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._updateActionButtons();
   }
 
-  async loadExercise(row) {
+  async loadExercise(row, manual = false) {
+    this._calc = null;
     this._evalGraphHide();
     this._clearTimers();
     const tok = ++this._drillToken;
@@ -116,6 +117,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       const detail = await apiGet(endpoint);
       if (tok !== this._drillToken) return;
       this.currentDetail = detail;
+      this._newAttempt(detail, manual);
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
       this._scheduleBlunderRefutation(detail, 400);
@@ -286,7 +288,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     document.getElementById("variation-card").classList.add("hidden");
 
-    const fromBranch = this._openingStartMode() !== "start";
+    const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
     let startPly = fromBranch ? (d.branch_ply || 0) : (d.side === "Black" ? 1 : 0);
     const startNode = getNodeAtPly(d.tree, startPly);
     if (!startNode || !getMainlineChild(startNode)) {
@@ -602,7 +604,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let total;
     let done;
     if (isOp) {
-      const fromBranch = this._openingStartMode() !== "start";
+      const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
       total = fromBranch ? d.player_moves_branch : d.player_moves_full;
       const relPly = Math.max(0, (this.currentNode ? this.currentNode.ply : 0) - this.openingStartPly);
       done = Math.min(total, Math.floor((relPly + 1) / 2));
@@ -650,6 +652,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   setFeedback(kind, strongText, subText = "", noteText = "") {
+    if (this._blind()) noteText = "";
     const box = document.getElementById("feedback-box");
     box.className = `feedback-box ${kind}`;
     let text = String(strongText || "");
@@ -667,6 +670,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   _updateActionButtons() {
+    this._recallControls();
     const have = Boolean(this.currentDetail);
     const active = (
       this.drillState === "awaiting_first" ||
@@ -771,31 +775,21 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     return this._pendingSave;
   }
 
-  async _saveOpeningResult(solved) {
-    if (this.drillRecorded || !this.currentDetail) return null;
-    this.drillRecorded = true;
-    this.drillGrade = solved ? "pass" : "miss";
-    try {
-      const res = await apiPost("/api/opening/record", {
-        line_id: this.currentDetail.id,
-        solved,
-        hinted: this.drillHinted,
-      });
-      this._patchExerciseFromServer(res.opening, res.summary, true);
-      return res;
-    } catch (err) {
-      this.showToast(`Could not save opening progress: ${err.message}`, "bad");
-      return null;
-    }
-  }
+  _saveOpeningResult(solved) { return this._saveReview(solved,true); }
 
   async actionUndoSlip() {
-    if (!this.canUndoSlip || !this.currentRow) return;
+    if (!this.canUndoSlip || !this.currentRow || this.study.replay) return;
+    const token = this._drillToken;
+    const edit = {edit_attempt:this.study.id,version:this.currentRow.version};
     const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     try {
       const res = isOp
-        ? await apiPost("/api/opening/record/undo", { line_id: this.currentRow.id })
-        : await apiPost("/api/record/undo", { exercise_id: this.currentRow.id });
+        ? await this._reliablePost("/api/opening/record/undo", { ...edit, line_id: this.currentRow.id })
+        : await this._reliablePost("/api/record/undo", { ...edit, exercise_id: this.currentRow.id });
+      if (!res || token !== this._drillToken) return;
+      this.study.errors = this.study.errors.filter(e=>e.type==="hint");
+      this.study.version = (res.opening || res.exercise).version;
+      this.study.id = this._uid();
       this._clearTimers();
       this.drillRecorded = false;
       this.drillGrade = null;
@@ -814,13 +808,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
   }
 
-  async actionMarkEasy() {
-    if (!this.canMarkEasy || this._easySaving || !this.currentRow || this.drillState !== "completed") return;
+  async actionMarkEasy(rating = null) {
+    if ((!rating && !this.canMarkEasy) || !this.drillRecorded || this.study.replay || this._easySaving || !this.currentRow || this.drillState !== "completed") return;
     const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     const rowId = this.currentRow.id;
     const tok = this._drillToken;
     const prevEasy = Boolean(this.drillMarkedEasy);
-    const nextEasy = !prevEasy;
+    const nextEasy = rating ? rating===4 : !prevEasy;
+    const edit = {rating, edit_attempt:this.study.id, version:this.currentRow.version};
     const prevSave = this._pendingSave;
     this.drillMarkedEasy = nextEasy;
     this._easySaving = true;
@@ -829,12 +824,15 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       if (prevSave) await prevSave;
       if (tok !== this._drillToken || this.currentRow?.id !== rowId) return null;
       const res = isOp
-        ? await apiPost("/api/opening/record/easy", { line_id: rowId, easy: nextEasy })
-        : await apiPost("/api/record/easy", { exercise_id: rowId, easy: nextEasy });
-      if (tok !== this._drillToken || this.currentRow?.id !== rowId) return res;
+        ? await this._reliablePost("/api/opening/record/easy", { ...edit,line_id: rowId, easy: nextEasy })
+        : await this._reliablePost("/api/record/easy", { ...edit,exercise_id: rowId, easy: nextEasy });
+      if (!res || tok !== this._drillToken || this.currentRow?.id !== rowId) return res;
+      this.study.rating = res.rating;
+      this.drillGrade = res.rating===1?"miss":"pass";
+      this.canMarkEasy = res.rating>=3;
       this._patchExerciseFromServer(isOp ? res.opening : res.exercise, res.summary, isOp);
       const subEl = document.querySelector("#feedback-box .fb-sub");
-      const statusTxt = nextEasy
+      const statusTxt = rating ? ["","Again","Hard","Good","Easy"][rating]+" · Next in "+res.due_text : nextEasy
         ? `Marked Easy — next review in ${res.due_text}.`
         : `Reverted to Good — next review in ${res.due_text}.`;
       if (subEl) {
@@ -873,23 +871,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     return this._pendingSave;
   }
 
-  async _saveMove1Result(solved) {
-    if (this.drillRecorded || !this.currentDetail) return null;
-    this.drillRecorded = true;
-    this.drillGrade = solved ? "pass" : "miss";
-    try {
-      const res = await apiPost("/api/record", {
-        exercise_id: this.currentDetail.id,
-        solved,
-        hinted: this.drillHinted,
-      });
-      this._patchExerciseFromServer(res.exercise, res.summary);
-      return res;
-    } catch (err) {
-      this.showToast(`Could not save progress: ${err.message}`, "bad");
-      return null;
-    }
-  }
+  _saveMove1Result(solved) { return this._saveReview(solved,false); }
 
   _playMoveSound(san, node) {
     const isCapture = Boolean(san && san.includes("x"));
@@ -926,7 +908,18 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async onUserMove(uci, san) {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
+    if (this._savingToken === this._drillToken) return;
     this._drillTouched = true;
+    if (this._calc) return this._calcMove(uci);
+    if (this.study?.repair) {
+      const target = getMainlineChild(this.currentNode);
+      if (target?.uci === uci) this._enterCompleted("good","Decision repaired.","Ungraded practice",target);
+      else {
+        this._renderBoardForNode(this.currentNode,{interactive:true});
+        this.setFeedback("warn","Try that decision again.");
+      }
+      return;
+    }
     if (this._checkingMove === this._drillToken) return;  // Stockfish is checking the last move
 
     if (this.drillState === "completed") {
@@ -957,7 +950,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (this.drillState === "awaiting_first") {
       if (uci === expected.uci) {
         this.canUndoSlip = false;
-        const rec = await this._recordMove1(true);
+        const defer = getMainlineChild(expected) && !this.currentDetail.single_move &&
+          !this.currentDetail.personal && this._bookRules().grade !== "first";
+        const token = this._drillToken;
+        const rec = defer ? null : await this._recordMove1(true);
+        if (token !== this._drillToken) return;
+        if (!defer && !rec && !this.drillRecorded) return;
         this.currentNode = expected;
         const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
 
@@ -980,7 +978,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           this._updateBoardFooter();
           this._queueOpponentReply(
             missed ? expected.move_label : `✓ ${expected.move_label}`,
-            missed ? this._missNote() : `Next review in ${dueTxt}.`,
+            missed ? this._missNote() : defer ? "Continue the line." : `Next review in ${dueTxt}.`,
             "",
             missed ? "warn" : "good"
           );
@@ -1035,12 +1033,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         const isRepeatedBlunder = Boolean(this.currentDetail.blunder_uci && uci === this.currentDetail.blunder_uci);
         // Missed-move or Lichess blunder card: a move Stockfish rates as good as the best/game
         // move passes too (skip Stockfish when you repeated the known game blunder)
-        const engineGraded = Boolean(this.currentDetail.game_id || this.currentDetail.blunder_uci);
+        const book = !this.currentDetail.personal;
+        const policy = this._bookRules().alternative || "retry";
+        const engineGraded = book ? policy !== "author" : Boolean(this.currentDetail.game_id || this.currentDetail.blunder_uci);
         let engineText = "";
         if (!isRepeatedBlunder && engineGraded && this._engineReady()) {
           const res = await this._checkCardMove(uci, san, expected);
           if (!res) return;
           if (res.available && (res.verdict === "equal" || res.verdict === "better")) {
+            if (book && policy === "retry") {
+              this._renderBoardForNode(this.currentNode,{interactive:true});
+              this.setFeedback("neutral","Equivalent alternative · find the book move.","No penalty.");
+              return;
+            }
             await this._passCardMove(uci, san, expected, res);
             return;
           }
@@ -1049,7 +1054,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
         this.sound.wrong();
         const wasUnrecorded = !this.drillRecorded;
-        await this._recordMove1(false);
+        this._missAt("miss",uci);
+        if (wasUnrecorded && !await this._recordMove1(false)) return;
         if (wasUnrecorded) this.canUndoSlip = true;
 
         this._renderBoardForNode(this.currentNode, {
@@ -1082,7 +1088,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       return;
     }
 
-    // playing_line (moves 2+: does NOT affect SRS grade!)
+    // Continuation mistakes are scored under the current book policy.
     if (uci === expected.uci) {
       this.currentNode = expected;
       if (!getMainlineChild(this.currentNode)) {
@@ -1103,6 +1109,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       }
     } else {
       const slKind = sideline ? classifySideline(sideline) : null;
+      if (!sideline || slKind === "bad") {
+        this._missAt("continuation",uci);
+        if (this._bookRules().grade !== "first") this.drillHinted = true;
+        if (this._bookRules().grade === "strict" && !this.drillRecorded && !await this._recordMove1(false)) return;
+      }
       this.sound.wrong();
       this._renderBoardForNode(this.currentNode, {
         interactive: false,
@@ -1118,7 +1129,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.setFeedback(
         "warn",
         headline,
-        "No SRS penalty after the first move."
+        this._gradedMiss() ? "Graded Again." : this.drillHinted ? "Assisted line · Hard." : "Try the main line."
       );
       this._schedule(650, () => {
         if (this.drillState === "playing_line") {
@@ -1151,13 +1162,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       return;
     }
 
+    if (this.currentDetail.alternatives?.[this.currentNode.fen]?.includes(uci)) {
+      this._renderBoardForNode(this.currentNode,{interactive:true});
+      this.setFeedback("neutral","Also in your repertoire. Try this line’s move.","No penalty.");
+      return;
+    }
+    this._missAt("miss",uci);
     // Wrong move in opening line -> check if it's an annotated SCID trap!
     const trap = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
     this.sound.wrong();
     this.openingMissed = true;
     const wasUnrecorded = !this.drillRecorded;
     if (!this.drillRecorded) {
-      await this._recordOpening(false);
+      if (!await this._recordOpening(false)) return;
     }
     if (wasUnrecorded) this.canUndoSlip = true;
 
@@ -1194,6 +1211,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let rec = null;
     if (!this.drillRecorded) {
       rec = await this._recordOpening(!this.openingMissed);
+      if (!rec) return;
     }
     this.sound.complete();
     const anim = from && to ? { from, to } : null;
@@ -1256,7 +1274,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom: { from, to } });
     this._updateBoardFooter();
     if (isOp) {
-      const fromBranch = this._openingStartMode() !== "start";
+      const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
       const total = fromBranch ? this.currentDetail.player_moves_branch : this.currentDetail.player_moves_full;
       const relPly = Math.max(0, this.currentNode.ply - this.openingStartPly);
       const nextNum = Math.floor(relPly / 2) + 1;
@@ -1321,7 +1339,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   // A move as good as the expected move (or better) solves the card; the mainline move is shown
   async _passCardMove(uci, san, expected, res) {
     this.canUndoSlip = false;
+    const token = this._drillToken;
     const rec = await this._recordMove1(true);
+    if (token !== this._drillToken) return;
     const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
     const missed = this._gradedMiss();
     this.sound.complete();
@@ -1362,6 +1382,15 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   _enterCompleted(kind, strongText, subText, selectNode, noteText = "") {
+    if (this.currentDetail?.kind === "exercise" && !this.drillRecorded) {
+      const token = this._drillToken;
+      this._recordMove1(true).then(res=>{
+        if (res && token===this._drillToken) this._enterCompleted(kind,strongText,
+          (this.drillHinted?"Hard · ":"")+"Next review in "+res.due_text,selectNode,noteText);
+      });
+      return;
+    }
+    if (this.study?.replay && !this.isGamesMode()) subText = "Ungraded practice · schedule unchanged.";
     // The note panel shows the selected move's comment; don't repeat it in the feedback
     if (noteText && selectNode && noteText.trim() === (selectNode.comment || "").trim()) noteText = "";
     this._setCoachComplete(true);
@@ -1393,11 +1422,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   // ------------------------------------------------------------- actions
   actionHint() {
+    if (this._calc || this._savingToken === this._drillToken || this.awaitingReply) return;
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line" && this.drillState !== "playing_opening") return;
     this._drillTouched = true;
     const expected = getMainlineChild(this.currentNode);
     if (!expected) return;
-    if (this.drillState === "awaiting_first" || this.drillState === "playing_opening") this.drillHinted = true;
+    this.study.hints++;
+    this._missAt("hint");
+    if (this.drillState !== "playing_line" || this._bookRules().grade !== "first") this.drillHinted = true;
     const fromSq = expected.uci.slice(0, 2);
     this._clearTimers();
     this._renderBoardForNode(this.currentNode, { interactive: true });
@@ -1412,17 +1444,28 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         ? "Already graded Again."
         : "Graded Hard with a hint.";
     } else {
-      sub = "Hints after the first move don't change the grade.";
+      sub = this.drillHinted ? "Assisted line · Hard." : "First move already graded.";
     }
+    if (this.isOpeningMode() && this.study.hints>=2) sub = "Two hints · Again.";
     this.setFeedback("neutral", `Hint: move the piece on ${fromSq}.`, sub);
   }
 
   actionRestart() {
     this._drillTouched = true;
-    if (this.currentDetail && this.drillState !== "loading") this.startFreshDrill();
+    if (!this.currentDetail || this.drillState === "loading" || this._savingToken === this._drillToken) return;
+    this._calc = null;
+    if (this.study) {
+      this.study.repair = false;
+      if (this.drillRecorded) this.study.replay = true;
+    }
+    const assisted = this.drillHinted;
+    this.startFreshDrill();
+    if (assisted && !this.isGamesMode()) this.drillHinted = true;
   }
 
   async actionShowAnswer() {
+    if (this._savingToken === this._drillToken) return;
+    this._calc = null;
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this._drillTouched = true;
     if (this.currentDetail.kind === "game") {
@@ -1433,8 +1476,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const isOp = this.currentDetail.kind === "opening" || this.isOpeningMode();
     let note = "";
     if (!this.drillRecorded) {
-      if (isOp) await this._recordOpening(false);
-      else await this._recordMove1(false);
+      this._missAt("reveal");
+      if (!(isOp ? await this._recordOpening(false) : await this._recordMove1(false))) return;
       const mins = this.state?.settings?.fsrs_relearn_minutes ?? 10;
       note = `Back in ${mins} min.`;
     }
@@ -1474,7 +1517,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   async actionNext() {
     if (!this.currentRow) return;
+    const token = this._drillToken;
     await this._pendingSave;
+    if (token !== this._drillToken) return;
+    if (this._plan) return this._nextPlan();
     const order = document.getElementById("filter-order").value;
     let nxt;
     if (this._searchTerms().length) {

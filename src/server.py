@@ -783,6 +783,7 @@ class AppState:
             "solver_moves": ex.solver_moves,
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
+            "personal": ex.db_name.startswith("__"),
             "game_id": ex.game_id,
             "source_label": ex.source_label,
             "single_move": ex.single_move,
@@ -1122,6 +1123,9 @@ class AppState:
                 return None
             now = time.time()
             row = self._serialize_opening_row(ln, now)
+            index = self._get_rep_index().get(ln.side, {})
+            row["alternatives"] = {n.parent.fen: sorted(index.get(lichess_mod.position_key(n.parent.fen), ()))
+                                   for n in ln.mainline_nodes()}
             row["tree"] = serialize_tree(ln.root)
             row["pgn"] = ln.to_pgn()
             row["mainline_san"] = ln.mainline_san()
