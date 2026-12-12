@@ -2,6 +2,17 @@
 
 Spaced-repetition chess trainer for exercises and opening repertoires stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases, plus guess-the-move practice on annotated master games. Scheduling uses FSRS-5.
 
+## Daily training
+
+**Today** opens by default. Use Space or Start training for four-card blocks of due work followed by new material. Choose Due only, Interleave, New only, a short estimated-time session or a master game. The category buttons start separate queues. Training settings controls the landing page, optional timer, short-session duration, new personal cards, blind recall, review start mix and book rules. The original Drills, Openings and Games pages remain available.
+
+- **Study day.** New multi-day intervals come due at 04:00 local server time by default. Existing due timestamps stay intact. Short retries use elapsed minutes. The laptop follows the PC's study day.
+- **Workload.** Book, repertoire and personal limits are independent. Personal cards share two new slots by default. Advice starts from your configured maximum and can reduce it after 20 delayed reviews or a large backlog. Enable Apply suggested limits for automatic reduction. Keep going opts into extra work. The time preset estimates from recent median durations after five timed attempts and always allows a first item.
+- **Sessions.** Start a plan or interact with a drill. End session returns to Today. Inactivity ends the shared session after 30 minutes by default. Active time is estimated from interactions. Long pauses can be included as calculation time. Your session history and 7/30/90-day trends are under Today → Recall trends & session history and linked from Stats. New acquisition, hints and retries are tracked separately. Delayed recall uses the first attempt per item per study day at least 12 hours after the previous attempt. Legacy logs remain in Stats and have no inferred hint locations or timing.
+- **Review order.** Smart review considers overdue work, repeated misses, game exposure and deviations. Due dates stay unchanged. Opening inbox entries compare your configured game window with your present repertoire. Recent games weigh more, with a 60-day half-life. Use Drill position to pin a decision and try it ungraded, Prioritize to promote an eligible line, or mark an intentional deviation. The speed filter applies to games in the local cache.
+- **Personal cards.** Two independent misses or three hint-assisted attempts at an opening decision within 60 days create an Opening weaknesses card. Attempts less than ten minutes apart are merged for each trigger. Calculation weaknesses cover repeated continuation trouble. Source edits refresh the solution or hide obsolete positions. Dismiss from the queue menu. Lichess mistakes use a configurable win-probability drop in percentage points (default 10). Existing cached analyses may lack smaller mistakes. Incremental sync revisits the most recent week relative to the last imported game.
+- **Save recovery.** If a save is unconfirmed, keep the window open and use Retry save. The same request can safely be retried. A conflicting edit in another window requires reloading the card.
+
 ## Features
 
 ### Read-only SCID sync
@@ -15,11 +26,14 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **Two exercise formats:**
   - FEN-setup exercises that start directly at the puzzle position.
   - Full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers. One game can contain several diagrams (e.g. *300 Most Important Chess Positions*). The marker pattern is editable in Settings.
-- **Move 1 is graded:** `Clean` = Good, `Hint` = Hard, `Miss/Reveal` = Again. Then the opponent replies (automatically after a delay, or manually) and you play out the rest of the main line. Moves 2+ don't affect scheduling.
+- **Hybrid grading** gives Again for a first-move miss or reveal, Hard after assistance or a continuation error, and Good for a clean solution. In Training & FSRS → Book grading & alternatives, choose First move or Strict instead. Stockfish-equivalent alternatives can earn a retry (default), be accepted, or be disabled in favor of the author's line. The default compares off-book moves, so a thorough engine search can take several seconds.
+- **Calculate** lets you enter both sides before checking the predicted main line. Undo ply edits the prediction. Enter or Check line compares it to the book and highlights the first difference. This mode uses the written line, including the opponent's replies.
+- **Repair** repeats a missed decision without grading. Restart preserves unfinished assistance and replays a recorded attempt ungraded. Use the four grade buttons or keys 1–4 to correct the latest result.
 - **Comments stay hidden while you solve.** Afterwards, the explorer shows the main line, sidelines, NAG symbols and book comments, and you can play free moves from any position.
 - **Undo slip** reverses an accidental first move and restores the previous schedule.
 
 ### Opening repertoire trainer (Openings page)
+- **Blind recall** conceals the queue, labels and plan during scheduled tests. P shows the plan and counts as a hint. One hint earns Hard and two earn Again. A recognized alternative repertoire move lets you retry. The walkthrough and completed explorer remain annotated. The default mix starts 20% of due branch reviews from move one.
 - **Every opponent variation becomes its own line to drill**, from the start to the end of the line. Your side (White/Black) is detected from the `Site`/player headers (e.g. `Rep_White`) or the filename.
 - **Start mode:** *From branch* starts where a line splits off from the ones before it; *From move 1* plays the whole line.
 - **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, press `Space` to have it played with the opponent's reply, or step backward and forward with `←` / `→` / `Home` / `End` (or scroll over the board). **Restart** replays the walkthrough from the start. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
@@ -36,7 +50,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 - **The annotator's side lines.** If your guess is a move the annotator gave as a side line, the feedback says so. Once the move is settled (found, credited or shown), the feedback shows that line and its first comment, such as "The annotator considered 15. Bxf6 gxf6: …". It waits until then because the note might give the game move away during your retry. The move is underlined in the move list as one you tried. This doesn't change the score: the engine (or the game move) still decides that.
 - **The move list fills in as you go**, with the note on the latest move in the note panel. Each move shows ✓ (first try), amber ✓ (second try), ✓ with a plus (another move the engine preferred), ≈ (another move as good, or amber for a decent alternative; hover it to see what you played) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
 - **At the end** you get your score, the whole game with every side line, and your misses as links. The score is points per move: the game move, or one as good or better, on the first try is 1; a decent alternative or the game move on the second try is ½; an alternative found on the second try earns half its usual points. Each game's best score shows in the queue, and each collection's average on the Databases page.
-- **Missed moves become exercises.** Each move you miss in a finished game (wrong on both tries and, with Stockfish, not close) becomes a card on the Drills page, in the book **Missed game moves** with one chapter per game. A card shows the position before the game move, with the opponent's last move highlighted; the game move solves it, and so does a move Stockfish rates as good as the game move or better. "Decent" moves count as a miss there. The annotator's side lines from that position give a free retry, and the answer shows the game move's note and those lines. Cards are scheduled like any other exercise and count toward your daily new-exercise limit. Missing the same move again doesn't add a second card. Moves you'd already missed before this existed are added the first time the app starts. A game unfinished when you leave it adds nothing.
+- **Missed moves become exercises.** Each move you miss in a finished game (wrong on both tries and, with Stockfish, not close) becomes a card on the Drills page, in the book **Missed game moves** with one chapter per game. A card shows the position before the game move, with the opponent's last move highlighted; the game move solves it, and so does a move Stockfish rates as good as the game move or better. "Decent" moves count as a miss there. The annotator's side lines from that position give a free retry, and the answer shows the game move's note and those lines. Cards are scheduled like any other exercise and count toward your daily personal-card limit. Missing the same move again doesn't add a second card. Moves you'd already missed before this existed are added the first time the app starts. A game unfinished when you leave it adds nothing.
 - **Guessing itself is practice:** attempts are kept in `data/guess_history.json` and never touch spaced repetition or the review log; only the missed-move cards do, once you drill them.
 
 ### The explorer (all three pages)
@@ -121,7 +135,11 @@ Next to the path, under **Settings → Engine & Lichess**:
 These apply to guess-the-move and to the missed-move cards. Stockfish stays warm for 60 seconds between checks (and closes automatically when idle or when the app exits) so consecutive checks stay snappy. Checks run one at a time and are cached, so a repeated question doesn't re-run the engine. Whole-game evaluation graphs are capped at 0.25 s per ply.
 
 ### Your data
-Everything the app writes lives in `data/` (git-ignored):
+The app keeps training records in `data/training.sqlite3`. First launch imports the progress, reviews, game attempts and missed moves and checks the round trip before committing. The original JSON files are copied to `data/before-sqlite/`. The app maintains readable JSON exports in `data/`, including `training-extra.json` for sessions and inbox choices. The SQLite database takes precedence on subsequent launches. Ten daily SQLite snapshots are kept in `data/backups/`.
+
+**Restore or rollback.** Quit the app from the tray and save a separate copy of the entire data directory. To restore a snapshot, put a copy of the desired SQLite backup at `data/training.sqlite3` while the app is closed. To return to the older JSON build, keep the matching JSON exports or restore the archived pre-import originals and use the previous application revision. Keep the SQLite file aside when returning to this version if you want a fresh import of changes made in the old build. Never run the two versions against the same folder at once.
+
+Other local files and exports include
 - `drill_progress.json` / `repertoire_progress.json`: your scheduling progress.
 - `backups/`: 10 rolling daily snapshots of each progress file.
 - `review_log.jsonl`: every review.
@@ -140,6 +158,8 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 |---|---|
 | `H` | Hint (highlights the piece to move) |
 | `R` | Restart the current item |
+| `P` | Reveal the plan and queue during blind recall (counts as a hint) |
+| `1`, `2`, `3`, `4` | After a graded drill, set Again, Hard, Good or Easy |
 | `S` | Show answer (main line, sidelines and comments). Games: show the game move |
 | `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill. Games: start guessing |
 | `Esc` | Games: back to the game position after looking at earlier moves |

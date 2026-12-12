@@ -15,10 +15,15 @@ class RecoveryTests(unittest.TestCase):
     def test_retry_after_failed_export(self):
         with tempfile.TemporaryDirectory() as folder:
             db = dict(name="sample", display_name="Sample", fingerprint="1", si5_path="sample")
+
             def sync():
-                return scid_sync.sync_databases([db], cache_dir=folder, sync_state_path=os.path.join(folder, "state.json"))
+                return scid_sync.sync_databases(
+                    [db], cache_dir=folder, sync_state_path=os.path.join(folder, "state.json")
+                )
+
             def export(_, target, **kwargs):
                 shutil.copyfile(Path(__file__).parent / "e2e/fixtures/Endgames.pgn", target)
+
             with patch.object(scid_sync, "export_scid_to_pgn", side_effect=export):
                 sync()
                 db["fingerprint"] = "2"
@@ -29,9 +34,11 @@ class RecoveryTests(unittest.TestCase):
     def test_interrupt_and_analysis_update(self):
         with tempfile.TemporaryDirectory() as folder:
             f = lichess.Fetcher(os.path.join(folder, "games.json"))
+
             def broken():
                 yield {"createdAt": 123, "status": "mate"}
                 raise OSError()
+
             with patch.object(lichess, "game_from_api", return_value={"id": "g", "t": 123}):
                 with self.assertRaises(OSError):
                     f._consume(broken(), "me", True)
@@ -42,15 +49,22 @@ class RecoveryTests(unittest.TestCase):
             self.assertTrue(f.cache.data["games"][0]["analyzed"])
 
     def test_commit_retry_stale_edit_and_rollback(self):
-        import server
         import exercises
+        import server
+
         with tempfile.TemporaryDirectory() as folder:
+
             def start():
-                a = server.AppState(settings_path=folder+"/settings.json", progress_path=folder+"/progress.json",
-                                    sync_state_path=folder+"/state.json", cache_dir=folder+"/cache")
+                a = server.AppState(
+                    settings_path=folder + "/settings.json",
+                    progress_path=folder + "/progress.json",
+                    sync_state_path=folder + "/state.json",
+                    cache_dir=folder + "/cache",
+                )
                 a.exercises = exercises.load_pgn_file(str(Path(__file__).parent / "e2e/fixtures/Endgames.pgn"))[0]
-                a.exercises_by_id = {x.id:x for x in a.exercises}
+                a.exercises_by_id = {x.id: x for x in a.exercises}
                 return a
+
             app = start()
             key = app.exercises[0].id
             req = dict(request_id="request", exercise_id=key, attempt_id="a", version="")
@@ -65,7 +79,71 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(app.progress.attempts(key), 1)
             self.assertEqual(len(app.ledger.events), 1)
             with self.assertRaises(ValueError):
-                app.record_result(key, True, request={**req, "request_id":"stale"})
+                app.record_result(key, True, request={**req, "request_id": "stale"})
             app.record_result(key, False)
             with self.assertRaises(ValueError):
                 app.undo_last_record(key, request=dict(exercise_id=key, edit_attempt="a"))
+
+    def test_boundary_and_forecast(self):
+        import datetime
+        from types import SimpleNamespace
+
+        import srs
+
+        with tempfile.TemporaryDirectory() as folder:
+            progress = srs.Progress(os.path.join(folder, "ex.json"), enable_fuzz=False)
+            progress.day_hour = 4
+            now = datetime.datetime(2026, 12, 1, 23).timestamp()
+            _, _, due = progress.record("test", rating=srs.HARD, now=now)
+            self.assertEqual(datetime.datetime.fromtimestamp(due), datetime.datetime(2026, 12, 2, 4))
+            self.assertEqual(progress.new_today(due - 1), 1)
+            self.assertEqual(progress.new_today(due), 0)
+            forecast = progress.forecast([SimpleNamespace(id="test")], now=now)
+            self.assertEqual([x["count"] for x in forecast[:2]], [0, 1])
+
+    def test_weakness_threshold_dedup_and_undo(self):
+        from types import SimpleNamespace
+
+        import repertoire
+        import training
+
+        lines = repertoire.load_repertoire_pgn_file(str(Path(__file__).parent / "e2e/fixtures/White_Repertoire.pgn"))[0]
+        app = SimpleNamespace(ledger=SimpleNamespace(events=[], extra={}), exercises=[], openings=lines)
+        for i in range(3):
+            line = lines[i % 2]
+            event = dict(
+                id=line.id,
+                kind="opening",
+                ts=[10000, 10100, 20000][i],
+                study=dict(errors=[dict(type="miss", fen=line.fen)]),
+            )
+            app.ledger.events.append(event)
+            training.rebuild(app)
+            self.assertEqual(len(app.exercises), int(i == 2))
+        self.assertEqual(app.exercises[0].root.mainline_child.san, "e4")
+        app.ledger.events.pop()
+        training.rebuild(app)
+        self.assertFalse(app.exercises)
+        for event in app.ledger.events:
+            event["study"]["errors"][0]["type"] = "hint"
+        for ts in [20000, 30000]:
+            app.ledger.events.append(dict(event, ts=ts))
+        training.rebuild(app)
+        self.assertEqual(len(app.exercises), 1)
+        app.ledger.extra["dismissed"] = {app.exercises[0].id: True}
+        training.rebuild(app)
+        self.assertFalse(app.exercises)
+
+    def test_session_time_crosses_saves_and_expires(self):
+        from types import SimpleNamespace
+
+        import training
+
+        app = SimpleNamespace(ledger=SimpleNamespace(extra={}), cfg={"training": {"idle": 30}})
+        with patch("training.time.time", side_effect=[100, 110, 115, 130, 2000]):
+            first = training.session(app, "touch")
+            training.session(app, "review")
+            training.session(app, "touch", 15)
+            training.session(app, "touch", 25)
+            self.assertEqual(first["active"], 30)
+            self.assertIsNone(training.session(app))

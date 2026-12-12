@@ -1,0 +1,112 @@
+import {test,expect,clickMove,solveCurrent,wrongMove} from "./fixtures.mjs";
+
+test("Today starts a plan, conceals graded clues and ends with a saved session",async({app:page})=>{
+  await page.click("#nav-today");
+  await page.click('[data-start="opening"]');
+  await page.waitForFunction(()=>window.app.drillState==="learning_opening");
+  await expect(page.locator("#pre-prompt")).toBeVisible();
+  await page.click("#btn-drill-now");
+  await expect(page.locator("#coach-breadcrumb")).toBeHidden();
+  await expect(page.locator(".queue-card")).toBeHidden();
+  await expect(page.locator("#pre-prompt")).toBeHidden();
+  await page.keyboard.press("p");
+  await expect(page.locator("#pre-prompt")).toBeVisible();
+  await page.click("#btn-hint");
+  await solveCurrent(page);
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
+  await page.click("#session-end");
+  await expect(page.locator("#today-content")).toContainText("1 missed");
+  await expect(page.locator("#today-content")).toContainText("pending");
+});
+
+test("hybrid continuation, manual adjustment and ungraded repair",async({app:page})=>{
+  await page.evaluate(()=>window.app.loadExercise(window.app.state.exercises[1]));
+  await clickMove(page,"b8c6");
+  await page.waitForFunction(()=>window.app.drillState==="playing_line" && window.app.board.interactive);
+  expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(0);
+  await clickMove(page,await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toContainText("Hard");
+  await solveCurrent(page);
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(2);
+  await page.keyboard.press("3");
+  await expect(page.locator("#feedback-box")).toContainText("Good");
+  await page.getByRole("button",{name:"Repair",exact:true}).click();
+  await clickMove(page,"d7d6");
+  await expect(page.locator("#feedback-box")).toContainText("Ungraded");
+  expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
+});
+
+test("calculation enters both colours without a premature grade",async({app:page})=>{
+  await page.evaluate(()=>window.app.loadExercise(window.app.state.exercises[1]));
+  await page.getByText("Calculate",{exact:true}).click();
+  for (const [index,uci] of ["b8c6","b1c3","d7d6"].entries()) {
+    await clickMove(page,uci);
+    await page.waitForFunction(n=>window.app._calc.length===n,index+2);
+  }
+  expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(0);
+  await page.getByText("Check line",{exact:true}).click();
+  await expect(page.locator("#feedback-box")).toContainText("Full line found");
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(3);
+});
+
+test("failed acknowledgement retries the identical attempt exactly once",async({app:page})=>{
+  await page.route("**/api/record",async route=>{await route.fetch();await route.fulfill({status:200,body:"{truncated"});},{times:1});
+  await clickMove(page,"a1a8");
+  await expect(page.locator("#save-status")).toContainText("Retry save");
+  expect(await page.evaluate(()=>window.app.drillRecorded)).toBe(false);
+  await page.getByText("Retry save").click();
+  await expect(page.locator("#feedback-box")).toContainText("Variation complete");
+  expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
+});
+
+test("delayed response cannot finish another board",async({app:page})=>{
+  let resume;
+  const hold=new Promise(r=>{resume=r;});
+  await page.route("**/api/record",async r=>{await hold;await r.continue();});
+  await Promise.all([page.waitForRequest("**/api/record"),clickMove(page,"a1a8")]);
+  await page.evaluate(()=>window.app.loadExercise(window.app.state.exercises[1]));
+  resume();
+  await expect(page.locator("#save-status")).toBeEmpty();
+  expect(await page.evaluate(()=>window.app.currentNode.fen===window.app.currentDetail.fen)).toBe(true);
+  await expect(page.locator("#feedback-box")).toContainText("Black");
+});
+
+test("training preferences survive reload and a planned drill is visible despite due-only filters",async({app:page})=>{
+  await page.click("#nav-today");
+  await page.click("#study-options");
+  await page.check('[data-pref="home"]');
+  await page.check('[data-pref="timer"]');
+  await page.fill('[data-pref="hour"]',"3");
+  await page.click("#training-options summary");
+  await page.selectOption('[data-rule="grade"]',"strict");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#page-today")).toBeVisible();
+  const settings=await page.evaluate(()=>window.app.state.settings.training);
+  expect(settings.hour).toBe(3);
+  expect(settings.books.Endgames.grade).toBe("strict");
+  await page.click("#nav-drills");
+  await page.selectOption("#filter-status","due");
+  await page.click("#nav-today");
+  await page.click('[data-start="exercise"]');
+  await expect(page.locator("#thinking-clock")).toBeVisible();
+  await solveCurrent(page);
+  await page.click("#btn-next");
+  await page.waitForFunction(()=>window.app.currentDetail?.solver_moves===2);
+  await clickMove(page,"b8c6");
+  await page.waitForFunction(()=>window.app.drillState==="playing_line" && window.app.board.interactive);
+  await clickMove(page,await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toContainText("Again");
+});
+
+test("restart preserves assistance before save and becomes ungraded after save",async({app:page})=>{
+  await page.click("#btn-hint");
+  await page.click("#btn-restart");
+  await solveCurrent(page);
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(2);
+  await page.click("#btn-restart");
+  await solveCurrent(page);
+  await expect(page.locator("#feedback-box")).toContainText("Ungraded");
+  expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
+});

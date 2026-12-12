@@ -187,7 +187,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const cfg = this.state?.settings || {};
     const cap = isOp ? (cfg.opening_new_per_day ?? 15) : (cfg.new_per_day ?? 15);
     const summ = isOp ? this.state?.opening_summary : this.state?.summary;
-    const newToday = summ?.new_today ?? 0;
+    const newToday = this.state?.training?.limits?.[isOp?"opening":"exercise"]?.started ?? summ?.new_today ?? 0;
     return { cap, newToday, left: Math.max(0, cap - newToday), overridden: this._capOverridden() };
   }
 
@@ -239,6 +239,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isOp = this.isOpeningMode();
     const noun = isOp ? "lines" : "exercises";
     const summ = isOp ? this.state?.opening_summary : this.state?.summary;
+    const retries = (isOp?this.state.openings:this.state.exercises).filter(r=>r.status==="failed" && r.state==="later").length;
     const nextDue = summ?.next_due_text ? `Next review due in ${summ.next_due_text}.` : "";
     document.getElementById("coach-breadcrumb").textContent = isOp ? "Openings" : "Exercises";
 
@@ -268,6 +269,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         ].filter(Boolean).join(" ")
       );
       document.getElementById("btn-keep-going").classList.remove("hidden");
+    } else if (retries && !summ.due) {
+      document.getElementById("coach-title").textContent = "Waiting for review";
+      this.setFeedback("neutral",retries+" pending for another try.",nextDue);
+      if (dueOnly) document.getElementById("btn-show-all-statuses").classList.remove("hidden");
     } else if (dueOnly) {
       document.getElementById("coach-title").textContent = "All due reviews done";
       const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
@@ -404,7 +409,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       ? (this.state?.settings?.opening_new_per_day ?? 15)
       : (this.state?.settings?.new_per_day ?? 15);
     const activeSummary = isOp ? this.state?.opening_summary : this.state?.summary;
-    const newToday = activeSummary?.new_today ?? 0;
+    const newToday = this.state.training?.limits?.[isOp?"opening":"exercise"]?.started ?? activeSummary?.new_today ?? 0;
     const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
 
     const noun = isOp ? "lines" : "exercises";
@@ -450,8 +455,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const waiting=modeRows.filter(e=>e.status==="failed" && e.state==="later").length;
     const slots=(isOp?["opening"]:["exercise","personal"]).reduce((sum,k)=>sum+Math.min(this._left(k),modeRows.filter(e=>this._kind(e)===k && e.state==="new").length),0);
     const remaining = (activeSummary?.due ?? due) + slots + waiting;
-    if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
+    if (this._plan) todayText.textContent=(activeSummary?.due||0)+" due · "+slots+" new"+(waiting?" · "+waiting+" retries":"");
+    else if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
     else if (total!==modeRows.length) todayText.textContent=due+" due here · "+slots+" new across mode";
+    else if (slots!==newLeft) todayText.textContent=due+" due · "+slots+" new";
     pill.classList.toggle("done",remaining===0);
     const doneToday = activeSummary?.reviewed_today ?? 0;
     const goalTotal = doneToday + remaining;

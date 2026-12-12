@@ -30,12 +30,12 @@ import games as games_mod
 import lichess as lichess_mod
 import remote as remote_mod
 import repertoire as rep_mod
-from ledger import Ledger, atomic
 import scid_sync
 import settings as settings_mod
 import srs
 import stats as stats_mod
 import training
+from ledger import Ledger, atomic
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 NEW_PER_DAY_MAX = 200  # Same ceiling as the number boxes in the page
@@ -1092,7 +1092,8 @@ class AppState:
                 return None
             last = self._last_record_undo
             target = int(self.ledger.meta.get("rating") or (srs.EASY if easy else srs.GOOD))
-            expected_prev = last.get("rating") if last and self.ledger.meta.get("rating") else (srs.GOOD if easy else srs.EASY)
+            expected_prev = (last.get("rating") if last and self.ledger.meta.get("rating")
+                             else (srs.GOOD if easy else srs.EASY))
             if target not in (1, 2, 3, 4):
                 raise ValueError("Invalid rating")
             if not last or last.get("exercise_id") != ex_id or last.get("rating") != expected_prev:
@@ -1269,7 +1270,8 @@ class AppState:
                 return None
             last = self._last_opening_undo
             target = int(self.ledger.meta.get("rating") or (srs.EASY if easy else srs.GOOD))
-            expected_prev = last.get("rating") if last and self.ledger.meta.get("rating") else (srs.GOOD if easy else srs.EASY)
+            expected_prev = (last.get("rating") if last and self.ledger.meta.get("rating")
+                             else (srs.GOOD if easy else srs.EASY))
             if target not in (1, 2, 3, 4):
                 raise ValueError("Invalid rating")
             if not last or last.get("line_id") != line_id or last.get("rating") != expected_prev:

@@ -16,6 +16,9 @@ mixinMethods(ScidDrillsApp, class Today {
         this._refreshToday();
     },1000);
     window.addEventListener("pagehide",()=>this._pulse(false,true));
+    document.addEventListener("visibilitychange",()=>{
+      if (document.hidden && this._lastActivity) this._pulse(false,true);
+    });
   }
 
   _duration(sec) {
@@ -39,7 +42,7 @@ mixinMethods(ScidDrillsApp, class Today {
     const seconds=this._activeSeconds;
     this._activeSeconds=0;
     this._lastPulse=now;
-    const send=()=>apiPost("/api/training",{action:"touch",seconds}).catch(()=>{this._activeSeconds+=seconds;});
+    const send=()=>apiPost("/api/training",{action:"touch",seconds},closing).catch(()=>{this._activeSeconds+=seconds;});
     this._pulseJob=(this._pulseJob||Promise.resolve()).then(send);
     return this._pulseJob;
   }
@@ -170,7 +173,7 @@ mixinMethods(ScidDrillsApp, class Today {
     const weak=(s.weak||[]).map(id=>this._findRow(id)).filter(Boolean);
     return `<article class="study-card"><h3>${s.current?"Current session":"Last session"} · ${this._duration(s.active)} active / ${this._duration(s.last-s.start)} elapsed</h3>
       <p>${s.clean||0} clean · ${s.hint||0} assisted · ${s.miss||0} missed · ${s.acquisition||0} new</p>
-      <p>${s.opening} lines · ${(s.total||0)-s.opening-s.personal} exercises · ${s.personal} personal · ${s.games} games
+      <p>${s.opening} lines (${s.opening_clean||0} clean) · ${(s.total||0)-s.opening-s.personal} exercises · ${s.personal} personal · ${s.games} games
       ${s.lines?" · "+(s.complete||0)+"/"+s.lines+" full variations":""}</p>
       ${weak.length?"<p>Repair without grading</p>":""}
       ${weak.map(r=>`<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(r.id)}">${escapeHtml(r.event+" · "+r.ref)}</button>`).join(" ")}</article>`;
@@ -179,9 +182,9 @@ mixinMethods(ScidDrillsApp, class Today {
   _historyHtml() {
     const {windows,errors,sessions}=this.state.training;
     return `<p>First delayed attempt per study day, at least 12 hours after the last review. New material and short retries are excluded.</p>
-      <table><thead><tr><th>Period</th><th>Mode</th><th>Clean recall</th><th>Assisted</th><th>Missed</th><th>Full lines</th></tr></thead>
+      <table><thead><tr><th>Period</th><th>Mode</th><th>Clean recall</th><th>Assisted</th><th>Missed</th><th>Full lines</th><th>Median time</th></tr></thead>
       <tbody>${windows.map(w=>`<tr><td>${w.days} days</td><td>${w.kind}</td><td>${w.total?Math.round(100*(w.clean||0)/w.total)+"% · "+(w.clean||0)+"/"+w.total:"—"}</td>
-      <td>${w.hint||0}</td><td>${w.miss||0}</td><td>${w.lines?(w.complete||0)+"/"+w.lines:"—"}</td></tr>`).join("")}</tbody></table>
+      <td>${w.hint||0}</td><td>${w.miss||0}</td><td>${w.lines?(w.complete||0)+"/"+w.lines:"—"}</td><td>${w.seconds?this._duration(w.seconds):"—"}</td></tr>`).join("")}</tbody></table>
       <h3>Recurring decisions</h3>${errors.filter(e=>e.count>1 && this._findRow(e.id)).map(e=>
         `<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(e.id)}" data-ply="${e.ply}">${escapeHtml(this._findRow(e.id).event)} · ply ${e.ply+1} · ${e.count}×</button>`).join(" ")||"<p>No repeated errors recorded yet.</p>"}
       <h3>Recent sessions</h3>${sessions.map(s=>`<p>${new Date(s.start*1000).toLocaleString()} · ${this._duration(s.active)} active · ${s.total||0} reviews · ${s.games} games</p>`).join("")}`;
@@ -204,6 +207,7 @@ mixinMethods(ScidDrillsApp, class Today {
       const list=d.extra?[...this.state.exercises,...this.state.openings].filter(r=>this._kind(r)===d.extra && r.state==="new"):
         this._planRows(preset,preset==="time"?this._training().minutes:0);
       if (!list.length) return this.showToast("Nothing available in this preset.","info");
+      this._finished=false;
       this._plan=list.map(r=>r.id);
       this._planTotal=list.length;
       this._pulse(true);
@@ -216,21 +220,32 @@ mixinMethods(ScidDrillsApp, class Today {
     if (!row) return;
     this._plan=null;
     this.showPage(row.kind==="opening"?"openings":"drills",true);
-    this._practicePly=ply;
+    this.filtered=this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    const startsBlack=row.kind==="opening" && row.fen.split(" ")[1]==="b";
+    const first=(row.side==="Black")===startsBlack ? 0 : 1;
+    this._practicePly=row.kind==="opening" && ply%2!==first ? row.branch_ply : ply;
     await this.loadExercise(row);
     this._practicePly=null;
   }
 
   _openSource() {
     const id=this.currentDetail.source_id;
+    this._practicePosition(id,this.currentDetail.fen);
+  }
+
+  _practicePosition(id,position) {
     const row=this._findRow(id);
     if (!row) return;
-    const fen=this.currentDetail.fen.split(" ").slice(0,4).join(" ");
+    const fen=position.split(" ").slice(0,4).join(" ");
+    const page=this.activePage;
     apiGet("/api/"+row.kind+"/"+encodeURIComponent(id)).then(detail=>{
+      if (this.activePage!==page) return;
       let n=detail.tree;
       while (n && n.fen.split(" ").slice(0,4).join(" ")!==fen) n=getMainlineChild(n);
       this._practice(id,n?.ply||0);
-    });
+    }).catch(err=>this.showToast(err.message,"bad"));
   }
 
   _nextPlan() {
@@ -242,16 +257,19 @@ mixinMethods(ScidDrillsApp, class Today {
     if (!row) return this._finishPlan();
     this.showPage(row.kind==="opening"?"openings":"drills",true);
     this.filtered=this._computeFilteredQueue();
+    this.renderSummary();
     this.renderQueueTable();
     this.loadExercise(row);
   }
 
   async _finishPlan() {
+    if (this._savingToken===this._drillToken || this._easySaving) return this.showToast("Finish saving the review first.","info");
     this._plan=null;
     if (this._lastActivity) await this._pulse(false,true);
     await apiPost("/api/training",{action:"end"});
     this._lastActivity=0;
     this._finished=true;
+    this._lastPulse=0;
     this.showPage("today");
   }
 });

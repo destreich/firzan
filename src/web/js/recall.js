@@ -54,8 +54,9 @@ mixinMethods(ScidDrillsApp, class Recall {
       return b;
     };
     if (this._plan) box.append("Session "+(this._planTotal-this._plan.length)+" / "+this._planTotal+" ");
+    if (this.study?.full && this.drillState==="playing_opening") box.append("From move one ");
     if (this.study?.replay) box.append("Ungraded practice ");
-    if (blind) button("Show plan · hint (P)", () => this._peek());
+    if (blind) button(this.study.replay?"Show plan (P)":"Show plan · hint (P)", () => this._peek());
     if (this.study?.manual && this.drillState === "playing_opening" && !this._drillTouched)
       button("Blind practice", () => {this.study.manual = false; this.startFreshDrill();});
     if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
@@ -73,8 +74,8 @@ mixinMethods(ScidDrillsApp, class Recall {
         btn.disabled = this._easySaving || this.study.rating === i+1;
       }
       if (this.study.errors.length) button("Repair", () => this._repair());
-      if (this.currentDetail.source_id) button("Continue source", () => this._openSource());
     }
+    if (this.drillState==="completed" && this.currentDetail.source_id) button("Continue source", () => this._openSource());
     if (this._statsReturn) button("Back to Stats", () => {
       this._statsReturn = false;
       this._restoreModeFiltersFromSettings();
@@ -95,7 +96,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     this._missAt("hint");
     this.drillHinted = this._drillTouched = true;
     this._recallControls();
-    this.setFeedback("warn","Plan and queue revealed","Counts as a hint.");
+    this.setFeedback("warn","Plan and queue revealed",this.study.replay?"Ungraded practice":"Counts as a hint.");
   }
 
   _repair() {
@@ -111,6 +112,7 @@ mixinMethods(ScidDrillsApp, class Recall {
   }
 
   _startCalculation() {
+    this._pulse(!this._lastActivity);
     this._calc = [this.currentNode];
     this._drillTouched = true;
     this._showCalculation();
@@ -208,7 +210,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     const hinted = this.drillHinted;
     const body = {[key]:this.currentDetail.id,solved,hinted,version:study.version,attempt_id:study.id,
       study:{...study,seconds:Math.round((Date.now()-study.started)/1000),
-        personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?(this.currentDetail.player_moves_full-this.openingStartPly/2):this.currentDetail.solver_moves}};
+        personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?(this.openingStartPly===this.currentDetail.branch_ply?this.currentDetail.player_moves_branch:this.currentDetail.player_moves_full):this.currentDetail.solver_moves}};
     this._savingToken = token;
     this.board.lock();
     const res = await this._reliablePost(opening?"/api/opening/record":"/api/record",body);

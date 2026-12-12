@@ -185,7 +185,8 @@ def _eval_position(eng, board, limit, turn):
     return ev, mover_cp, pv
 
 
-def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None, threshold=BLUNDER_WIN_DROP):
+def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None,
+                       threshold=BLUNDER_WIN_DROP):
     """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped)."""
     ucis = (game.get("m") or "").split()
     if not ucis:

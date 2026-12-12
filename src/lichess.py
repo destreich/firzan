@@ -439,7 +439,8 @@ class Fetcher:
         # instead of the secondary search index (which can lag 3-5 min behind newly finished games),
         # then filter speed/rated locally in _consume.
         changed |= self._fetch_span(
-            username, speeds, rated, max(want_from, have_until - 7 * 86400000), None, track_until=True, filter_remote=False,
+            username, speeds, rated, max(want_from, have_until - 7 * 86400000), None,
+            track_until=True, filter_remote=False,
         )
         # A longer period than before: the older games too
         if have_from is not None and want_from < have_from:
@@ -889,6 +890,7 @@ def analyze(games, lines, months=12, now_ms=None):
             "ply": ply,
             "your_moves": walk["your_moves"],
             "div_move": div_move,
+            "decision_fen": walk["board"].fen() if walk["outcome"]=="you" else "",
             "book_moves": book_moves,
             "line_id": line_id,
         })

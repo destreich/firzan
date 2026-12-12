@@ -43,9 +43,9 @@ async function apiGet(path) {
   return data;
 }
 
-async function apiPost(path, body = {}) {
+async function apiPost(path, body = {}, keepalive = false) {
   const res = await fetch(path, {
-    method: "POST",
+    method: "POST", keepalive,
     headers: {
       "Content-Type": "application/json",
       "X-SCID-Token": API_TOKEN,

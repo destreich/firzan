@@ -784,7 +784,7 @@ class ScidDrillsApp {
   }
 
   showPage(page, skipRebuild = false) {
-    if (!skipRebuild) this._plan=null;
+    if (!skipRebuild && ["openings","drills","games","today"].includes(page)) this._plan=null;
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
@@ -1270,6 +1270,7 @@ class ScidDrillsApp {
     }
     if (!this.state) return;
     this.state.lichess = fresh.lichess;
+    this.state.training = fresh.training;
     this.state.revision = fresh.revision;
     if (Array.isArray(fresh.exercises)) {
       this.state.exercises = fresh.exercises;
@@ -1281,6 +1282,7 @@ class ScidDrillsApp {
       if (f) Object.assign(row, { played: f.played, played_last: f.played_last });
     }
     this._renderLichessHint();
+    if (this.activePage === "today") this._renderToday();
     if (this.activePage === "databases") this.renderDatabases();
     if (this._onTrainerPage() && !this.isGamesMode()) {
       this.refreshBookOptions();
@@ -1339,6 +1341,7 @@ class ScidDrillsApp {
     this.applyServerState(fresh);
     if (this.activePage === "stats") this.loadStats();
     if (this.activePage === "today") { this._renderToday(); return; }
+    if (this._plan && doneElsewhere && !this._drillTouched) {this._nextPlan(); return;}
 
     const moveOn = !this.isGamesMode() &&
       (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));

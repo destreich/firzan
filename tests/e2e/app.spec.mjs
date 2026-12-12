@@ -1495,6 +1495,12 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.locator("#stats-lc-recent .lc-drill-btn").click();
   await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
 
+  // The exact missed decision opens blind and ungraded. Reveal the queue to browse.
+  await page.waitForFunction(()=>window.app.currentNode?.ply===4 && window.app.study?.replay);
+  await expect(page.locator(".queue-card")).toBeHidden();
+  await page.keyboard.press("p");
+  await expect(page.locator(".queue-card")).toBeVisible();
+
   // Openings: Most played puts the main line (3 games) first; the grid shows the chapter's games
   await page.selectOption("#filter-order", "played");
   await expect(page.locator("#queue-body tr").first().locator(".col-ref")).toHaveText("main 3 games");

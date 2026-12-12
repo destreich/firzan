@@ -163,7 +163,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
 
       const showDrill = Boolean(r.line_id && (r.in_book || r.outcome === "you"));
       const actionHtml = showDrill
-        ? `<button type="button" class="lc-drill-btn" data-line-id="${escapeHtml(r.line_id)}" ` +
+        ? `<button type="button" class="lc-drill-btn" data-fen="${escapeHtml(r.decision_fen||"")}" data-line-id="${escapeHtml(r.line_id)}" ` +
           `title="Drill this repertoire line in Openings" aria-label="Drill this repertoire line">${drillIcon}</button>`
         : `<span class="lc-ext-hint" aria-hidden="true">${extIcon}</span>`;
 
@@ -225,7 +225,10 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         const drillBtn = e.target.closest(".lc-drill-btn");
         if (drillBtn) {
           e.stopPropagation();
-          this._openStatsItem({ kind: "opening", id: drillBtn.dataset.lineId });
+          if (drillBtn.dataset.fen) {
+            this._statsReturn=true;
+            this._practicePosition(drillBtn.dataset.lineId,drillBtn.dataset.fen);
+          } else this._openStatsItem({ kind: "opening", id: drillBtn.dataset.lineId });
           return;
         }
         const blBtn = e.target.closest(".lc-blunder-btn");

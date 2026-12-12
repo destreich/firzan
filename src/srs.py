@@ -10,8 +10,8 @@ Automatic chess-drill rating mapping:
     - Solved cleanly                     -> Rating 3 (Good)
     - Rating 4 (Easy) is also supported by the scheduler.
 """
-import datetime
 import copy
+import datetime
 import json
 import math
 import os

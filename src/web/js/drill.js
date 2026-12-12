@@ -3,9 +3,9 @@
  *
  *
  * State machine:
- * - awaiting_first: Waiting for move 1. First attempt (or Show Answer) grades spaced repetition.
+ * - awaiting_first: Waiting for move 1. Misses and reveals are recorded immediately.
  * - playing_line:   Move 1 succeeded! Opponent auto-replies along the mainline; user plays moves 2+
- *                   without affecting the move-1 SRS grade.
+ *                   under the selected book policy.
  * - completed:      Mainline finished or revealed. Interactive Variation & Comments Explorer unlocks!
  * Master games (game_setup, guessing) are in games.js.
  */
@@ -118,6 +118,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       if (tok !== this._drillToken) return;
       this.currentDetail = detail;
       this._newAttempt(detail, manual);
+      if (manual) this._plan=null;
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
       this._scheduleBlunderRefutation(detail, 400);
@@ -496,6 +497,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   // or step past an opponent move if you arrow-stepped onto their turn.
   learnPlayNext() {
     if (this.drillState !== "learning_opening" || this._learnBusy) return;
+    this._pulse(!this._lastActivity);
     const nxt = getMainlineChild(this.currentNode);
     if (!nxt) return;
     if (!this._isMyTurnAt(this.currentNode)) {
@@ -563,6 +565,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   actionDrillNow() {
     if (!this.currentDetail || !this._isLearning()) return;
     this._learnedLineId = this.currentDetail.id;
+    this.study.started = Date.now();
     this.startFreshDrill();
   }
 
@@ -717,7 +720,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const undoBtn = document.getElementById("btn-undo-slip");
     if (undoBtn) {
       const undoPhase = this.drillState === "awaiting_first" || this.drillState === "playing_opening";
-      const showUndo = this.canUndoSlip && undoPhase && !this.awaitingReply;
+      const showUndo = !this.study?.replay && this.canUndoSlip && undoPhase && !this.awaitingReply;
       undoBtn.classList.toggle("hidden", !showUndo);
       undoBtn.disabled = !showUndo;
     }
@@ -917,7 +920,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._drillTouched = true;
     this._pulse(!this._lastActivity);
     if (this._calc) return this._calcMove(uci);
-    if (this.study?.repair) {
+    if (this.study?.repair && this.drillState!=="completed") {
       const target = getMainlineChild(this.currentNode);
       if (target?.uci === uci) this._enterCompleted("good","Decision repaired.","Ungraded practice",target);
       else {
@@ -996,7 +999,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         // - Unmarked: follows settings.unmarked_sideline_mode ("retry" default | "miss")
         const slKind = sideline ? classifySideline(sideline) : null;
         const unmarkedMode = this.state?.settings?.unmarked_sideline_mode || "retry";
-        const freeRetry = Boolean(sideline) && (
+        const freeRetry = Boolean(sideline) && (this.currentDetail.personal || this._bookRules().alternative !== "author") && (
           slKind === "good" || (slKind === "unmarked" && unmarkedMode === "retry")
         );
 
@@ -1052,6 +1055,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
               this.setFeedback("neutral","Equivalent alternative · find the book move.","No penalty.");
               return;
             }
+            this.study.alternate = true;
             await this._passCardMove(uci, san, expected, res);
             return;
           }
@@ -1115,7 +1119,24 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       }
     } else {
       const slKind = sideline ? classifySideline(sideline) : null;
-      if (!sideline || slKind === "bad") {
+      const policy = this._bookRules().alternative || "retry";
+      const free = policy!=="author" && sideline && (slKind==="good" ||
+        (slKind==="unmarked" && this.state.settings.unmarked_sideline_mode!=="miss"));
+      if (!free) {
+        if (policy!=="author" && !this.currentDetail.personal && this._engineReady()) {
+          const check=await this._checkCardMove(uci,san,expected);
+          if (!check) return;
+          if (check.available && ["equal","better"].includes(check.verdict)) {
+            if (policy==="accept") {
+              this.study.alternate=true;
+              this._enterCompleted("good","Equivalent continuation.","Book move "+expected.move_label,expected);
+            } else {
+              this._renderBoardForNode(this.currentNode,{interactive:true});
+              this.setFeedback("neutral","Equivalent alternative · find the book continuation.","No penalty.");
+            }
+            return;
+          }
+        }
         this._missAt("continuation",uci);
         if (this._bookRules().grade !== "first") this.drillHinted = true;
         if (this._bookRules().grade === "strict" && !this.drillRecorded && !await this._recordMove1(false)) return;
@@ -1320,7 +1341,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     });
     this.setFeedback(
       "neutral",
-      isBlunder
+      (isBlunder || !detail.game_id)
         ? `Checking ${san || uci} with Stockfish…`
         : `${san || uci} isn't the game move. Checking with Stockfish…`,
       ""
@@ -1333,10 +1354,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
     if (this._checkingMove === token) this._checkingMove = null;
     if (token !== this._drillToken || this.currentDetail !== detail ||
-        this.currentNode?.nid !== node?.nid || this.drillState !== "awaiting_first") return null;
+        this.currentNode?.nid !== node?.nid || !["awaiting_first","playing_line"].includes(this.drillState)) return null;
     if (!res.available && !this._engineWarned) {
       this._engineWarned = true;
-      const fallback = isBlunder ? "Only the top engine move counts for now." : "Only the game move counts for now.";
+      const fallback = "Only the reference move counts for now.";
       this.showToast(`${res.error || "The engine isn't available"}. ${fallback}`, "bad", 6000);
     }
     return res;
@@ -1353,6 +1374,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.sound.complete();
     this.currentNode = expected;
     const isBlunder = Boolean(this.currentDetail?.blunder_uci);
+    if (!isBlunder && !this.currentDetail.game_id) {
+      this._enterCompleted("good","Equivalent alternative · "+(san||uci),"Book move "+expected.move_label,expected);
+      return;
+    }
     const better = res.verdict === "better";
     const refLabel = isBlunder ? (better ? "the main line" : "the top move") : "the game move";
     const tick = missed ? "" : "✓ ";
@@ -1468,10 +1493,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const assisted = this.drillHinted;
     this.startFreshDrill();
     if (assisted && !this.isGamesMode()) this.drillHinted = true;
+    this._updateActionButtons();
   }
 
   async actionShowAnswer() {
-    if (this._savingToken === this._drillToken) return;
+    if (this._savingToken === this._drillToken || this._checkingMove===this._drillToken) return;
     this._calc = null;
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this._drillTouched = true;
@@ -1485,9 +1511,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let note = "";
     if (!this.drillRecorded) {
       this._missAt("reveal");
-      if (!(isOp ? await this._recordOpening(false) : await this._recordMove1(false))) return;
+      const hybrid = !isOp && this.drillState==="playing_line" && this._bookRules().grade!=="strict";
+      if (hybrid) this.drillHinted = true;
+      if (!(isOp ? await this._recordOpening(false) : await this._recordMove1(hybrid))) return;
       const mins = this.state?.settings?.fsrs_relearn_minutes ?? 10;
-      note = `Back in ${mins} min.`;
+      note = hybrid ? "Assisted continuation · Hard." : `Back in ${mins} min.`;
     }
     const anchor = this.currentNode || this.currentDetail.tree;
     const answer = getMainlineChild(anchor) || anchor;
