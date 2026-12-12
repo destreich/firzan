@@ -1,10 +1,9 @@
-"""Personal decision cards, daily planning and cross-device session summaries."""
+"""Personal decision cards, daily planning and recall trends."""
 
 import hashlib
 import math
 import statistics
 import time
-import uuid
 from collections import Counter, defaultdict
 
 import exercises as ex
@@ -22,8 +21,6 @@ def options(raw):
         ("full", 20, 0, 100),
         ("personal", 2, 0, 200),
         ("drop", 10, 5, 100),
-        ("idle", 30, 5, 120),
-        ("minutes", 30, 5, 300),
     ):
         cfg[name] = min(hi, max(lo, int(raw.get(name, default))))
     for key in ("blind", "home", "adaptive", "timer"):
@@ -196,26 +193,6 @@ def inbox(app):
     return [dict(r, decision=decisions.get(r["id"], "")) for r in app.priority_rows], app.priority_exposure
 
 
-def session(app, action="read", seconds=0):
-    now = time.time()
-    sessions = app.ledger.extra.setdefault("sessions", [])
-    cur = sessions[-1] if sessions else None
-    if cur and (cur.get("ended") or now - cur["last"] > app.cfg["training"]["idle"] * 60):
-        cur = None
-    if action in ("touch", "review"):
-        if cur is None:
-            cur = dict(id=uuid.uuid4().hex, start=now, last=now, active=0, games=0)
-            sessions.append(cur)
-        # A grade refreshes session liveness, but does not consume unreported thinking time.
-        if action == "touch":
-            cur["active"] += min(max(0, seconds), max(0, now - cur.get("pulse", cur["start"])))
-            cur["pulse"] = now
-        cur["last"] = now
-    if action == "end" and cur:
-        cur["ended"] = True
-    return cur
-
-
 def metrics(events):
     result = Counter()
     durations = [e["study"]["seconds"] for e in events if e["study"].get("seconds", 0) > 0]
@@ -251,13 +228,11 @@ def dashboard(app):
     now = time.time()
     today = day(now)
     events = [e for e in app.ledger.events if e.get("study")]
-    grouped = defaultdict(list)
     errors = Counter()
     delayed = []
     seen = set()
     for e in events:
         study = e["study"]
-        grouped[study.get("session")].append(e)
         pair = day(e["ts"]), e["id"]
         if pair not in seen and not study.get("acquisition") and e["elapsed_days"] >= 0.5:
             delayed.append(e)
@@ -265,20 +240,9 @@ def dashboard(app):
         decisions = {(err.get("expected", ""), err.get("ply", 0)) for err in study.get("errors", [])}
         for move, ply in decisions:
             errors[e["id"], move, ply] += 1
-    sessions = []
-    current = session(app)
-    for item in reversed(extra.get("sessions", [])[-14:]):
-        batch = grouped[item["id"]]
-        sessions.append(
-            dict(
-                item,
-                **metrics(batch),
-                current=current is item,
-                weak=list(dict.fromkeys(e["id"] for e in batch if e["rating"] <= 2))[:6],
-                opening=sum(e["kind"] == "opening" for e in batch),
-                personal=sum(bool(e["study"].get("personal")) for e in batch),
-            )
-        )
+    repair = list(dict.fromkeys(
+        e["id"] for e in reversed(events) if e["rating"] <= 2 and day(e["ts"]) == today
+    ))[:6]
     windows = []
     for n in [7, 30, 90]:
         for kind in ("opening", "exercise"):
@@ -342,7 +306,7 @@ def dashboard(app):
         )
     rows, weights = inbox(app)
     return dict(
-        sessions=sessions,
+        repair=repair,
         windows=windows,
         limits=limits,
         inbox=rows,

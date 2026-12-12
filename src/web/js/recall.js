@@ -53,7 +53,6 @@ mixinMethods(ScidDrillsApp, class Recall {
       box.append(b);
       return b;
     };
-    if (this._plan) box.append("Session "+(this._planTotal-this._plan.length)+" / "+this._planTotal+" ");
     if (this.study?.full && this.drillState==="playing_opening") box.append("From move one ");
     if (this.study?.replay) box.append("Ungraded practice ");
     if (blind) button(this.study.replay?"Show plan (P)":"Show plan · hint (P)", () => this._peek());
@@ -90,7 +89,6 @@ mixinMethods(ScidDrillsApp, class Recall {
 
   _peek() {
     if (!this._blind() || this.awaitingReply || this._savingToken === this._drillToken) return;
-    this._pulse(!this._lastActivity);
     this.study.peek = true;
     this.study.hints++;
     this._missAt("hint");
@@ -112,7 +110,6 @@ mixinMethods(ScidDrillsApp, class Recall {
   }
 
   _startCalculation() {
-    this._pulse(!this._lastActivity);
     this._calc = [this.currentNode];
     this._drillTouched = true;
     this._showCalculation();

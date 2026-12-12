@@ -67,7 +67,7 @@ class RecoveryTests(unittest.TestCase):
 
             app = start()
             key = app.exercises[0].id
-            req = dict(request_id="request", exercise_id=key, attempt_id="a", version="")
+            req = dict(request_id="request", exercise_id=key, attempt_id="a", version="", study={"moves": 1})
             with patch.object(app.ledger, "persist", side_effect=OSError()):
                 with self.assertRaises(OSError):
                     app.record_result(key, True, request=req)
@@ -78,6 +78,8 @@ class RecoveryTests(unittest.TestCase):
             app.record_result(key, True, request=req)
             self.assertEqual(app.progress.attempts(key), 1)
             self.assertEqual(len(app.ledger.events), 1)
+            self.assertNotIn("session", app.ledger.events[0]["study"])
+            self.assertNotIn("sessions", app.ledger.extra)
             with self.assertRaises(ValueError):
                 app.record_result(key, True, request={**req, "request_id": "stale"})
             app.record_result(key, False)
@@ -133,17 +135,3 @@ class RecoveryTests(unittest.TestCase):
         app.ledger.extra["dismissed"] = {app.exercises[0].id: True}
         training.rebuild(app)
         self.assertFalse(app.exercises)
-
-    def test_session_time_crosses_saves_and_expires(self):
-        from types import SimpleNamespace
-
-        import training
-
-        app = SimpleNamespace(ledger=SimpleNamespace(extra={}), cfg={"training": {"idle": 30}})
-        with patch("training.time.time", side_effect=[100, 110, 115, 130, 2000]):
-            first = training.session(app, "touch")
-            training.session(app, "review")
-            training.session(app, "touch", 15)
-            training.session(app, "touch", 25)
-            self.assertEqual(first["active"], 30)
-            self.assertIsNone(training.session(app))

@@ -465,7 +465,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isGoalDone = goalTotal > 0 && remaining === 0;
     const progPct = !total || goalTotal === 0 ? 0 : isGoalDone ? 100 : Math.round((doneToday / goalTotal) * 100);
     const progTip = isGoalDone
-      ? `Today's session complete: ${doneToday} solved (${newToday}/${newCap} new)`
+      ? `Reviewed today · ${doneToday} solved (${newToday}/${newCap} new)`
       : goalTotal > 0
         ? `Today's progress: ${doneToday} / ${goalTotal} solved (${progPct}%) · ${remaining} left`
         : "Nothing due today";

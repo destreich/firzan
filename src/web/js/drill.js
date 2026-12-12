@@ -321,7 +321,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     }
 
     if (this._wantsLearnStep(d) && !this.study?.replay) {
-      if (this._onTrainerPage()) this._pulse(true);
       this._beginLearnStep(startPly);
       return;
     }
@@ -497,7 +496,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   // or step past an opponent move if you arrow-stepped onto their turn.
   learnPlayNext() {
     if (this.drillState !== "learning_opening" || this._learnBusy) return;
-    this._pulse(!this._lastActivity);
     const nxt = getMainlineChild(this.currentNode);
     if (!nxt) return;
     if (!this._isMyTurnAt(this.currentNode)) {
@@ -918,7 +916,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (!this.currentDetail || !this.currentNode || this.awaitingReply) return;
     if (this._savingToken === this._drillToken) return;
     this._drillTouched = true;
-    this._pulse(!this._lastActivity);
     if (this._calc) return this._calcMove(uci);
     if (this.study?.repair && this.drillState!=="completed") {
       const target = getMainlineChild(this.currentNode);
@@ -1458,7 +1455,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._drillTouched = true;
     const expected = getMainlineChild(this.currentNode);
     if (!expected) return;
-    this._pulse(!this._lastActivity);
     this.study.hints++;
     this._missAt("hint");
     if (this.drillState !== "playing_line" || this._bookRules().grade !== "first") this.drillHinted = true;
@@ -1501,7 +1497,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._calc = null;
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this._drillTouched = true;
-    this._pulse(!this._lastActivity);
     if (this.currentDetail.kind === "game") {
       if (this.drillState === "guessing") this.gameReveal();
       return;

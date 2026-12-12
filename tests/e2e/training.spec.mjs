@@ -1,7 +1,10 @@
 import {test,expect,clickMove,solveCurrent,wrongMove} from "./fixtures.mjs";
 
-test("Today starts a plan, conceals graded clues and ends with a saved session",async({app:page})=>{
+test("Today saves reviews without session tracking or idle prompts",async({app:page})=>{
+  const requests=[];
+  page.on("request",req=>{if (req.url().endsWith("/api/training")) requests.push(req.postDataJSON().action);});
   await page.click("#nav-today");
+  await expect(page.locator("#session-end,#end-study,#study-preset option[value=time]")).toHaveCount(0);
   await page.click('[data-start="opening"]');
   await page.waitForFunction(()=>window.app.drillState==="learning_opening");
   await expect(page.locator("#pre-prompt")).toBeVisible();
@@ -9,13 +12,19 @@ test("Today starts a plan, conceals graded clues and ends with a saved session",
   await expect(page.locator("#coach-breadcrumb")).toBeHidden();
   await expect(page.locator(".queue-card")).toBeHidden();
   await expect(page.locator("#pre-prompt")).toBeHidden();
+  await page.evaluate(()=>{
+    const now=Date.now();
+    Date.now=()=>now+10*60*1000;
+  });
   await page.keyboard.press("p");
   await expect(page.locator("#pre-prompt")).toBeVisible();
   await page.click("#btn-hint");
   await solveCurrent(page);
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
-  await page.click("#session-end");
-  await expect(page.locator("#today-content")).toContainText("1 missed");
+  await page.click("#nav-today");
+  await expect(page.locator("#today-content")).not.toContainText(/session/i);
+  await expect(page.locator("#history-panel [data-repair]")).toHaveCount(1);
+  expect(requests).toEqual([]);
   await expect(page.locator("#today-content")).toContainText("pending");
 });
 

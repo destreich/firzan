@@ -138,8 +138,6 @@ class Ledger:
                     if result is not None:
                         if operation.__name__ != "training_action":
                             fn_name = operation.__name__
-                            if fn_name == "record_game_attempt":
-                                training.session(app, "review")["games"] += 1
                             if fn_name.startswith(("record_", "undo_", "regrade_")):
                                 training.rebuild(app)
                                 result["training"] = training.dashboard(app)
@@ -159,15 +157,13 @@ class Ledger:
             finally:
                 self.busy = False
                 self.meta = {}
-        if result is not None and not (operation.__name__ == "training_action" and args[0].get("action") == "touch"):
+        if result is not None:
             self.export()
         return result
 
     def append(self, event):
         event["attempt_id"] = self.meta.get("attempt_id") or uuid.uuid4().hex
         event["study"] = self.meta.get("study") or {}
-        if event["study"] and not event["study"].get("session"):
-            event["study"]["session"] = training.session(self.app, "review")["id"]
         prog = self.app.rep_progress if event["kind"] == "opening" else self.app.progress
         prog.data[event["id"]].update(version=uuid.uuid4().hex, attempt_id=event["attempt_id"])
         self.events.append(event)

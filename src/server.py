@@ -1441,8 +1441,6 @@ class AppState:
     @atomic
     def training_action(self, body):
         action = body.get("action")
-        if action in ("touch","end"):
-            return {"session":training.session(self,action,float(body.get("seconds",0)))}
         if action not in ("drill","priority","intentional","dismiss","restore"):
             raise ValueError("Unknown training action")
         row = next((r for r in training.inbox(self)[0] if r["id"]==body.get("id")),None)
@@ -1897,8 +1895,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             try:
                 if path == "/api/training":
                     result = app_state.training_action(body)
-                    if body.get("action") not in ("touch","end"):
-                        app_state.bump_revision()
+                    app_state.bump_revision()
                     self._send_json(result)
                     return
                 if path == "/api/sync":
