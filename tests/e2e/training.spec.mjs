@@ -256,7 +256,7 @@ test("Overview previews the selected plan and Library keeps browsing separate",a
 
 
 test("Stats compares matching periods and carries the personal filter into Exercises", async ({app:page})=>{
-  await page.route("**/api/stats?scope=*",async route=>{
+  await page.route(/\/api\/stats\?scope=(all|exercises)$/,async route=>{
     const response=await route.fetch();
     const json=await response.json();
     if (json.insights) {
@@ -281,6 +281,8 @@ test("Stats compares matching periods and carries the personal filter into Exerc
   await page.click('[data-stats-scope="openings"]');
   await panel.locator("[data-compare='lichess']").click();
   await expect(page.locator('[data-stats-scope="lichess"]')).toHaveClass(/active/);
+  // The tab highlights before its request completes. Keep the fixture alive until it renders.
+  await expect(page.locator("#stats-lc-chapters [data-lc-settings]")).toBeVisible();
 });
 
 
