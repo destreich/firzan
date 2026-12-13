@@ -164,6 +164,7 @@ test("Opening inbox keeps actions aligned across short and long lines",async({ap
     ];
     a._renderToday();
   });
+  await page.evaluate(()=>{window.app._showInbox=true;window.app._renderToday();});
   const rows=page.locator("#today-content .decision");
   await expect(rows).toHaveCount(2);
   for (const narrow of [false,true]) {
@@ -189,12 +190,15 @@ test("Today filters old deviations without hiding reviewed decisions or changing
   });
   const today=page.locator("#today-content");
   await expect(today).toContainText("Opening inbox · 1");
+  await expect(today.locator(".decision")).toHaveCount(0);
+  await expect(today).toContainText("Using your daily limits");
+  await page.evaluate(()=>{window.app._showInbox=true;window.app._renderToday();});
   await expect(today.locator('[data-inbox="old"]')).toHaveCount(0);
   await expect(today.locator('[data-inbox="new"]')).toHaveCount(1);
   await expect(today.locator('[data-inbox="done"]')).toHaveCount(1);
-  await expect(today).toContainText("Using your daily limits");
   await page.evaluate(()=>{
     const a=window.app;
+    a._showInbox=false;
     a.state.settings.training.adaptive=true;
     a.state.training.inbox=a.state.training.inbox.slice(0,1);
     a._renderToday();
@@ -202,4 +206,21 @@ test("Today filters old deviations without hiding reviewed decisions or changing
   await expect(today).toContainText("Using suggested limits");
   await expect(today).toContainText("Opening inbox · 0");
   await expect(today).not.toContainText("Reviewed decisions");
+});
+
+test("Overview previews the selected plan and Library keeps browsing separate",async({app:page})=>{
+  await page.click("#nav-today");
+  await page.click('[data-preset="reviews"]');
+  await expect(page.locator('[data-start="preset"]')).toBeDisabled();
+  await page.click('[data-preset="new"]');
+  await expect(page.locator(".study-hero h2")).toHaveText("4 new");
+  await page.click("[data-inbox-open]");
+  await expect(page.locator("#page-today h1")).toHaveText("Opening inbox");
+  await page.click("[data-return]");
+  await page.click("#btn-toggle-sidebar");
+  await page.click("#library-toggle");
+  await expect(page.locator("#nav-openings")).toBeHidden();
+  await page.click("#library-toggle");
+  await page.click("#nav-openings");
+  await expect(page.locator("#btn-start-queue")).toBeVisible();
 });

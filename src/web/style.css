@@ -4990,3 +4990,30 @@ select:focus, input:focus {
 #training-options select {width:auto}
 #training-options b {flex:1}
 @media(max-width:900px){.study-grid{grid-template-columns:1fr} .study-card{overflow:auto}}
+
+.sidebar {overflow-y:auto}
+.sidebar .sidebar-footer {flex-shrink:0}
+#library-toggle span {margin-left:auto}
+#library-toggle[aria-expanded=false] span {transform:rotate(-90deg)}
+#library-links {display:grid;gap:3px}
+.sidebar:not(.is-collapsed) #library-links {margin:0 0 .25rem 1rem;padding-left:.45rem;border-left:1px solid var(--border)}
+.sidebar:not(.is-collapsed) #library-toggle[aria-expanded=false]+#library-links,
+.sidebar.is-collapsed #library-toggle {display:none}
+.sidebar:not(.is-collapsed) #library-links .nav-item {font-size:.85rem;padding:.55rem}
+.sidebar:not(.is-collapsed) #library-links .icon {display:none}
+.sidebar.is-collapsed #nav-databases {margin:auto}
+.overview-head,.overview-row,.overview-choices {display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.overview-row {padding:1rem 1.2rem;border-bottom:1px solid var(--border-subtle)}
+.overview-row:last-child {border-bottom:0}
+.overview-row>div:first-child {flex:1;min-width:12rem}
+.overview-row small {display:block;color:var(--text-muted);margin-top:.15rem}
+.overview-list {padding:0}
+.overview-row .btn,.overview-list button {margin:0}
+.overview-row strong {font-size:.93rem;color:var(--text-strong)}
+.overview-count {font: .85rem var(--mono);color:var(--accent-text)}
+.overview-count span {color:var(--due-new)}
+.overview-choices {gap:3px;background:var(--field);border:1px solid var(--border);border-radius:7px;padding:3px}
+.overview-choices button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-text)}
+#today-content .overview-head h3 {font-size:1.1rem}
+.study-actions button {white-space:nowrap}
+@media(max-width:800px){.overview-row>div:first-child{flex-basis:100%}}

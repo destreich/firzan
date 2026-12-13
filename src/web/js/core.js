@@ -188,23 +188,23 @@ class ScidDrillsApp {
   // ------------------------------------------------------------- DOM bindings
   _bindControls() {
     // Sidebar navigation
-    document.querySelectorAll(".nav-item").forEach((btn) => {
+    document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;
+        if (page === "inbox") return this.openInbox();
         this.showPage(page, false, page === "drills" || page === "openings");
       });
     });
 
-    // Theme pills + rail theme cycle + collapsible sidebar rail
-    document.querySelectorAll(".theme-pill").forEach((pill) => {
-      pill.addEventListener("click", () => this.setTheme(pill.dataset.themeChoice));
-    });
-    document.getElementById("btn-cycle-theme")?.addEventListener("click", () => {
-      const order = ["slate", "solarized", "light"];
-      const cur = document.documentElement.dataset.theme || "slate";
-      const next = order[(order.indexOf(cur) + 1) % order.length];
-      this.setTheme(next);
-    });
+    const library = document.getElementById("library-toggle");
+    try {
+      library.setAttribute("aria-expanded", String(localStorage.getItem("library-folded") !== "1"));
+    } catch (_) {}
+    library.onclick = () => {
+      const folded = library.getAttribute("aria-expanded") === "true";
+      library.setAttribute("aria-expanded", String(!folded));
+      try { localStorage.setItem("library-folded", folded ? "1" : "0"); } catch (_) {}
+    };
     document.getElementById("btn-toggle-sidebar")?.addEventListener("click", () => {
       const sidebar = document.querySelector(".sidebar");
       const collapsed = !sidebar?.classList.contains("is-collapsed");
@@ -554,7 +554,7 @@ class ScidDrillsApp {
       else if (e.key === "Tab") this._trapSettingsFocus(e);
       return;
     }
-    if (this.activePage==="today" && e.key===" " && e.target===document.body) {
+    if (this.activePage==="today" && e.key===" " && e.target===document.body && !this._showInbox) {
       e.preventDefault();
       document.querySelector('[data-start="preset"]')?.click();
     }
@@ -710,6 +710,7 @@ class ScidDrillsApp {
   _syncModeChrome() {
     const isOp = this.isOpeningMode();
     const games = this.isGamesMode();
+    this._updateStartModeButton();
     this._setQueueHead(games);
     document.getElementById("page-drills").classList.toggle("mode-games", games);
     document.querySelector("#btn-answer span").textContent = games ? "Show move" : "Show answer";
@@ -792,7 +793,7 @@ class ScidDrillsApp {
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
-    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+    document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
 
     if (this._onTrainerPage()) {
       const nextMode = page === "openings" ? "openings" : page === "games" ? "games" : "exercises";
@@ -823,6 +824,7 @@ class ScidDrillsApp {
       }
       requestAnimationFrame(() => this._updateBoardSize());
     } else if (page === "today") {
+      this._showInbox = false;
       this.toggleZenMode(false);
       this._renderToday();
       this._refreshToday();

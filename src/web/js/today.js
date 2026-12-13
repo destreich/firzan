@@ -4,7 +4,7 @@ mixinMethods(ScidDrillsApp, class Today {
     const el = id=>document.getElementById(id);
     el("study-options").onclick=()=>this.openSettings("drills");
     el("today-content").onclick=e=>this._todayAction(e).catch(err=>this.showToast(err.message,"bad"));
-    el("study-trends").onclick=()=>{this.showPage("today"); this._showHistory=true; this._renderToday();};
+    el("study-trends").onclick=()=>{this.showPage("today"); document.getElementById("history-panel").open=true;};
     setInterval(()=>{
       const clock=el("thinking-clock");
       if (clock && this.study) clock.textContent=this._duration((Date.now()-this.study.started)/1000);
@@ -43,14 +43,16 @@ mixinMethods(ScidDrillsApp, class Today {
     const rows=[...this.state.openings,...this.state.exercises];
     const pool=groups.map(k=>rows.filter(e=>this._kind(e)===k));
     const plans=[];
+    const smart=this._training().order!=="recall";
+    const score=smart ? r=>this._smartScore(r) : r=>(r.status==="failed"?2:1)-(r.retrievability??0);
     for (const status of ["due","new"]) {
       if ((preset==="reviews" && status==="new") || (preset==="new" && status==="due")) continue;
       const blocks=pool.map((p,i)=>{
         if (groups.includes(preset) && preset!==groups[i]) return [];
         let list=p.filter(e=>e.state===status);
         if (status==="new") return list.slice(0,this._left(groups[i]));
-        list.sort((a,b)=>this._smartScore(b)-this._smartScore(a));
-        if (i===0) {
+        list.sort((a,b)=>score(b)-score(a));
+        if (i===0 && smart) {
           for (let j=1;j<list.length;j++) {
             if (list[j-1].event!==list[j].event) continue;
             const idx=list.findIndex((e,k)=>k>j && e.event!==list[j].event &&
@@ -61,8 +63,8 @@ mixinMethods(ScidDrillsApp, class Today {
         return list;
       });
       while (blocks.some(b=>b.length)) {
-        blocks.sort((a,b)=>status==="new"?0:(b.length?this._smartScore(b[0]):-1)-(a.length?this._smartScore(a[0]):-1));
-        for (const b of blocks) plans.push(...b.splice(0,preset==="mix"?1:4));
+        blocks.sort((a,b)=>status==="new"?0:(b.length?score(b[0]):-1)-(a.length?score(a[0]):-1));
+        for (const b of blocks) plans.push(...b.splice(0,this._training().interleave?1:4));
       }
     }
     return plans;
@@ -78,29 +80,42 @@ mixinMethods(ScidDrillsApp, class Today {
     } catch (err) {this.showToast(err.message,"bad");}
   }
 
+  openInbox() {
+    this.showPage("today");
+    this._showInbox = true;
+    this._renderToday();
+  }
+
   _renderToday() {
     if (!this.state?.training || this.activePage!=="today") return;
     const el=document.getElementById("today-content");
     const {limits,inbox}=this.state.training;
     const rows=[...this.state.openings,...this.state.exercises];
-    const labels={opening:"Openings",exercise:"Book exercises",personal:"Personal weaknesses"};
+    const labels={opening:"Openings",exercise:"Book exercises",personal:"Personal cards"};
+    const descriptions={opening:"Repertoire lines",exercise:"Imported drill books",personal:"Games and recurring training mistakes"};
     const retries=rows.filter(r=>r.status==="failed" && r.state==="later").sort((a,b)=>a.due-b.due);
-    const selected=document.getElementById("study-preset")?.value || "daily";
-    const plan=this._planRows("daily");
-    const due=rows.filter(r=>r.state==="due").length;
+    const selected=this._preset || "daily";
+    const plan=this._planRows(selected);
+    const due=plan.filter(r=>r.state==="due").length;
+    const fresh=plan.length-due;
+    const counts=[due && due+" due",fresh && fresh+" new"].filter(Boolean).join(" · ");
+    const title=plan.length?counts:"Nothing available for this selection";
     const cards=Object.entries(labels).map(([k,label])=>{
       const group=rows.filter(r=>this._kind(r)===k);
-      const l=limits[k],count=group.filter(r=>r.state==="due").length;
-      const fresh=group.filter(r=>r.state==="new").length;
-      const can=Math.min(fresh,this._left(k));
+      const count=group.filter(r=>r.state==="due").length;
+      const waiting=group.filter(r=>r.state==="new").length;
+      const can=Math.min(waiting,this._left(k));
+      return `<div class="overview-row">
+        <div><strong>${label}</strong><small>${descriptions[k]}</small></div>
+        <div class="overview-count">${count} due &nbsp; <span>+ ${can} new</span></div>
+        <div class="study-actions">
+        <button data-start="${k}" class="btn btn-secondary btn-sm" aria-label="Study ${label}" ${count+can?"":"disabled"}>Study</button>
+        ${waiting && !can?`<button data-extra="${k}" class="btn btn-ghost btn-sm">Keep going</button>`:""}</div></div>`;
+    }).join("");
+    const allowances=Object.entries(labels).map(([k,label])=>{
+      const l=limits[k];
       const reason=l.heavy?"Heavy review load":l.sample<20?"Building recall history":l.recall+"% adjusted recall · "+l.sample+" reviews";
-      return `<article class="study-card"><h3>${label}</h3>
-        <div class="study-count">${count} <small>due</small> <span>+ ${can} new</span></div>
-        <progress max="${l.cap||1}" value="${Math.min(l.started,l.cap)}"></progress>
-        <p>${l.started} / ${l.cap} new started · ${fresh} waiting</p>
-        <p>Suggested ${l.recommended} · ${reason}</p>
-        <button data-start="${k}" class="btn btn-secondary btn-sm" ${count+can?"":"disabled"}>Study ${label.toLowerCase()}</button>
-        ${fresh && !can?`<button data-extra="${k}" class="btn btn-ghost btn-sm">Keep going</button>`:""}</article>`;
+      return `<p>${label} · ${l.started} / ${l.cap} new started · Suggested ${l.recommended} · ${reason}</p>`;
     }).join("");
     const open=inbox.filter(r=>!r.decision && r.recent>0);
     const reviewed=inbox.filter(r=>r.decision);
@@ -109,23 +124,37 @@ mixinMethods(ScidDrillsApp, class Today {
       <div class="study-actions" data-inbox="${r.id}">${(r.decision?[["restore","Undo "+r.decision]]:[
         ["drill","Drill position"],["priority","Prioritize"],["intentional","Intentional"],["dismiss","Dismiss"]])
         .map(([k,v])=>`<button class="btn btn-secondary btn-xs" data-decide="${k}">${v}</button>`).join("")}</div></div>`;
-    el.innerHTML=`<div class="study-hero">
-      <div><small>${escapeHtml(this.state.study_day)} · ${this._training().adaptive?"Using suggested limits":"Using your daily limits"}</small>
-      <h2>${due?due+" reviews due":plan.length?"Ready for new material":"No reviews due now"}</h2>
-      <p>${plan.length} items${retries.length?" · "+retries.length+" retries pending · next in "+escapeHtml(retries[0].due_text):""}</p></div>
-      <div class="study-actions"><select id="study-preset" aria-label="Training preset">
-      <option value="daily">Daily blocks</option><option value="reviews">Due only</option>
-      <option value="mix">Interleave</option><option value="new">New only</option>
-      <option value="game">Master game</option></select>
-      <button class="btn btn-primary" data-start="preset">Start training</button></div></div>
-      <div class="study-grid">${cards}</div>
-      <details class="study-card" ${this._showHistory?"open":""} id="history-panel"><summary>Recall trends</summary>${this._historyHtml()}</details>
-      <div class="study-card"><h3>Opening inbox · ${open.length}</h3>
-      <p>Repeated deviations played at least once in the last 30 days.</p>
-      ${open.map(inboxRow).join("")||"<p>No recent deviations waiting for review.</p>"}
-      ${reviewed.length?"<details><summary>Reviewed decisions</summary>"+reviewed.map(inboxRow).join("")+"</details>":""}</div>`;
-    document.getElementById("study-preset").value=selected;
-    el.querySelector("#history-panel").ontoggle=e=>{this._showHistory=e.target.open;};
+    const inboxTitle="Opening inbox · "+open.length;
+    const heading=document.querySelector("#page-today h1");
+    heading.textContent=this._showInbox?"Opening inbox":"Today";
+    document.getElementById("nav-today").classList.toggle("active",!this._showInbox);
+    document.getElementById("nav-inbox").classList.toggle("active",!!this._showInbox);
+    if(this._showInbox){
+      const expanded=el.querySelector("#reviewed-inbox")?.open;
+      el.innerHTML=`<div class="overview-head"><h3>${inboxTitle}</h3><button class="btn btn-secondary btn-sm" data-return>Back to Today</button></div>
+        <div class="study-card"><p>Repeated deviations played at least once in the last 30 days.</p>
+        ${open.map(inboxRow).join("")||"<p>No recent deviations waiting for review.</p>"}
+        ${reviewed.length?`<details id="reviewed-inbox" ${expanded?"open":""}><summary>Reviewed decisions</summary>${reviewed.map(inboxRow).join("")}</details>`:""}</div>`;
+      return;
+    }
+    const expanded=el.querySelector("#allowances")?.open;
+    const revisit=el.querySelector("#history-panel")?.open;
+    el.innerHTML=`<div class="overview-head"><small>${escapeHtml(this.state.study_day)} · ${this._training().adaptive?"Using suggested limits":"Using your daily limits"}</small>
+      <div class="overview-choices" id="study-preset" role="group" aria-label="Review selection">
+      ${Object.entries({reviews:"Due only",daily:"Due + new",new:"New only"}).map(([k,v])=>
+        `<button class="btn btn-ghost btn-sm" aria-pressed="${selected===k}" data-preset="${k}">${v}</button>`).join("")}</div></div>
+      <div class="study-hero"><div><small>${this._training().order==="recall"?"Lowest recall first":"Smart review"}</small>
+      <h2>${title}</h2>
+      <p>${Object.keys(labels).map(k=>[labels[k],plan.filter(r=>this._kind(r)===k).length]).filter(([,n])=>n).map(([name,n])=>name+" · "+n).join("　")}</p>
+      ${retries.length?"<p>"+retries.length+" retries pending · next in "+escapeHtml(retries[0].due_text)+"</p>":""}</div>
+      <button class="btn btn-primary" data-start="preset" ${plan.length?"":"disabled"}>${selected==="new"?"Start new cards":"Start review"}</button></div>
+      <div class="overview-head"><h3>Study by category</h3><small>All available cards</small></div>
+      <div class="study-card overview-list">${cards}</div>
+      <details class="study-card" id="allowances" ${expanded?"open":""}><summary>Daily limits and suggestions</summary>${allowances}</details>
+      <details class="study-card" id="history-panel" ${revisit?"open":""}><summary>Revisit difficult positions</summary>${this._historyHtml()}</details>
+      <h3>From your games</h3><div class="study-card overview-list"><div class="overview-row">
+      <div><strong>${inboxTitle}</strong><small>Repeated deviations seen in the last 30 days</small></div>
+      <button data-inbox-open class="btn btn-secondary btn-sm">Open inbox</button></div></div>`;
   }
 
   _historyHtml() {
@@ -147,14 +176,21 @@ mixinMethods(ScidDrillsApp, class Today {
     const btn=e.target.closest("button");
     if (!btn) return;
     const d=btn.dataset;
+    if ("inboxOpen" in d) return this.openInbox();
+    if ("return" in d) return this.showPage("today");
+    if (d.preset) {
+      this._preset=d.preset;
+      this._renderToday();
+      document.querySelector('[data-preset="'+d.preset+'"]')?.focus();
+      return;
+    }
     if (d.decide) {
       const result=await apiPost("/api/training",{action:d.decide,id:btn.parentElement.dataset.inbox});
       await this._refreshToday();
       if (d.decide==="drill") return this._practice(result.id);
     } else if (d.repair) return this._practice(d.repair,Number(d.ply||0));
     else if (d.start || d.extra) {
-      const preset=d.start==="preset"?document.getElementById("study-preset").value:d.start;
-      if (preset==="game") return this.showPage("games");
+      const preset=d.start==="preset"?(this._preset||"daily"):d.start;
       const list=d.extra?[...this.state.exercises,...this.state.openings].filter(r=>this._kind(r)===d.extra && r.state==="new"):
         this._planRows(preset);
       if (!list.length) return this.showToast("Nothing available in this preset.","info");
@@ -220,7 +256,7 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
     const select=(key,val,choices)=>`<select aria-label="${key}" data-rule="${key}">${Object.entries(choices).map(([k,label])=>
       `<option value="${k}" ${k===val?"selected":""}>${label}</option>`).join("")}</select>`;
     document.getElementById("training-options").innerHTML=`<div class="settings-group-head">Daily training</div>
-      <div class="pref-row">${check("home","Start on Today",cfg.home)}${check("blind","Blind opening reviews",cfg.blind)}
+      <div class="pref-row">${check("interleave","Interleave categories",cfg.interleave)}${check("home","Start on Today",cfg.home)}${check("blind","Blind opening reviews",cfg.blind)}
       ${check("adaptive","Apply suggested limits",cfg.adaptive)}${check("timer","Show thinking timer",cfg.timer)}</div>
       <div class="pref-row">${number("hour","Study day starts (0–23)",0,23)}${number("full","From move one (%)",0,100)}
       ${number("personal","New personal cards",0,200)}${number("drop","Min. win % loss",5,100)}</div>
