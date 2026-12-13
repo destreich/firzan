@@ -22,6 +22,17 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       const button = e.target.closest("button");
       if (!button) return;
       const d = button.dataset;
+      if ("games" in d) return this.showPage("games");
+      if ("missed" in d) {
+        this.showPage("drills",false,true);
+        document.getElementById("queue-search").value = "";
+        this.state.settings.filter_chapter = "__all__";
+        document.getElementById("filter-status").value = "all";
+        const book = document.getElementById("filter-db");
+        book.value = d.missed;
+        book.dispatchEvent(new Event("change"));
+        return;
+      }
       if ("inbox" in d) return this.openInbox();
       if (d.compare) {
         this.exerciseGroup = d.filter || "All";
@@ -38,11 +49,14 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     };
 
     if (scope === "games") {
+      const missed = this.state.exercises.find(r=>r.db_name==="__missed_game_moves__");
+      const links = (missed ? `<button class="btn btn-secondary btn-xs" data-missed="${escapeHtml(missed.db_label)}">Missed game moves →</button>` : "") +
+        '<button class="btn btn-secondary btn-xs" data-games>Browse games →</button>';
       const score = (title, row) => metric(title,row?.count ? row.score+"%" : "—", `${row?.count||0} attempts`);
       host.innerHTML = panel("Guess the move", `<div class="insight-values">
         ${score("First plays",games.first_plays)}${score("Replays",games.replays)}
         ${metric("Engine-approved alternatives",games.approved||0,"Equal or better on the first try")}
-        </div><small>Average attempt scores across recorded games. Each game's earliest scored attempt counts as its first play.</small>`);
+        </div><small>Average attempt scores across recorded games. Each game's earliest scored attempt counts as its first play.</small>`,links);
       return;
     }
     if (scope === "lichess") {

@@ -1152,10 +1152,13 @@ test("games: missed moves become exercise cards, and a move as good as the game 
     });
   });
 
-  // They're in their own book on the Exercises page, with one chapter per game
-  await page.click("#nav-drills");
+  // Games stats opens the personal book without loading a graded position.
+  await page.click("#nav-stats");
+  await page.click('[data-stats-scope="games"]');
+  await page.click("#insights [data-missed]");
+  await expect(page.locator(".board-column")).toBeHidden();
+  await expect(page.locator("#filter-db")).toHaveValue("Missed game moves");
   await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
-  await page.selectOption("#filter-db", "Missed game moves");
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
   // The chapter dropdown lists the collection the game came from, not the game
   await expect(page.locator("#filter-chapter optgroup")).toHaveCount(1);
