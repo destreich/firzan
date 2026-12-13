@@ -5063,8 +5063,8 @@ select:focus, input:focus {
 #insights th { font-weight:500; font-size:.8rem; position:sticky; top:0; background:var(--surface); }
 #insights td { color:var(--text); }
 #insights :is(th,td):first-child { text-align:left; padding-left:0; white-space:normal; min-width:10rem; overflow-wrap:anywhere; }
-.recall-meter { display:inline-block; height:.42rem; width:clamp(4rem,10vw,14rem); background:var(--surface-hover); margin-right:.7rem; border-radius:3px; }
-.recall-meter i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--hm-s1),var(--hm-s2),var(--hm-s3)); }
+.recall-meter { display:inline-block; height:.42rem; width:clamp(4rem,10vw,14rem); background:var(--surface-hover); margin-right:.7rem; border-radius:3px; overflow:hidden; }
+.recall-meter i { display:block; width:100%; height:100%; background:linear-gradient(90deg,var(--hm-s1),var(--hm-s2),var(--hm-s3)); clip-path:inset(0 calc(100% - var(--pct, 0%)) 0 0 round 3px); }
 #insights details { line-height:1.6; margin-top:.45rem; }
 #insights summary { cursor:pointer; color:var(--accent-text); width:fit-content; }
 .insight-tip { margin-top:.75rem; padding:.55rem .75rem; border-left:3px solid var(--hm-s2); background:var(--field); color:var(--text); }

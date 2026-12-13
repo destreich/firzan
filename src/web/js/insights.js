@@ -17,7 +17,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const percent = (n,d) => d ? Math.round((n||0)*100/d)+"%" : "—";
     const share = (n,d) => d ? `${percent(n,d)} · ${n||0}/${d}` : "—";
     const rate = m => share(m?.clean,m?.total);
-    const meter = m => `<span class="recall-meter"><i style="width:${percent(m.clean,m.total)||0}"></i></span>`;
+    const meter = m => `<span class="recall-meter"><i style="--pct:${m.total ? Math.round((m.clean||0)*100/m.total) : 0}%"></i></span>`;
     const metric = (label,value,note) => `<div><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     const panel = (heading,content,options="") => `<header><h2>${heading}</h2>${options}</header>${content}`;
     const inbox = '<button class="btn btn-secondary btn-xs" title="Decide which recurring opening deviations to practise or set aside." data-inbox>Opening inbox →</button>';
