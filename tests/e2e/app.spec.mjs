@@ -630,7 +630,7 @@ test("exercises: missed game moves can be filtered to one collection", async ({ 
 
 test("review due: one button shows every due card, whatever the filters, and starts the first", async ({ app: page }) => {
   await page.click("#nav-drills");
-  await expect(page.locator(".board-column")).toBeHidden();
+  await expect(page.locator("#page-drills.browsing .board-column")).toBeVisible();
   const btn = page.locator("#btn-review-due");
   // Nothing due in the fixture yet
   await page.evaluate(() => {
@@ -1156,7 +1156,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await page.click("#nav-stats");
   await page.click('[data-stats-scope="games"]');
   await page.click("#insights [data-missed]");
-  await expect(page.locator(".board-column")).toBeHidden();
+  await expect(page.locator("#page-drills.browsing .board-column")).toBeVisible();
   await expect(page.locator("#filter-db")).toHaveValue("Missed game moves");
   await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
   await expect(page.locator("#queue-body tr")).toHaveCount(2);

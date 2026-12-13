@@ -4,7 +4,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 
 ## Daily training
 
-Expand **Library** and select **Drills** or **Openings** to browse the full queue without loading a position or using a hint. Select a row or tile to open it, or choose **Start queue** to train with the current filters and order. Click the sidebar entry again to return to browsing.
+Expand **Library** and select **Drills** or **Openings** to browse the queue alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to open it, or choose **Start queue** to train with the current filters and order. Click the sidebar entry again to return to browsing.
 
 **Today** opens with an overview of the planned queue. Choose **Due only**, **Due + new** (the default) or **New only** and check the counts before pressing Space or starting the review. The category buttons start independent queues. For a master game, open **Library → Games**. The **Opening inbox** is available from both Today and Library.
 

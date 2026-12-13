@@ -1,13 +1,14 @@
 import {test,expect,clickMove,solveCurrent,wrongMove} from "./fixtures.mjs";
 
-test("Sidebar browsing leaves the board unloaded through filters and refreshes",async({app:page})=>{
+test("Sidebar browsing keeps the starting board in place without loading a card",async({app:page})=>{
   const requests=[];
   page.on("request",req=>{
     if (/\/api\/(exercise\/|opening\/|record)/.test(req.url())) requests.push(req.url());
   });
   for (const mode of ["drills","openings"]) {
     await page.click("#nav-"+mode);
-    await expect(page.locator(".board-column")).toBeHidden();
+    await expect(page.locator(".board-column")).toBeVisible();
+    await expect(page.locator("#chess-board")).toBeVisible();
     await expect(page.locator(".coach-card")).toBeHidden();
     await expect(page.locator(".queue-card")).toBeVisible();
     await page.selectOption("#filter-status","new");
@@ -16,6 +17,10 @@ test("Sidebar browsing leaves the board unloaded through filters and refreshes",
     await page.fill("#queue-search","");
     await page.evaluate(()=>window.app._takeFreshState(structuredClone(window.app.state)));
     await expect(page.locator("#btn-start-queue")).toBeEnabled();
+    expect(await page.evaluate(()=> {
+      const {fen,flipped,interactive}=window.app.board;
+      return {fen,flipped,interactive};
+    })).toEqual({fen:"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",flipped:false,interactive:false});
     expect(await page.evaluate(()=>[window.app.currentRow,window.app.currentDetail,window.app.study])).toEqual([null,null,null]);
   }
   expect(requests).toEqual([]);
@@ -25,9 +30,12 @@ test("Sidebar browsing leaves the board unloaded through filters and refreshes",
   await page.click("#nav-openings");
   await expect(page.locator(".queue-card")).toBeVisible();
   expect(requests).toHaveLength(1);
+  const board=page.locator("#chess-board");
+  const before=await board.boundingBox();
   await page.locator("#queue-body tr[data-id]").first().click();
   await expect(page.locator(".board-column")).toBeVisible();
   await page.waitForFunction(()=>window.app.study?.manual);
+  expect(await board.boundingBox()).toEqual(before);
   expect(await page.evaluate(()=>window.app.study.hints)).toBe(0);
 });
 

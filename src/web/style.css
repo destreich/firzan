@@ -4926,10 +4926,8 @@ select:focus, input:focus {
 .save-notice {padding:10px 18px;border:1px solid #dbac6e;border-radius:8px;background:#252329;color:white}
 #review-tools:not(:empty) {display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-bottom:6px;font-size:12px}
 #thinking-clock {margin-left:auto;font-variant-numeric:tabular-nums}
-#page-drills.browsing .drill-grid {grid-template-columns:minmax(0,1fr)}
-#page-drills.browsing :is(.board-column,.coach-card,.variation-card,#btn-zen-mode),
+#page-drills.browsing :is(.coach-card,.variation-card,#btn-zen-mode),
 #page-drills:not(.browsing) #btn-start-queue {display:none}
-#page-drills.browsing .coach-column {border-left:0}
 #page-drills.browsing .queue-head {justify-content:flex-start;flex-wrap:wrap;row-gap:.5rem}
 #page-drills.browsing .queue-count {margin-right:.75rem}
 #page-drills.browsing #btn-start-queue {margin-left:auto}

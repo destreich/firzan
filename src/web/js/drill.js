@@ -48,7 +48,14 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("game-setup").classList.add("hidden");
     document.getElementById("btn-game-return").classList.add("hidden");
 
-    this.board.show({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", interactive: false });
+    // Browsing keeps the same board footprint without starting a review.
+    this.board.show({
+      fen: this._browsing
+        ? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        : "8/8/8/8/8/8/8/8 w - - 0 1",
+      flipped: this._browsing ? false : null,
+      interactive: false,
+    });
     document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
     document.getElementById("side-pill").classList.add("hidden");
     document.getElementById("pre-prompt").classList.add("hidden");
