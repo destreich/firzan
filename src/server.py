@@ -803,9 +803,9 @@ class AppState:
             "lichess_url": ex.lichess_url,
             "state": st,
             "status": self.progress.status(ex.id),
-            "stability": round(stab, 2) if stab is not None else None,
+            "stability": stab,
             "stability_text": srs.format_stability(stab),
-            "difficulty": round(diff, 2) if diff is not None else None,
+            "difficulty": diff,
             "retrievability": round(retr, 3) if retr is not None else None,
             "lapses": self.progress.lapses(ex.id),
             "leech": self.progress.is_leech(ex.id),
@@ -845,9 +845,9 @@ class AppState:
             "is_new": ln.is_new,
             "state": st,
             "status": self.rep_progress.status(ln.id),
-            "stability": round(stab, 2) if stab is not None else None,
+            "stability": stab,
             "stability_text": srs.format_stability(stab),
-            "difficulty": round(diff, 2) if diff is not None else None,
+            "difficulty": diff,
             "retrievability": round(retr, 3) if retr is not None else None,
             "lapses": self.rep_progress.lapses(ln.id),
             "leech": self.rep_progress.is_leech(ln.id),
@@ -1557,7 +1557,7 @@ class AppState:
                     if not isinstance(val, list):
                         continue
                     valid = {
-                        "progress", "upnext", "hardest",
+                        "progress", "upnext", "hardest", "leeches",
                         "games_played", "games_recent", "lc_openings", "lc_recent",
                     }
                     val = list(dict.fromkeys(str(x) for x in val if str(x) in valid))

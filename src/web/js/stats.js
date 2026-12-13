@@ -104,6 +104,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   setStatsScope(scope) {
     if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;
     document.querySelector(".stats-sheet").scrollTop = 0;
+    document.getElementById("btn-drill-hardest").disabled = true;
+    document.getElementById("btn-drill-leeches").disabled = true;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
@@ -139,20 +141,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     });
   }
 
-  jumpToHardestDrills() {
-    let targetPage = this.statsScope === "openings" ? "openings" : "drills";
-    if (this.statsScope === "all") {
-      const top = (this.statsData?.hardest || [])[0];
-      if (top?.kind === "opening") targetPage = "openings";
-    }
-    this.showPage(targetPage, true);
-    document.getElementById("filter-db").value = "__all__";
-    this.refreshChapterOptions();
-    document.getElementById("filter-chapter").value = "__all__";
-    document.getElementById("filter-status").value = "all";
-    document.getElementById("filter-order").value = "hardest";
-    this._persistFilters();
-    this.rebuildQueueAndSelect(false);
+  _drillRanked(ranking) {
+    const top = this.statsData?.[ranking]?.[0];
+    if (top) this._openStatsItem(top, ranking);
   }
 
   // The activity heatmap, its counts and legend. Each finished guess-the-move game counts 1 (in
@@ -554,13 +545,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         { key: "easy", label: "Easy", range: "D < 5", val: dbands.easy || 0 },
         { key: "medium", label: "Med", range: "D 5–7", val: dbands.medium || 0 },
         { key: "hard", label: "Hard", range: "D 7+", val: dbands.hard || 0 },
-        { key: "leech", label: "Leech", range: "Lapses / D 8.2+", val: dbands.leech || 0, clickable: true },
+        { key: "leech", label: "Leech", range: "2+ lapses, or 1 with D ≥ 8.2", val: dbands.leech || 0, clickable: true },
       ];
       const dBarsHtml = dItems.map((b) => {
         const wPct = b.val > 0 ? Math.max(2, Math.round((b.val / dMax) * 100)) : 0;
         const barEl = b.val > 0 ? `<div class="diff-bar ${b.key}" style="width:${wPct}%"></div>` : "";
         const jump = b.clickable && b.val > 0;
-        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-hardest="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}">
+        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-leeches="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}">
           <span class="diff-lbl">${b.label}</span>
           <div class="diff-track">${barEl}</div>
           <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val}</span>
@@ -586,9 +577,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           <div class="diff-chart">${dBarsHtml}</div>
         </div>
       `;
-      const leechCol = memBody.querySelector('[data-jump-hardest="1"]');
+      const leechCol = memBody.querySelector('[data-jump-leeches="1"]');
       if (leechCol) {
-        leechCol.addEventListener("click", () => this.jumpToHardestDrills());
+        leechCol.addEventListener("click", () => this._drillRanked("leeches"));
       }
     }
 
@@ -666,48 +657,45 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       });
     }
 
-    // Hardest / Leeches
     this._setStatsAccPill("progress", s.total ? `${s.tried || 0} / ${s.total}` : "");
-    const hardMeta = document.getElementById("stats-hardest-meta");
-    if (hardMeta) {
-      hardMeta.textContent = leechCnt > 0
-        ? `${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · click row to drill`
-        : "click row to drill";
-    }
-    const hardBody = document.getElementById("stats-hardest-body");
-    const hardest = st.hardest || [];
-    this._setStatsAccPill(
-      "hardest",
-      leechCnt > 0 ? `${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}` : (hardest.length ? `${hardest.length}` : "")
-    );
-    if (!hardest.length) {
-      hardBody.innerHTML = `<tr><td colspan="5" class="stats-empty">Complete some drills to track difficulty and lapses.</td></tr>`;
-    } else {
-      hardBody.innerHTML = hardest.map((item, idx) => {
-        const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
-        const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
-        const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
-        const sub = [item.event, item.ref].filter(Boolean).join(" · ");
-        const posHtml = this._statsItemPosHtml(item, scope);
-        const laps = item.lapses || 0;
-        const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
-        const dueTxt = item.due_text || "·";
-        const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
-        const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
-        return `<tr class="clickable-row" data-hard-idx="${idx}">
-          <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
-          <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
-          <td class="num ${diffCls}">${dTxt}</td>
-          <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
-          <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
-        </tr>`;
-      }).join("");
-      hardBody.querySelectorAll("[data-hard-idx]").forEach((tr) => {
-        tr.addEventListener("click", () => this._openStatsItem(hardest[parseInt(tr.dataset.hardIdx, 10)]));
-      });
-    }
-
+    this._renderRankedTable("hardest", st.hardest || [], scope);
+    this._renderRankedTable("leeches", st.leeches || [], scope, leechCnt);
     this._renderUpNext(st, scope);
+  }
+
+  _renderRankedTable(ranking, items, scope, count = items.length) {
+    const body = document.getElementById("stats-" + ranking + "-body");
+    const empty = ranking === "leeches"
+      ? "No leeches. A card qualifies after two lapses, or one with D ≥ 8.2."
+      : "Complete some drills to track difficulty.";
+    document.getElementById("btn-drill-" + ranking).disabled = !items.length;
+    this._setStatsAccPill(ranking, count > items.length ? `Top ${items.length} of ${count}` : String(count));
+    if (!items.length) {
+      body.innerHTML = `<tr><td colspan="5" class="stats-empty">${empty}</td></tr>`;
+      return;
+    }
+    body.innerHTML = items.map((item, idx) => {
+      const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
+      const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
+      const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
+      const sub = [item.event, item.ref].filter(Boolean).join(" · ");
+      const posHtml = this._statsItemPosHtml(item, scope);
+      const laps = item.lapses || 0;
+      const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
+      const dueTxt = item.due_text || "·";
+      const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
+      const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
+      return `<tr class="clickable-row" data-hard-idx="${idx}">
+        <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
+        <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
+        <td class="num ${diffCls}" title="FSRS difficulty · ${hasDiff ? item.difficulty : "—"}">${dTxt}</td>
+        <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
+        <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
+      </tr>`;
+    }).join("");
+    body.querySelectorAll("[data-hard-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => this._openStatsItem(items[Number(tr.dataset.hardIdx)], ranking));
+    });
   }
 
   // A card's name in the Stats tables: side and chapter for an opening, book and chapter for an
@@ -728,17 +716,25 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   }
 
   // Open a card from a Stats table on its trainer page, with the filters cleared so it is in the list
-  _openStatsItem(item) {
+  _openStatsItem(item, ranking = null) {
     if (!item) return;
     const isOp = item.kind === "opening";
     const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const row = sourceArr.find((e) => e.id === item.id);
     if (!row) return;
+    this._plan = null;
     this.showPage(isOp ? "openings" : "drills", true);
+    document.getElementById("queue-search").value = "";
     document.getElementById("filter-db").value = "__all__";
     this.refreshChapterOptions();
     document.getElementById("filter-chapter").value = "__all__";
     document.getElementById("filter-status").value = "all";
+    if (ranking) {
+      document.getElementById("filter-hide-retired").checked = true;
+      document.getElementById("filter-status").value = ranking === "leeches" ? "leeches" : "all";
+      document.getElementById("filter-order").value = ranking === "leeches" ? "lapses" : "hardest";
+      this._persistFilters();
+    }
     this._statsReturn = true;
     this.filtered = this._computeFilteredQueue();
     this.renderSummary();

@@ -197,6 +197,22 @@ def review_insights(app, scope, now):
     return windows
 
 
+def ranked_cards(tried_pairs, leeches=False):
+    """Only studied, active cards reach here. Rank at stored FSRS precision."""
+    def rank(pair):
+        obj, progress, _ = pair
+        difficulty = progress.difficulty(obj.id) or 0.0
+        lapses = progress.lapses(obj.id)
+        stability = progress.stability(obj.id)
+        primary = (-lapses, -difficulty) if leeches else (-difficulty, -lapses)
+        return (*primary, stability if stability is not None else float("inf"))
+
+    return sorted(
+        (pair for pair in tried_pairs if not leeches or pair[1].is_leech(pair[0].id)),
+        key=rank,
+    )
+
+
 def build_stats_payload(app_state, scope="all", now=None):
     """Build the full `/api/stats` JSON payload for any scope."""
     scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
@@ -357,15 +373,8 @@ def build_stats_payload(app_state, scope="all", now=None):
         total_items = summary.get("total") or 0
         coverage_pct = round(100.0 * (summary.get("tried") or 0) / total_items, 1) if total_items > 0 else 0.0
 
-        hardest_sorted = sorted(
-            tried_pairs,
-            key=lambda tup: (
-                -tup[1].lapses(tup[0].id),
-                -(tup[1].difficulty(tup[0].id) or 0.0),
-                tup[1].stability(tup[0].id) if tup[1].stability(tup[0].id) is not None else 1e9,
-            ),
-        )[:12]
-        leech_count = sum(1 for obj, p, _ in tried_pairs if p.is_leech(obj.id))
+        hardest_sorted = ranked_cards(tried_pairs)[:12]
+        leeches = ranked_cards(tried_pairs, leeches=True)
 
         upcoming = sorted(
             (
@@ -453,6 +462,7 @@ def build_stats_payload(app_state, scope="all", now=None):
             "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
             "next_7d_due": next_7d_due,
             "total_lapses": total_lapses,
-            "leech_count": leech_count,
+            "leech_count": len(leeches),
+            "leeches": [ser(obj, now_ts) for obj, _, ser in leeches[:12]],
             "backup_count": backup_count,
         }

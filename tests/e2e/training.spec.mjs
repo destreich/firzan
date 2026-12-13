@@ -333,3 +333,44 @@ test("A failed library load offers retry and a failed sync keeps the initial lib
   await expect(page.locator("#toast-stack")).toContainText("Sync failed");
   await expect(page.locator("#today-content")).toContainText("Study by category");
 });
+
+
+for (const view of ["list","grid"]) {
+  test(`Stats opens the exact highest D and most lapsed leech in ${view} view`,async({app:page})=>{
+    await page.click("#nav-openings");
+    await page.fill("#queue-search","no results");
+    await page.click("#nav-stats");
+    await page.click('[data-stats-scope="openings"]');
+    await page.waitForFunction(()=>window.app.statsData?.scope==="openings");
+    await expect(page.locator("#btn-drill-hardest")).toBeDisabled();
+    const ids=await page.evaluate(view=>{
+      const a=window.app;
+      a.state.settings.opening_queue_view=view;
+      const [first,second]=a.state.openings;
+      Object.assign(first,{difficulty:6,lapses:4,leech:true,status:"failed",state:"later"});
+      Object.assign(second,{difficulty:9,lapses:0,leech:false,status:"solved",state:"later"});
+      Object.assign(a.statsData,{hardest:[second,first],leeches:[first],leech_count:1});
+      a.renderStats();
+      return [first.id,second.id];
+    },view);
+    await expect(page.locator("#stats-hardest-body tr").first()).toContainText("9.0");
+    await expect(page.locator("#stats-leeches-body tr")).toHaveCount(1);
+    await page.click("#btn-drill-hardest");
+    await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[1]);
+    await expect(page.locator("#queue-search")).toHaveValue("");
+    await expect(page.locator("#filter-order")).toHaveValue("hardest");
+    expect(await page.evaluate(()=>window.app._neighbour(1)?.id)).toBe(ids[0]);
+    await page.click("#nav-stats");
+    await page.waitForFunction(()=>window.app.statsData?.scope==="openings" && !window.app.statsData.hardest.length);
+    await page.evaluate(()=>{
+      const a=window.app;
+      Object.assign(a.statsData,{leeches:[a.state.openings[0]],leech_count:1});
+      a.renderStats();
+    });
+    await page.click("#btn-drill-leeches");
+    await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[0]);
+    await expect(page.locator("#filter-status")).toHaveValue("leeches");
+    await expect(page.locator("#filter-order")).toHaveValue("lapses");
+    expect(await page.evaluate(()=>window.app.filtered.map(r=>r.id))).toEqual([ids[0]]);
+  });
+}

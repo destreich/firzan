@@ -459,7 +459,7 @@
                   <option value="new">New only</option>
                   <option value="added">Newly synced</option>
                   <option value="failed">Last failed</option>
-                  <option value="leeches">Hardest / Leeches</option>
+                  <option value="leeches">Leeches</option>
                   <option value="mastered">Mastered (21d+)</option>
                   <option value="retired">Retired</option>
                 </select>
@@ -471,7 +471,8 @@
                   <option value="smart">Smart review</option>
                   <option value="book">Book order</option>
                   <option value="newest_added">Newly added first</option>
-                  <option value="hardest">Hardest / Leeches</option>
+                  <option value="hardest">Hardest (highest D)</option>
+                  <option value="lapses">Most lapses</option>
                   <option value="played" id="order-played" hidden disabled>Most played on Lichess</option>
                   <option value="random">Random</option>
                 </select>
@@ -546,7 +547,7 @@
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Fetch games</span>
             </button>
-            <button class="btn btn-secondary btn-sm" id="btn-drill-hardest" title="Open the most difficult cards in this Stats category for practice.">
+            <button class="btn btn-secondary btn-sm" id="btn-drill-hardest" title="Open the highest-D active card in this Stats tab, even if it isn’t due. Ties favour more lapses, then lower stability.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
             </button>
@@ -688,23 +689,47 @@
                     <div class="stats-sheet-head stats-acc-head">
                       <button type="button" class="stats-acc-toggle" data-acc-target="hardest" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                         <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
-                        <span class="stats-sheet-title">Hardest / Leeches</span>
+                        <span class="stats-sheet-title">Hardest</span>
                         <span class="stats-acc-pill" id="stats-acc-pill-hardest"></span>
                       </button>
-                      <span class="stats-sheet-meta" id="stats-hardest-meta">click row to drill</span>
+                      <span class="stats-sheet-meta" id="stats-hardest-meta">Highest difficulty first</span>
                     </div>
                     <div class="stats-table-wrap">
                       <table class="stats-table stats-table-hardest">
                         <thead>
                           <tr>
                             <th class="col-pos">Position</th>
-                            <th class="num col-laps" title="Lapses: times you failed it after having learned it">Laps</th>
+                            <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
                             <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
                             <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
                             <th class="num col-due">Due</th>
                           </tr>
                         </thead>
                         <tbody id="stats-hardest-body"></tbody>
+                      </table>
+                    </div>
+                  </section>
+                  <section class="stats-sheet-section" data-stats-section="leeches">
+                    <div class="stats-sheet-head stats-acc-head">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="leeches" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
+                        <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                        <span class="stats-sheet-title">Leeches</span>
+                        <span class="stats-acc-pill" id="stats-acc-pill-leeches"></span>
+                      </button>
+                      <button class="btn btn-secondary btn-xs" id="btn-drill-leeches" title="Drill only leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Drill leeches</button>
+                    </div>
+                    <div class="stats-table-wrap">
+                      <table class="stats-table stats-table-hardest">
+                        <thead>
+                          <tr>
+                            <th class="col-pos">Position</th>
+                            <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
+                            <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
+                            <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
+                            <th class="num col-due">Due</th>
+                          </tr>
+                        </thead>
+                        <tbody id="stats-leeches-body"></tbody>
                       </table>
                     </div>
                   </section>

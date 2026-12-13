@@ -136,6 +136,26 @@ class RecoveryTests(unittest.TestCase):
         training.rebuild(app)
         self.assertFalse(app.exercises)
 
+    def test_rankings_use_full_difficulty_then_lapses_then_low_stability(self):
+        from types import SimpleNamespace
+
+        import srs
+        import stats
+
+        with tempfile.TemporaryDirectory() as folder:
+            p = srs.Progress(os.path.join(folder, "progress.json"))
+            for key, difficulty, lapses, stability in [
+                ("frequent", 6, 4, 2), ("high", 9.001, 1, 1), ("highest", 9.002, 0, 7),
+                ("stable", 9.001, 2, 4), ("fragile", 9.001, 2, 1), ("single", 8.1, 1, 2),
+            ]:
+                p.data[key] = dict(last="solved", algo="fsrs5", difficulty=difficulty,
+                                   lapses=lapses, stability=stability, due=0, seen=0)
+            pairs = [(SimpleNamespace(id=key), p, None) for key in p.data]
+            self.assertEqual([x.id for x, _, _ in stats.ranked_cards(pairs)],
+                             ["highest", "fragile", "stable", "high", "single", "frequent"])
+            self.assertEqual([x.id for x, _, _ in stats.ranked_cards(pairs, leeches=True)],
+                             ["frequent", "fragile", "stable", "high"])
+
     def test_stats_windows_keep_personal_cards_and_delayed_attempts_distinct(self):
         from types import SimpleNamespace as NS
 

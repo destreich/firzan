@@ -39,18 +39,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
     } else if (orderVal === "newest_added") {
       list.sort((a, b) => (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
-    } else if (orderVal === "hardest") {
+    } else if (orderVal === "hardest" || orderVal === "lapses") {
       list.sort((a, b) => {
-        const ta = a.status ? 0 : 1;
-        const tb = b.status ? 0 : 1;
-        if (ta !== tb) return ta - tb;
-        const lapDiff = (b.lapses || 0) - (a.lapses || 0);
-        if (lapDiff !== 0) return lapDiff;
-        const dDiff = (b.difficulty ?? 0) - (a.difficulty ?? 0);
-        if (Math.abs(dDiff) > 1e-6) return dDiff;
-        const sDiff = (a.stability ?? 1e9) - (b.stability ?? 1e9);
-        if (Math.abs(sDiff) > 1e-6) return sDiff;
-        return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+        const difficulty = (b.difficulty ?? 0) - (a.difficulty ?? 0);
+        const lapses = (b.lapses || 0) - (a.lapses || 0);
+        return Number(Boolean(b.status)) - Number(Boolean(a.status)) ||
+          (orderVal === "hardest" ? difficulty || lapses : lapses || difficulty) ||
+          (a.stability ?? 1e9) - (b.stability ?? 1e9);
       });
     } else if (orderVal === "played" && isOp) {
       // Most reached in your Lichess games first, the most recent breaking ties
@@ -130,9 +125,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return true;
   }
 
-  // The items in the exact order shown on screen: table rows in List view, or left-to-right
-  // tiles across sorted chapters in Grid view.
+  // Ranked practice follows the global ranking even when tiles are grouped by chapter.
   _visualQueueList() {
+    if (!this.isGamesMode() && ["hardest", "lapses"].includes(document.getElementById("filter-order").value)) {
+      return this.filtered;
+    }
     if (this._queueView() === "grid" && this._gridOrdered?.length) {
       return this._gridOrdered;
     }
@@ -754,7 +751,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     }
 
     const books = new Map();
-    for (const ex of [...this.filtered].sort(bookOrder)) {
+    const orderVal = document.getElementById("filter-order").value;
+    const ranked = orderVal === "hardest" || orderVal === "lapses";
+    // Insertion order puts the best-ranked book, chapter and tile first.
+    for (const ex of ranked ? this.filtered : [...this.filtered].sort(bookOrder)) {
       let book = books.get(ex.db_name);
       if (!book) {
         // The Book filter's value for this group: the book name, or the side on Openings
@@ -766,31 +766,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       if (!book.chapters.has(ch)) book.chapters.set(ch, []);
       book.chapters.get(ch).push(ex);
     }
-    // Sort chapters inside each book by the active Order while keeping tiles inside each chapter
-    // in canonical book order; record the flattened visual order so Next walks tile-by-tile.
-    const orderVal = document.getElementById("filter-order").value;
     const chGames = isOp ? this._lichessChapterGames() : new Map();
     const gamesOf = (dbName, ch) => chGames.get(`${dbName}\u0000${ch}`) || 0;
     if (isOp && orderVal === "played") {
       for (const [dbName, book] of books) {
         book.chapters = new Map([...book.chapters].sort((a, b) => gamesOf(dbName, b[0]) - gamesOf(dbName, a[0])));
-      }
-    } else if (orderVal === "hardest") {
-      const chHardScore = (items) => {
-        let leeches = 0, lapses = 0, maxDiff = 0;
-        for (const e of items) {
-          if (e.leech) leeches++;
-          lapses += e.lapses || 0;
-          if ((e.difficulty ?? 0) > maxDiff) maxDiff = e.difficulty;
-        }
-        return [leeches, lapses, maxDiff];
-      };
-      for (const book of books.values()) {
-        book.chapters = new Map([...book.chapters].sort((a, b) => {
-          const sa = chHardScore(a[1]);
-          const sb = chHardScore(b[1]);
-          return (sb[0] - sa[0]) || (sb[1] - sa[1]) || (sb[2] - sa[2]);
-        }));
       }
     } else if (orderVal === "newest_added") {
       const newCnt = (items) => items.reduce((n, e) => n + (e.is_new ? 1 : 0), 0);

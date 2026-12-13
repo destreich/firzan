@@ -323,7 +323,8 @@ class ScidDrillsApp {
       this._persistFilters();
       this.rebuildQueueAndSelect();
     });
-    document.getElementById("filter-status").addEventListener("change", () => {
+    document.getElementById("filter-status").addEventListener("change", e => {
+      if (e.target.value === "leeches") document.getElementById("filter-order").value = "lapses";
       this._refreshChapterKeepingPick();
       this._persistFilters();
       this.rebuildQueueAndSelect();
@@ -446,7 +447,8 @@ class ScidDrillsApp {
     // Stats page controls
     document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats());
     document.getElementById("btn-fetch-lichess")?.addEventListener("click", () => this.triggerLichessFetch());
-    document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this.jumpToHardestDrills());
+    document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this._drillRanked("hardest"));
+    document.getElementById("btn-drill-leeches").addEventListener("click", () => this._drillRanked("leeches"));
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
       btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
     });
