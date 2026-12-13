@@ -527,7 +527,7 @@
               <button class="scope-btn" data-stats-scope="games">Games</button>
               <button class="scope-btn" data-stats-scope="lichess" title="Your Lichess games against your repertoire">Lichess</button>
             </div>
-            <button class="btn btn-ghost btn-xs" id="study-trends">Recall trends</button>
+
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
           <div class="topbar-right">
@@ -552,7 +552,8 @@
         </header>
 
         <div class="stats-sheet">
-          <!-- 1. Pure Typographic Telemetry Row (5 or 6 columns, pinned at top on desktop) -->
+          <section id="insights" aria-label="Study insights"></section>
+          <!-- Schedule or game summary -->
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
           <!-- 2. Two-Column Split Workspace for FSRS & Games: Graphs Left | Collapsible Lists Right -->
@@ -1217,6 +1218,7 @@
   <script src="/static/js/explorer.js"></script>
   <script src="/static/js/games.js"></script>
   <script src="/static/js/evalgraph.js"></script>
+  <script src="/static/js/insights.js"></script>
   <script src="/static/js/stats.js"></script>
   <script src="/static/js/stats_games.js"></script>
   <script src="/static/js/stats_lichess.js"></script>

@@ -836,6 +836,8 @@ def analyze(games, lines, months=12, now_ms=None):
                 "family": fam, "side": side, "games": 0, "your_moves": 0, "last": 0, "w": 0, "d": 0, "l": 0,
             })
             row["games"] += 1
+            row["you"] = row.get("you", 0) + int(walk["outcome"] == "you")
+            row["opp"] = row.get("opp", 0) + int(walk["outcome"] == "opp")
             row["your_moves"] += walk["your_moves"]
             row["last"] = max(row["last"], t)
             row[res] += 1
@@ -846,11 +848,13 @@ def analyze(games, lines, months=12, now_ms=None):
             none["your_moves"] += walk["your_moves"]
             none["last"] = max(none["last"], t)
         else:
-            row = chapters.setdefault(ch, {
+            row = chapters.setdefault((side, *ch), {
                 "db_name": ch[0], "chapter": ch[1], "side": side, "games": 0, "your_moves": 0,
                 "last": 0, "w": 0, "d": 0, "l": 0, "order": book.chapter_order[ch],
             })
             row["games"] += 1
+            row["you"] = row.get("you", 0) + int(walk["outcome"] == "you")
+            row["opp"] = row.get("opp", 0) + int(walk["outcome"] == "opp")
             row["your_moves"] += walk["your_moves"]
             row["last"] = max(row["last"], t)
             row[res] += 1

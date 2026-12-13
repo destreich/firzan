@@ -271,6 +271,8 @@ class TestMatching(unittest.TestCase):
             game("o2", "e4 e6 d4 d5", color="w"),               # opponent: 1...e6, no French chapter
             game("b1", "c4 e5", color="b"),                     # opponent: 1.c4 against your 1.e4 e5
         ])
+        chapter = next(c for c in res["chapters"] if c["chapter"] == "W1 Ruy Lopez")
+        self.assertEqual((chapter["you"], chapter["opp"]), (2, 1))
         you = res["you"]
         self.assertEqual(len(you), 1)
         self.assertEqual((you[0]["count"], you[0]["move"], you[0]["book_moves"]), (2, "3.Bc4", ["3.Bb5"]))

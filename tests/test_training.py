@@ -135,3 +135,28 @@ class RecoveryTests(unittest.TestCase):
         app.ledger.extra["dismissed"] = {app.exercises[0].id: True}
         training.rebuild(app)
         self.assertFalse(app.exercises)
+
+    def test_stats_windows_keep_personal_cards_and_delayed_attempts_distinct(self):
+        from types import SimpleNamespace as NS
+        import stats
+        import training
+
+        day = training.DAY
+        now = 200 * day + 3600
+        item = NS(id="a", db_name="__missed", db_label="Missed", event="Tactics")
+
+        def attempt(age, **study):
+            return dict(kind="exercise", id="a", ts=now-age, rating=3, elapsed_days=1,
+                        study=dict(moves=2, first_clean=True, **study))
+
+        events = [attempt(8*day), attempt(6*day, acquisition=True), attempt(6*day-10),
+                  attempt(3*day, errors=[dict(ply=2)]), attempt(day, errors=[dict(ply=2)]), attempt(300)]
+        app = NS(progress=NS(day=lambda t: t//day), ledger=NS(events=events), exercises=[item], openings=[])
+        result = stats.review_insights(app, "exercises", now)[7]
+        group = result["groups"]["Personal cards"]
+        self.assertEqual(group["previous"]["total"], 1)
+        self.assertEqual(group["current"]["total"], 3)
+        self.assertEqual(group["current"]["first_clean"], 3)
+        self.assertEqual(group["current"]["complete"], 1)
+        self.assertEqual(result["mistakes"][0]["count"], 2)
+        self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])

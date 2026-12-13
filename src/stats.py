@@ -1,5 +1,8 @@
 """Stats payload aggregation for FSRS drills/openings, guess-the-move games, and Lichess."""
 import time
+from collections import defaultdict
+
+import training
 
 import blunders as blunders_mod
 import games as games_mod
@@ -65,7 +68,9 @@ def game_stats_payload(games, games_by_id, guess_history):
         }
 
     by_game = {}
+    first_plays, replays = [], []
     for gid, a, s in scored:
+        (replays if gid in by_game else first_plays).append((gid, a, s))
         row = by_game.setdefault(gid, {
             "game_id": gid, "game": label(gid), "synced": gid in games_by_id,
             "attempts": 0, "best_pct": None, "last_pct": None, "last_played": None, "side": None,
@@ -87,6 +92,12 @@ def game_stats_payload(games, games_by_id, guess_history):
         return round(sum(s["score_pct"] for _, _, s in rows) / len(rows), 1) if rows else None
 
     return {
+        "first_plays": {"count": len(first_plays), "score": avg(first_plays)},
+        "replays": {"count": len(replays), "score": avg(replays)},
+        "approved": sum(
+            r.get("result") in ("better", "equal") and r.get("try") != 2
+            for _, a, _ in scored for r in a.get("results", [])
+        ),
         "games_total": len(games),
         "games_played": len(by_game),
         "attempts": len(scored),
@@ -109,6 +120,82 @@ def game_stats_payload(games, games_by_id, guess_history):
         "by_game": sorted(by_game.values(), key=lambda r: -(r["last_played"] or 0)),
         "recent": [attempt_out(gid, a, s) for gid, a, s in reversed(scored[-12:])],
     }
+
+
+def review_insights(app, scope, now):
+    """Aggregate paired windows only on Stats requests. Never infer hints from legacy grades."""
+    openings = {line.id: line for line in app.openings}
+    exercises = {ex.id: ex for ex in app.exercises}
+    events = (
+        e for e in app.ledger.events
+        if e.get("study") and now - 181 * training.DAY <= e["ts"] <= now
+    )
+    eligible = []
+    for e in training.delayed_reviews(events, app.progress.day):
+        opening = e["kind"] == "opening"
+        if scope != "all" and opening != (scope in ("openings", "lichess")):
+            continue
+        item = (openings if opening else exercises).get(e["id"])
+        # Removed sources retain their historical totals but no longer get practice links.
+        if opening:
+            group = "Openings"
+        else:
+            group = "Personal cards" if e["study"].get("personal") or (
+                item and item.db_name.startswith("__")
+            ) else "Book exercises"
+        eligible.append((now - e["ts"], e, item, group))
+
+    def summary(batch):
+        result = training.metrics(batch)
+        first = [e for e in batch if isinstance(e["study"].get("first_clean"), bool)]
+        result["first_n"] = len(first)
+        result["first_clean"] = sum(e["study"]["first_clean"] for e in first)
+        return dict(result)
+
+    windows = {}
+    for days in (7, 30, 90):
+        period = days * training.DAY
+        grouped = defaultdict(lambda: [[], []])
+        sources = defaultdict(lambda: [[], []])
+        mistakes = defaultdict(list)
+        for age, event, item, group in eligible:
+            if age >= 2 * period:
+                continue
+            previous = int(age >= period)
+            study = event["study"]
+            for label in ("All", group):
+                grouped[label][previous].append(event)
+            if item is None:
+                continue
+            if group == "Openings":
+                key = (group, item.db_name, item.db_label, item.side, item.chapter)
+                if study.get("start") in ("branch", "full"):
+                    grouped[study["start"]][previous].append(event)
+            else:
+                key = (group, item.db_name, item.db_label, "", item.event)
+            sources[key][previous].append(event)
+            if not previous:
+                for ply in {err.get("ply", 0) for err in study.get("errors", [])}:
+                    mistakes[item.id, ply].append(event)
+
+        def pair(batches):
+            return {"current": summary(batches[0]), "previous": summary(batches[1])}
+
+        windows[days] = {
+            "groups": {key: pair(batch) for key, batch in grouped.items()},
+            "sources": [
+                dict(group=g, db=db, label=label, side=side, chapter=chapter, **pair(batch))
+                for (g, db, label, side, chapter), batch in sources.items()
+            ],
+            "mistakes": [
+                dict(id=key, ply=ply, count=len(batch), expected=next((
+                    err.get("expected") for err in batch[-1]["study"]["errors"] if err.get("ply", 0) == ply
+                ), ""))
+                for (key, ply), batch in sorted(mistakes.items(), key=lambda x: -len(x[1]))
+                if len(batch) >= 2
+            ],
+        }
+    return windows
 
 
 def build_stats_payload(app_state, scope="all", now=None):
@@ -142,6 +229,7 @@ def build_stats_payload(app_state, scope="all", now=None):
                     an = {**an, "recent": enriched}
             return {
                 "scope": "lichess",
+                "insights": review_insights(app_state, scope, time.time() if now is None else now),
                 "lichess": {"status": app_state.lichess_status(), "analysis": an},
             }
     if scope == "games":
@@ -343,6 +431,7 @@ def build_stats_payload(app_state, scope="all", now=None):
 
         return {
             "scope": scope,
+            "insights": review_insights(app_state, scope, now_ts),
             "summary": summary,
             "forecast": forecast,
             "activity": activity,

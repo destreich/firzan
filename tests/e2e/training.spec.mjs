@@ -231,3 +231,32 @@ test("Overview previews the selected plan and Library keeps browsing separate",a
   await page.click("#nav-openings");
   await expect(page.locator("#btn-start-queue")).toBeVisible();
 });
+
+
+test("Stats compares matching periods and carries the personal filter into Exercises", async ({app:page})=>{
+  await page.route("**/api/stats?scope=*",async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    if (json.insights) {
+      const pair={current:{total:5,clean:4,hint:1},previous:{total:10,clean:6}};
+      json.insights[7].groups={"All":pair,"Personal cards":pair};
+      json.insights[7].sources=[{group:"Personal cards",label:"Missed moves",chapter:"Example",...pair}];
+    }
+    await route.fulfill({response,json});
+  });
+  await page.click("#nav-stats");
+  const panel=page.locator("#insights");
+  await panel.getByText("7 days",{exact:true}).click();
+  await expect(panel).toContainText("+20 pp");
+  await expect(panel).toContainText("4/5");
+  await panel.locator("[data-filter='Personal cards']").click();
+  await expect(panel.locator("[data-group='Personal cards']")).toHaveAttribute("aria-pressed","true");
+  await expect(panel).toContainText("Missed moves");
+  await panel.locator("[data-group='Book exercises']").click();
+  await expect(panel).not.toContainText("Missed moves");
+  await panel.locator("[data-days='90']").click();
+  await expect(panel).toContainText("Prior 90 days");
+  await page.click('[data-stats-scope="openings"]');
+  await panel.locator("[data-compare='lichess']").click();
+  await expect(page.locator('[data-stats-scope="lichess"]')).toHaveClass(/active/);
+});

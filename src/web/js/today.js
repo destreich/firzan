@@ -4,7 +4,7 @@ mixinMethods(ScidDrillsApp, class Today {
     const el = id=>document.getElementById(id);
     el("study-options").onclick=()=>this.openSettings("drills");
     el("today-content").onclick=e=>this._todayAction(e).catch(err=>this.showToast(err.message,"bad"));
-    el("study-trends").onclick=()=>{this.showPage("today"); document.getElementById("history-panel").open=true;};
+
     setInterval(()=>{
       const clock=el("thinking-clock");
       if (clock && this.study) clock.textContent=this._duration((Date.now()-this.study.started)/1000);
@@ -158,13 +158,9 @@ mixinMethods(ScidDrillsApp, class Today {
   }
 
   _historyHtml() {
-    const {windows,errors,repair=[]}=this.state.training;
+    const {errors,repair=[]}=this.state.training;
     const weak=repair.map(id=>this._findRow(id)).filter(Boolean);
-    return `<p>First delayed attempt per study day, at least 12 hours after the last review. New material and short retries are excluded.</p>
-      <table><thead><tr><th>Period</th><th>Mode</th><th>Clean recall</th><th>Assisted</th><th>Missed</th><th>Full lines</th><th>Median time</th></tr></thead>
-      <tbody>${windows.map(w=>`<tr><td>${w.days} days</td><td>${w.kind}</td><td>${w.total?Math.round(100*(w.clean||0)/w.total)+"% · "+(w.clean||0)+"/"+w.total:"—"}</td>
-      <td>${w.hint||0}</td><td>${w.miss||0}</td><td>${w.lines?(w.complete||0)+"/"+w.lines:"—"}</td><td>${w.seconds?this._duration(w.seconds):"—"}</td></tr>`).join("")}</tbody></table>
-      <h3>Recurring decisions</h3>${errors.filter(e=>e.count>1 && this._findRow(e.id)).map(e=>
+    return `<h3>Recurring decisions</h3>${errors.filter(e=>e.count>1 && this._findRow(e.id)).map(e=>
         `<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(e.id)}" data-ply="${e.ply}">${escapeHtml(this._findRow(e.id).event)} · ply ${e.ply+1} · ${e.count}×</button>`).join(" ")||"<p>No repeated errors recorded yet.</p>"}
       ${weak.length?"<p>Practice today's difficult positions without grading</p>":""}
       ${weak.map(r=>`<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(r.id)}">${escapeHtml(r.event+" · "+r.ref)}</button>`).join(" ")}`;

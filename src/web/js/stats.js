@@ -103,6 +103,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
     if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;
+    document.querySelector(".stats-sheet").scrollTop = 0;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
@@ -334,6 +335,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       this._renderLichessStats();
       return;
     }
+    this._renderInsights();
     if (games) {
       this._stopUpNextTick();
       this._renderGameStats(st);

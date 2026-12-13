@@ -210,6 +210,13 @@ mixinMethods(ScidDrillsApp, class Recall {
       this.drillRecorded = true;
       return {due_text:"practice"};
     }
+    if (opening) {
+      study.start = this.openingStartPly <= (this.currentDetail.side==="Black"?1:0) ? "full" : "branch";
+    } else {
+      // Record the first decision independently from the eventual continuation grade.
+      study.first_clean = !study.errors.some(err=>err.ply===0) &&
+        !!(solved || study.errors.some(err=>err.ply>0));
+    }
     if (opening && study.hints >= 2) solved = false;
     const key = opening?"line_id":"exercise_id";
     const hinted = this.drillHinted;

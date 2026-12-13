@@ -218,9 +218,19 @@ def metrics(events):
             and study.get("grade") != "first"
         ):
             result["lines"] += 1
-            result["complete"] += int(e["rating"] >= 3 and not study.get("errors"))
+            result["complete"] += int(e["rating"] >= 3 and not study.get("errors") and not study.get("hints"))
         result["acquisition"] += int(bool(study.get("acquisition")))
     return result
+
+
+def delayed_reviews(events, day):
+    """First recorded attempt per item and study day, excluding acquisition and short retries."""
+    seen = set()
+    for e in events:
+        pair = day(e["ts"]), e["id"]
+        if pair not in seen and not e["study"].get("acquisition") and e.get("elapsed_days", 0) >= 0.5:
+            yield e
+        seen.add(pair)
 
 
 def dashboard(app):
@@ -230,25 +240,15 @@ def dashboard(app):
     today = day(now)
     events = [e for e in app.ledger.events if e.get("study")]
     errors = Counter()
-    delayed = []
-    seen = set()
+    delayed = list(delayed_reviews(events, day))
     for e in events:
         study = e["study"]
-        pair = day(e["ts"]), e["id"]
-        if pair not in seen and not study.get("acquisition") and e["elapsed_days"] >= 0.5:
-            delayed.append(e)
-        seen.add(pair)
         decisions = {(err.get("expected", ""), err.get("ply", 0)) for err in study.get("errors", [])}
         for move, ply in decisions:
             errors[e["id"], move, ply] += 1
     repair = list(dict.fromkeys(
         e["id"] for e in reversed(events) if e["rating"] <= 2 and day(e["ts"]) == today
     ))[:6]
-    windows = []
-    for n in [7, 30, 90]:
-        for kind in ("opening", "exercise"):
-            part = [e for e in delayed if e["kind"] == kind and now - e["ts"] <= n * DAY]
-            windows.append(dict(days=n, kind=kind, **metrics(part)))
     limits = {}
     groups = {
         "opening": app.openings,
@@ -308,7 +308,6 @@ def dashboard(app):
     rows, weights = inbox(app)
     return dict(
         repair=repair,
-        windows=windows,
         limits=limits,
         inbox=rows,
         exposure=weights,

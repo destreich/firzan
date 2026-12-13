@@ -41,6 +41,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       const lbl = fetchBtn.querySelector("span");
       if (lbl) lbl.textContent = lc.state === "fetching" ? "Fetching…" : "Fetch games";
     }
+    this._renderInsights();
     this._renderLichessBlundersBar(lc);
 
     let msg = "";

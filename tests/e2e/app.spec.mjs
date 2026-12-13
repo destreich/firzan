@@ -1211,6 +1211,8 @@ test("stats: the Games view, and a finished game on the All view's heatmap", asy
   await expect(page.locator("#btn-drill-hardest")).toBeHidden();
   await expect(page.locator("#stats-meta-summary")).toHaveText("1 of 2 games played · 1 attempt");
   await expect(page.locator("#stats-kpi-grid")).toContainText("100%");
+  await expect(page.locator("#insights")).toContainText("First plays");
+  await expect(page.locator("#insights")).toContainText("100%");
   await expect(page.locator("#stats-gm-timeline .gm-bar")).toHaveCount(1);
   await expect(page.locator("#stats-activity-foot-meta")).toHaveText("1 game today");
   await expect(page.locator("#stats-gm-phases")).toContainText("Opening");
@@ -1448,6 +1450,8 @@ test("lichess: your games count per chapter and line, sort by most played, and s
     has: page.locator(".kpi-label", { hasText: new RegExp(`^${label}$`) }),
   }).locator(".kpi-value");
   await expect(kpi("Games")).toHaveText("6");
+  await expect(page.locator("#insights")).toContainText("Ruy Lopez");
+  await expect(page.locator("#insights")).toContainText("You left");
   await expect(kpi("Score")).toHaveText("100%");
   await expect(kpi("You Left Book")).toHaveText("1");
   await expect(kpi("Opponents Left Book")).toHaveText("1");
