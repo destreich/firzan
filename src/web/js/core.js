@@ -589,7 +589,6 @@ class ScidDrillsApp {
     if (tag === "input" || tag === "select" || tag === "textarea") return;
 
     const k = e.key.toLowerCase();
-    if (k==="p" && this._blind()) return this._peek();
     if (/^[1-4]$/.test(k) && this.drillState==="completed" && !this.isGamesMode()) return this.actionMarkEasy(Number(k));
     if (this._calc && e.key==="Enter") return this._checkCalculation();
     // A button reached with Tab keeps Space / Enter for itself (one clicked with the mouse does not)
@@ -709,6 +708,7 @@ class ScidDrillsApp {
     if (this.state) this.state.settings.opening_start_mode = next;
     this._updateStartModeButton();
     if (this.isOpeningMode() && this.currentDetail) {
+      if (this.study) this.study.full = false;
       this.renderQueueTable();
       this.actionRestart();
     }
@@ -814,7 +814,10 @@ class ScidDrillsApp {
   }
 
   showPage(page, skipRebuild = false, browse = false) {
-    if (!skipRebuild && ["openings","drills","games","today"].includes(page)) this._plan=null;
+    if (!skipRebuild) {
+      this._statsReturn = false;
+      if (["openings","drills","games","today"].includes(page)) this._plan = null;
+    }
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));

@@ -6,7 +6,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const days = this.recallDays || 30;
     const data = insights?.[days] || {groups:{}, sources:[], mistakes:[]};
     const filters = scope === "exercises" ? ["All", "Book exercises", "Personal cards"] : [];
-    const group = filters.length ? this.exerciseGroup || "All" : "All";
+    const group = filters.length && filters.includes(this.exerciseGroup) ? this.exerciseGroup : "All";
     const choices = (items, selected, key) => items.map(v =>
       `<button class="scope-btn" data-${key}="${v}"
         title="${key==="group" ? "Filter delayed recall to this group. The schedule below stays unchanged." :
@@ -38,7 +38,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       }
       if ("inbox" in d) return this.openInbox();
       if (d.compare) {
-        this.exerciseGroup = d.filter || "All";
+        if (d.compare === "exercises") this.exerciseGroup = d.filter || "All";
         return this.setStatsScope(d.compare);
       }
       if (d.practice) {

@@ -1509,10 +1509,15 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.locator("#stats-lc-recent .lc-drill-btn").click();
   await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id?.startsWith("rep:"));
 
-  // The exact missed decision opens blind and ungraded. Reveal the queue to browse.
+  // The exact missed decision opens ungraded at that ply, with the queue visible.
   await page.waitForFunction(()=>window.app.currentNode?.ply===4 && window.app.study?.replay);
-  await expect(page.locator(".queue-card")).toBeHidden();
-  await page.keyboard.press("p");
+  await expect(page.locator(".queue-card")).toBeVisible();
+
+  // In-book games also open ungraded via the drill button
+  await page.locator("#review-tools button", { hasText: "Back to Stats" }).click();
+  await page.click('[data-lc-filter="all"]');
+  await page.locator('#stats-lc-recent .lc-drill-btn[data-fen=""]').first().click();
+  await page.waitForFunction(() => window.app.isOpeningMode() && window.app.study?.replay);
   await expect(page.locator(".queue-card")).toBeVisible();
 
   // Openings: Most played puts the main line (3 games) first; the grid shows the chapter's games

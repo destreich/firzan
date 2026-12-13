@@ -4931,9 +4931,6 @@ select:focus, input:focus {
 #page-drills.browsing .queue-head {justify-content:flex-start;flex-wrap:wrap;row-gap:.5rem}
 #page-drills.browsing .queue-count {margin-right:.75rem}
 #page-drills.browsing #btn-start-queue {margin-left:auto}
-.blind :is(#coach-breadcrumb,#coach-title,#pre-prompt,.queue-card,.fb-note,#srs-pill,#move-dots) {display:none!important}
-.blind .coach-title-row::before {content:"Recall your line";font-size:18px;font-weight:600}
-.blind .coach-head {justify-content:flex-end}
 
 .study-scroll {overflow:auto;min-height:0;flex:1;padding:1rem 0 3rem}
 #today-content {max-width:1120px;margin:auto;display:grid;gap:1rem;line-height:1.55}

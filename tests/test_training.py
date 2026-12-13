@@ -181,3 +181,35 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(group["current"]["complete"], 1)
         self.assertEqual(result["mistakes"][0]["count"], 2)
         self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])
+
+    def test_dismiss_weakness_clears_progress_pinned_and_inbox_decision(self):
+        import repertoire
+        import server
+        import training
+
+        with tempfile.TemporaryDirectory() as folder:
+            app = server.AppState(
+                settings_path=folder + "/settings.json",
+                progress_path=folder + "/progress.json",
+                sync_state_path=folder + "/state.json",
+                cache_dir=folder + "/cache",
+            )
+            lines = repertoire.load_repertoire_pgn_file(
+                str(Path(__file__).parent / "e2e/fixtures/White_Repertoire.pgn")
+            )[0]
+            app.openings = lines
+            app.openings_by_id = {ln.id: ln for ln in lines}
+            line = lines[0]
+            key = training.identify(line.fen)
+            app.ledger.extra["pinned"] = {key: {"fen": line.fen, "source": line.id}}
+            app.ledger.extra["decisions"] = {"inbox-1": "drill"}
+            training.rebuild(app)
+            self.assertIn(key, app.exercises_by_id)
+            app.record_result(key, True)
+            self.assertIn(key, app.progress.data)
+            with patch.object(training, "inbox", return_value=([{"id": "inbox-1", "fen": line.fen}], {})):
+                app.exercise_action(key, "remove")
+            self.assertNotIn(key, app.exercises_by_id)
+            self.assertNotIn(key, app.progress.data)
+            self.assertNotIn(key, app.ledger.extra.get("pinned", {}))
+            self.assertEqual(app.ledger.extra["decisions"]["inbox-1"], "")

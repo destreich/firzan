@@ -26,7 +26,7 @@ test("Sidebar browsing keeps the starting board in place without loading a card"
   expect(requests).toEqual([]);
   await page.click("#btn-start-queue");
   await page.click("#btn-drill-now");
-  await expect(page.locator(".queue-card")).toBeHidden();
+  await expect(page.locator(".queue-card")).toBeVisible();
   await page.click("#nav-openings");
   await expect(page.locator(".queue-card")).toBeVisible();
   expect(requests).toHaveLength(1);
@@ -48,18 +48,18 @@ test("Today saves reviews without session tracking or idle prompts",async({app:p
   await page.waitForFunction(()=>window.app.drillState==="learning_opening");
   await expect(page.locator("#pre-prompt")).toBeVisible();
   await page.click("#btn-drill-now");
-  await expect(page.locator("#coach-breadcrumb")).toBeHidden();
-  await expect(page.locator(".queue-card")).toBeHidden();
-  await expect(page.locator("#pre-prompt")).toBeHidden();
+  await expect(page.locator("#coach-breadcrumb")).toBeVisible();
+  await expect(page.locator(".queue-card")).toBeVisible();
+  await expect(page.locator("#pre-prompt")).toBeVisible();
   await page.evaluate(()=>{
     const now=Date.now();
     Date.now=()=>now+10*60*1000;
   });
-  await page.keyboard.press("p");
-  await expect(page.locator("#pre-prompt")).toBeVisible();
+  await page.click("#btn-hint");
   await page.click("#btn-hint");
   await solveCurrent(page);
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
+  await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
   await page.click("#nav-today");
   await expect(page.locator("#today-content")).not.toContainText(/session/i);
   await expect(page.locator("#history-panel [data-repair]")).toHaveCount(1);
@@ -78,6 +78,11 @@ test("hybrid continuation, manual adjustment and ungraded repair",async({app:pag
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(2);
   await page.keyboard.press("3");
   await expect(page.locator("#feedback-box")).toContainText("Good");
+  let regradePosts = 0;
+  page.on("request", (req) => { if (req.url().includes("/record/easy")) regradePosts++; });
+  await page.keyboard.press("3");
+  await page.waitForTimeout(200);
+  expect(regradePosts).toBe(0);
   await page.getByRole("button",{name:"Repair",exact:true}).click();
   await clickMove(page,"d7d6");
   await expect(page.locator("#feedback-box")).toContainText("Ungraded");
@@ -256,12 +261,12 @@ test("Overview previews the selected plan and Library keeps browsing separate",a
 
 
 test("Stats compares matching periods and carries the personal filter into Exercises", async ({app:page})=>{
-  await page.route(/\/api\/stats\?scope=(all|exercises)$/,async route=>{
+  await page.route(/\/api\/stats\?scope=(all|exercises|openings)$/,async route=>{
     const response=await route.fetch();
     const json=await response.json();
     if (json.insights) {
       const pair={current:{total:5,clean:4,hint:1},previous:{total:10,clean:6}};
-      json.insights[7].groups={"All":pair,"Personal cards":pair};
+      json.insights[7].groups={"All":pair,"Openings":pair,"Personal cards":pair};
       json.insights[7].sources=[{group:"Personal cards",label:"Missed moves",chapter:"Example",...pair}];
     }
     await route.fulfill({response,json});
@@ -271,6 +276,13 @@ test("Stats compares matching periods and carries the personal filter into Exerc
   await panel.getByText("7 days",{exact:true}).click();
   await expect(panel).toContainText("+20 pp");
   await expect(panel).toContainText("4/5");
+  // Clicking Openings -> must not poison the Exercises group filter
+  await panel.locator("[data-filter='Openings']").click();
+  await expect(page.locator('[data-stats-scope="openings"]')).toHaveClass(/active/);
+  await page.click('[data-stats-scope="exercises"]');
+  await expect(panel.locator("[data-group='All']")).toHaveAttribute("aria-pressed","true");
+  await expect(panel).toContainText("4/5");
+  await page.click('[data-stats-scope="all"]');
   await panel.locator("[data-filter='Personal cards']").click();
   await expect(panel.locator("[data-group='Personal cards']")).toHaveAttribute("aria-pressed","true");
   await expect(panel).toContainText("Missed moves");
@@ -372,5 +384,14 @@ for (const view of ["list","grid"]) {
     await expect(page.locator("#filter-status")).toHaveValue("leeches");
     await expect(page.locator("#filter-order")).toHaveValue("lapses");
     expect(await page.evaluate(()=>window.app.filtered.map(r=>r.id))).toEqual([ids[0]]);
+    await page.click("#btn-drill-now");
+    await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toBeVisible();
+    // Navigating away via sidebar clears the Back to Stats return flag
+    await page.click("#nav-today");
+    await page.click("#nav-openings");
+    await page.click("#btn-start-queue");
+    await page.waitForFunction(() => window.app.currentDetail != null);
+    if (await page.locator("#btn-drill-now").isVisible()) await page.click("#btn-drill-now");
+    await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toHaveCount(0);
   });
 }

@@ -663,7 +663,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   setFeedback(kind, strongText, subText = "", noteText = "") {
-    if (this._blind()) noteText = "";
     const box = document.getElementById("feedback-box");
     box.className = `feedback-box ${kind}`;
     let text = String(strongText || "");
@@ -810,6 +809,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async actionMarkEasy(rating = null) {
+    if (rating && this.study?.rating === rating) return;
     if ((!rating && !this.canMarkEasy) || !this.drillRecorded || this.study.replay || this._easySaving || !this.currentRow || this.drillState !== "completed") return;
     const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     const rowId = this.currentRow.id;
@@ -1122,7 +1122,15 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           if (check.available && ["equal","better"].includes(check.verdict)) {
             if (policy==="accept") {
               this.study.alternate=true;
-              this._enterCompleted("good","Equivalent continuation.","Book move "+expected.move_label,expected);
+              this.sound.complete();
+              this.currentNode = expected;
+              const missed = this._gradedMiss();
+              this._enterCompleted(
+                missed ? "warn" : "good",
+                missed ? "Equivalent continuation." : "✓ Equivalent continuation.",
+                missed ? this._missNote() : "Book move " + expected.move_label,
+                expected
+              );
             } else {
               this._renderBoardForNode(this.currentNode,{interactive:true});
               this.setFeedback("neutral","Equivalent alternative · find the book continuation.","No penalty.");
@@ -1244,7 +1252,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       ? `${tick}Opponent played ${oppMoveLabel} — Line complete.`
       : `${tick}${this.currentNode?.move_label || "Line"} — Line complete.`;
     const sub = missed ? this._missNote() : `Next review in ${dueTxt}.`;
-    this._enterCompleted(this.openingMissed ? "warn" : "good", head, sub, this.currentNode, plan);
+    this._enterCompleted(missed ? "warn" : "good", head, sub, this.currentNode, plan);
   }
 
   async _playOpponentReply() {
@@ -1368,7 +1376,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.currentNode = expected;
     const isBlunder = Boolean(this.currentDetail?.blunder_uci);
     if (!isBlunder && !this.currentDetail.game_id) {
-      this._enterCompleted("good","Equivalent alternative · "+(san||uci),"Book move "+expected.move_label,expected);
+      this._enterCompleted(
+        missed ? "warn" : "good",
+        `${missed ? "" : "✓ "}Equivalent alternative · ${san || uci}`,
+        missed ? this._missNote() : `Book move ${expected.move_label} · Next review in ${dueTxt}.`,
+        expected
+      );
       return;
     }
     const better = res.verdict === "better";
@@ -1409,8 +1422,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (this.currentDetail?.kind === "exercise" && !this.drillRecorded) {
       const token = this._drillToken;
       this._recordMove1(true).then(res=>{
-        if (res && token===this._drillToken) this._enterCompleted(kind,strongText,
-          (this.drillHinted?"Hard · ":"")+"Next review in "+res.due_text,selectNode,noteText);
+        if (res && token===this._drillToken) {
+          const dueInfo = (this.drillHinted ? "Hard · " : "") + "Next review in " + res.due_text;
+          this._enterCompleted(kind, strongText, subText ? `${subText} · ${dueInfo}` : dueInfo, selectNode, noteText);
+        }
       });
       return;
     }

@@ -1347,8 +1347,14 @@ class AppState:
             elif action == "reset":
                 self.progress.reset(ex_id)
             elif action == "remove":
-                if ex.db_name in (training.OPEN,training.CALC):
-                    self.ledger.extra.setdefault("dismissed",{})[ex.id] = True
+                if ex.db_name in (training.OPEN, training.CALC):
+                    self.ledger.extra.setdefault("dismissed", {})[ex.id] = True
+                    self.ledger.extra.get("pinned", {}).pop(ex.id, None)
+                    decisions = self.ledger.extra.get("decisions") or {}
+                    for row in training.inbox(self)[0]:
+                        if training.identify(row["fen"]) == ex.id and decisions.get(row["id"]) == "drill":
+                            decisions[row["id"]] = ""
+                    self.progress.reset(ex_id)
                     training.rebuild(self)
                 elif ex.db_name == games_mod.MISSED_DB:
                     self.missed_moves.remove(ex_id)

@@ -37,6 +37,7 @@ class Ledger:
                     store.data = json.loads(saved[name])
                 self.events = json.loads(saved["events"])
                 self.extra = json.loads(saved["extra"])
+                self.extra.pop("sessions", None)
             else:
                 archive = self.path.parent / "before-sqlite"
                 archive.mkdir(exist_ok=True)
@@ -146,6 +147,10 @@ class Ledger:
                             db.execute(
                                 "INSERT INTO requests VALUES (?,?)",
                                 (req_id, json.dumps({k: v for k, v in result.items() if k != "training"})),
+                            )
+                            db.execute(
+                                "DELETE FROM requests WHERE rowid NOT IN "
+                                "(SELECT rowid FROM requests ORDER BY rowid DESC LIMIT 200)"
                             )
             except Exception:
                 for key, store in self.stores.items():

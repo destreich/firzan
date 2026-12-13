@@ -196,7 +196,7 @@ mixinMethods(ScidDrillsApp, class Today {
       const result=await apiPost("/api/training",{action:d.decide,id:btn.parentElement.dataset.inbox});
       await this._refreshToday();
       if (d.decide==="drill") return this._practice(result.id);
-    } else if (d.repair) return this._practice(d.repair,Number(d.ply||0));
+    } else if (d.repair) return this._practice(d.repair, d.ply != null ? Number(d.ply) : null);
     else if (d.start || d.extra) {
       const preset=d.start==="preset"?(this._preset||"daily"):d.start;
       const list=d.extra?[...this.state.exercises,...this.state.openings].filter(r=>this._kind(r)===d.extra && r.state==="new"):
@@ -207,19 +207,25 @@ mixinMethods(ScidDrillsApp, class Today {
     }
   }
 
-  async _practice(id,ply=0) {
-    const row=this._findRow(id);
+  async _practice(id, ply = null) {
+    const row = this._findRow(id);
     if (!row) return;
-    this._plan=null;
-    this.showPage(row.kind==="opening"?"openings":"drills",true);
-    this.filtered=this._computeFilteredQueue();
+    this._plan = null;
+    this.showPage(row.kind === "opening" ? "openings" : "drills", true);
+    this.filtered = this._computeFilteredQueue();
     this.renderSummary();
     this.renderQueueTable();
-    const startsBlack=row.kind==="opening" && row.fen.split(" ")[1]==="b";
-    const first=(row.side==="Black")===startsBlack ? 0 : 1;
-    this._practicePly=row.kind==="opening" && ply%2!==first ? row.branch_ply : ply;
+    if (ply == null) {
+      this._practicePly = null;
+    } else {
+      const startsBlack = row.kind === "opening" && row.fen.split(" ")[1] === "b";
+      const first = (row.side === "Black") === startsBlack ? 0 : 1;
+      this._practicePly = row.kind === "opening" && ply % 2 !== first ? row.branch_ply : ply;
+    }
+    this._practiceUngraded = true;
     await this.loadExercise(row);
-    this._practicePly=null;
+    this._practicePly = null;
+    this._practiceUngraded = false;
   }
 
   _openSource() {

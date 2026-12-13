@@ -39,7 +39,7 @@ Use **Settings → Daily limits** for new material, review order and interleavin
 - **Undo slip** reverses an accidental first move and restores the previous schedule.
 
 ### Opening repertoire trainer (Openings page)
-- **Blind recall** conceals the queue, labels and plan during scheduled tests. P shows the plan and counts as a hint. One hint earns Hard and two earn Again. A recognized alternative repertoire move lets you retry. The walkthrough and completed explorer remain annotated. The default mix starts 20% of due branch reviews from move one.
+- **Hints and alternatives:** one hint earns Hard and two earn Again. A recognized alternative repertoire move lets you retry. The default mix starts 20% of due branch reviews from move one.
 - **Every opponent variation becomes its own line to drill**, from the start to the end of the line. Your side (White/Black) is detected from the `Site`/player headers (e.g. `Rep_White`) or the filename.
 - **Start mode:** *From branch* starts where a line splits off from the ones before it; *From move 1* plays the whole line.
 - **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, press `Space` to have it played with the opponent's reply, or step backward and forward with `←` / `→` / `Home` / `End` (or scroll over the board). **Restart** replays the walkthrough from the start. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
@@ -166,7 +166,6 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 |---|---|
 | `H` | Hint (highlights the piece to move) |
 | `R` | Restart the current item |
-| `P` | Reveal the plan and queue during blind recall (counts as a hint) |
 | `1`, `2`, `3`, `4` | After a graded drill, set Again, Hard, Good or Easy |
 | `S` | Show answer (main line, sidelines and comments). Games: show the game move |
 | `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill. Games: start guessing |

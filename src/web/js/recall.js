@@ -17,8 +17,8 @@ mixinMethods(ScidDrillsApp, class Recall {
       hints: 0, errors: [], manual, acquisition: detail.state === "new",
       full: detail.kind === "opening" && detail.state === "due" &&
         Math.random() * 100 < (cfg.full ?? 20),
-      practicePly:this._practicePly,
-      replay: this._practicePly!=null || detail.status === "failed" && detail.state === "later",
+      practicePly: this._practicePly,
+      replay: Boolean(this._practiceUngraded) || this._practicePly != null || detail.status === "failed" && detail.state === "later",
     };
     this._calc = null;
     this._savingToken = null;
@@ -32,14 +32,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     this.study.errors.push({type, move, fen:node.fen, expected:expected.uci, ply:node.ply, last:node.uci});
   }
 
-  _blind() {
-    return this.drillState === "playing_opening" && !this.study?.peek &&
-      !this.study?.manual && this._training().blind !== false;
-  }
-
   _recallControls() {
-    const blind = this._blind();
-    document.getElementById("page-drills").classList.toggle("blind", blind);
     const box = document.getElementById("review-tools");
     box.replaceChildren();
     if (!this.currentDetail || this.isGamesMode() || this._isLearning() ||
@@ -55,9 +48,6 @@ mixinMethods(ScidDrillsApp, class Recall {
     };
     if (this.study?.full && this.drillState==="playing_opening") box.append("From move one ");
     if (this.study?.replay) box.append("Ungraded practice ");
-    if (blind) button(this.study.replay?"Show plan (P)":"Show plan · hint (P)", () => this._peek(), this.study.replay?"Reveal the plan and queue during ungraded practice (P).":"Reveal the plan and queue. This counts as a hint (P).");
-    if (this.study?.manual && this.drillState === "playing_opening" && !this._drillTouched)
-      button("Blind practice", () => {this.study.manual = false; this.startFreshDrill();}, "Restart this line with the plan and queue hidden.");
     if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
         !this.currentDetail.personal && !this.study?.hints) {
       button("Calculate", () => this._startCalculation(), "Enter both sides before checking the line");
@@ -93,16 +83,6 @@ mixinMethods(ScidDrillsApp, class Recall {
       clock.id = "thinking-clock";
       box.append(clock);
     }
-  }
-
-  _peek() {
-    if (!this._blind() || this.awaitingReply || this._savingToken === this._drillToken) return;
-    this.study.peek = true;
-    this.study.hints++;
-    this._missAt("hint");
-    this.drillHinted = this._drillTouched = true;
-    this._recallControls();
-    this.setFeedback("warn","Plan and queue revealed",this.study.replay?"Ungraded practice":"Counts as a hint.");
   }
 
   _repair() {
