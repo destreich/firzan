@@ -767,6 +767,8 @@ class ChessBoardWidget {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "promo-choice";
+      btn.title = "Promote the pawn to a " + ({q:"queen", r:"rook", b:"bishop", n:"knight"})[p];
+      btn.setAttribute("aria-label", btn.title);
       btn.style.left = `${col * 12.5}%`;
       btn.style.top = `${(row + idx * step) * 12.5}%`;
       btn.innerHTML = this.piecesSvg[sym] || p.toUpperCase();

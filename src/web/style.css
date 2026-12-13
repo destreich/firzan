@@ -5096,3 +5096,18 @@ select:focus, input:focus {
 #page-stats .stats-lists-pane .stats-table-wrap { overflow-x:auto; }
 #page-stats .stats-sheet .stats-sheet-head { margin-bottom:.6rem; }
 #page-stats .stats-sheet .stats-sheet-head.is-collapsed { margin-bottom:0; }
+
+.keyboard-tip {
+  position:fixed;
+  z-index:10000;
+  pointer-events:none;
+  max-width:min(24rem, calc(100vw - 16px));
+  padding:.55rem .75rem;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--surface-hi);
+  color:var(--text-strong);
+  box-shadow:0 4px 16px #0004;
+  font-size:.86rem;
+  line-height:1.45;
+}

@@ -46,7 +46,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
 
     let msg = "";
     if (!lc.enabled) {
-      msg = `Add your Lichess username in <button type="button" class="stats-inline-btn" data-lc-settings>Settings</button> ` +
+      msg = `Add your Lichess username in <button type="button" class="stats-inline-btn" title="Configure your Lichess username and game imports." data-lc-settings>Settings</button> ` +
         "to see which of your lines you reach in your games.";
     } else if (!an?.games && lc.state === "fetching") {
       msg = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
@@ -54,7 +54,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       msg = escapeHtml(lc.error || "Could not fetch your Lichess games.");
     } else if (!an?.games) {
       msg = `No games in this period. You can change the period and the game speeds in ` +
-        `<button type="button" class="stats-inline-btn" data-lc-settings>Settings</button>.`;
+        `<button type="button" class="stats-inline-btn" title="Configure your Lichess username and game imports." data-lc-settings>Settings</button>.`;
     }
     document.getElementById("stats-lc-side").classList.toggle("hidden", Boolean(msg));
     document.getElementById("stats-kpi-grid").classList.toggle("hidden", Boolean(msg));
@@ -203,9 +203,9 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const remaining = filtered.length - shown.length;
     const moreHtml = remaining > 0
       ? `<tr class="lc-more"><td colspan="3">` +
-        `<button type="button" class="stats-inline-btn" data-lc-more>Show ${Math.min(25, remaining)} more</button>` +
+        `<button type="button" class="stats-inline-btn" title="Show the next batch of games matching the current filters." data-lc-more>Show ${Math.min(25, remaining)} more</button>` +
         (remaining > 25
-          ? ` · <button type="button" class="stats-inline-btn" data-lc-all>Show all ${filtered.length}</button>`
+          ? ` · <button type="button" class="stats-inline-btn" title="Show every game matching the current filters." data-lc-all>Show all ${filtered.length}</button>`
           : "") +
         ` <span class="is-muted">(${shown.length} of ${filtered.length})</span></td></tr>`
       : "";
@@ -390,12 +390,12 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       text = parts.join(" · ");
     }
     const drillBtn = bl.cards > 0
-      ? `<button type="button" class="btn btn-primary btn-xs" data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      ? `<button type="button" class="btn btn-primary btn-xs" title="Open your Lichess blunder cards in Drills." data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
       : "";
     const scanBtn = scanning
-      ? `<button type="button" class="btn btn-warn btn-xs" data-lc-stop-scan>Stop scan</button>`
+      ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the scan and keep results from completed games." data-lc-stop-scan>Stop scan</button>`
       : (bl.unanalyzed > 0 && bl.engine_available
-        ? `<button type="button" class="btn btn-secondary btn-xs" data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
+        ? `<button type="button" class="btn btn-secondary btn-xs" title="Analyse unscanned games with Stockfish to find new blunder cards." data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
         : "");
     bar.innerHTML = `<div class="db-lichess-status">${text}</div><div class="db-lichess-actions">${drillBtn}${scanBtn}</div>`;
     bar.querySelector("[data-lc-drill-blunders]")?.addEventListener("click", () => this.drillLichessBlunders());

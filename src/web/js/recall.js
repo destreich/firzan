@@ -55,21 +55,21 @@ mixinMethods(ScidDrillsApp, class Recall {
     };
     if (this.study?.full && this.drillState==="playing_opening") box.append("From move one ");
     if (this.study?.replay) box.append("Ungraded practice ");
-    if (blind) button(this.study.replay?"Show plan (P)":"Show plan · hint (P)", () => this._peek());
+    if (blind) button(this.study.replay?"Show plan (P)":"Show plan · hint (P)", () => this._peek(), this.study.replay?"Reveal the plan and queue during ungraded practice (P).":"Reveal the plan and queue. This counts as a hint (P).");
     if (this.study?.manual && this.drillState === "playing_opening" && !this._drillTouched)
-      button("Blind practice", () => {this.study.manual = false; this.startFreshDrill();});
+      button("Blind practice", () => {this.study.manual = false; this.startFreshDrill();}, "Restart this line with the plan and queue hidden.");
     if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
         !this.currentDetail.personal && !this.study?.hints) {
       button("Calculate", () => this._startCalculation(), "Enter both sides before checking the line");
     }
     if (this._calc) {
-      button("Undo ply", () => this._calcUndo());
-      button("Check line", () => this._checkCalculation());
-      button("Cancel", () => {this._calc = null; this.actionRestart();});
+      button("Undo ply", () => this._calcUndo(), "Take back the last move you entered, for either colour.");
+      button("Check line", () => this._checkCalculation(), "Compare your calculation with the solution and grade the attempt.");
+      button("Cancel", () => {this._calc = null; this.actionRestart();}, "Discard the calculation and restart this exercise.");
     }
     if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
       for (const [i,label] of ["Again","Hard","Good","Easy"].entries()) {
-        const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), "Override this grade");
+        const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), ["Mark as missed and schedule relearning.", "Record a difficult or assisted recall.", "Record a successful recall.", "Record an effortless recall."][i]);
         const selected = this.study.rating === i+1;
         btn.setAttribute("aria-pressed", String(selected));
         if (i===3 && this.canMarkEasy) {
@@ -80,14 +80,14 @@ mixinMethods(ScidDrillsApp, class Recall {
         }
         btn.disabled = this._easySaving || (selected && i!==3);
       }
-      if (this.study.errors.length) button("Repair", () => this._repair());
+      if (this.study.errors.length) button("Repair", () => this._repair(), "Retry the first mistake without changing the saved grade.");
     }
-    if (this.drillState==="completed" && this.currentDetail.source_id) button("Continue source", () => this._openSource());
+    if (this.drillState==="completed" && this.currentDetail.source_id) button("Continue source", () => this._openSource(), "Practise the original line from this position without grading.");
     if (this._statsReturn) button("Back to Stats", () => {
       this._statsReturn = false;
       this._restoreModeFiltersFromSettings();
       this.showPage("stats");
-    });
+    }, "Return to the previous Stats tab.");
     if (this._training().timer && this.drillState !== "completed") {
       const clock = document.createElement("span");
       clock.id = "thinking-clock";
@@ -195,6 +195,7 @@ mixinMethods(ScidDrillsApp, class Recall {
           bar.textContent = "Save unconfirmed · "+err.message+" ";
           const retry = document.createElement("button");
           retry.textContent = "Retry save";
+          retry.title = "Resend this attempt without recording a second review.";
           retry.className = "btn btn-primary btn-xs";
           bar.append(retry);
           await new Promise(resolve=>{retry.onclick=resolve;});

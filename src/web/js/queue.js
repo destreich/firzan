@@ -592,7 +592,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-moves">${movesCol}</td>
         <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts` : "Not attempted yet"}">${recTxt}</td>
         <td class="col-stab ${stabCls}" title="${hasStab ? `FSRS stability: ${ex.stability_text}` : "No stability yet"}">${escapeHtml(stabTxt)}</td>
-        <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Options">⋯</button></td>
+        <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Show actions for this item, including progress and export options.">⋯</button></td>
       </tr>`;
     }).join("");
     const query = document.getElementById("queue-search")?.value.trim();
@@ -1006,22 +1006,22 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isBlunderCard = !isGame && !isOp && Boolean(ex.blunder_uci);
     const hasGameHistory = isGame && (ex.attempts || 0) > 0;
     menu.innerHTML = (isGame ? (hasGameHistory ? `
-      <button class="ctx-item" data-act="clear_history">Clear attempt history</button>
+      <button class="ctx-item" data-act="clear_history" title="Delete saved attempts for this game.">Clear attempt history</button>
       <div class="ctx-sep"></div>` : "") : `
-      <button class="ctx-item" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
-      <button class="ctx-item" data-act="reset">Reset SRS progress</button>` +
-      (ex.source_id ? '<button class="ctx-item ctx-danger" data-act="remove">Dismiss weakness</button>' : "") +
+      <button class="ctx-item" title="${isRetired ? "Return this card to active study." : "Exclude this card from active study while keeping its history."}" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
+      <button class="ctx-item" data-act="reset" title="Clear this card’s review progress so it starts as new.">Reset SRS progress</button>` +
+      (ex.source_id ? '<button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Dismiss weakness</button>' : "") +
       (isMissedCard ? `
-      <button class="ctx-item" data-act="open_game">Open full game</button>
-      <button class="ctx-item ctx-danger" data-act="remove">Remove missed-move card</button>` : "") +
+      <button class="ctx-item" data-act="open_game" title="Open the source game in Games.">Open full game</button>
+      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Remove missed-move card</button>` : "") +
       (isBlunderCard ? `
-      <button class="ctx-item ctx-danger" data-act="remove">Remove blunder card</button>` : "") + `
+      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Remove blunder card</button>` : "") + `
       <div class="ctx-sep"></div>`) + `
       ${isBlunderCard && ex.lichess_url
-        ? `<button class="ctx-item" data-act="open_lichess_game">Open game on Lichess</button>`
-        : `<button class="ctx-item" data-act="open_lichess">Analyze on Lichess</button>`}
-      <button class="ctx-item" data-act="copy_fen">Copy starting FEN</button>
-      <button class="ctx-item" data-act="copy_pgn">Copy PGN</button>
+        ? `<button class="ctx-item" data-act="open_lichess_game" title="View the original game on Lichess.">Open game on Lichess</button>`
+        : `<button class="ctx-item" data-act="open_lichess" title="Open this position on the Lichess analysis board.">Analyze on Lichess</button>`}
+      <button class="ctx-item" data-act="copy_fen" title="Copy the starting position in Forsyth–Edwards Notation.">Copy starting FEN</button>
+      <button class="ctx-item" data-act="copy_pgn" title="Copy the moves as Portable Game Notation.">Copy PGN</button>
     `;
     menu.classList.remove("hidden");
     const mw = menu.offsetWidth || 195;

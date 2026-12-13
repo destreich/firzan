@@ -174,6 +174,20 @@ test("Opening inbox keeps actions aligned across short and long lines",async({ap
   await page.evaluate(()=>{window.app._showInbox=true;window.app._renderToday();});
   const rows=page.locator("#today-content .decision");
   await expect(rows).toHaveCount(2);
+  for (const [key, explanation] of Object.entries({
+    drill:/Opening weaknesses.*without grading/, priority:/Smart review.*due date/,
+    intentional:/deliberate/, dismiss:/removes the deviation/
+  })) {
+    const action=rows.first().locator(`[data-decide="${key}"]`);
+    await action.hover();
+    await expect(action).toHaveAttribute("title",explanation);
+  }
+  await page.keyboard.press("Tab");
+  await rows.first().locator('[data-decide="drill"]').focus();
+  await expect(page.locator(".keyboard-tip")).toContainText("without grading");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".keyboard-tip")).toBeHidden();
+  await expect(rows).toHaveCount(2);
   for (const narrow of [false,true]) {
     const positions=await rows.evaluateAll((items,compact)=>items.map(item=>{
       if (compact) item.style.width="26rem";

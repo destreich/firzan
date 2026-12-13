@@ -36,21 +36,21 @@
       </div>
 
       <nav class="nav-list">
-        <button class="nav-item" data-page="today" id="nav-today" title="Today">
+        <button class="nav-item" data-page="today" id="nav-today" title="Preview due reviews and new cards, or revisit difficult positions.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>
           <span class="nav-label">Today</span>
         </button>
-        <button id="library-toggle" class="nav-item" aria-expanded="true" aria-controls="library-links">
+        <button id="library-toggle" class="nav-item" aria-expanded="true" aria-controls="library-links" title="Show or hide Drills, Openings, Games and the Opening inbox.">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14"/></svg>
           Library <span aria-hidden="true">⌄</span>
         </button>
         <div id="library-links">
-        <button class="nav-item active" data-page="drills" id="nav-drills" title="Exercise Drills">
+        <button class="nav-item active" data-page="drills" id="nav-drills" title="Browse exercises and personal cards without starting a drill.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="15" rx="2"/><path d="M5 7v11a3 3 0 0 0 3 3h8"/><path d="m11 10.5 2 2 3.5-3.5"/></svg>
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
         </button>
-        <button class="nav-item" data-page="openings" id="nav-openings" title="Opening Repertoire Trainer">
+        <button class="nav-item" data-page="openings" id="nav-openings" title="Browse repertoire lines without starting a review or using a hint.">
           <svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><path d="M6 7v12"/><path d="M6 9.5c0 1.6 1.2 2.5 3 2.5h7"/><circle cx="18" cy="12" r="2"/><path d="M6 14.5c0 3 1.8 4.5 5 4.5h5"/><circle cx="18" cy="19" r="2"/></svg>
           <span class="nav-label">Openings</span>
           <span class="nav-badge hidden" id="badge-openings-due">0</span>
@@ -60,7 +60,7 @@
           <span class="nav-label">Games</span>
           <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
-        <button id="nav-inbox" class="nav-item" data-page="inbox" title="Opening inbox">
+        <button id="nav-inbox" class="nav-item" data-page="inbox" title="Decide how to handle repeated departures from your repertoire in Lichess games.">
           <svg class="icon" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h6l1 3h4l1-3h6"/></svg>
           <span class="nav-label">Opening inbox</span>
         </button>
@@ -72,7 +72,7 @@
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-footer">
-        <button class="nav-item" data-page="databases" id="nav-databases" title="SCID Databases">
+        <button class="nav-item" data-page="databases" id="nav-databases" title="Choose the SCID databases to sync and manage imported material.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="12.5" height="12.5" rx="1.5"/><path d="M4 16.5v-11A1.5 1.5 0 0 1 5.5 4h11"/><path d="M7.5 13.75h12.5M13.75 7.5v12.5"/><path d="M8.3 8.3H13V13H8.3zM14.5 14.5h4.7v4.7h-4.7z" fill="currentColor" stroke="none" opacity=".45"/></svg>
           <span class="nav-label">Sources</span>
           <span class="nav-badge muted hidden" id="badge-dbs">0</span>
@@ -83,7 +83,7 @@
         </button>
 
         <div class="sidebar-row">
-          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Settings">
+          <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Adjust daily limits, training, board appearance and connections.">
             <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="btn-label">Settings</span>
           </button>
@@ -107,7 +107,7 @@
       <!-- DRILLS PAGE -->
       <section class="page" id="page-today">
         <header class="topbar"><h1 class="page-title">Today</h1>
-          <button class="btn btn-secondary btn-sm" id="study-options">Order &amp; limits</button>
+          <button class="btn btn-secondary btn-sm" id="study-options" title="Change daily limits, category mixing and review order.">Order &amp; limits</button>
         </header>
         <div class="study-scroll"><div id="today-content"></div></div>
       </section>
@@ -163,12 +163,12 @@
             <span class="cap-pop-today" id="cap-pop-today"></span>
           </div>
           <label class="cap-control" id="cap-control-wrap" title="Suggested daily cap of new exercises">
-            <button type="button" class="cap-step-btn" id="btn-cap-dec" aria-label="Decrease daily limit">−</button>
+            <button type="button" class="cap-step-btn" id="btn-cap-dec" aria-label="Decrease daily limit" title="Lower the daily allowance for new cards by one.">−</button>
             <input type="number" id="input-new-cap" min="0" max="200" value="15">
-            <button type="button" class="cap-step-btn" id="btn-cap-inc" aria-label="Increase daily limit">+</button>
+            <button type="button" class="cap-step-btn" id="btn-cap-inc" aria-label="Increase daily limit" title="Raise the daily allowance for new cards by one.">+</button>
           </label>
           <div id="limit-breakdown" class="field-hint"></div>
-          <button class="btn btn-ghost btn-xs" id="limit-settings">All daily limits →</button>
+          <button class="btn btn-ghost btn-xs" id="limit-settings" title="Adjust separate limits for books, openings and personal cards.">All daily limits →</button>
           <div class="cap-pop-note" id="cap-pop-note">Applies to today's review queue.</div>
         </div>
 
@@ -215,7 +215,7 @@
                   <span>Auto</span>
                 </button>
                 </div></details>
-                <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">
+                <button class="btn btn-ghost btn-sm" id="btn-flip" title="View the position from the other side of the board (F).">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
                   <span>Flip</span>
                 </button>
@@ -260,8 +260,8 @@
                 <div class="game-setup-field">
                   <span class="game-setup-label">Play as</span>
                   <div class="scope-switcher" role="group" aria-label="Side to play">
-                    <button class="scope-btn" data-game-side="White">White</button>
-                    <button class="scope-btn" data-game-side="Black">Black</button>
+                    <button class="scope-btn" data-game-side="White" title="Guess White’s moves while the app plays Black.">White</button>
+                    <button class="scope-btn" data-game-side="Black" title="Guess Black’s moves while the app plays White.">Black</button>
                   </div>
                 </div>
                 <div class="game-setup-field">
@@ -278,7 +278,7 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-quiet hide-in-games" id="btn-hint" title="Hint (H)">
+                <button class="btn btn-quiet hide-in-games" id="btn-hint" title="Highlight the piece to move. Using a hint can affect your grade (H).">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
                   <span>Hint</span>
                 </button>
@@ -314,15 +314,15 @@
                   <svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18"/><polyline points="7 14 11 10 14 13 20 7"/></svg>
                   <span>Review last attempt</span>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-game-start" title="Start (Space)">
+                <button class="btn btn-primary hidden" id="btn-game-start" title="Start guessing moves for the selected side (Space).">
                   <span>Start</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill it (Space)">
+                <button class="btn btn-primary hidden" id="btn-drill-now" title="Switch from learning the solution to trying it yourself (Space).">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary" id="btn-next" title="Next (Space)">
+                <button class="btn btn-primary" id="btn-next" title="Advance to the next item in the current queue (Space).">
                   <span>Next</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -405,7 +405,7 @@
                 </button>
               </div>
               <span class="queue-count" id="queue-count">0</span>
-              <button type="button" id="btn-start-queue" class="btn btn-primary btn-sm">Start queue</button>
+              <button type="button" id="btn-start-queue" class="btn btn-primary btn-sm" title="Load the first item using the current filters and order.">Start queue</button>
             </div>
 
             <!-- Docked Queue Filter Bar (Gestalt proximity: filters sit directly on the queue) -->
@@ -521,30 +521,30 @@
           <div class="topbar-left">
             <h1 class="page-title">Study Stats</h1>
             <div class="scope-switcher" role="group" aria-label="Stats scope">
-              <button class="scope-btn active" data-stats-scope="all">All</button>
-              <button class="scope-btn" data-stats-scope="exercises">Exercises</button>
-              <button class="scope-btn" data-stats-scope="openings">Openings</button>
-              <button class="scope-btn" data-stats-scope="games">Games</button>
-              <button class="scope-btn" data-stats-scope="lichess" title="Your Lichess games against your repertoire">Lichess</button>
+              <button class="scope-btn active" data-stats-scope="all" title="Compare delayed recall across exercises, personal cards and openings.">All</button>
+              <button class="scope-btn" data-stats-scope="exercises" title="Compare book exercises and personal cards, including first moves and full solutions.">Exercises</button>
+              <button class="scope-btn" data-stats-scope="openings" title="Check recall by chapter and compare starting from move one or the branch.">Openings</button>
+              <button class="scope-btn" data-stats-scope="games" title="Compare first plays and replays of master games.">Games</button>
+              <button class="scope-btn" data-stats-scope="lichess" title="See where you and your opponents left your repertoire in imported games.">Lichess</button>
             </div>
 
             <span class="meta-summary" id="stats-meta-summary"></span>
           </div>
           <div class="topbar-right">
             <div class="scope-switcher scope-sm hidden" id="stats-lc-sides" role="group" aria-label="Your side" data-stats-lichess>
-              <button class="scope-btn active" data-lc-side="all">Both sides</button>
-              <button class="scope-btn" data-lc-side="White">As White</button>
-              <button class="scope-btn" data-lc-side="Black">As Black</button>
+              <button class="scope-btn active" data-lc-side="all" title="Filter your Lichess results to both colours.">Both sides</button>
+              <button class="scope-btn" data-lc-side="White" title="Filter your Lichess results to White.">As White</button>
+              <button class="scope-btn" data-lc-side="Black" title="Filter your Lichess results to Black.">As Black</button>
             </div>
             <button class="btn btn-secondary btn-sm hidden" id="btn-fetch-lichess" data-stats-lichess title="Fetch new games from Lichess">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Fetch games</span>
             </button>
-            <button class="btn btn-secondary btn-sm" id="btn-drill-hardest">
+            <button class="btn btn-secondary btn-sm" id="btn-drill-hardest" title="Open the most difficult cards in this Stats category for practice.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
             </button>
-            <button class="btn btn-ghost btn-sm" id="btn-refresh-stats">
+            <button class="btn btn-ghost btn-sm" id="btn-refresh-stats" title="Reload this tab with the latest saved results.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Refresh</span>
             </button>
@@ -618,7 +618,7 @@
               <div class="stats-tables-grid" data-stats-fsrs>
                 <section class="stats-sheet-section" data-stats-section="progress">
                   <div class="stats-sheet-head stats-acc-head">
-                    <button type="button" class="stats-acc-toggle" data-acc-target="progress" aria-expanded="true">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="progress" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                       <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                       <span class="stats-sheet-title" id="stats-breakdown-title">Progress by Source</span>
                       <span class="stats-acc-pill" id="stats-acc-pill-progress"></span>
@@ -627,9 +627,9 @@
                       <span class="stats-sheet-meta" id="stats-breakdown-meta"></span>
                       <div class="stats-bd-controls hidden" id="stats-bd-controls">
                         <div class="scope-switcher scope-sm" id="stats-ch-side" role="tablist" aria-label="Chapter side filter">
-                          <button class="scope-btn active" data-ch-side="all">All</button>
-                          <button class="scope-btn" data-ch-side="White">White</button>
-                          <button class="scope-btn" data-ch-side="Black">Black</button>
+                          <button class="scope-btn active" data-ch-side="all" title="Filter the chapter list to both colours.">All</button>
+                          <button class="scope-btn" data-ch-side="White" title="Filter the chapter list to White.">White</button>
+                          <button class="scope-btn" data-ch-side="Black" title="Filter the chapter list to Black.">Black</button>
                         </div>
                         <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
                         <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand</button>
@@ -656,7 +656,7 @@
                 <div class="stats-side-stack">
                   <section class="stats-sheet-section" id="stats-upnext" data-stats-section="upnext">
                     <div class="stats-sheet-head stats-acc-head">
-                      <button type="button" class="stats-acc-toggle" data-acc-target="upnext" aria-expanded="true">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="upnext" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                         <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                         <span class="stats-sheet-title">Up Next</span>
                         <span class="stats-acc-pill" id="stats-acc-pill-upnext"></span>
@@ -680,7 +680,7 @@
 
                   <section class="stats-sheet-section" data-stats-section="hardest">
                     <div class="stats-sheet-head stats-acc-head">
-                      <button type="button" class="stats-acc-toggle" data-acc-target="hardest" aria-expanded="true">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="hardest" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                         <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                         <span class="stats-sheet-title">Hardest / Leeches</span>
                         <span class="stats-acc-pill" id="stats-acc-pill-hardest"></span>
@@ -709,7 +709,7 @@
               <div class="stats-tables-grid hidden" data-stats-games>
                 <section class="stats-sheet-section" data-stats-section="games_played">
                   <div class="stats-sheet-head stats-acc-head">
-                    <button type="button" class="stats-acc-toggle" data-acc-target="games_played" aria-expanded="true">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="games_played" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                       <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                       <span class="stats-sheet-title">Games Played</span>
                       <span class="stats-acc-pill" id="stats-acc-pill-games_played"></span>
@@ -734,7 +734,7 @@
                 </section>
                 <section class="stats-sheet-section" data-stats-section="games_recent">
                   <div class="stats-sheet-head stats-acc-head">
-                    <button type="button" class="stats-acc-toggle" data-acc-target="games_recent" aria-expanded="true">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="games_recent" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                       <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                       <span class="stats-sheet-title">Recent Attempts</span>
                       <span class="stats-acc-pill" id="stats-acc-pill-games_recent"></span>
@@ -768,7 +768,7 @@
           <div class="stats-tables-grid hidden" id="stats-lichess" data-stats-lichess>
             <section class="stats-sheet-section lc-pane" data-stats-section="lc_openings">
               <div class="stats-sheet-head stats-acc-head">
-                <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_openings" aria-expanded="true">
+                <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_openings" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                   <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                   <span class="stats-sheet-title">Games by Opening</span>
                 </button>
@@ -793,15 +793,15 @@
             <div class="stats-side-stack lc-pane" id="stats-lc-side">
               <section class="stats-sheet-section" data-stats-section="lc_recent">
                 <div class="stats-sheet-head stats-sheet-head-wrap stats-acc-head">
-                  <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_recent" aria-expanded="true">
+                  <button type="button" class="stats-acc-toggle stats-acc-narrow-only" data-acc-target="lc_recent" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                     <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                     <span class="stats-sheet-title">Recent Games</span>
                   </button>
                   <div class="scope-switcher lc-filter-bar" id="stats-lc-filter" role="group" aria-label="Filter recent games">
-                    <button type="button" class="scope-btn active" data-lc-filter="all">All</button>
-                    <button type="button" class="scope-btn" data-lc-filter="you">You left</button>
-                    <button type="button" class="scope-btn" data-lc-filter="opp">Opp left</button>
-                    <button type="button" class="scope-btn" data-lc-filter="offbook">Not in book</button>
+                    <button type="button" class="scope-btn active" data-lc-filter="all" title="Show recent games regardless of how book play ended.">All</button>
+                    <button type="button" class="scope-btn" data-lc-filter="you" title="Show games where you left your repertoire first.">You left</button>
+                    <button type="button" class="scope-btn" data-lc-filter="opp" title="Show games where your opponent left your repertoire first.">Opp left</button>
+                    <button type="button" class="scope-btn" data-lc-filter="offbook" title="Show games outside your repertoire.">Not in book</button>
                   </div>
                 </div>
                 <div class="stats-table-wrap">
@@ -830,15 +830,15 @@
             <span class="meta-summary" id="db-paths-summary"></span>
           </div>
           <div class="topbar-right">
-            <button class="btn btn-ghost btn-sm local-only" id="btn-open-cache">
+            <button class="btn btn-ghost btn-sm local-only" id="btn-open-cache" title="Open the folder of exported PGN files on this computer.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               <span>Open PGN cache</span>
             </button>
-            <button class="btn btn-secondary btn-sm" id="btn-force-sync">
+            <button class="btn btn-secondary btn-sm" id="btn-force-sync" title="Rebuild the PGN cache even for databases that have not changed.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Force re-export all</span>
             </button>
-            <button class="btn btn-primary btn-sm" id="btn-sync-dbs">
+            <button class="btn btn-primary btn-sm" id="btn-sync-dbs" title="Import changes from the selected SCID databases.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Sync selected now</span>
             </button>
@@ -847,10 +847,10 @@
 
         <div class="db-toolbar">
           <div class="db-toolbar-left">
-            <button class="btn btn-ghost btn-xs" id="btn-db-select-all">Select all</button>
-            <button class="btn btn-ghost btn-xs" id="btn-db-select-none">Select none</button>
+            <button class="btn btn-ghost btn-xs" id="btn-db-select-all" title="Include every listed database in sync.">Select all</button>
+            <button class="btn btn-ghost btn-xs" id="btn-db-select-none" title="Exclude all listed databases from sync. The original files stay on disk.">Select none</button>
             <span class="var-divider"></span>
-            <button class="btn btn-secondary btn-xs local-only" id="btn-db-add-ext">
+            <button class="btn btn-secondary btn-xs local-only" id="btn-db-add-ext" title="Add a SCID database from outside your configured folders.">
               <svg class="icon icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               <span>Add external .si5…</span>
             </button>
@@ -874,24 +874,24 @@
     <div class="modal-card modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-head">
         <h2 id="settings-title">Settings</h2>
-        <button class="btn btn-ghost btn-xs" id="btn-close-settings" aria-label="Close">
+        <button class="btn btn-ghost btn-xs" id="btn-close-settings" aria-label="Close" title="Close Settings without saving pending edits.">
           <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
 <div class="modal-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
 <span class="settings-category">Training</span>
-<button type="button" class="modal-tab" data-settings-tab="drills" id="tab-drills" aria-controls="prefs-drills" role="tab">Daily limits</button>
-<button type="button" class="modal-tab" data-settings-tab="opening" id="tab-opening" aria-controls="prefs-opening" role="tab">Opening practice</button>
-<button type="button" class="modal-tab" data-settings-tab="books" id="tab-books" aria-controls="prefs-books" role="tab">Book drills</button>
-<button type="button" class="modal-tab" data-settings-tab="appearance" id="tab-appearance" aria-controls="prefs-appearance" role="tab">Board &amp; replies</button>
-<button type="button" class="modal-tab" data-settings-tab="schedule" id="tab-schedule" aria-controls="prefs-schedule" role="tab">Scheduling</button>
+<button type="button" class="modal-tab" data-settings-tab="drills" id="tab-drills" aria-controls="prefs-drills" role="tab" title="Set daily allowances, review order and interleaving.">Daily limits</button>
+<button type="button" class="modal-tab" data-settings-tab="opening" id="tab-opening" aria-controls="prefs-opening" role="tab" title="Choose how repertoire reviews begin and what is hidden while recalling a line.">Opening practice</button>
+<button type="button" class="modal-tab" data-settings-tab="books" id="tab-books" aria-controls="prefs-books" role="tab" title="Choose how each exercise book is practised and graded.">Book drills</button>
+<button type="button" class="modal-tab" data-settings-tab="appearance" id="tab-appearance" aria-controls="prefs-appearance" role="tab" title="Adjust the board, appearance and opponent replies.">Board &amp; replies</button>
+<button type="button" class="modal-tab" data-settings-tab="schedule" id="tab-schedule" aria-controls="prefs-schedule" role="tab" title="Adjust retention targets, review intervals and relearning.">Scheduling</button>
 <span class="settings-category">Sources</span>
-<button type="button" class="modal-tab" data-settings-tab="lichess" id="tab-lichess" aria-controls="prefs-lichess" role="tab">Lichess</button>
-<button type="button" class="modal-tab" data-settings-tab="engine" id="tab-engine" aria-controls="prefs-engine" role="tab">Stockfish</button>
-<button type="button" class="modal-tab" data-settings-tab="scid" id="tab-scid" aria-controls="prefs-scid" role="tab">SCID &amp; sync</button>
+<button type="button" class="modal-tab" data-settings-tab="lichess" id="tab-lichess" aria-controls="prefs-lichess" role="tab" title="Configure game imports and blunder cards.">Lichess</button>
+<button type="button" class="modal-tab" data-settings-tab="engine" id="tab-engine" aria-controls="prefs-engine" role="tab" title="Choose the Stockfish executable and analysis settings.">Stockfish</button>
+<button type="button" class="modal-tab" data-settings-tab="scid" id="tab-scid" aria-controls="prefs-scid" role="tab" title="Set SCID paths, source folders and import options.">SCID &amp; sync</button>
 <span class="settings-category">System</span>
-<button type="button" class="modal-tab" data-settings-tab="devices" id="tab-devices" aria-controls="prefs-devices" role="tab">App &amp; devices</button>
+<button type="button" class="modal-tab" data-settings-tab="devices" id="tab-devices" aria-controls="prefs-devices" role="tab" title="Manage app preferences and access from other devices.">App &amp; devices</button>
 </div>
 <div class="modal-body">
 <div class="settings-panel" data-settings-panel="drills" role="tabpanel" id="prefs-drills" aria-labelledby="tab-drills"><h2>Daily limits</h2>
@@ -983,7 +983,7 @@
           <div class="settings-group">
             <div class="settings-group-head">
               <span>Spaced Repetition (FSRS-5)</span>
-              <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-fsrs">Reset FSRS defaults</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-fsrs" title="Restore the default scheduling parameters. Save to apply.">Reset FSRS defaults</button>
             </div>
             <div class="form-row three-col">
               <div>
@@ -1057,7 +1057,7 @@
               <label for="set-engine-path">Stockfish folder or executable</label>
               <div class="input-with-btn">
                 <input type="text" id="set-engine-path" placeholder="Stockfish folder or .exe (empty: find it)">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-engine">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-engine" title="Choose the Stockfish executable on this computer.">Browse…</button>
               </div>
               <div class="field-hint" id="engine-hint"></div>
             </div>
@@ -1096,7 +1096,7 @@
               <label for="set-scid-dir">SCID 5.2 folder</label>
               <div class="input-with-btn">
                 <input type="text" id="set-scid-dir" placeholder="SCID install folder">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-scid">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-scid" title="Choose the SCID installation on this computer.">Browse…</button>
               </div>
               <div class="field-hint" id="scid-exe-hint"></div>
             </div>
@@ -1105,7 +1105,7 @@
               <label for="set-ex-dir">SCID Exercises folder</label>
               <div class="input-with-btn">
                 <input type="text" id="set-ex-dir" placeholder="Folder with exercise .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-ex">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-ex" title="Choose the exercise folder on this computer.">Browse…</button>
               </div>
             </div>
 
@@ -1113,7 +1113,7 @@
               <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-rep-dir" placeholder="Folder with repertoire .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-rep">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-rep" title="Choose the repertoire folder on this computer.">Browse…</button>
               </div>
             </div>
 
@@ -1121,7 +1121,7 @@
               <label for="set-games-dir">SCID Master games folder (Games)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-games">Browse…</button>
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-games" title="Choose the master games folder on this computer.">Browse…</button>
               </div>
             </div>
           </div>
@@ -1134,7 +1134,7 @@
               <label for="set-marker">Position marker regex (for multi-diagram games)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-marker">
-                <button class="btn btn-ghost btn-sm" id="btn-reset-marker">Default</button>
+                <button class="btn btn-ghost btn-sm" id="btn-reset-marker" title="Restore the default pattern for detecting exercise markers.">Default</button>
               </div>
             </div>
             <label class="checkbox-row">
@@ -1197,15 +1197,15 @@
             </div>
             <div class="remote-address hidden" id="remote-address">
               <code id="remote-url"></code>
-              <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-remote">Copy</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-remote" title="Copy the address to open this app on another device.">Copy</button>
             </div>
             <div class="field-hint" id="remote-hint"></div>
           </div>
 </div>
 </div>
       <div class="modal-foot">
-        <button class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>
-        <button class="btn btn-primary" id="btn-save-settings">Save Settings</button>
+        <button class="btn btn-ghost" id="btn-cancel-settings" title="Discard pending edits and return to the app.">Cancel</button>
+        <button class="btn btn-primary" id="btn-save-settings" title="Save your changes and apply the updated preferences.">Save Settings</button>
       </div>
     </div>
   </div>

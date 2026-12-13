@@ -8,7 +8,10 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const filters = scope === "exercises" ? ["All", "Book exercises", "Personal cards"] : [];
     const group = filters.length ? this.exerciseGroup || "All" : "All";
     const choices = (items, selected, key) => items.map(v =>
-      `<button class="scope-btn" data-${key}="${v}" aria-pressed="${v===selected}">${v}${key==="days"?" days":""}</button>`).join("");
+      `<button class="scope-btn" data-${key}="${v}"
+        title="${key==="group" ? "Filter delayed recall to this group. The schedule below stays unchanged." :
+          scope==="lichess" ? "Use the last "+v+" days of training. The imported game period stays unchanged." :
+          "Compare the last "+v+" days with the preceding "+v+" days."}" aria-pressed="${v===selected}">${v}${key==="days"?" days":""}</button>`).join("");
     const switcher = `<div class="insight-controls">${choices(filters,group,"group")}</div>
       <div class="insight-controls">${choices([7,30,90],days,"days")}</div>`;
     const percent = (n,d) => d ? Math.round((n||0)*100/d)+"%" : "—";
@@ -17,7 +20,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const meter = m => `<span class="recall-meter"><i style="width:${percent(m.clean,m.total)||0}"></i></span>`;
     const metric = (label,value,note) => `<div><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     const panel = (heading,content,options="") => `<header><h2>${heading}</h2>${options}</header>${content}`;
-    const inbox = '<button class="btn btn-secondary btn-xs" data-inbox>Opening inbox →</button>';
+    const inbox = '<button class="btn btn-secondary btn-xs" title="Decide which recurring opening deviations to practise or set aside." data-inbox>Opening inbox →</button>';
     host.onclick = e => {
       const button = e.target.closest("button");
       if (!button) return;
@@ -50,8 +53,8 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
 
     if (scope === "games") {
       const missed = this.state.exercises.find(r=>r.db_name==="__missed_game_moves__");
-      const links = (missed ? `<button class="btn btn-secondary btn-xs" data-missed="${escapeHtml(missed.db_label)}">Missed game moves →</button>` : "") +
-        '<button class="btn btn-secondary btn-xs" data-games>Browse games →</button>';
+      const links = (missed ? `<button class="btn btn-secondary btn-xs" title="Browse the missed moves book without starting a drill." data-missed="${escapeHtml(missed.db_label)}">Missed game moves →</button>` : "") +
+        '<button class="btn btn-secondary btn-xs" title="Open the master game collection for guess-the-move practice." data-games>Browse games →</button>';
       const score = (title, row) => metric(title,row?.count ? row.score+"%" : "—", `${row?.count||0} attempts`);
       host.innerHTML = panel("Guess the move", `<div class="insight-values">
         ${score("First plays",games.first_plays)}${score("Replays",games.replays)}
@@ -91,7 +94,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const sourceName = (label,side,chapter) => {
       if (scope!=="all") return escapeHtml(chapter ? (side||label)+" · "+chapter : label);
       const target = label==="Openings" ? "openings" : "exercises";
-      return `<button class="btn btn-ghost btn-xs" data-compare="${target}" data-filter="${label}">${label} →</button>`;
+      return `<button class="btn btn-ghost btn-xs" title="Open the detailed recall breakdown for this category." data-compare="${target}" data-filter="${label}">${label} →</button>`;
     };
     const rows = (scope==="all" ? ["Openings","Book exercises","Personal cards"].map(label=>({
       label,...data.groups[label]
@@ -107,7 +110,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       metric("Assisted",c.hint||0,"Hint, correction or Hard")+metric("Missed",c.miss||0,"Rated Again");
     const practice = repeat ? `<div class="insight-tip">${escapeHtml(this._findRow(repeat.id).event)} ·
       ${repeat.count} delayed reviews with an error at ply ${repeat.ply+1}
-      <button class="btn btn-secondary btn-xs" data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
+      <button class="btn btn-secondary btn-xs" title="Retry this decision without changing its grade or due date." data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
     host.innerHTML = panel("Delayed recall", `<div class="insight-values">
       ${metric("Clean recall",percent(c.clean,c.total),`${c.clean||0} of ${c.total||0} reviews`)}
       ${metric("Change",change,`Prior ${days} days · ${rate(p)}`)}
@@ -120,7 +123,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       <details><summary>How recall is counted</summary>First attempt per card per study day, at least 12 hours after the last review.
       Clean means Good or Easy without help or errors. Change is in percentage points. Missing measurements are shown as a dash.
       First moves and starting positions are only available for newly recorded reviews. Filters apply to this panel. The schedule below includes all sources in this tab.</details>`,
-      switcher+(scope==="openings"?'<button class="btn btn-secondary btn-xs" data-compare="lichess">Compare with Lichess →</button>':""));
+      switcher+(scope==="openings"?'<button class="btn btn-secondary btn-xs" title="Compare chapter recall with departures in your imported games." data-compare="lichess">Compare with Lichess →</button>':""));
   }
 
   _insightTable(labels, rows, empty) {

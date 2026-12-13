@@ -109,8 +109,8 @@ mixinMethods(ScidDrillsApp, class Today {
         <div><strong>${label}</strong><small>${descriptions[k]}</small></div>
         <div class="overview-count">${count} due &nbsp; <span>+ ${can} new</span></div>
         <div class="study-actions">
-        <button data-start="${k}" class="btn btn-secondary btn-sm" aria-label="Study ${label}" ${count+can?"":"disabled"}>Study</button>
-        ${waiting && !can?`<button data-extra="${k}" class="btn btn-ghost btn-sm">Keep going</button>`:""}</div></div>`;
+        <button data-start="${k}" title="Study due and available new cards in this category, regardless of the plan selected above." class="btn btn-secondary btn-sm" aria-label="Study ${label}" ${count+can?"":"disabled"}>Study</button>
+        ${waiting && !can?`<button data-extra="${k}" title="Study extra new cards in this category without changing your daily limit." class="btn btn-ghost btn-sm">Keep going</button>`:""}</div></div>`;
     }).join("");
     const allowances=Object.entries(labels).map(([k,label])=>{
       const l=limits[k];
@@ -119,11 +119,18 @@ mixinMethods(ScidDrillsApp, class Today {
     }).join("");
     const open=inbox.filter(r=>!r.decision && r.recent>0);
     const reviewed=inbox.filter(r=>r.decision);
+    const decisions = {
+      drill: "Save this position in Opening weaknesses and practise it now without grading. The card stays in Drills for future reviews.",
+      priority: "Give this line more weight when it’s due in Today’s Smart review. Its due date stays the same.",
+      intentional: "Mark this move as deliberate and stop boosting the line for this deviation. Your repertoire stays unchanged.",
+      dismiss: "Set this aside without marking it deliberate. Like Intentional, this removes the deviation’s review boost.",
+      restore: "Clear the decision. The deviation returns to the inbox if seen in the last 30 days."
+    };
     const inboxRow=r=>`<div class="decision"><div><b>${escapeHtml(r.side+" · "+r.path)}</b>
       <p>${escapeHtml(r.move)} instead of ${escapeHtml(r.expected)} · ${r.count} / ${r.exposure} games · ${r.recent} in 30 days</p></div>
       <div class="study-actions" data-inbox="${r.id}">${(r.decision?[["restore","Undo "+r.decision]]:[
         ["drill","Drill position"],["priority","Prioritize"],["intentional","Intentional"],["dismiss","Dismiss"]])
-        .map(([k,v])=>`<button class="btn btn-secondary btn-xs" data-decide="${k}">${v}</button>`).join("")}</div></div>`;
+        .map(([k,v])=>`<button class="btn btn-secondary btn-xs" data-decide="${k}" title="${decisions[k]}${r.decision==="drill"?" The saved drill card stays in Drills.":""}">${v}</button>`).join("")}</div></div>`;
     const inboxTitle="Opening inbox · "+open.length;
     const heading=document.querySelector("#page-today h1");
     heading.textContent=this._showInbox?"Opening inbox":"Today";
@@ -131,39 +138,44 @@ mixinMethods(ScidDrillsApp, class Today {
     document.getElementById("nav-inbox").classList.toggle("active",!!this._showInbox);
     if(this._showInbox){
       const expanded=el.querySelector("#reviewed-inbox")?.open;
-      el.innerHTML=`<div class="overview-head"><h3>${inboxTitle}</h3><button class="btn btn-secondary btn-sm" data-return>Back to Today</button></div>
+      el.innerHTML=`<div class="overview-head"><h3>${inboxTitle}</h3><button class="btn btn-secondary btn-sm" data-return title="Return to the review overview without starting a card.">Back to Today</button></div>
         <div class="study-card"><p>Repeated deviations played at least once in the last 30 days.</p>
         ${open.map(inboxRow).join("")||"<p>No recent deviations waiting for review.</p>"}
         ${reviewed.length?`<details id="reviewed-inbox" ${expanded?"open":""}><summary>Reviewed decisions</summary>${reviewed.map(inboxRow).join("")}</details>`:""}</div>`;
       return;
     }
     const expanded=el.querySelector("#allowances")?.open;
+    const presetHelp = {
+      reviews: "Preview only cards due for review. No new cards will be introduced.",
+      daily: "Preview due cards followed by new cards within today’s limits.",
+      new: "Preview only new cards within today’s limits. Due reviews will wait."
+    };
     const revisit=el.querySelector("#history-panel")?.open;
     el.innerHTML=`<div class="overview-head"><small>${escapeHtml(this.state.study_day)} · ${this._training().adaptive?"Using suggested limits":"Using your daily limits"}</small>
       <div class="overview-choices" id="study-preset" role="group" aria-label="Review selection">
       ${Object.entries({reviews:"Due only",daily:"Due + new",new:"New only"}).map(([k,v])=>
-        `<button class="btn btn-ghost btn-sm" aria-pressed="${selected===k}" data-preset="${k}">${v}</button>`).join("")}</div></div>
+        `<button class="btn btn-ghost btn-sm" aria-pressed="${selected===k}" data-preset="${k}" title="${presetHelp[k]}">${v}</button>`).join("")}</div></div>
       <div class="study-hero"><div><small>${this._training().order==="recall"?"Lowest recall first":"Smart review"}</small>
       <h2>${title}</h2>
       <p>${Object.keys(labels).map(k=>[labels[k],plan.filter(r=>this._kind(r)===k).length]).filter(([,n])=>n).map(([name,n])=>name+" · "+n).join("　")}</p>
       ${retries.length?"<p>"+retries.length+" retries pending · next in "+escapeHtml(retries[0].due_text)+"</p>":""}</div>
-      <button class="btn btn-primary" data-start="preset" ${plan.length?"":"disabled"}>${selected==="new"?"Start new cards":"Start review"}</button></div>
+      <button class="btn btn-primary" data-start="preset" title="Start the selected plan. Each graded review saves as you go." ${plan.length?"":"disabled"}>${selected==="new"?"Start new cards":"Start review"}</button></div>
       <div class="overview-head"><h3>Study by category</h3><small>All available cards</small></div>
       <div class="study-card overview-list">${cards}</div>
       <details class="study-card" id="allowances" ${expanded?"open":""}><summary>Daily limits and suggestions</summary>${allowances}</details>
       <details class="study-card" id="history-panel" ${revisit?"open":""}><summary>Revisit difficult positions</summary>${this._historyHtml()}</details>
       <h3>From your games</h3><div class="study-card overview-list"><div class="overview-row">
       <div><strong>${inboxTitle}</strong><small>Repeated deviations seen in the last 30 days</small></div>
-      <button data-inbox-open class="btn btn-secondary btn-sm">Open inbox</button></div></div>`;
+      <button data-inbox-open title="Review repeated departures from your repertoire and choose how to handle each one." class="btn btn-secondary btn-sm">Open inbox</button></div></div>`;
   }
 
   _historyHtml() {
     const {errors,repair=[]}=this.state.training;
     const weak=repair.map(id=>this._findRow(id)).filter(Boolean);
     return `<h3>Recurring decisions</h3>${errors.filter(e=>e.count>1 && this._findRow(e.id)).map(e=>
-        `<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(e.id)}" data-ply="${e.ply}">${escapeHtml(this._findRow(e.id).event)} · ply ${e.ply+1} · ${e.count}×</button>`).join(" ")||"<p>No repeated errors recorded yet.</p>"}
+        `<button class="btn btn-secondary btn-xs" title="Practise this position without changing its grade or due date." data-repair="${escapeHtml(e.id)}" data-ply="${e.ply}">${escapeHtml(this._findRow(e.id).event)} · ply ${e.ply+1} · ${e.count}×</button>`).join(" ")||"<p>No repeated errors recorded yet.</p>"}
       ${weak.length?"<p>Practice today's difficult positions without grading</p>":""}
-      ${weak.map(r=>`<button class="btn btn-secondary btn-xs" data-repair="${escapeHtml(r.id)}">${escapeHtml(r.event+" · "+r.ref)}</button>`).join(" ")}`;
+      ${weak.map(r=>`<button class="btn btn-secondary btn-xs" title="Practise this position without changing its grade or due date." data-repair="${escapeHtml(r.id)}">${escapeHtml(r.event+" · "+r.ref)}</button>`).join(" ")}`;
   }
 
   _findRow(id) {return [...this.state.exercises,...this.state.openings].find(e=>e.id===id);}

@@ -156,7 +156,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         <td class="col-g-result">${escapeHtml(g.result === "1/2-1/2" ? "½-½" : g.result)}</td>
         <td class="col-moves">${g.moves}</td>
         <td class="col-g-best ${played ? "" : "is-dim"}" title="${escapeHtml(bestTitle)}">${best}</td>
-        <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(g.id)}" title="Options">⋯</button></td>
+        <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(g.id)}" title="Show game actions, including clearing attempt history and copying the PGN.">⋯</button></td>
       </tr>`;
     }).join("");
   }
@@ -917,7 +917,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const drillBtn = `<button type="button" class="btn btn-secondary btn-xs miss-drill-btn" ` +
       `title="Open these missed moves on the Drills page">Drill misses</button>`;
     wrap.innerHTML = `<span class="fb-misses-label">Missed:</span>` + missed
-      .map((n) => `<button type="button" class="miss-chip" data-nid="${n.nid}">${escapeHtml(n.move_label)}</button>`)
+      .map((n) => `<button type="button" class="miss-chip" title="Jump to this missed move on the game board." data-nid="${n.nid}">${escapeHtml(n.move_label)}</button>`)
       .join("") + drillBtn;
     box.appendChild(wrap);
     wrap.querySelectorAll(".miss-chip").forEach((btn) => {

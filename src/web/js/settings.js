@@ -46,7 +46,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             </label>
           </td>
           <td title="${escapeHtml(this._dbNameTitle(db))}">
-            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Rename" aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
+            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
           </td>
           <td class="num">${progHtml}</td>
           <td class="num ${db.selected && db.due > 0 ? "due-now" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
@@ -100,7 +100,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         return `<tr class="db-row">
           <td class="db-col-side">${escapeHtml(sides.join(" / ") || "—")}</td>
           <td title="${escapeHtml(this._dbNameTitle({ ...r, display_name: label }))}">
-            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(r.name)}" data-db-kind="repertoire" title="Rename" aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${r.parse_issue_count > 0
+            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(r.name)}" data-db-kind="repertoire" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${r.parse_issue_count > 0
               ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
               : ""}
           </td>
@@ -190,11 +190,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const scanning = bl.state === "scanning";
     const scanBtn = bl.enabled && (scanning || (bl.unanalyzed > 0 && bl.engine_available))
       ? (scanning
-        ? `<button type="button" class="btn btn-warn btn-xs" data-db-lichess-stop>Stop scan</button>`
+        ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analysed." data-db-lichess-stop>Stop scan</button>`
         : `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-scan title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
       : "";
     const drillBtn = bl.enabled && bl.cards > 0
-      ? `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-drill>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Lichess blunder cards in Drills." data-db-lichess-drill>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
       : "";
     return `
       <section class="stats-sheet-section db-rep-section">
@@ -207,8 +207,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           <div class="db-lichess-actions">
             ${drillBtn}
             ${scanBtn}
-            ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-fetch ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
-            <button type="button" class="btn btn-ghost btn-xs" data-db-lichess-settings>Settings</button>
+            ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" title="Check Lichess for new games matching your import settings." data-db-lichess-fetch ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-xs" title="Change the Lichess account, import filters and blunder settings." data-db-lichess-settings>Settings</button>
           </div>
         </div>
       </section>
@@ -230,7 +230,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       return `<tr class="db-row">
         <td></td>
         <td title="${escapeHtml(this._dbNameTitle({ ...c, display_name: label }))}">
-          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(c.name)}" data-db-kind="game" title="Rename" aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${c.parse_issue_count > 0
+          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(c.name)}" data-db-kind="game" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${c.parse_issue_count > 0
             ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
             : ""}
         </td>
