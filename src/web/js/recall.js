@@ -70,7 +70,15 @@ mixinMethods(ScidDrillsApp, class Recall {
     if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
       for (const [i,label] of ["Again","Hard","Good","Easy"].entries()) {
         const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), "Override this grade");
-        btn.disabled = this._easySaving || this.study.rating === i+1;
+        const selected = this.study.rating === i+1;
+        btn.setAttribute("aria-pressed", String(selected));
+        if (i===3 && this.canMarkEasy) {
+          btn.id="btn-mark-easy";
+          btn.onclick=()=>this.actionMarkEasy();
+          if (selected) btn.textContent="4 Marked Easy";
+          btn.title=selected?"Revert to Good (E)":"Mark Easy (E)";
+        }
+        btn.disabled = this._easySaving || (selected && i!==3);
       }
       if (this.study.errors.length) button("Repair", () => this._repair());
     }

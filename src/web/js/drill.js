@@ -724,19 +724,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       undoBtn.disabled = !showUndo;
     }
 
-    const easyBtn = document.getElementById("btn-mark-easy");
-    if (easyBtn) {
-      const showEasy = !games && this.drillState === "completed" && this.canMarkEasy;
-      easyBtn.classList.toggle("hidden", !showEasy);
-      easyBtn.disabled = !showEasy || this._easySaving;
-      easyBtn.classList.toggle("is-marked", Boolean(this.drillMarkedEasy));
-      easyBtn.setAttribute("aria-pressed", this.drillMarkedEasy ? "true" : "false");
-      const lbl = easyBtn.querySelector("span");
-      if (lbl) lbl.textContent = this.drillMarkedEasy ? "Marked Easy" : "Easy";
-      easyBtn.title = this.drillMarkedEasy
-        ? "Rated Easy — click or press E again to revert to Good"
-        : "Mark as Easy — lowers FSRS difficulty and extends the next interval (E)";
-    }
+    document.getElementById("page-drills").classList.toggle("review-complete", this.drillState==="completed" && !games);
   }
 
   _patchExerciseFromServer(item, summary, isOpening = false) {

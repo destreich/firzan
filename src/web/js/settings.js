@@ -153,7 +153,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     container.querySelector("[data-db-lichess-scan]")?.addEventListener("click", () => this.triggerBlunderScan());
     container.querySelector("[data-db-lichess-stop]")?.addEventListener("click", () => this.stopBlunderScan());
     container.querySelector("[data-db-lichess-drill]")?.addEventListener("click", () => this.drillLichessBlunders());
-    container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("engine"));
+    container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("lichess"));
   }
 
   _lichessDbSectionHtml() {
@@ -375,6 +375,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
 
   // ------------------------------------------------------------- settings modal
   setSettingsTab(tabName) {
+    document.querySelector("#settings-modal .modal-body").scrollTop = 0;
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((btn) => {
       const active = btn.dataset.settingsTab === tabName;
       btn.classList.toggle("active", active);
@@ -386,7 +387,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
   }
 
   openSettings(initialTab = "drills") {
-    this._renderTrainingSettings();
     const cfg = this.state?.settings || {};
     const modal = document.getElementById("settings-modal");
     if (modal.classList.contains("hidden")) this._settingsOpener = document.activeElement;
@@ -498,6 +498,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         : "Stockfish not found: only the game move counts on the Games page"}</span></span>`;
       engineHint.className = "field-hint err";
     }
+    this._renderTrainingSettings();
     modal.classList.remove("hidden");
     this._settingsSnapshot = this._readSettingsForm();
     this._watchRemoteStatus();
@@ -507,7 +508,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
   // Every field's current value, to tell whether the form has unsaved edits
   _readSettingsForm() {
     const fields = document.querySelectorAll("#settings-modal input, #settings-modal select");
-    return JSON.stringify([...fields].map((f) => (f.type === "checkbox" ? f.checked : f.value)));
+    return JSON.stringify([...fields].filter(f=>f.type!=="search").map((f) => (f.type === "checkbox" ? f.checked : f.value)));
   }
 
   // Backdrop click / Escape: close, but confirm first when there are unsaved edits.
@@ -662,7 +663,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     user.setCustomValidity(user.validity.patternMismatch
       ? "A Lichess username has 2 to 30 letters, digits, hyphens or underscores." : "");
     if (!user.checkValidity()) {
-      this.setSettingsTab("engine");
+      this.setSettingsTab("lichess");
       user.addEventListener("input", () => user.setCustomValidity(""), { once: true });
       user.focus();
       user.reportValidity();
@@ -679,6 +680,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       if (!msg) continue;
       const panel = inp.closest("[data-settings-panel]");
       if (panel) this.setSettingsTab(panel.dataset.settingsPanel);
+      inp.closest(".pref-setting")?.classList.remove("hidden");
       inp.setCustomValidity(msg);
       inp.addEventListener("input", () => inp.setCustomValidity(""), { once: true });
       inp.focus();

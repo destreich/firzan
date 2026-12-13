@@ -193,6 +193,7 @@ test("openings: a new line is walked through once, ungraded, before it is drille
 
 test("openings: the learn step can be turned off in Settings", async ({ app: page }) => {
   await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="opening"]');
   await page.locator("#set-opening-learn").uncheck();
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
@@ -1398,11 +1399,13 @@ test("games: replies are manual by default, separately from the other modes", as
   await openGames(page);
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
   // Switching Games to Auto leaves Exercises alone, and the choice is saved
+  await page.click("#board-options summary");
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
   await page.click("#nav-drills");
   await page.click("#btn-start-queue");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
+  await page.click("#board-options summary");
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
   await openGames(page);
@@ -1677,7 +1680,7 @@ test("databases: rename a master game collection and see Lichess section", async
 
 test("devices: keep running, start with Windows and your other devices, on this PC", async ({ app: page }) => {
   await page.click("#btn-open-settings");
-  await page.click('[data-settings-tab="scid"]');
+  await page.click('[data-settings-tab="devices"]');
   await expect(page.locator("#settings-devices")).toBeVisible();
   // In a plain browser there's no tray icon, so these stay off
   await expect(page.locator("#set-run-bg")).toBeDisabled();
@@ -1686,7 +1689,9 @@ test("devices: keep running, start with Windows and your other devices, on this 
   await expect(page.locator("#set-remote-port")).toHaveValue("8765");
   await expect(page.locator("#set-remote-port")).toBeDisabled();
   await expect(page.locator("#remote-hint")).toContainText("Tailscale address only");
+  await page.click('[data-settings-tab="scid"]');
   await expect(page.locator("#btn-browse-scid")).toBeVisible();
+  await page.click('[data-settings-tab="devices"]');
 
   await page.check("#set-remote");
   await expect(page.locator("#remote-hint")).toHaveText("Save to start.");
@@ -1706,7 +1711,7 @@ test("devices: keep running, start with Windows and your other devices, on this 
   await page.route("**/api/desktop/status", (route) => route.fulfill({ json: on }));
   await page.evaluate((d) => { window.app.state.desktop = d; }, on);
   await page.click("#btn-open-settings");
-  await page.click('[data-settings-tab="scid"]');
+  await page.click('[data-settings-tab="devices"]');
   await expect(page.locator("#remote-url")).toHaveText("http://home-pc.tail1234.ts.net:9123/");
   await expect(page.locator("#remote-url")).toHaveAttribute("title", "Or by its address: http://100.101.1.2:9123/");
   await expect(page.locator("#remote-hint")).toContainText("Open this address in a browser on your laptop");
@@ -1725,8 +1730,10 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
   expect(await page.evaluate("SCID_REMOTE")).toBe(true); // a page global
 
   await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="devices"]');
   await page.click('[data-settings-tab="scid"]');
   await expect(page.locator("#btn-browse-scid")).toBeHidden();
+  await page.click('[data-settings-tab="devices"]');
   for (const id of ["#set-run-bg", "#set-autostart", "#set-remote", "#set-remote-port"]) {
     await expect(page.locator(id)).toBeDisabled();
   }
@@ -1860,7 +1867,7 @@ test("review order: new items stay in grid order and Next continues from the til
 
 test("lichess blunders: analyzed rapid game creates a drill card, calls out repeated blunder, and links to Lichess", async ({ app: page }) => {
   await page.click("#btn-open-settings");
-  await page.click('[data-settings-tab="engine"]');
+  await page.click('[data-settings-tab="lichess"]');
   await expect(page.locator("#set-lichess-blunders")).toBeChecked();
   await expect(page.locator('[data-lichess-blunder-speed="rapid"]')).toBeChecked();
   await expect(page.locator('[data-lichess-blunder-speed="blitz"]')).not.toBeChecked();
@@ -2006,7 +2013,7 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
   await page.click("#btn-session-cap");
   await expect(page.locator("#session-cap-popover")).toBeVisible();
   await page.click("#btn-cap-inc");
-  await expect(page.locator("#session-cap-text")).toHaveText("cap 3");
+  await expect(page.locator("#input-new-cap")).toHaveValue("3");
   await expect.poll(() => page.evaluate(() => window.app.state.settings.new_per_day)).toBe(3);
   await page.keyboard.press("Escape");
   await expect(page.locator("#session-cap-popover")).toBeHidden();

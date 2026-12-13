@@ -114,10 +114,15 @@ test("delayed response cannot finish another board",async({app:page})=>{
 test("training preferences survive reload and a planned drill is visible despite due-only filters",async({app:page})=>{
   await page.click("#nav-today");
   await page.click("#study-options");
+  await page.click('[data-settings-tab="devices"]');
   await page.check('[data-pref="home"]');
+  await page.click('[data-settings-tab="appearance"]');
   await page.check('[data-pref="timer"]');
+  await page.click('[data-settings-tab="drills"]');
+  await page.selectOption('[data-pref="order"]',"recall");
+  await page.check('[data-pref="interleave"]');
   await page.fill('[data-pref="hour"]',"3");
-  await page.click("#training-options summary");
+  await page.click("[data-settings-tab=books]");
   await page.selectOption('[data-rule="grade"]',"strict");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
@@ -125,6 +130,8 @@ test("training preferences survive reload and a planned drill is visible despite
   await expect(page.locator("#page-today")).toBeVisible();
   const settings=await page.evaluate(()=>window.app.state.settings.training);
   expect(settings.hour).toBe(3);
+  expect(settings.order).toBe("recall");
+  expect(settings.interleave).toBe(true);
   expect(settings.books.Endgames.grade).toBe("strict");
   await page.click("#nav-drills");
   await page.selectOption("#filter-status","due");

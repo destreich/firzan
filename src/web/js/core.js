@@ -407,7 +407,6 @@ class ScidDrillsApp {
     document.getElementById("btn-reply-mode").addEventListener("click", () => this.toggleReplyMode());
     document.getElementById("btn-next").addEventListener("click", () => this.actionNext());
     document.getElementById("btn-drill-now").addEventListener("click", () => this.actionDrillNow());
-    document.getElementById("btn-mark-easy")?.addEventListener("click", () => this.actionMarkEasy());
     document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
     document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
     document.getElementById("btn-show-all-statuses").addEventListener("click", () => this.actionShowAllStatuses());
@@ -456,6 +455,21 @@ class ScidDrillsApp {
     // Settings modal & tabs
     document.querySelectorAll(".modal-tab[data-settings-tab]").forEach((tab) => {
       tab.addEventListener("click", () => this.setSettingsTab(tab.dataset.settingsTab));
+      tab.addEventListener("keydown", e => {
+        if (!["ArrowUp","ArrowDown"].includes(e.key)) return;
+        e.preventDefault();
+        const tabs = [...tab.parentElement.querySelectorAll("button")];
+        const target = tabs[(tabs.indexOf(tab)+(e.key==="ArrowUp"?-1:1)+tabs.length)%tabs.length];
+        target.click();
+        target.focus();
+      });
+    });
+    document.getElementById("limit-settings").onclick=()=>{
+      this.toggleSessionCapPopover(false);
+      this.openSettings();
+    };
+    document.addEventListener("click",e=>{
+      if(!e.target.closest("#board-options")) document.getElementById("board-options").open=false;
     });
     document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings());
     document.getElementById("btn-close-settings").addEventListener("click", () => this.closeSettings());
@@ -740,7 +754,7 @@ class ScidDrillsApp {
     document.getElementById("th-book").textContent = isOp ? "Repertoire" : "Book";
     document.getElementById("th-ref").textContent = isOp ? "Line" : "#";
     const capLbl = document.getElementById("cap-control-label");
-    if (capLbl) capLbl.textContent = isOp ? "New lines / day" : "New ex / day";
+    if (capLbl) capLbl.textContent = isOp ? "New lines / day" : "New book cards";
     const capWrap = document.getElementById("cap-control-wrap");
     if (capWrap) {
       capWrap.title = isOp
@@ -753,7 +767,7 @@ class ScidDrillsApp {
       : (cfg.new_per_day ?? 15);
     document.getElementById("input-new-cap").value = capVal;
     const capTxt = document.getElementById("session-cap-text");
-    if (capTxt) capTxt.textContent = `cap ${capVal}`;
+    if (capTxt) capTxt.textContent = "Limits";
     this._updateStartModeButton();
     this._restoreModeFiltersFromSettings();
   }
@@ -1146,7 +1160,7 @@ class ScidDrillsApp {
 
   async triggerLichessFetch() {
     if (!this.state?.lichess?.enabled) {
-      this.openSettings("engine");
+      this.openSettings("lichess");
       return;
     }
     try {
@@ -1180,7 +1194,7 @@ class ScidDrillsApp {
 
   async triggerBlunderScan() {
     if (!this.state?.lichess?.enabled) {
-      this.openSettings("engine");
+      this.openSettings("lichess");
       return;
     }
     try {
@@ -1401,7 +1415,7 @@ class ScidDrillsApp {
       : (cfg.new_per_day ?? 15);
     document.getElementById("input-new-cap").value = capVal;
     const capTxt = document.getElementById("session-cap-text");
-    if (capTxt) capTxt.textContent = `cap ${capVal}`;
+    if (capTxt) capTxt.textContent = "Limits";
 
     // Badges
     const dueBadge = document.getElementById("badge-due");

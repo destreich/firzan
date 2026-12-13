@@ -62,7 +62,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       meta.textContent = lc.enabled ? `Lichess: ${lc.username || this.state?.settings?.lichess_username || ""}` : "";
       chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
       chBody.querySelectorAll("[data-lc-settings]").forEach((b) => {
-        b.addEventListener("click", () => this.openSettings("engine"));
+        b.addEventListener("click", () => this.openSettings("lichess"));
       });
       return;
     }

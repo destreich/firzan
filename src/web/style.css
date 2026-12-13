@@ -4429,30 +4429,6 @@ select:focus, input:focus {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 55%, transparent);
 }
-.btn-easy {
-  background: transparent;
-  color: var(--good);
-  border: 1px solid color-mix(in srgb, var(--good) 40%, var(--border));
-}
-.btn-easy:hover:not(:disabled) {
-  background: var(--good-bg);
-  border-color: color-mix(in srgb, var(--good) 65%, transparent);
-}
-.btn-easy.is-marked {
-  background: var(--good-bg);
-  border-color: color-mix(in srgb, var(--good) 45%, transparent);
-  color: var(--good);
-}
-.btn-easy.is-marked:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--good) 20%, transparent);
-  border-color: color-mix(in srgb, var(--good) 70%, transparent);
-}
-.action-row #btn-mark-easy:not(.hidden) {
-  margin-left: auto;
-}
-.action-row #btn-mark-easy:not(.hidden) ~ #btn-next {
-  margin-left: 0;
-}
 .action-row #btn-next,
 .action-row #btn-drill-now,
 .action-row #btn-game-start,
@@ -5017,3 +4993,51 @@ select:focus, input:focus {
 #today-content .overview-head h3 {font-size:1.1rem}
 .study-actions button {white-space:nowrap}
 @media(max-width:800px){.overview-row>div:first-child{flex-basis:100%}}
+
+/* Settings fills the workspace while retaining the current board underneath. */
+#settings-modal {padding:0;background:var(--bg);backdrop-filter:none}
+#settings-modal .modal-settings {display:grid;grid-template-columns:14rem minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;width:min(100%,68rem);height:100dvh;max-height:none;border:0;box-shadow:none;border-radius:0;background:var(--bg)}
+.modal-settings :is(.modal-head,.modal-foot) {grid-column:1/-1;padding:1.15rem 1.5rem;background:var(--bg)}
+.modal-settings .modal-head h2 {font-size:1.45rem;letter-spacing:-.035em}
+.modal-settings .modal-tabs {flex-direction:column;overflow:auto;padding:.6rem .75rem;border:0;border-right:1px solid var(--border);background:none}
+.settings-category {font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--text-muted);padding:1rem .65rem .45rem}
+.modal-settings .modal-tab {font-size:.9rem;text-align:left;border:0;border-radius:6px;padding:.65rem .7rem;font-weight:500;margin:0}
+.modal-settings .modal-tab.active {background:var(--accent-soft);color:var(--accent-text)}
+.modal-settings .modal-body {display:block;padding:1.6rem 1.9rem}
+.settings-panel h2 {font-size:1.2rem;letter-spacing:-.025em;margin:0 0 .25rem}
+.modal-settings .settings-group {background:var(--surface);border:1px solid var(--border);border-radius:9px;gap:.85rem;padding:1.2rem}
+.modal-settings .settings-group-head {color:var(--text-strong);font-size:1rem;text-transform:none;letter-spacing:-.01em;font-weight:600}
+.pref-setting,.modal-settings .settings-group>.checkbox-row {display:flex;align-items:center;justify-content:space-between;gap:1rem;border-top:1px solid var(--border-subtle);padding-top:.85rem;margin:0;font-size:.9rem;font-weight:500}
+.modal-settings .settings-group>.checkbox-row {flex-direction:row-reverse}
+.pref-setting small {display:block;font-weight:400;color:var(--text-muted);font-size:.8rem;margin-top:.25rem}
+.pref-setting input[type=number] {width:5.5rem;text-align:center}
+.pref-setting select {width:auto;max-width:55%}
+.modal-settings .field-hint {font-size:.8rem;line-height:1.55}
+.modal-settings input[type=checkbox] {accent-color:var(--accent);width:1rem;height:1rem;flex-shrink:0}
+.book-head {display:grid;grid-template-columns:minmax(0,1fr) 24% 34%;gap:.65rem;padding:.65rem 0;align-items:center;border-bottom:1px solid var(--border-subtle);font-size:.8rem;overflow-wrap:anywhere}
+.book-head select {min-width:0}
+#review-tools [aria-pressed=true] {background:var(--accent-soft);color:var(--accent-text);opacity:1;border-color:var(--accent-border)}
+.review-complete :is(#btn-answer,#btn-hint) {display:none}
+#board-options {position:relative;font-size:.78rem;color:var(--text-muted)}
+#board-options summary {cursor:pointer}
+#board-options>div {position:absolute;bottom:1.6rem;right:0;z-index:15;display:grid;gap:.4rem;background:var(--surface);border:1px solid var(--border);padding:.75rem;min-width:11rem;border-radius:7px;box-shadow:var(--shadow)}
+@media(max-width:780px){
+  #settings-modal .modal-settings {grid-template-columns:100%;grid-template-rows:auto auto minmax(0,1fr) auto}
+  .modal-settings .modal-tabs {flex-direction:row;white-space:nowrap;overflow:auto}
+  .settings-category {display:none}
+  .modal-settings .modal-body {padding:.7rem}
+  .modal-settings .form-row:is(.two-col,.three-col) {grid-template-columns:1fr}
+  .pref-setting {flex-wrap:wrap}
+  .pref-setting select {max-width:100%}
+}
+
+.modal-settings .pref-setting input[type=checkbox],
+.modal-settings .settings-group>.checkbox-row>input[type=checkbox] {
+  appearance:none;cursor:pointer;position:relative;width:2.35rem;height:1.3rem;padding:0;border:1px solid var(--border);
+  border-radius:1rem;background:var(--surface-hover)
+}
+.modal-settings :is(.pref-setting,.settings-group>.checkbox-row)>input[type=checkbox]::after {
+  content:"";position:absolute;left:.15rem;top:50%;transform:translateY(-50%);width:.9rem;height:.9rem;border-radius:50%;background:var(--text-muted)
+}
+.modal-settings :is(.pref-setting,.settings-group>.checkbox-row)>input[type=checkbox]:checked {background:var(--accent)}
+.modal-settings :is(.pref-setting,.settings-group>.checkbox-row)>input[type=checkbox]:checked::after {left:auto;right:.15rem;background:var(--accent-fg)}

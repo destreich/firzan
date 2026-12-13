@@ -139,7 +139,7 @@
                 <span id="today-text">Loading…</span>
               </div>
               <button type="button" class="btn btn-ghost btn-xs session-cap-btn" id="btn-session-cap"
-                      title="Adjust daily new limit" aria-haspopup="dialog" aria-expanded="false" aria-controls="session-cap-popover">
+                      title="Edit daily limit for books or openings" aria-haspopup="dialog" aria-expanded="false" aria-controls="session-cap-popover">
                 <span id="session-cap-text">cap 15</span>
                 <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
               </button>
@@ -159,7 +159,7 @@
         <!-- Daily New Limit Popover (anchored under the Session Pill) -->
         <div class="session-cap-popover hidden" id="session-cap-popover" role="dialog" aria-label="Daily new limit">
           <div class="cap-pop-head">
-            <span id="cap-control-label">New ex / day</span>
+            <span id="cap-control-label">New book cards</span>
             <span class="cap-pop-today" id="cap-pop-today"></span>
           </div>
           <label class="cap-control" id="cap-control-wrap" title="Suggested daily cap of new exercises">
@@ -167,6 +167,8 @@
             <input type="number" id="input-new-cap" min="0" max="200" value="15">
             <button type="button" class="cap-step-btn" id="btn-cap-inc" aria-label="Increase daily limit">+</button>
           </label>
+          <div id="limit-breakdown" class="field-hint"></div>
+          <button class="btn btn-ghost btn-xs" id="limit-settings">All daily limits →</button>
           <div class="cap-pop-note" id="cap-pop-note">Applies to today's review queue.</div>
         </div>
 
@@ -202,6 +204,8 @@
             <div class="board-footer">
               <div class="move-dots" id="move-dots" title="Variation progress"></div>
               <div class="board-tools">
+                <details id="board-options"><summary>Board options</summary><div>
+                <small>Saved preferences</small>
                 <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Start from the branch point or from move 1">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
                   <span>From branch</span>
@@ -210,6 +214,7 @@
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
                   <span>Auto</span>
                 </button>
+                </div></details>
                 <button class="btn btn-ghost btn-sm" id="btn-flip" title="Flip board (F)">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
                   <span>Flip</span>
@@ -316,10 +321,6 @@
                 <button class="btn btn-primary hidden" id="btn-drill-now" title="Drill it (Space)">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
-                <button class="btn btn-easy hidden" id="btn-mark-easy" title="Mark as Easy — lowers FSRS difficulty and extends the next interval (E)">
-                  <svg class="icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" stroke-width="2.2"/></svg>
-                  <span>Easy</span>
                 </button>
                 <button class="btn btn-primary" id="btn-next" title="Next (Space)">
                   <span>Next</span>
@@ -877,52 +878,67 @@
         </button>
       </div>
 
-      <div class="modal-tabs" role="tablist" aria-label="Settings sections">
-        <button type="button" class="modal-tab active" data-settings-tab="drills" role="tab" aria-selected="true">Training &amp; FSRS</button>
-        <button type="button" class="modal-tab" data-settings-tab="engine" role="tab" aria-selected="false">Engine &amp; Lichess</button>
-        <button type="button" class="modal-tab" data-settings-tab="scid" role="tab" aria-selected="false">SCID &amp; Sync</button>
-        <button type="button" class="modal-tab" data-settings-tab="appearance" role="tab" aria-selected="false">Appearance</button>
-      </div>
-
-      <div class="modal-body">
-        <!-- Tab 1: Drills & FSRS -->
-        <div class="settings-panel active" data-settings-panel="drills">
-          <div class="settings-group" id="training-options"></div>
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Drill Behavior</span>
-            </div>
-            <div class="form-row two-col">
-              <div>
-                <label for="set-new-cap">New exercises / day</label>
-                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
-              </div>
-              <div>
-                <label for="set-opening-new-cap">New opening lines / day</label>
-                <input type="number" id="set-opening-new-cap" min="0" max="200" step="1" value="15">
-              </div>
-            </div>
-            <div class="form-row">
-              <label for="set-delay">Opponent reply delay (ms)</label>
-              <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
-            </div>
-            <div class="form-row two-col">
-              <div>
-                <label for="set-unmarked-sideline">Unmarked sidelines (Drills)</label>
-                <select id="set-unmarked-sideline">
-                  <option value="retry">Retry without penalty (default)</option>
-                  <option value="miss">Count as miss (FSRS lapse)</option>
-                </select>
-              </div>
-              <div>
-                <label for="set-opening-start">Opening start point (Openings)</label>
-                <select id="set-opening-start">
+<div class="modal-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+<span class="settings-category">Training</span>
+<button type="button" class="modal-tab" data-settings-tab="drills" id="tab-drills" aria-controls="prefs-drills" role="tab">Daily limits</button>
+<button type="button" class="modal-tab" data-settings-tab="opening" id="tab-opening" aria-controls="prefs-opening" role="tab">Opening practice</button>
+<button type="button" class="modal-tab" data-settings-tab="books" id="tab-books" aria-controls="prefs-books" role="tab">Book drills</button>
+<button type="button" class="modal-tab" data-settings-tab="appearance" id="tab-appearance" aria-controls="prefs-appearance" role="tab">Board &amp; replies</button>
+<button type="button" class="modal-tab" data-settings-tab="schedule" id="tab-schedule" aria-controls="prefs-schedule" role="tab">Scheduling</button>
+<span class="settings-category">Sources</span>
+<button type="button" class="modal-tab" data-settings-tab="lichess" id="tab-lichess" aria-controls="prefs-lichess" role="tab">Lichess</button>
+<button type="button" class="modal-tab" data-settings-tab="engine" id="tab-engine" aria-controls="prefs-engine" role="tab">Stockfish</button>
+<button type="button" class="modal-tab" data-settings-tab="scid" id="tab-scid" aria-controls="prefs-scid" role="tab">SCID &amp; sync</button>
+<span class="settings-category">System</span>
+<button type="button" class="modal-tab" data-settings-tab="devices" id="tab-devices" aria-controls="prefs-devices" role="tab">App &amp; devices</button>
+</div>
+<div class="modal-body">
+<div class="settings-panel" data-settings-panel="drills" role="tabpanel" id="prefs-drills" aria-labelledby="tab-drills"><h2>Daily limits</h2>
+<div class="settings-group"><div class="settings-group-head">New cards per study day</div>
+<div class="pref-setting"><div><label for="set-opening-new-cap">Opening lines</label><small>From your repertoire</small></div>                <input type="number" id="set-opening-new-cap" min="0" max="200" step="1" value="15">
+</div>
+<div class="pref-setting"><div><label for="set-new-cap">Book exercises</label><small>From your imported exercise databases</small></div>                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
+</div>
+<label class="pref-setting"><span>Personal cards<small>Missed game moves, blunders and recurring mistakes</small></span><input type="number" data-pref="personal" min="0" max="200"></label>
+<label class="pref-setting"><span>Apply suggested limits<small>Reduce new material on heavy days. Due reviews stay available.</small></span><input type="checkbox" data-pref="adaptive" ></label>
+<div class="field-hint" id="limits-preview"></div></div>
+<div class="settings-group"><div class="settings-group-head">Daily routine</div>
+<label class="pref-setting"><span>Study day starts<small>Local hour on your main PC (0–23)</small></span><input type="number" data-pref="hour" min="0" max="23"></label>
+<label class="pref-setting">Review order on Today<select data-pref="order"><option value="smart">Smart review</option><option value="recall">Lowest recall first</option></select></label><label class="pref-setting"><span>Interleave categories<small>Switch after every card instead of every four cards.</small></span><input type="checkbox" data-pref="interleave" ></label>
+</div>
+</div>
+<div class="settings-panel" data-settings-panel="opening" role="tabpanel" id="prefs-opening" aria-labelledby="tab-opening"><h2>Opening practice</h2>
+<div class="settings-group"><div class="settings-group-head">Repertoire reviews</div>
+<label class="pref-setting"><span>Blind opening reviews<small>Hide the plan and queue until you ask for a hint.</small></span><input type="checkbox" data-pref="blind" ></label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-opening-learn">
+              <span>Walk through each new opening line once before drilling it (Openings)</span>
+            </label>
+<div class="pref-setting"><div><label for="set-opening-start">Start each line from</label></div>                <select id="set-opening-start">
                   <option value="branch">From branch (default)</option>
                   <option value="start">From move 1</option>
                 </select>
-              </div>
-            </div>
+</div>
+<label class="pref-setting"><span>Full reviews (%)<small>How often a due line starts at move one instead of the branch point.</small></span><input type="number" data-pref="full" min="0" max="100"></label>
+</div>
+</div>
+<div class="settings-panel" data-settings-panel="books" role="tabpanel" id="prefs-books" aria-labelledby="tab-books"><h2>Book drills</h2>
+<div class="settings-group"><div class="settings-group-head">Alternative moves</div>
+<div class="pref-setting"><div>                <label for="set-unmarked-sideline">Unmarked sidelines (Drills)</label>
+</div>                <select id="set-unmarked-sideline">
+                  <option value="retry">Retry without penalty (default)</option>
+                  <option value="miss">Count as miss (FSRS lapse)</option>
+                </select>
+</div>
             <div class="field-hint">Sidelines marked ! / !! / !? always retry; ? / ?? / ?! always count as a miss.</div>
+</div>
+<div class="settings-group"><div class="settings-group-head">Grading by book</div>
+<p class="field-hint">Hybrid grades a missed continuation Hard. Strict grades it Again. First move ignores later errors for grading. Equivalent moves are checked by Stockfish when available.</p>
+ <input type="search" id="book-search" placeholder="Find a book" aria-label="Find a book">
+ <div id="training-options"></div></div>
+</div>
+<div class="settings-panel" data-settings-panel="appearance" role="tabpanel" id="prefs-appearance" aria-labelledby="tab-appearance"><h2>Board &amp; replies</h2>
+<div class="settings-group"><div class="settings-group-head">Opponent replies</div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-reply">
               <span>Opponent replies automatically</span>
@@ -931,12 +947,38 @@
               <input type="checkbox" id="set-game-auto-reply">
               <span>Opponent replies automatically in Games</span>
             </label>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-opening-learn">
-              <span>Walk through each new opening line once before drilling it (Openings)</span>
-            </label>
+<div class="pref-setting"><div>              <label for="set-delay">Opponent reply delay (ms)</label>
+</div>              <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
+</div>
+<label class="pref-setting"><span>Show thinking timer<small>Time spent on the current position.</small></span><input type="checkbox" data-pref="timer" ></label>
+</div>
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Chessboard</span>
+            </div>
+            <div class="form-row board-theme-row">
+              <div class="board-theme-select-col">
+                <label for="set-board-theme">Board colors</label>
+                <select id="set-board-theme">
+                  <option value="encroissant">Silver &amp; Slate</option>
+                  <option value="winter">Ice &amp; Steel Blue</option>
+                  <option value="science">Ivory &amp; Sage Green</option>
+                  <option value="classic">Cream &amp; Teal</option>
+                </select>
+              </div>
+              <div class="board-theme-select-col">
+                <label for="set-board-coords">Coordinates</label>
+                <select id="set-board-coords">
+                  <option value="inside">Inside squares</option>
+                  <option value="outside">Outside border</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
+              <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
+            </div>
           </div>
-
+</div>
+<div class="settings-panel" data-settings-panel="schedule" role="tabpanel" id="prefs-schedule" aria-labelledby="tab-schedule"><h2>Scheduling</h2>
           <div class="settings-group">
             <div class="settings-group-head">
               <span>Spaced Repetition (FSRS-5)</span>
@@ -960,12 +1002,52 @@
               <input type="checkbox" id="set-fsrs-fuzz" checked>
               <span>Spread review dates (±5% on intervals of a week or more)</span>
             </label>
-            <div class="field-hint">Drills grade the first move: clean = Good, hint = Hard, miss or answer = Again.</div>
+<p class="field-hint">Automatic grades use your book rules. Adjust a completed review with 1–4, from Again to Easy.</p></div></div>
+<div class="settings-panel" data-settings-panel="lichess" role="tabpanel" id="prefs-lichess" aria-labelledby="tab-lichess"><h2>Lichess</h2>
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Your Lichess Games</span>
+            </div>
+            <div class="form-row two-col">
+              <div>
+                <label for="set-lichess-user">Lichess username</label>
+                <input type="text" id="set-lichess-user" placeholder="Leave empty to skip" autocomplete="off"
+                  spellcheck="false" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
+              </div>
+              <div>
+                <label for="set-lichess-months">Games from</label>
+                <select id="set-lichess-months">
+                  <option value="3">The last 3 months</option>
+                  <option value="6">The last 6 months</option>
+                  <option value="12">The last 12 months</option>
+                  <option value="24">The last 2 years</option>
+                  <option value="0">Every game</option>
+                </select>
+              </div>
+            </div>
+<span class="field-hint">Import these games</span>            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
+            </div>
+<div class="checkbox-inline"><span>Opening priorities</span><label class="checkbox-row"><input type="checkbox" data-pref="speed-bullet">Bullet</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-blitz">Blitz</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-rapid">Rapid</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-classical">Classical</label></div><p class="field-hint">Only imported games can influence opening priorities or generate blunder cards.</p>            <label class="checkbox-row">
+              <input type="checkbox" id="set-lichess-blunders">
+              <span>Create blunder drill cards (Drills → Lichess blunders, skipping opening book)</span>
+            </label>
+            <div class="checkbox-inline" role="group" aria-label="Blunder card game speeds">
+              <span class="field-inline-label">Blunders from:</span>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="bullet"><span>Bullet</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="blitz"><span>Blitz</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="rapid"><span>Rapid</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="classical"><span>Classical</span></label>
+            </div>
+<label class="pref-setting"><span>Minimum win probability drop<small>Percentage points lost on a move to create a blunder card.</small></span><input type="number" data-pref="drop" min="5" max="100"></label>
+            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
           </div>
-        </div>
-
-        <!-- Tab 2: Engine & Lichess -->
-        <div class="settings-panel" data-settings-panel="engine">
+</div>
+<div class="settings-panel" data-settings-panel="engine" role="tabpanel" id="prefs-engine" aria-labelledby="tab-engine"><h2>Stockfish</h2>
           <div class="settings-group">
             <div class="settings-group-head">
               <span>Stockfish (Games &amp; Missed Moves)</span>
@@ -1003,52 +1085,8 @@
             </div>
             <div class="field-hint">Strictness: win-% points a move may give up and still be as good / decent. Thinking time scales move grading, blunder refutations, and (proportionally) whole-game scans and eval graphs.</div>
           </div>
-
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Your Lichess Games</span>
-            </div>
-            <div class="form-row two-col">
-              <div>
-                <label for="set-lichess-user">Lichess username</label>
-                <input type="text" id="set-lichess-user" placeholder="Leave empty to skip" autocomplete="off"
-                  spellcheck="false" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
-              </div>
-              <div>
-                <label for="set-lichess-months">Games from</label>
-                <select id="set-lichess-months">
-                  <option value="3">The last 3 months</option>
-                  <option value="6">The last 6 months</option>
-                  <option value="12">The last 12 months</option>
-                  <option value="24">The last 2 years</option>
-                  <option value="0">Every game</option>
-                </select>
-              </div>
-            </div>
-            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
-              <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
-            </div>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-lichess-blunders">
-              <span>Create blunder drill cards (Drills → Lichess blunders, skipping opening book)</span>
-            </label>
-            <div class="checkbox-inline" role="group" aria-label="Blunder card game speeds">
-              <span class="field-inline-label">Blunders from:</span>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="bullet"><span>Bullet</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="blitz"><span>Blitz</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="rapid"><span>Rapid</span></label>
-              <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="classical"><span>Classical</span></label>
-            </div>
-            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
-          </div>
-        </div>
-
-        <!-- Tab 3: SCID & Sync -->
-        <div class="settings-panel" data-settings-panel="scid">
+</div>
+<div class="settings-panel" data-settings-panel="scid" role="tabpanel" id="prefs-scid" aria-labelledby="tab-scid"><h2>SCID &amp; sync</h2>
           <div class="settings-group">
             <div class="settings-group-head">
               <span>Folders</span>
@@ -1108,8 +1146,33 @@
             </label>
             <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
           </div>
-
-          <div class="settings-group" id="settings-devices">
+</div>
+<div class="settings-panel" data-settings-panel="devices" role="tabpanel" id="prefs-devices" aria-labelledby="tab-devices"><h2>App &amp; devices</h2>
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Interface</span>
+            </div>
+            <div class="form-row">
+              <label for="set-ui-scale">UI scale (Ctrl + / − / 0)</label>
+              <select id="set-ui-scale">
+                <option value="0.85">85% (Compact)</option>
+                <option value="0.95">95%</option>
+                <option value="1">100% (Auto)</option>
+                <option value="1.1">110%</option>
+                <option value="1.2">120%</option>
+                <option value="1.35">135% (Large)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="set-app-theme">App theme</label>
+              <select id="set-app-theme">
+                <option value="slate">Midnight Slate (dark)</option>
+                <option value="solarized">Solarized Dark</option>
+                <option value="light">Warm Paper (light)</option>
+              </select>
+            </div>
+<label class="pref-setting"><span>Start on Today<small></small></span><input type="checkbox" data-pref="home" ></label>
+</div>          <div class="settings-group" id="settings-devices">
             <div class="settings-group-head">
               <span>This PC &amp; Your Other Devices</span>
             </div>
@@ -1137,63 +1200,8 @@
             </div>
             <div class="field-hint" id="remote-hint"></div>
           </div>
-        </div>
-
-        <!-- Tab 4: Appearance -->
-        <div class="settings-panel" data-settings-panel="appearance">
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Chessboard</span>
-            </div>
-            <div class="form-row board-theme-row">
-              <div class="board-theme-select-col">
-                <label for="set-board-theme">Board colors</label>
-                <select id="set-board-theme">
-                  <option value="encroissant">Silver &amp; Slate</option>
-                  <option value="winter">Ice &amp; Steel Blue</option>
-                  <option value="science">Ivory &amp; Sage Green</option>
-                  <option value="classic">Cream &amp; Teal</option>
-                </select>
-              </div>
-              <div class="board-theme-select-col">
-                <label for="set-board-coords">Coordinates</label>
-                <select id="set-board-coords">
-                  <option value="inside">Inside squares</option>
-                  <option value="outside">Outside border</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </div>
-              <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
-            </div>
-          </div>
-
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Interface</span>
-            </div>
-            <div class="form-row">
-              <label for="set-ui-scale">UI scale (Ctrl + / − / 0)</label>
-              <select id="set-ui-scale">
-                <option value="0.85">85% (Compact)</option>
-                <option value="0.95">95%</option>
-                <option value="1">100% (Auto)</option>
-                <option value="1.1">110%</option>
-                <option value="1.2">120%</option>
-                <option value="1.35">135% (Large)</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label for="set-app-theme">App theme</label>
-              <select id="set-app-theme">
-                <option value="slate">Midnight Slate (dark)</option>
-                <option value="solarized">Solarized Dark</option>
-                <option value="light">Warm Paper (light)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
-
+</div>
+</div>
       <div class="modal-foot">
         <button class="btn btn-ghost" id="btn-cancel-settings">Cancel</button>
         <button class="btn btn-primary" id="btn-save-settings">Save Settings</button>

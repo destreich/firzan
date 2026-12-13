@@ -431,7 +431,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const pill = document.getElementById("today-pill");
     const todayText = document.getElementById("today-text");
     const capTxtEl = document.getElementById("session-cap-text");
-    if (capTxtEl) capTxtEl.textContent = `cap ${newCap}`;
+    if (capTxtEl) capTxtEl.textContent = "Limits";
+    const personal = this.state.training?.limits?.personal;
+    document.getElementById("limit-breakdown").textContent = isOp || !personal ? "" :
+      `Personal cards · ${personal.started} / ${personal.cap} new today`;
     const popTodayEl = document.getElementById("cap-pop-today");
     if (popTodayEl) popTodayEl.textContent = `${newToday} / ${newCap} new today`;
     const popNoteEl = document.getElementById("cap-pop-note");

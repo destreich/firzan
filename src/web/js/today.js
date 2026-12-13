@@ -251,31 +251,45 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
   _renderTrainingSettings() {
     const cfg=this._training();
     const books=new Map(this.state.exercises.filter(r=>!r.personal).map(r=>[r.db_name,r.db_label]));
-    const check=(key,label,on)=>`<label><input type="checkbox" data-pref="${key}" ${on?"checked":""}> ${label}</label>`;
-    const number=(key,label,min,max)=>`<label>${label}<input type="number" data-pref="${key}" min="${min}" max="${max}" value="${cfg[key]}"></label>`;
     const select=(key,val,choices)=>`<select aria-label="${key}" data-rule="${key}">${Object.entries(choices).map(([k,label])=>
       `<option value="${k}" ${k===val?"selected":""}>${label}</option>`).join("")}</select>`;
-    document.getElementById("training-options").innerHTML=`<div class="settings-group-head">Daily training</div>
-      <div class="pref-row">${check("interleave","Interleave categories",cfg.interleave)}${check("home","Start on Today",cfg.home)}${check("blind","Blind opening reviews",cfg.blind)}
-      ${check("adaptive","Apply suggested limits",cfg.adaptive)}${check("timer","Show thinking timer",cfg.timer)}</div>
-      <div class="pref-row">${number("hour","Study day starts (0–23)",0,23)}${number("full","From move one (%)",0,100)}
-      ${number("personal","New personal cards",0,200)}${number("drop","Min. win % loss",5,100)}</div>
-      <div class="pref-row">Opening priorities ${["bullet","blitz","rapid","classical"].map(k=>check("speed-"+k,k,cfg.speeds.includes(k))).join("")}</div>
-      <details><summary>Book grading & alternatives</summary>
-      <p>Hybrid gives Hard for a missed continuation. Strict gives Again. Equivalent alternatives use Stockfish.</p>
-      ${[...books].map(([key,label])=>`<div class="pref-row" data-book-rule="${escapeHtml(key)}"><b>${escapeHtml(label)}</b>
-      ${select("grade",cfg.books[key]?.grade,{hybrid:"Hybrid",first:"First move",strict:"Strict"})}
-      ${select("alternative",cfg.books[key]?.alternative,{retry:"Equivalent · retry",author:"Author only",accept:"Equivalent · accept"})}</div>`).join("")}</details>`;
+    const panel=document.getElementById("settings-modal");
+    panel.querySelectorAll("[data-pref]").forEach(el=>{
+      const key=el.dataset.pref;
+      if(el.type==="checkbox") el.checked=key.startsWith("speed-")?cfg.speeds.includes(key.slice(6)):cfg[key];
+      else el.value=cfg[key];
+    });
+    const list=document.getElementById("training-options");
+    list.innerHTML=`<div class="book-head"><span>Book</span><span>Grading</span><span>Alternatives</span></div>`+
+      [...books].sort(([a],[b])=>Number(!!cfg.books[b])-Number(!!cfg.books[a])).map(([key,label])=>
+        `<div class="book-head" data-book-rule="${escapeHtml(key)}"><b>${escapeHtml(label)}</b>
+        ${select("grade",cfg.books[key]?.grade,{hybrid:"Hybrid",first:"First move",strict:"Strict"})}
+        ${select("alternative",cfg.books[key]?.alternative,{retry:"Equivalent · retry",author:"Author only",accept:"Equivalent · accept"})}</div>`).join("");
+    const search=document.getElementById("book-search");
+    search.value="";
+    search.oninput=()=>list.querySelectorAll("[data-book-rule]").forEach(row=>{
+      row.classList.toggle("hidden",!row.querySelector("b").textContent.toLowerCase().includes(search.value.trim().toLowerCase()));
+    });
+    const start=document.getElementById("set-opening-start");
+    const preview=()=>{
+      const value=selector=>Number(panel.querySelector(selector).value)||0;
+      const books=value("#set-new-cap"),personal=value('[data-pref="personal"]');
+      document.getElementById("limits-preview").textContent=
+        `Drills · up to ${books} book + ${personal} personal. Including openings · up to ${books+personal+value("#set-opening-new-cap")} new cards per day.`;
+      panel.querySelector('[data-pref="full"]').closest("label").classList.toggle("hidden",start.value==="start");
+    };
+    panel.oninput=preview;
+    preview();
   }
 
   _readTrainingSettings() {
     const cfg=structuredClone(this._training());
     cfg.speeds=[];
-    document.querySelectorAll("#training-options [data-pref]").forEach(el=>{
+    document.querySelectorAll("#settings-modal [data-pref]").forEach(el=>{
       const k=el.dataset.pref;
       if (k.startsWith("speed-")) {
         if (el.checked) cfg.speeds.push(k.slice(6));
-      } else cfg[k]=el.type==="checkbox"?el.checked:Number(el.value);
+      } else cfg[k]=el.type==="checkbox"?el.checked:el.type==="number"?Number(el.value):el.value;
     });
     document.querySelectorAll("[data-book-rule]").forEach(el=>{
       cfg.books[el.dataset.bookRule]=Object.fromEntries([...el.querySelectorAll("select")].map(s=>[s.dataset.rule,s.value]));
