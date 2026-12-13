@@ -282,3 +282,52 @@ test("Stats compares matching periods and carries the personal filter into Exerc
   await panel.locator("[data-compare='lichess']").click();
   await expect(page.locator('[data-stats-scope="lichess"]')).toHaveClass(/active/);
 });
+
+
+test("Startup sync goes straight to Today without opening a drill", async ({app:page})=>{
+  const state=await page.evaluate(()=>window.app.state);
+  state.settings.training.home=true;
+  state.settings.auto_sync_on_startup=true;
+  const cards=[];
+  page.on("request",r=>{ if (/\/api\/(exercise|opening)\//.test(r.url())) cards.push(r.url()); });
+  await page.route("**/api/state",route=>route.fulfill({json:state}));
+  let finish;
+  const gate=new Promise(resolve=>{finish=resolve;});
+  await page.route("**/api/sync",async route=>{
+    await gate;
+    await route.fulfill({json:state});
+  });
+  await page.reload();
+  try {
+    await expect(page.locator("#launch-status")).toHaveText("Syncing SCID databases…");
+    await expect(page.locator("#page-drills")).toBeHidden();
+    await page.keyboard.press("Space");
+  } finally {
+    finish();
+  }
+  await expect(page.locator("#page-today")).toBeVisible();
+  await expect(page.locator("#launch")).toHaveCount(0);
+  await expect(page.locator("#today-content")).toContainText("Study by category");
+  expect(cards).toEqual([]);
+  await page.click("#nav-openings");
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
+});
+
+test("A failed library load offers retry and a failed sync keeps the initial library", async ({app:page})=>{
+  const state=await page.evaluate(()=>window.app.state);
+  state.settings.training.home=true;
+  state.settings.auto_sync_on_startup=true;
+  let first=true;
+  await page.route("**/api/state",route=>{
+    if (!first) return route.fulfill({json:state});
+    first=false;
+    return route.fulfill({body:"invalid response"});
+  });
+  await page.route("**/api/sync",route=>route.fulfill({body:"invalid response"}));
+  await page.reload();
+  await expect(page.locator("#launch-status")).toContainText("Couldn’t open your library");
+  await page.click("#launch-retry");
+  await expect(page.locator("#page-today")).toBeVisible();
+  await expect(page.locator("#toast-stack")).toContainText("Sync failed");
+  await expect(page.locator("#today-content")).toContainText("Study by category");
+});

@@ -58,7 +58,7 @@ class ScidDrillsApp {
     this._applySidebarCollapsed();
     this._initBoardResizer();
     this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
-    this._watchForOtherWindows();
+    this._starting = true;
     this._init();
   }
 
@@ -164,24 +164,32 @@ class ScidDrillsApp {
   }
 
   async _init() {
+    const launch = document.getElementById("launch");
+    const status = document.getElementById("launch-status");
     try {
       const pieces = await apiGet("/api/pieces.json");
       this.board.setPieceSvgs(pieces);
 
       const initial = await apiGet("/api/state");
       this.applyServerState(initial);
-      for (const warning of initial.warnings || []) {
-        this.showToast(warning, "bad", 15000);
-      }
-
       if (initial.settings.auto_sync_on_startup) {
+        status.textContent = "Syncing SCID databases…";
         await this.triggerSync(false, true);
-      } else {
-        this.rebuildQueueAndSelect();
       }
       if (this._training().home) this.showPage("today");
+      else this.rebuildQueueAndSelect();
+
+      document.querySelector(".app-shell").inert = false;
+      launch.remove();
+      this._starting = false;
+      this._watchForOtherWindows();
+      for (const warning of initial.warnings || []) this.showToast(warning, "bad", 15000);
     } catch (err) {
-      this.showToast(`Startup error: ${err.message}`, "bad");
+      launch.classList.add("failed");
+      status.textContent = "Couldn’t open your library. " + err.message;
+      const retry = document.getElementById("launch-retry");
+      retry.classList.remove("hidden");
+      retry.onclick = () => window.location.reload();
     }
   }
 
@@ -534,6 +542,7 @@ class ScidDrillsApp {
   }
 
   _onKeyDown(e) {
+    if (this._starting) return;
     if (e.key === "Escape" && !document.getElementById("shortcuts-popover")?.classList.contains("hidden")) {
       this.toggleShortcutsPopover(false);
       return;
@@ -841,7 +850,8 @@ class ScidDrillsApp {
       this._showInbox = false;
       this.toggleZenMode(false);
       this._renderToday();
-      this._refreshToday();
+      if (this._starting) this._lastDashboard = Date.now();
+      else this._refreshToday();
     } else if (page === "databases") {
       this.toggleZenMode(false);
       this.renderDatabases();
@@ -1114,7 +1124,8 @@ class ScidDrillsApp {
     try {
       const st = await apiPost("/api/sync", { force });
       this.applyServerState(st);
-      this.rebuildQueueAndSelect();
+      // Startup selects the landing page after sync. Today needs no active exercise.
+      if (!startup) this.rebuildQueueAndSelect();
       this._watchLichessFetch();
 
       const sync = st.sync;

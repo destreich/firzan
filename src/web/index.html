@@ -10,7 +10,13 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div class="app-shell">
+  <section id="launch" aria-label="Starting SCID Drills">
+    <div class="launch-brand"><img src="/static/favicon.svg" width="54" height="54" alt="">SCID Drills</div>
+    <div class="launch-track" aria-hidden="true"></div>
+    <div id="launch-status" role="status">Loading your library…</div>
+    <button id="launch-retry" class="btn btn-secondary btn-sm hidden" title="Reload the app and try to connect again.">Try again</button>
+  </section>
+  <div class="app-shell" inert>
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand" title="SCID Drills">

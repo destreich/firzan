@@ -2,11 +2,10 @@
 import time
 from collections import defaultdict
 
-import training
-
 import blunders as blunders_mod
 import games as games_mod
 import srs
+import training
 
 UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
 

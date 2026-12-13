@@ -5109,3 +5109,48 @@ select:focus, input:focus {
   font-size:.86rem;
   line-height:1.45;
 }
+
+
+/* Preserve the workspace measurements during startup without exposing its initial page. */
+.app-shell[inert] { visibility:hidden; }
+#launch {
+  position:fixed;
+  inset:0;
+  display:grid;
+  justify-items:center;
+  align-content:center;
+  gap:1.2rem;
+  padding:1.5rem;
+  background:var(--bg);
+}
+.launch-brand {
+  display:flex;
+  align-items:center;
+  gap:.85rem;
+  font-size:1.85rem;
+  font-weight:700;
+  letter-spacing:-.04em;
+  color:var(--text-strong);
+}
+.launch-track {
+  width:min(17rem,80vw);
+  height:4px;
+  border-radius:3px;
+  background:var(--surface-hover);
+  overflow:hidden;
+}
+.launch-track::before {
+  content:"";
+  display:block;
+  height:100%;
+  width:46%;
+  border-radius:inherit;
+  background:linear-gradient(90deg,var(--hm-s1),var(--hm-s2),var(--hm-s3));
+  animation:launch-sync 1.5s ease-in-out infinite alternate;
+}
+@keyframes launch-sync { to { transform:translateX(117%); } }
+@media (prefers-reduced-motion:reduce) {
+  .launch-track::before { animation:none; width:100%; }
+}
+#launch-status { color:var(--text-muted); text-align:center; max-width:34rem; overflow-wrap:anywhere; }
+#launch.failed .launch-track { display:none; }

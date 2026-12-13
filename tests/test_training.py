@@ -138,6 +138,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_stats_windows_keep_personal_cards_and_delayed_attempts_distinct(self):
         from types import SimpleNamespace as NS
+
         import stats
         import training
 
