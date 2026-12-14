@@ -260,17 +260,35 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       if (title) title.textContent = `Activity · ${n} ${n === 1 ? "Month" : "Months"}`;
     };
 
-    let fit = layout(MAX_CELL);
-    apply(fit);
     // Shrink the squares until the left column needs no scrolling (it only scrolls in the
     // two-column layout; stacked, the page scrolls and nothing needs to fit)
     const pane = wrap.closest(".stats-graphs-pane");
-    for (let i = 0; pane && i < 4; i++) {
-      const excess = pane.scrollHeight - pane.clientHeight;
-      if (excess <= 0 || fit.cell <= MIN_CELL) break;
-      const cap = Math.max(MIN_CELL, fit.cell - Math.ceil(excess / 7));
-      fit = layout(cap);
+    const overflow = () => (pane ? Math.max(0, pane.scrollHeight - pane.clientHeight) : 0);
+    const fitAll = (maxCell) => {
+      let fit = layout(maxCell);
       apply(fit);
+      for (let i = 0; i < 4; i++) {
+        const excess = overflow();
+        if (excess <= 0 || fit.cell <= MIN_CELL) break;
+        fit = layout(Math.max(MIN_CELL, fit.cell - Math.ceil(excess / 7)));
+        apply(fit);
+      }
+      return { cell: fit.cell, excess: overflow() };
+    };
+    // In a short window, or with the recall totals open above, the forecast and difficulty
+    // bands pack tighter (is-tight) before the squares get tiny or the column has to scroll
+    const TIGHT_BELOW = 9;
+    const TIGHT_MAX = 12;
+    pane?.classList.remove("is-tight");
+    const loose = fitAll(MAX_CELL);
+    if (pane && (loose.excess > 0 || loose.cell < TIGHT_BELOW)) {
+      // Squares stop at TIGHT_MAX here so the space left over goes to the forecast's bars
+      pane.classList.add("is-tight");
+      const tight = fitAll(TIGHT_MAX);
+      if (tight.excess > loose.excess || (tight.excess === loose.excess && tight.cell <= loose.cell)) {
+        pane.classList.remove("is-tight");
+        fitAll(MAX_CELL);
+      }
     }
   }
 

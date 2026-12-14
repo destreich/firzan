@@ -2161,6 +2161,15 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
     expect(Math.abs(rects.gTop - rects.lTop)).toBeLessThanOrEqual(2);
   }
 
+  // The whole left column shows without scrolling, down to a 1366x720 window
+  for (const vp of [{ width: 1920, height: 1008 }, { width: 1600, height: 860 }, { width: 1366, height: 720 }]) {
+    await page.setViewportSize(vp);
+    await expect.poll(() => page.evaluate(() => {
+      const p = document.querySelector(".stats-graphs-pane");
+      return p.scrollHeight - p.clientHeight;
+    }), `left column overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
+  }
+
   // Collapsing Progress hides its table and persists in settings.json across reload
   const progSec = page.locator('[data-stats-section="progress"]');
   const progTable = progSec.locator(".stats-table-wrap");

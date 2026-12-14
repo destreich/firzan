@@ -86,11 +86,15 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
       else el.value = cfg[key];
     });
     const list = document.getElementById("training-options");
-    list.innerHTML = `<div class="book-head"><span>Book</span><span>Grading</span><span>Alternatives</span></div>` +
-      [...books].sort(([a], [b]) => Number(!!cfg.books[b]) - Number(!!cfg.books[a])).map(([key, label]) =>
-        `<div class="book-head" data-book-rule="${escapeHtml(key)}"><b>${escapeHtml(label)}</b>
-        ${select("grade", cfg.books[key]?.grade, { hybrid: "Hybrid", first: "First move", strict: "Strict" })}
-        ${select("alternative", cfg.books[key]?.alternative, { retry: "Equivalent · retry", author: "Author only", accept: "Equivalent · accept" })}</div>`).join("");
+    list.innerHTML = `<div class="book-head"><span>Book</span><span>Grading</span><span>Sidelines</span><span>Equal moves</span></div>` +
+      [...books].sort(([a], [b]) => Number(!!cfg.books[b]) - Number(!!cfg.books[a])).map(([key, label]) => {
+        const rule = cfg.books[key] || {};
+        const sideline = rule.sideline || (rule.alternative === "author" ? "miss" : "retry");
+        return `<div class="book-head" data-book-rule="${escapeHtml(key)}"><b>${escapeHtml(label)}</b>
+        ${select("grade", rule.grade, { hybrid: "Hybrid", first: "First move", strict: "Strict" })}
+        ${select("sideline", sideline, { retry: "Retry", marked: "Retry if !", miss: "Miss" })}
+        ${select("alternative", rule.alternative, { retry: "Retry", accept: "Accept", author: "Miss" })}</div>`;
+      }).join("");
     const search = document.getElementById("book-search");
     search.value = "";
     search.oninput = () => list.querySelectorAll("[data-book-rule]").forEach(row => {

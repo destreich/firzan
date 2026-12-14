@@ -161,6 +161,7 @@ test("training preferences survive reload and strict book grading counts continu
   await page.fill('[data-pref="hour"]',"3");
   await page.click("[data-settings-tab=opening]");
   await page.selectOption('[data-rule="grade"]',"strict");
+  await page.selectOption('[data-rule="sideline"]',"marked");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
   await page.reload();
@@ -169,6 +170,7 @@ test("training preferences survive reload and strict book grading counts continu
   expect(settings.hour).toBe(3);
   expect(settings.adaptive).toBe(true);
   expect(settings.books.Endgames.grade).toBe("strict");
+  expect(settings.books.Endgames.sideline).toBe("marked");
   await page.click("#btn-review-due");
   await expect(page.locator("#thinking-clock")).toBeVisible();
   await solveCurrent(page);

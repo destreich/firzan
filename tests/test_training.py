@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import lichess
 import scid_sync
+import training
 
 
 class RecoveryTests(unittest.TestCase):
@@ -257,3 +258,18 @@ class RecoveryTests(unittest.TestCase):
             self.assertNotIn(key, app.exercises_by_id)
             self.assertNotIn(key, app.progress.data)
             self.assertNotIn(key, app.ledger.extra.get("pinned", {}))
+
+
+class BookRuleTests(unittest.TestCase):
+    def test_sideline_rule_defaults_and_validation(self):
+        books = training.options({"books": {
+            "a": {"grade": "strict", "alternative": "retry"},
+            "b": {"alternative": "author"},
+            "c": {"alternative": "accept", "sideline": "marked"},
+            "d": {"sideline": "sometimes"},
+        }})["books"]
+        # A rule saved before Sidelines existed keeps its behaviour: Author only made sidelines a miss
+        self.assertEqual(books["a"], {"grade": "strict", "alternative": "retry", "sideline": "retry"})
+        self.assertEqual(books["b"]["sideline"], "miss")
+        self.assertEqual(books["c"]["sideline"], "marked")
+        self.assertNotIn("d", books)

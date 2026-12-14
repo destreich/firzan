@@ -996,15 +996,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           );
         }
       } else {
-        // Smart book sideline handling:
-        // - Good (!, !!, !?): always free retry
-        // - Bad (?, ??, ?! ): always miss (FSRS lapse)
-        // - Unmarked: follows settings.unmarked_sideline_mode ("retry" default | "miss")
+        // A book sideline retries without penalty or counts as a miss (see _sidelineRetries)
         const slKind = sideline ? classifySideline(sideline) : null;
-        const unmarkedMode = this.state?.settings?.unmarked_sideline_mode || "retry";
-        const freeRetry = Boolean(sideline) && (this.currentDetail.personal || this._bookRules().alternative !== "author") && (
-          slKind === "good" || (slKind === "unmarked" && unmarkedMode === "retry")
-        );
+        const freeRetry = this._sidelineRetries(sideline);
 
         if (freeRetry) {
           this.sound.move();
@@ -1123,8 +1117,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     } else {
       const slKind = sideline ? classifySideline(sideline) : null;
       const policy = this._bookRules().alternative || "retry";
-      const free = policy!=="author" && sideline && (slKind==="good" ||
-        (slKind==="unmarked" && this.state.settings.unmarked_sideline_mode!=="miss"));
+      const free = this._sidelineRetries(sideline);
       if (!free) {
         if (policy!=="author" && !this.currentDetail.personal && this._engineReady()) {
           const check=await this._checkCardMove(uci,san,expected);

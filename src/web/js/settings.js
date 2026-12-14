@@ -420,7 +420,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
     const opCapInp = document.getElementById("set-opening-new-cap");
     if (opCapInp) opCapInp.value = cfg.opening_new_per_day ?? 15;
-    document.getElementById("set-unmarked-sideline").value = cfg.unmarked_sideline_mode || "retry";
     const opStartSel = document.getElementById("set-opening-start");
     if (opStartSel) opStartSel.value = cfg.opening_start_mode || "branch";
     const bTheme = cfg.board_theme || "encroissant";
@@ -714,7 +713,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),
       opening_new_per_day: Number.isNaN(rawOpCap) ? 15 : Math.max(0, rawOpCap),
-      unmarked_sideline_mode: document.getElementById("set-unmarked-sideline").value || "retry",
       opening_start_mode: document.getElementById("set-opening-start")?.value || "branch",
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",

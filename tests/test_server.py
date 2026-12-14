@@ -109,7 +109,6 @@ class TestServerAPI(unittest.TestCase):
                 "fsrs_max_interval": 180,
                 "fsrs_relearn_minutes": 15,
                 "fsrs_enable_fuzz": False,
-                "unmarked_sideline_mode": "miss",
             },
             token=self.srv.api_token,
         )
@@ -117,7 +116,6 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st_fsrs["settings"]["fsrs_max_interval"], 180)
         self.assertEqual(st_fsrs["settings"]["fsrs_relearn_minutes"], 15)
         self.assertFalse(st_fsrs["settings"]["fsrs_enable_fuzz"])
-        self.assertEqual(st_fsrs["settings"]["unmarked_sideline_mode"], "miss")
         self.assertIn("fsrs_defaults", st_fsrs)
 
     def test_revision_counts_changes_so_other_windows_can_catch_up(self):

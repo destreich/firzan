@@ -1503,7 +1503,6 @@ class AppState:
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
                 "opponent_delay_ms", "auto_play_reply", "game_auto_reply", "game_start_repertoire",
-                "unmarked_sideline_mode",
                 "opening_start_mode",
                 "opening_learn_new", "auto_sync_on_startup", "auto_import_new_dbs",
                 "sound_enabled", "marker_pattern",
@@ -1605,8 +1604,6 @@ class AppState:
                 elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
                     continue
                 elif key == "board_coords" and val not in ("inside", "outside", "hidden"):
-                    continue
-                elif key == "unmarked_sideline_mode" and val not in ("retry", "miss"):
                     continue
                 elif key == "opening_start_mode" and val not in ("branch", "start"):
                     continue

@@ -10,6 +10,17 @@ mixinMethods(ScidDrillsApp, class Recall {
     return this._training().books?.[this.currentDetail?.db_name] || {};
   }
 
+  // A sideline the book gives for your move: ?, ?! and ?? are always a miss. The book's Sidelines
+  // rule decides the rest: retry (default) lets !, !!, !? and unmarked ones retry without penalty,
+  // marked lets only !, !!, !? retry, miss counts them all. Personal cards always use retry.
+  _sidelineRetries(sideline) {
+    if (!sideline) return false;
+    const kind = classifySideline(sideline);
+    const rules = this.currentDetail?.personal ? {} : this._bookRules();
+    const mode = rules.sideline || (rules.alternative === "author" ? "miss" : "retry");
+    return kind === "good" ? mode !== "miss" : kind === "unmarked" && mode === "retry";
+  }
+
   _newAttempt(detail, manual) {
     const cfg = this._training();
     this.study = {

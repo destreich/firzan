@@ -28,12 +28,21 @@ def options(raw):
     cfg["speeds"] = [
         s for s in ("bullet", "blitz", "rapid", "classical") if s in raw.get("speeds", ["blitz", "rapid", "classical"])
     ]
+    # Per book: grade (first | hybrid | strict); alternative, for a move the book doesn't give
+    # that Stockfish rates as good (retry | accept | author: a miss); sideline, for a move the book
+    # gives as a sideline (retry | marked: only !, !!, !? retry | miss). A rule saved before
+    # sideline existed keeps its old behaviour: "author" also made every sideline a miss.
     cfg["books"] = {
-        k: {"grade": v.get("grade", "hybrid"), "alternative": v.get("alternative", "retry")}
+        k: {
+            "grade": v.get("grade", "hybrid"),
+            "alternative": v.get("alternative", "retry"),
+            "sideline": v.get("sideline") or ("miss" if v.get("alternative") == "author" else "retry"),
+        }
         for k, v in raw.get("books", {}).items()
         if isinstance(v, dict)
         and v.get("grade", "hybrid") in ("first", "hybrid", "strict")
         and v.get("alternative", "retry") in ("accept", "retry", "author")
+        and v.get("sideline") in (None, "", "retry", "marked", "miss")
     }
     return cfg
 
