@@ -170,11 +170,10 @@ class Ledger:
                             raise ValueError("This review is no longer current.")
                     result = operation(app, *args, **kwargs)
                     if result is not None:
-                        if operation.__name__ != "training_action":
-                            fn_name = operation.__name__
-                            if fn_name.startswith(("record_", "undo_", "regrade_")):
-                                training.rebuild(app)
-                                result["training"] = training.dashboard(app)
+                        fn_name = operation.__name__
+                        if fn_name.startswith(("record_", "undo_", "regrade_")):
+                            training.rebuild(app)
+                            result["training"] = training.dashboard(app)
                         self.persist(db)
                         if req_id:
                             db.execute(

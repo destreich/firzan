@@ -704,7 +704,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const sourceArr = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const row = sourceArr.find((e) => e.id === item.id);
     if (!row) return;
-    this._plan = null;
     this.showPage(isOp ? "openings" : "drills", true);
     document.getElementById("queue-search").value = "";
     document.getElementById("filter-db").value = "__all__";

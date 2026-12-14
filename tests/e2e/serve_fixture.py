@@ -113,7 +113,7 @@ def main():
     settings_path = os.path.join(tmp, "settings.json")
     with open(settings_path, "w", encoding="utf-8") as f:
         json.dump({
-            "training": {"home":False,"full":0},
+            "training": {"full": 0},
             "exercises_dir": ex_dir,
             "repertoire_dir": rep_dir,
             "games_dir": games_dir,

@@ -401,7 +401,7 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
 
   // The grid is still there after a restart
   await page.reload();
-  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
   await expect(page.locator("#queue-grid .qg-tile")).toHaveCount(4);
   await expect(page.locator('.queue-view-btn[data-queue-view="grid"]')).toHaveAttribute("aria-pressed", "true");
 });
@@ -469,7 +469,7 @@ test("queue grid: book and chapter names filter the queue, and clicking again wi
 
   // The choice is saved like the dropdowns
   await page.reload();
-  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
   await expect(page.locator("#filter-chapter")).toHaveValue("Back rank");
   await expect(tiles).toHaveCount(1);
 });
@@ -1315,7 +1315,7 @@ test("games: filter by era and status, sort the list, and the choices are kept",
   await choose("#filter-game-era", "2000");
   await choose("#filter-game-status", "played");
   await page.reload();
-  await page.waitForFunction(() => window.app?.state && window.app.drillState === "awaiting_first");
+  await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
   await openGames(page);
   await expect(page.locator("#filter-game-era")).toHaveValue("2000");
   await expect(page.locator("#filter-game-status")).toHaveValue("played");
@@ -1748,7 +1748,7 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
     await route.fulfill({ response: resp, body });
   });
   await page.reload();
-  await page.waitForFunction(() => window.app?.state && window.app.currentRow);
+  await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
   expect(await page.evaluate("SCID_REMOTE")).toBe(true); // a page global
 
   await page.click("#btn-open-settings");
@@ -2046,7 +2046,9 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
   await page.click('.queue-view-btn[data-queue-view="list"]');
   await expect(page.locator("#queue-legend")).toBeHidden();
 
-  // Z toggles Zen / Focus mode, hiding sidebar & queue; Esc exits cleanly
+  // Z toggles Zen / Focus mode while drilling, hiding sidebar & queue; Esc exits cleanly
+  await page.click("#btn-start-queue");
+  await page.waitForFunction(() => window.app.drillState === "awaiting_first");
   await page.keyboard.press("z");
   await expect(page.locator(".app-shell")).toHaveClass(/zen-focus/);
   await expect(page.locator("#zen-topbar")).toBeVisible();

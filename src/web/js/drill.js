@@ -126,7 +126,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       if (tok !== this._drillToken) return;
       this.currentDetail = detail;
       this._newAttempt(detail, manual);
-      if (manual) this._plan=null;
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
       this._scheduleBlunderRefutation(detail, 400);
@@ -690,8 +689,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const order = document.getElementById("filter-order").value;
     const games = this.isGamesMode();
     let more;
-    if (this._plan) more = true;
-    else if (this._searchTerms().length) more = this._searchNextRow() !== null;
+    if (this._searchTerms().length) more = this._searchNextRow() !== null;
     else if (games) more = this._neighbour(1) !== null;
     else if (!["review","smart"].includes(order)) more = this._neighbour(1) !== null;
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
@@ -1562,7 +1560,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const token = this._drillToken;
     await this._pendingSave;
     if (token !== this._drillToken) return;
-    if (this._plan) return this._nextPlan();
     const order = document.getElementById("filter-order").value;
     let nxt;
     if (this._searchTerms().length) {

@@ -466,8 +466,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const waiting=modeRows.filter(e=>e.status==="failed" && e.state==="later").length;
     const slots=(isOp?["opening"]:["exercise","personal"]).reduce((sum,k)=>sum+Math.min(this._left(k),modeRows.filter(e=>this._kind(e)===k && e.state==="new").length),0);
     const remaining = (activeSummary?.due ?? due) + slots + waiting;
-    if (this._plan) todayText.textContent=(activeSummary?.due||0)+" due · "+slots+" new"+(waiting?" · "+waiting+" retries":"");
-    else if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
+    if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
     else if (total!==modeRows.length) todayText.textContent=due+" due here · "+slots+" new across mode";
     else if (slots!==newLeft) todayText.textContent=due+" due · "+slots+" new";
     pill.classList.toggle("done",remaining===0);

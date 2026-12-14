@@ -1350,10 +1350,6 @@ class AppState:
                 if ex.db_name in (training.OPEN, training.CALC):
                     self.ledger.extra.setdefault("dismissed", {})[ex.id] = True
                     self.ledger.extra.get("pinned", {}).pop(ex.id, None)
-                    decisions = self.ledger.extra.get("decisions") or {}
-                    for row in training.inbox(self)[0]:
-                        if training.identify(row["fen"]) == ex.id and decisions.get(row["id"]) == "drill":
-                            decisions[row["id"]] = ""
                     self.progress.reset(ex_id)
                     training.rebuild(self)
                 elif ex.db_name == games_mod.MISSED_DB:
@@ -1443,22 +1439,6 @@ class AppState:
             self.refresh_discovered_dbs()
         self.run_sync(force=False)
         return self.get_state_payload()
-
-    @atomic
-    def training_action(self, body):
-        action = body.get("action")
-        if action not in ("drill","priority","intentional","dismiss","restore"):
-            raise ValueError("Unknown training action")
-        row = next((r for r in training.inbox(self)[0] if r["id"]==body.get("id")),None)
-        if row is None:
-            raise ValueError("Refresh your opening inbox")
-        key = training.identify(row["fen"])
-        if action=="drill":
-            self.ledger.extra.setdefault("pinned",{})[key] = dict(fen=row["fen"],source=row["source"])
-            self.ledger.extra.setdefault("dismissed",{}).pop(key,None)
-            training.rebuild(self)
-        self.ledger.extra.setdefault("decisions",{})[row["id"]] = "" if action=="restore" else action
-        return {"id":key}
 
     def update_settings(self, payload, remote=False):
         resync = False
@@ -1907,11 +1887,6 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 return
 
             try:
-                if path == "/api/training":
-                    result = app_state.training_action(body)
-                    app_state.bump_revision()
-                    self._send_json(result)
-                    return
                 if path == "/api/sync":
                     app_state.run_sync(force=bool(body.get("force", False)))
                     self._send_json(app_state.get_state_payload())

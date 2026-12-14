@@ -23,9 +23,8 @@ def options(raw):
         ("drop", 10, 5, 100),
     ):
         cfg[name] = min(hi, max(lo, int(raw.get(name, default))))
-    for key in ("home", "adaptive", "timer", "interleave"):
-        cfg[key] = bool(raw.get(key, key == "home"))
-    cfg["order"] = "recall" if raw.get("order") == "recall" else "smart"
+    for key in ("adaptive", "timer"):
+        cfg[key] = bool(raw.get(key, False))
     cfg["speeds"] = [
         s for s in ("bullet", "blitz", "rapid", "classical") if s in raw.get("speeds", ["blitz", "rapid", "classical"])
     ]

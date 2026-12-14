@@ -39,32 +39,20 @@ test("Sidebar browsing keeps the starting board in place without loading a card"
   expect(await page.evaluate(()=>window.app.study.hints)).toBe(0);
 });
 
-test("Today saves reviews without session tracking or idle prompts",async({app:page})=>{
-  const requests=[];
-  page.on("request",req=>{if (req.url().endsWith("/api/training")) requests.push(req.postDataJSON().action);});
-  await page.click("#nav-today");
-  await expect(page.locator("#session-end,#end-study,#study-preset option[value=time]")).toHaveCount(0);
-  await page.click('[data-start="opening"]');
+test("Opening drill keeps queue and labels visible, and two hints grade Again",async({app:page})=>{
+  await page.click("#nav-openings");
+  await page.click("#btn-start-queue");
   await page.waitForFunction(()=>window.app.drillState==="learning_opening");
   await expect(page.locator("#pre-prompt")).toBeVisible();
   await page.click("#btn-drill-now");
   await expect(page.locator("#coach-breadcrumb")).toBeVisible();
   await expect(page.locator(".queue-card")).toBeVisible();
   await expect(page.locator("#pre-prompt")).toBeVisible();
-  await page.evaluate(()=>{
-    const now=Date.now();
-    Date.now=()=>now+10*60*1000;
-  });
   await page.click("#btn-hint");
   await page.click("#btn-hint");
   await solveCurrent(page);
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
-  await page.click("#nav-today");
-  await expect(page.locator("#today-content")).not.toContainText(/session/i);
-  await expect(page.locator("#history-panel [data-repair]")).toHaveCount(1);
-  expect(requests).toEqual([]);
-  await expect(page.locator("#today-content")).toContainText("pending");
 });
 
 test("hybrid continuation, manual adjustment and ungraded repair",async({app:page})=>{
@@ -124,32 +112,24 @@ test("delayed response cannot finish another board",async({app:page})=>{
   await expect(page.locator("#feedback-box")).toContainText("Black");
 });
 
-test("training preferences survive reload and a planned drill is visible despite due-only filters",async({app:page})=>{
-  await page.click("#nav-today");
-  await page.click("#study-options");
-  await page.click('[data-settings-tab="devices"]');
-  await page.check('[data-pref="home"]');
+test("training preferences survive reload and strict book grading counts continuation errors as Again",async({app:page})=>{
+  await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="appearance"]');
   await page.check('[data-pref="timer"]');
   await page.click('[data-settings-tab="drills"]');
-  await page.selectOption('[data-pref="order"]',"recall");
-  await page.check('[data-pref="interleave"]');
+  await page.check('[data-pref="adaptive"]');
   await page.fill('[data-pref="hour"]',"3");
   await page.click("[data-settings-tab=books]");
   await page.selectOption('[data-rule="grade"]',"strict");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
   await page.reload();
-  await expect(page.locator("#page-today")).toBeVisible();
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
   const settings=await page.evaluate(()=>window.app.state.settings.training);
   expect(settings.hour).toBe(3);
-  expect(settings.order).toBe("recall");
-  expect(settings.interleave).toBe(true);
+  expect(settings.adaptive).toBe(true);
   expect(settings.books.Endgames.grade).toBe("strict");
-  await page.click("#nav-drills");
-  await page.selectOption("#filter-status","due");
-  await page.click("#nav-today");
-  await page.click('[data-start="exercise"]');
+  await page.click("#btn-start-queue");
   await expect(page.locator("#thinking-clock")).toBeVisible();
   await solveCurrent(page);
   await page.click("#btn-next");
@@ -171,92 +151,14 @@ test("restart preserves assistance before save and becomes ungraded after save",
   expect(await page.evaluate(()=>window.app.currentRow.attempts)).toBe(1);
 });
 
-test("Opening inbox keeps actions aligned across short and long lines",async({app:page})=>{
-  await page.setViewportSize({width:1450,height:900});
-  await page.click("#nav-today");
-  await expect(page.locator("#today-content")).toContainText("Opening inbox");
-  await page.evaluate(()=>{
-    const a=window.app;
-    const row={side:"White",move:"Qd2",expected:"f3",count:2,exposure:2,recent:1};
-    a.state.training.inbox=[
-      {...row,id:"short",path:"1.e4"},
-      {...row,id:"long",path:"1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6 6.Be3 e5 7.Nb3 Be6 8.f3 Be7 9.Qd2 O-O 10.O-O-O Nbd7 11.g4 b5"}
-    ];
-    a._renderToday();
-  });
-  await page.evaluate(()=>{window.app._showInbox=true;window.app._renderToday();});
-  const rows=page.locator("#today-content .decision");
-  await expect(rows).toHaveCount(2);
-  for (const [key, explanation] of Object.entries({
-    drill:/Opening weaknesses.*without grading/, priority:/Smart review.*due date/,
-    intentional:/deliberate/, dismiss:/removes the deviation/
-  })) {
-    const action=rows.first().locator(`[data-decide="${key}"]`);
-    await action.hover();
-    await expect(action).toHaveAttribute("title",explanation);
-  }
+test("Keyboard focus tooltip shows button descriptions and dismisses on Escape",async({app:page})=>{
+  await page.click("#nav-openings");
+  await expect(page.locator("#nav-today,#nav-inbox,#library-toggle")).toHaveCount(0);
   await page.keyboard.press("Tab");
-  await rows.first().locator('[data-decide="drill"]').focus();
-  await expect(page.locator(".keyboard-tip")).toContainText("without grading");
+  await page.locator("#btn-start-queue").focus();
+  await expect(page.locator(".keyboard-tip")).toContainText("Load the first item");
   await page.keyboard.press("Escape");
   await expect(page.locator(".keyboard-tip")).toBeHidden();
-  await expect(rows).toHaveCount(2);
-  for (const narrow of [false,true]) {
-    const positions=await rows.evaluateAll((items,compact)=>items.map(item=>{
-      if (compact) item.style.width="26rem";
-      const [moves,actions]=item.children;
-      const box=actions.getBoundingClientRect();
-      return {left:box.left,below:box.top>=moves.getBoundingClientRect().bottom,
-        overflow:item.scrollWidth>item.clientWidth};
-    }),narrow);
-    expect(positions[0]).toMatchObject({below:narrow,overflow:false});
-    expect(positions[1]).toEqual(positions[0]);
-  }
-});
-
-test("Today filters old deviations without hiding reviewed decisions or changing limits", async ({app:page})=>{
-  await page.evaluate(()=>{
-    const a=window.app;
-    const row={side:"White",path:"1.e4",move:"Bc4",expected:"Bb5",count:3,exposure:5,recent:0};
-    a.state.training.inbox=[{...row,id:"old"},{...row,id:"new",recent:1},{...row,id:"done",decision:"dismiss"}];
-    a.activePage="today";
-    a._renderToday();
-  });
-  const today=page.locator("#today-content");
-  await expect(today).toContainText("Opening inbox · 1");
-  await expect(today.locator(".decision")).toHaveCount(0);
-  await expect(today).toContainText("Using your daily limits");
-  await page.evaluate(()=>{window.app._showInbox=true;window.app._renderToday();});
-  await expect(today.locator('[data-inbox="old"]')).toHaveCount(0);
-  await expect(today.locator('[data-inbox="new"]')).toHaveCount(1);
-  await expect(today.locator('[data-inbox="done"]')).toHaveCount(1);
-  await page.evaluate(()=>{
-    const a=window.app;
-    a._showInbox=false;
-    a.state.settings.training.adaptive=true;
-    a.state.training.inbox=a.state.training.inbox.slice(0,1);
-    a._renderToday();
-  });
-  await expect(today).toContainText("Using suggested limits");
-  await expect(today).toContainText("Opening inbox · 0");
-  await expect(today).not.toContainText("Reviewed decisions");
-});
-
-test("Overview previews the selected plan and Library keeps browsing separate",async({app:page})=>{
-  await page.click("#nav-today");
-  await page.click('[data-preset="reviews"]');
-  await expect(page.locator('[data-start="preset"]')).toBeDisabled();
-  await page.click('[data-preset="new"]');
-  await expect(page.locator(".study-hero h2")).toHaveText("4 new");
-  await page.click("[data-inbox-open]");
-  await expect(page.locator("#page-today h1")).toHaveText("Opening inbox");
-  await page.click("[data-return]");
-  await page.click("#btn-toggle-sidebar");
-  await page.click("#library-toggle");
-  await expect(page.locator("#nav-openings")).toBeHidden();
-  await page.click("#library-toggle");
-  await page.click("#nav-openings");
-  await expect(page.locator("#btn-start-queue")).toBeVisible();
 });
 
 
@@ -298,9 +200,8 @@ test("Stats compares matching periods and carries the personal filter into Exerc
 });
 
 
-test("Startup sync goes straight to Today without opening a drill", async ({app:page})=>{
+test("Startup sync finishes behind the launch screen and opens Drills in browse mode", async ({app:page})=>{
   const state=await page.evaluate(()=>window.app.state);
-  state.settings.training.home=true;
   state.settings.auto_sync_on_startup=true;
   const cards=[];
   page.on("request",r=>{ if (/\/api\/(exercise|opening)\//.test(r.url())) cards.push(r.url()); });
@@ -319,9 +220,8 @@ test("Startup sync goes straight to Today without opening a drill", async ({app:
   } finally {
     finish();
   }
-  await expect(page.locator("#page-today")).toBeVisible();
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
   await expect(page.locator("#launch")).toHaveCount(0);
-  await expect(page.locator("#today-content")).toContainText("Study by category");
   expect(cards).toEqual([]);
   await page.click("#nav-openings");
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
@@ -329,7 +229,6 @@ test("Startup sync goes straight to Today without opening a drill", async ({app:
 
 test("A failed library load offers retry and a failed sync keeps the initial library", async ({app:page})=>{
   const state=await page.evaluate(()=>window.app.state);
-  state.settings.training.home=true;
   state.settings.auto_sync_on_startup=true;
   let first=true;
   await page.route("**/api/state",route=>{
@@ -341,9 +240,8 @@ test("A failed library load offers retry and a failed sync keeps the initial lib
   await page.reload();
   await expect(page.locator("#launch-status")).toContainText("Couldn’t open your library");
   await page.click("#launch-retry");
-  await expect(page.locator("#page-today")).toBeVisible();
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
   await expect(page.locator("#toast-stack")).toContainText("Sync failed");
-  await expect(page.locator("#today-content")).toContainText("Study by category");
 });
 
 
@@ -387,11 +285,9 @@ for (const view of ["list","grid"]) {
     await page.click("#btn-drill-now");
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toBeVisible();
     // Navigating away via sidebar clears the Back to Stats return flag
-    await page.click("#nav-today");
-    await page.click("#nav-openings");
+    await page.click("#nav-drills");
     await page.click("#btn-start-queue");
     await page.waitForFunction(() => window.app.currentDetail != null);
-    if (await page.locator("#btn-drill-now").isVisible()) await page.click("#btn-drill-now");
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toHaveCount(0);
   });
 }

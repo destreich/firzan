@@ -760,7 +760,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const st = await apiPost("/api/settings", payload);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
-      if (this.activePage === "today") this._renderToday();
       if (this.activePage === "stats") this.loadStats();
       this._watchLichessFetch();
       this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");

@@ -176,8 +176,7 @@ class ScidDrillsApp {
         status.textContent = "Syncing SCID databases…";
         await this.triggerSync(false, true);
       }
-      if (this._training().home) this.showPage("today");
-      else this.rebuildQueueAndSelect();
+      this.showPage("drills", false, true);
 
       document.querySelector(".app-shell").inert = false;
       launch.remove();
@@ -199,20 +198,9 @@ class ScidDrillsApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;
-        if (page === "inbox") return this.openInbox();
         this.showPage(page, false, page === "drills" || page === "openings");
       });
     });
-
-    const library = document.getElementById("library-toggle");
-    try {
-      library.setAttribute("aria-expanded", String(localStorage.getItem("library-folded") !== "1"));
-    } catch (_) {}
-    library.onclick = () => {
-      const folded = library.getAttribute("aria-expanded") === "true";
-      library.setAttribute("aria-expanded", String(!folded));
-      try { localStorage.setItem("library-folded", folded ? "1" : "0"); } catch (_) {}
-    };
     document.getElementById("btn-toggle-sidebar")?.addEventListener("click", () => {
       const sidebar = document.querySelector(".sidebar");
       const collapsed = !sidebar?.classList.contains("is-collapsed");
@@ -579,10 +567,6 @@ class ScidDrillsApp {
       else if (e.key === "Tab") this._trapSettingsFocus(e);
       return;
     }
-    if (this.activePage==="today" && e.key===" " && e.target===document.body && !this._showInbox) {
-      e.preventDefault();
-      document.querySelector('[data-start="preset"]')?.click();
-    }
     if (!this._onTrainerPage()) return;
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
@@ -814,10 +798,7 @@ class ScidDrillsApp {
   }
 
   showPage(page, skipRebuild = false, browse = false) {
-    if (!skipRebuild) {
-      this._statsReturn = false;
-      if (["openings","drills","games","today"].includes(page)) this._plan = null;
-    }
+    if (!skipRebuild) this._statsReturn = false;
     this.activePage = page;
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
@@ -851,12 +832,6 @@ class ScidDrillsApp {
         else this.rebuildQueueAndSelect(false);
       }
       requestAnimationFrame(() => this._updateBoardSize());
-    } else if (page === "today") {
-      this._showInbox = false;
-      this.toggleZenMode(false);
-      this._renderToday();
-      if (this._starting) this._lastDashboard = Date.now();
-      else this._refreshToday();
     } else if (page === "databases") {
       this.toggleZenMode(false);
       this.renderDatabases();
@@ -1325,7 +1300,6 @@ class ScidDrillsApp {
       if (f) Object.assign(row, { played: f.played, played_last: f.played_last });
     }
     this._renderLichessHint();
-    if (this.activePage === "today") this._renderToday();
     if (this.activePage === "databases") this.renderDatabases();
     if (this._onTrainerPage() && !this.isGamesMode()) {
       this.refreshBookOptions();
@@ -1383,8 +1357,6 @@ class ScidDrillsApp {
     fresh.settings.ui_scale = this.state.settings.ui_scale;
     this.applyServerState(fresh);
     if (this.activePage === "stats") this.loadStats();
-    if (this.activePage === "today") { this._renderToday(); return; }
-    if (this._plan && doneElsewhere && !this._drillTouched) {this._nextPlan(); return;}
 
     const moveOn = !this.isGamesMode() &&
       (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));

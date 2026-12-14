@@ -229,7 +229,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result["mistakes"][0]["count"], 2)
         self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])
 
-    def test_dismiss_weakness_clears_progress_pinned_and_inbox_decision(self):
+    def test_dismiss_weakness_clears_progress_and_pinned(self):
         import repertoire
         import server
         import training
@@ -249,14 +249,11 @@ class RecoveryTests(unittest.TestCase):
             line = lines[0]
             key = training.identify(line.fen)
             app.ledger.extra["pinned"] = {key: {"fen": line.fen, "source": line.id}}
-            app.ledger.extra["decisions"] = {"inbox-1": "drill"}
             training.rebuild(app)
             self.assertIn(key, app.exercises_by_id)
             app.record_result(key, True)
             self.assertIn(key, app.progress.data)
-            with patch.object(training, "inbox", return_value=([{"id": "inbox-1", "fen": line.fen}], {})):
-                app.exercise_action(key, "remove")
+            app.exercise_action(key, "remove")
             self.assertNotIn(key, app.exercises_by_id)
             self.assertNotIn(key, app.progress.data)
             self.assertNotIn(key, app.ledger.extra.get("pinned", {}))
-            self.assertEqual(app.ledger.extra["decisions"]["inbox-1"], "")

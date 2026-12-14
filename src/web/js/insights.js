@@ -20,7 +20,6 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const meter = m => `<span class="recall-meter"><i style="--pct:${m.total ? Math.round((m.clean||0)*100/m.total) : 0}%"></i></span>`;
     const metric = (label,value,note) => `<div><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     const panel = (heading,content,options="") => `<header><h2>${heading}</h2>${options}</header>${content}`;
-    const inbox = '<button class="btn btn-secondary btn-xs" title="Decide which recurring opening deviations to practise or set aside." data-inbox>Opening inbox →</button>';
     host.onclick = e => {
       const button = e.target.closest("button");
       if (!button) return;
@@ -36,7 +35,6 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
         book.dispatchEvent(new Event("change"));
         return;
       }
-      if ("inbox" in d) return this.openInbox();
       if (d.compare) {
         if (d.compare === "exercises") this.exerciseGroup = d.filter || "All";
         return this.setStatsScope(d.compare);
@@ -81,7 +79,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       });
       host.innerHTML = panel("Repertoire in play", `<p>Clean recall over ${days} days alongside ${months?"the last "+months+" months of":"all"} imported games.
         Departures show who left the repertoire first. Only games matched to a chapter appear here.</p>
-        ${this._insightTable(["Chapter","Clean recall","Games","You left","They left","Score"],rows,"No matching chapters yet.")}`,switcher+inbox);
+        ${this._insightTable(["Chapter","Clean recall","Games","You left","They left","Score"],rows,"No matching chapters yet.")}`,switcher);
       return;
     }
 
