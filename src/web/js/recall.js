@@ -58,7 +58,10 @@ mixinMethods(ScidDrillsApp, class Recall {
       button("Cancel", () => {this._calc = null; this.actionRestart();}, "Discard the calculation and restart this exercise.");
     }
     if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
+      // After a miss or an assisted review only Again or Hard: seeing the answer isn't recalling it
+      const ceiling = this._regradeCeiling();
       for (const [i,label] of ["Again","Hard","Good","Easy"].entries()) {
+        if (i+1 > ceiling) continue;
         const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), ["Mark as missed and schedule relearning.", "Record a difficult or assisted recall.", "Record a successful recall.", "Record an effortless recall."][i]);
         const selected = this.study.rating === i+1;
         btn.setAttribute("aria-pressed", String(selected));
@@ -83,6 +86,11 @@ mixinMethods(ScidDrillsApp, class Recall {
       clock.id = "thinking-clock";
       box.append(clock);
     }
+  }
+
+  // The highest grade you can give this review by hand (the server checks it too)
+  _regradeCeiling() {
+    return (this.study?.autoRating ?? 3) >= 3 ? 4 : 2;
   }
 
   _repair() {
@@ -167,7 +175,7 @@ mixinMethods(ScidDrillsApp, class Recall {
         try {
           return await apiPost(path,payload);
         } catch (err) {
-          if (/changed in another|no longer current|Cannot update|Nothing to undo|not found/i.test(err.message)) {
+          if (/changed in another|no longer current|Cannot update|Nothing to undo|not found|Again or Hard only/i.test(err.message)) {
             this.showToast(err.message,"bad",10000);
             this._checkForChanges();
             return null;
@@ -220,6 +228,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     if (res.training) this.state.training = res.training;
     this.drillGrade = solved?"pass":"miss";
     study.rating = solved?(hinted?2:3):1;
+    study.autoRating = study.rating;
     this._patchExerciseFromServer(res.opening || res.exercise,res.summary,opening);
     return res;
   }

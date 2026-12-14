@@ -419,6 +419,7 @@ def _run(args):
     state = server.AppState(dialog_provider=dialog_provider, autostart=desktop.Autostart())
     srv = server.DrillsServer(app_state=state, port=args.port)
     url = srv.start()
+    state.start_startup_sync()
     state.apply_desktop_settings()  # brings the "start with Windows" entry in line with the settings
     desktop.write_instance(srv.port, srv.api_token)
 

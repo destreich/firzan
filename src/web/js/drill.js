@@ -109,6 +109,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-review-now").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = row;
+    // The previous item stayed listed only while it was on the board (see _computeFilteredQueue)
+    if (this._queueKeptId && this._queueKeptId !== row.id) {
+      this.filtered = this._computeFilteredQueue();
+      this.renderSummary();
+      this.renderQueueTable();
+    }
     // Until the new item arrives, the board still shows the previous one: lock it so a move
     // can't be graded against the old position and saved under the new item's id.
     this.drillState = "loading";
@@ -319,15 +325,20 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     document.getElementById("coach-title").textContent = d.chapter || d.db_label;
 
+    // The chapter's intro note can name the very moves being tested, so a graded run keeps it
+    // hidden until the line is finished (_enterCompleted shows it); walkthroughs and ungraded
+    // practice show it straight away.
+    const learning = this._wantsLearnStep(d) && !this.study?.replay;
+    const graded = !learning && !this.study?.replay && !this.study?.repair;
     const preEl = document.getElementById("pre-prompt");
-    if (d.intro_comment) {
+    if (d.intro_comment && !graded) {
       preEl.textContent = d.intro_comment;
       preEl.classList.remove("hidden");
     } else {
       preEl.classList.add("hidden");
     }
 
-    if (this._wantsLearnStep(d) && !this.study?.replay) {
+    if (learning) {
       this._beginLearnStep(startPly);
       return;
     }
@@ -807,7 +818,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async actionMarkEasy(rating = null) {
-    if (rating && this.study?.rating === rating) return;
+    if (rating && (this.study?.rating === rating || rating > this._regradeCeiling())) return;
     if ((!rating && !this.canMarkEasy) || !this.drillRecorded || this.study.replay || this._easySaving || !this.currentRow || this.drillState !== "completed") return;
     const isOp = this.currentRow.kind === "opening" || this.isOpeningMode();
     const rowId = this.currentRow.id;
@@ -1431,6 +1442,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     // The note panel shows the selected move's comment; don't repeat it in the feedback
     if (noteText && selectNode && noteText.trim() === (selectNode.comment || "").trim()) noteText = "";
     this._setCoachComplete(true);
+    const intro = this.currentDetail?.kind === "opening" ? this.currentDetail.intro_comment : "";
+    if (intro) {
+      const pre = document.getElementById("pre-prompt");
+      pre.textContent = intro;
+      pre.classList.remove("hidden");
+    }
     this._clearTimers();
     this.awaitingReply = false;
     this.canUndoSlip = false;

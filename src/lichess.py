@@ -760,6 +760,7 @@ def analyze(games, lines, months=12, now_ms=None):
     """How your games (cached Lichess games) meet your repertoire lines.
 
     Returns {"games": games in the period, "covered": games with a repertoire for your colour,
+    "in_book": games that reached one of your chapters or opening families,
     "totals": {"all"/"White"/"Black": {"games", "covered", results "w"/"d"/"l", "score",
     "avg_your_moves", how covered games left book: "you", "opp", "end" (a line ended), "short" (the
     game did), and "no_chapter": the games that left book before reaching any opening}},
@@ -779,6 +780,7 @@ def analyze(games, lines, months=12, now_ms=None):
     groups = {"you": {}, "opp": {}}
     in_period = 0
     covered = 0
+    reached = 0
     def tally():
         return {"games": 0, "covered": 0, "w": 0, "d": 0, "l": 0, "your_moves": 0,
                 "you": 0, "opp": 0, "end": 0, "short": 0,
@@ -860,6 +862,7 @@ def analyze(games, lines, months=12, now_ms=None):
             row[res] += 1
 
         in_book = (ch is not None) or (fam is not None)
+        reached += int(in_book)
         ply = walk["ply"]
         leaf = book.leaf_of.get(walk["key"], []) if walk["outcome"] == "end" else []
         through = book.through.get(walk["key"], [])
@@ -981,6 +984,7 @@ def analyze(games, lines, months=12, now_ms=None):
     return {
         "games": in_period,
         "covered": covered,
+        "in_book": reached,
         "totals": totals,
         "lines": out_lines,
         "chapters": chapter_rows,

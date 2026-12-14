@@ -4184,7 +4184,10 @@ select:focus, input:focus {
 .queue-card .queue-table:not(.is-games) .col-moves { width: 3.6rem; }
 .queue-card .queue-table:not(.is-games) .col-rec { width: 3.2rem; }
 .queue-card .queue-table:not(.is-games) .col-stab { width: 3.6rem; }
-.queue-card .queue-table:not(.is-games) .col-menu { width: 1.8rem; }
+/* The ⋯ button needs ~1.5rem: a narrower cell cut it to an ellipsis */
+.queue-card .queue-table:not(.is-games) .col-menu { width: 2.3rem; }
+.queue-table th.col-menu,
+.queue-table td.col-menu { padding-left: 0.15rem; padding-right: 0.45rem; text-overflow: clip; }
 
 @media (max-width: 900px) {
   #page-drills .drill-grid {
@@ -4746,8 +4749,7 @@ select:focus, input:focus {
 .coach-breadcrumb {
   font-family: var(--mono);
   font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--text-muted);
 }
 .side-pill {
@@ -5500,8 +5502,11 @@ select:focus, input:focus {
   height: 0.5rem;
 }
 
-/* Right Column: Collapsible Docked List Panes (Dynamic Height Redistribution + Internal Scroll) */
+/* Right column: the panels stack at their full height and the column scrolls as one (the page
+   and the left column stay put). Each panel's header sticks to the top while you scroll through
+   it, with its table's column headings under it; a collapsed panel is just its header. */
 .stats-lists-pane {
+  --sheet-head-h: 1.95rem;
   background: var(--seam);
   padding: 0;
   border: none;
@@ -5520,7 +5525,15 @@ select:focus, input:focus {
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The column's end, so the last panel doesn't run into the seam colour below it */
+.stats-lists-pane .stats-tables-grid:not(.hidden)::after {
+  content: "";
+  flex: 1 0 0;
+  background: var(--surface);
 }
 .stats-lists-pane .stats-side-stack {
   display: contents;
@@ -5532,15 +5545,20 @@ select:focus, input:focus {
   gap: 0;
   width: 100%;
   min-width: 0;
-  flex: 1 1 0;
-  min-height: 4.4rem;
+  flex: none;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
-.stats-lists-pane .stats-sheet-section.is-collapsed {
-  flex: 0 0 auto;
+#page-stats .stats-lists-pane .stats-sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: var(--sheet-head-h);
   min-height: 0;
+  box-sizing: border-box;
+}
+#page-stats .stats-lists-pane .stats-table thead th {
+  top: var(--sheet-head-h);
 }
 .stats-lists-pane .stats-sheet-section.is-collapsed .stats-table-wrap,
 .stats-lists-pane .stats-sheet-section.is-collapsed .stats-upnext-later,
@@ -5549,10 +5567,8 @@ select:focus, input:focus {
   display: none;
 }
 .stats-lists-pane .stats-table-wrap {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: auto;
+  flex: none;
+  overflow: visible;
   margin-top: 0;
   max-width: 100%;
 }

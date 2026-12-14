@@ -170,11 +170,16 @@ class ScidDrillsApp {
       const pieces = await apiGet("/api/pieces.json");
       this.board.setPieceSvgs(pieces);
 
-      const initial = await apiGet("/api/state");
-      this.applyServerState(initial);
-      if (initial.settings.auto_sync_on_startup) {
+      let initial = await apiGet("/api/state");
+      // The app syncs once when it starts (on the server); a window that opens meanwhile waits for it
+      if (initial.syncing) {
         status.textContent = "Syncing SCID databases…";
-        await this.triggerSync(false, true);
+        initial = await this._waitForServerSync();
+        this.applyServerState(initial);
+        this._reportSync(initial.sync, true);
+        this._watchLichessFetch();
+      } else {
+        this.applyServerState(initial);
       }
       this.showPage("drills", false, true);
 
@@ -871,7 +876,10 @@ class ScidDrillsApp {
     const shell = document.querySelector(".app-shell");
     if (!shell) return;
     const next = typeof force === "boolean" ? force : !shell.classList.contains("zen-focus");
-    if (next && (!this._onTrainerPage() || this._browsing)) return;
+    if (next && (!this._onTrainerPage() || this._browsing)) {
+      if (typeof force !== "boolean") this.showToast("Focus mode is for drilling: start a review or pick an item first.", "info", 3000);
+      return;
+    }
     shell.classList.toggle("zen-focus", next);
     const btn = document.getElementById("btn-zen-mode");
     if (btn) btn.setAttribute("aria-pressed", next ? "true" : "false");
@@ -907,6 +915,11 @@ class ScidDrillsApp {
     }
     if (persist && this.state) {
       this.state.settings.ui_scale = clamped;
+      // On another device the zoom is kept in this browser, so the laptop's zoom isn't the PC's
+      if (SCID_REMOTE) {
+        localUiScale(clamped);
+        return;
+      }
       try {
         await apiPost("/api/settings", { ui_scale: clamped });
       } catch (_) {}
@@ -1094,45 +1107,56 @@ class ScidDrillsApp {
       // Startup selects the landing page after sync. Today needs no active exercise.
       if (!startup) this.rebuildQueueAndSelect();
       this._watchLichessFetch();
-
-      const sync = st.sync;
-      if (sync) {
-        if (sync.parse_issues && sync.parse_issues.length) {
-          const detail = sync.parse_issues
-            .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
-            .join(", ");
-          this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Databases page.`, "bad", 9000);
-        }
-        if (sync.errors && sync.errors.length) {
-          const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
-          this.showToast(`Sync warning: ${msg}`, "bad", 7000);
-        } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0 || (sync.migrated_opening_count || 0) > 0) {
-          const parts = [`Synced ${sync.db_count} databases`];
-          if (sync.new_dbs && sync.new_dbs.length > 0) {
-            parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
-          }
-          if (sync.new_count > 0) {
-            parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
-          }
-          if ((sync.new_opening_count || 0) > 0) {
-            parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
-          }
-          const migrated = sync.migrated_opening_count || 0;
-          if (migrated > 0) {
-            parts.push(`${migrated} edited opening line${migrated === 1 ? "" : "s"} kept ${migrated === 1 ? "its" : "their"} progress`);
-          }
-          this.showToast(parts.join(" · "), "good", 6000);
-        } else if (!startup) {
-          const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
-          const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
-          const gamePart = sync.game_count ? ` · ${sync.game_count} master game${sync.game_count === 1 ? "" : "s"}` : "";
-          this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart}${gamePart} (${note})`, "info", 3800);
-        }
-      }
+      this._reportSync(st.sync, startup);
     } catch (err) {
       this.showToast(`Sync failed: ${err.message}`, "bad", 6000);
     } finally {
       this.setSyncBusy(false);
+    }
+  }
+
+  async _waitForServerSync() {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 400));
+      const { syncing } = await apiGet("/api/revision");
+      if (!syncing) return apiGet("/api/state");
+    }
+  }
+
+  // Toasts for a finished sync: problems always, news (new databases, exercises, lines) always,
+  // and an "all up to date" note only for a sync you asked for
+  _reportSync(sync, startup) {
+    if (!sync) return;
+    if (sync.parse_issues && sync.parse_issues.length) {
+      const detail = sync.parse_issues
+        .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
+        .join(", ");
+      this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Databases page.`, "bad", 9000);
+    }
+    if (sync.errors && sync.errors.length) {
+      const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
+      this.showToast(`Sync warning: ${msg}`, "bad", 7000);
+    } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0 || (sync.migrated_opening_count || 0) > 0) {
+      const parts = [`Synced ${sync.db_count} databases`];
+      if (sync.new_dbs && sync.new_dbs.length > 0) {
+        parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
+      }
+      if (sync.new_count > 0) {
+        parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
+      }
+      if ((sync.new_opening_count || 0) > 0) {
+        parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
+      }
+      const migrated = sync.migrated_opening_count || 0;
+      if (migrated > 0) {
+        parts.push(`${migrated} edited opening line${migrated === 1 ? "" : "s"} kept ${migrated === 1 ? "its" : "their"} progress`);
+      }
+      this.showToast(parts.join(" · "), "good", 6000);
+    } else if (!startup) {
+      const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
+      const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
+      const gamePart = sync.game_count ? ` · ${sync.game_count} master game${sync.game_count === 1 ? "" : "s"}` : "";
+      this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart}${gamePart} (${note})`, "info", 3800);
     }
   }
 
@@ -1367,6 +1391,7 @@ class ScidDrillsApp {
     document.documentElement.dataset.theme = "slate";
     document.documentElement.dataset.board = cfg.board_theme || "encroissant";
     document.documentElement.dataset.coords = cfg.board_coords || "inside";
+    if (SCID_REMOTE) cfg.ui_scale = localUiScale() ?? 1.0;
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this.statsChSide = ["all", "White", "Black"].includes(cfg.stats_ch_side) ? cfg.stats_ch_side : "all";

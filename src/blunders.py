@@ -491,7 +491,7 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
     black = opp if side == "White" else me
     speed_part = f"{speed.lower()} " if speed else ""
     date_part = f" ({date_str})" if date_str else ""
-    move_label = f"move {move_num}{'' if side == 'White' else '…'}"
+    move_label = f"move {move_num}"
     prompt = f"In your {speed_part}game vs {opp}{date_part}, you blundered on {move_label}. Find a better move."
     lichess_url = f"https://lichess.org/{gid}#{ply}"
     card_id = f"blunder:{gid}:{ply}"

@@ -47,12 +47,14 @@ test("Opening drill keeps queue and labels visible, and two hints grade Again",a
   await page.click("#btn-drill-now");
   await expect(page.locator("#coach-breadcrumb")).toBeVisible();
   await expect(page.locator(".queue-card")).toBeVisible();
-  await expect(page.locator("#pre-prompt")).toBeVisible();
+  // The chapter note could give the moves away: hidden while graded, shown once the line is done
+  await expect(page.locator("#pre-prompt")).toBeHidden();
   await page.click("#btn-hint");
   await page.click("#btn-hint");
   await solveCurrent(page);
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
+  await expect(page.locator("#pre-prompt")).toBeVisible();
 });
 
 test("hybrid continuation, manual adjustment and ungraded repair",async({app:page})=>{
@@ -64,13 +66,19 @@ test("hybrid continuation, manual adjustment and ungraded repair",async({app:pag
   await expect(page.locator("#feedback-box")).toContainText("Hard");
   await solveCurrent(page);
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(2);
-  await page.keyboard.press("3");
-  await expect(page.locator("#feedback-box")).toContainText("Good");
+  // After an assisted solve only Again or Hard: Good and Easy aren't offered
+  await expect(page.locator("#review-tools")).not.toContainText("Good");
   let regradePosts = 0;
   page.on("request", (req) => { if (req.url().includes("/record/easy")) regradePosts++; });
   await page.keyboard.press("3");
   await page.waitForTimeout(200);
   expect(regradePosts).toBe(0);
+  await page.keyboard.press("1");
+  await expect(page.locator("#feedback-box")).toContainText("Again");
+  expect(regradePosts).toBe(1);
+  await page.keyboard.press("1");
+  await page.waitForTimeout(200);
+  expect(regradePosts).toBe(1);
   await page.getByRole("button",{name:"Repair",exact:true}).click();
   await clickMove(page,"d7d6");
   await expect(page.locator("#feedback-box")).toContainText("Ungraded");
@@ -201,47 +209,45 @@ test("Stats compares matching periods and carries the personal filter into Exerc
 
 
 test("Startup sync finishes behind the launch screen and opens Drills in browse mode", async ({app:page})=>{
+  // The app syncs once when it starts, on the server; a window opened meanwhile waits for it
   const state=await page.evaluate(()=>window.app.state);
-  state.settings.auto_sync_on_startup=true;
   const cards=[];
-  page.on("request",r=>{ if (/\/api\/(exercise|opening)\//.test(r.url())) cards.push(r.url()); });
-  await page.route("**/api/state",route=>route.fulfill({json:state}));
-  let finish;
-  const gate=new Promise(resolve=>{finish=resolve;});
-  await page.route("**/api/sync",async route=>{
-    await gate;
-    await route.fulfill({json:state});
+  let syncRequests=0;
+  page.on("request",r=>{
+    if (/\/api\/(exercise|opening)\//.test(r.url())) cards.push(r.url());
+    if (/\/api\/sync$/.test(r.url())) syncRequests++;
   });
+  let syncing=true;
+  await page.route("**/api/state",route=>route.fulfill({json:{...state,syncing}}));
+  await page.route("**/api/revision",route=>route.fulfill({json:{revision:state.revision,study_day:state.study_day,syncing}}));
   await page.reload();
   try {
     await expect(page.locator("#launch-status")).toHaveText("Syncing SCID databases…");
     await expect(page.locator("#page-drills")).toBeHidden();
     await page.keyboard.press("Space");
   } finally {
-    finish();
+    syncing=false;
   }
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
   await expect(page.locator("#launch")).toHaveCount(0);
   expect(cards).toEqual([]);
+  expect(syncRequests).toBe(0);
   await page.click("#nav-openings");
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
 });
 
-test("A failed library load offers retry and a failed sync keeps the initial library", async ({app:page})=>{
+test("A failed library load offers retry", async ({app:page})=>{
   const state=await page.evaluate(()=>window.app.state);
-  state.settings.auto_sync_on_startup=true;
   let first=true;
   await page.route("**/api/state",route=>{
     if (!first) return route.fulfill({json:state});
     first=false;
     return route.fulfill({body:"invalid response"});
   });
-  await page.route("**/api/sync",route=>route.fulfill({body:"invalid response"}));
   await page.reload();
   await expect(page.locator("#launch-status")).toContainText("Couldn’t open your library");
   await page.click("#launch-retry");
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
-  await expect(page.locator("#toast-stack")).toContainText("Sync failed");
 });
 
 

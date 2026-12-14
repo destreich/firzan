@@ -4,7 +4,7 @@
  * States: game_setup (choose a side and the move to start from) -> guessing -> completed.
  * While guessing, game.live is the position reached in the game. The explorer shows the moves,
  * comments and the annotator's side lines up to there: a side line appears once the move it
- * branches from has been played or revealed. You can click back through them while the game
+ * branches from has been played or revealed, and shows only as far as the game has got. You can click back through them while the game
  * waits at the live position. Finished attempts go to the guess history, never to FSRS.
  *
  * With Stockfish available, a guess that isn't the game move is checked by the engine: one it
@@ -1015,15 +1015,12 @@ mixinMethods(ScidDrillsApp, class GameMethods {
   // ------------------------------------------------------------- explorer hooks
   // While guessing, the explorer only shows what has been played: a node is visible once the
   // main-line move it hangs from has been reached.
+  // While guessing, moves show up to the game's current move: the main line, and each side line
+  // only as far as the game has got (its later moves could give the coming game moves away), so
+  // a side line grows as the game goes on.
   _varNodeVisible(node) {
     if (this.drillState !== "guessing" || !this.game) return true;
-    let anchor = node.ply;
-    let cur = node;
-    while (cur && !cur.is_mainline) {
-      anchor = cur.ply;
-      cur = cur._parent;
-    }
-    return anchor <= this.game.live.ply;
+    return node.ply <= this.game.live.ply;
   }
 
   // The mark (check, check with a plus, ≈ or cross) for moves guessed in this game's attempt

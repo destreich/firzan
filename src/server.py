@@ -74,6 +74,12 @@ def _legal_moves_map(board):
     return {m.uci(): board.san(m) for m in board.legal_moves}
 
 
+def _regrade_ceiling(auto_rating):
+    """The highest grade you can give a review by hand: anything after a clean solve, but only
+    Again or Hard after a miss or an assisted one (seeing the answer isn't recalling it)."""
+    return srs.EASY if (auto_rating or srs.GOOD) >= srs.GOOD else srs.HARD
+
+
 def serialize_tree(root_node):
     """Serialize an Exercise's MoveNode tree for the frontend (including legal moves on mainline)."""
     counter = [0]
@@ -232,6 +238,7 @@ class AppState:
         self.last_sync_summary = None
         self.sync_errors = []
         self.syncing = False
+        self._startup_sync = False
         self._pending_new_dbs = []
         self._last_record_undo = None
 
@@ -399,6 +406,30 @@ class AppState:
         with self.lock:
             wanted = self._selected_names()
             return [d for d in self.discovered_dbs if d["name"] in wanted]
+
+    def start_startup_sync(self):
+        """Sync once when the app starts (when "Sync on startup" is on), in the background.
+
+        Windows opened later (a reload, the laptop over Tailscale) just load the state; one opened
+        while this runs waits for it (the state says "syncing").
+        """
+        with self.lock:
+            if not self.cfg.get("auto_sync_on_startup", True):
+                return False
+            self._startup_sync = True
+
+        def _run():
+            try:
+                self.run_sync()
+            except Exception as exc:  # noqa: BLE001 - the window still opens; a manual sync retries
+                common.log_event(f"Startup sync failed: {exc!r}")
+            finally:
+                with self.lock:
+                    self._startup_sync = False
+                self.bump_revision()
+
+        threading.Thread(target=_run, name="startup-sync", daemon=True).start()
+        return True
 
     def run_sync(self, force=False):
         """Run a read-only SCID sync of all selected databases."""
@@ -941,6 +972,7 @@ class AppState:
                     "due": summ["due"] if summ else 0,
                     "new": summ["new"] if summ else 0,
                     "solved": summ["solved"] if summ else 0,
+                    "tried": summ["tried"] if summ else 0,
                     "mastered": summ["mastered"] if summ else 0,
                     "last_synced": st_live.get("last_synced", st_disk.get("last_synced")),
                     "added_count": st_live.get("added_count", 0),
@@ -988,7 +1020,7 @@ class AppState:
                 "games": [self._serialize_game_row(g) for g in self.games],
                 "game_collections": self._game_collections_out(),
                 "sync": self.last_sync_summary,
-                "syncing": self.syncing,
+                "syncing": self.syncing or self._startup_sync,
                 "path_defaults": {
                     "scid_dir": settings_mod.DEFAULTS["scid_dir"],
                     "exercises_dir": settings_mod.DEFAULTS["exercises_dir"],
@@ -1016,6 +1048,7 @@ class AppState:
         if lich is not None:
             st["games"] = lich["games"]
             st["covered"] = lich["covered"]
+            st["in_book"] = lich.get("in_book", lich["covered"])
             st["chapters"] = [
                 {"db_name": c["db_name"], "chapter": c["chapter"], "side": c["side"], "games": c["games"],
                  "last": c["last"]}
@@ -1045,7 +1078,8 @@ class AppState:
             prior_snap = self.progress.snapshot(ex_id)
             rating = srs.AGAIN if not solved else (srs.HARD if hinted else srs.GOOD)
             stab, diff, due = self.progress.record(ex_id, solved=bool(solved), hinted=bool(hinted), now=now)
-            self._last_record_undo = {"exercise_id": ex_id, "snapshot": prior_snap, "ts": now, "rating": rating}
+            self._last_record_undo = {"exercise_id": ex_id, "snapshot": prior_snap, "ts": now, "rating": rating,
+                                      "auto_rating": rating}
             ex = self.exercises_by_id[ex_id]
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
             summary = self.progress.summary(self.exercises, now=now, new_per_day=new_cap)
@@ -1098,6 +1132,9 @@ class AppState:
                 raise ValueError("Invalid rating")
             if not last or last.get("exercise_id") != ex_id or last.get("rating") != expected_prev:
                 return None
+            auto = last.get("auto_rating", last.get("rating"))
+            if target > _regrade_ceiling(auto):
+                raise ValueError("A missed or assisted review can be marked Again or Hard only.")
             snap = last["snapshot"]
             orig_ts = last.get("ts") or time.time()
             self.progress.restore(ex_id, snap)
@@ -1110,6 +1147,7 @@ class AppState:
                 "snapshot": snap,
                 "ts": orig_ts,
                 "rating": target,
+                "auto_rating": auto,
             }
             now = time.time()
             ex = self.exercises_by_id[ex_id]
@@ -1224,7 +1262,8 @@ class AppState:
             prior_snap = self.rep_progress.snapshot(line_id)
             rating = srs.AGAIN if not solved else (srs.HARD if hinted else srs.GOOD)
             stab, diff, due = self.rep_progress.record(line_id, solved=bool(solved), hinted=bool(hinted), now=now)
-            self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap, "ts": now, "rating": rating}
+            self._last_opening_undo = {"line_id": line_id, "snapshot": prior_snap, "ts": now, "rating": rating,
+                                       "auto_rating": rating}
             ln = self.openings_by_id[line_id]
             new_cap = int(self.cfg.get("opening_new_per_day", srs.NEW_PER_DAY))
             summary = self.rep_progress.summary(self.openings, now=now, new_per_day=new_cap)
@@ -1276,6 +1315,9 @@ class AppState:
                 raise ValueError("Invalid rating")
             if not last or last.get("line_id") != line_id or last.get("rating") != expected_prev:
                 return None
+            auto = last.get("auto_rating", last.get("rating"))
+            if target > _regrade_ceiling(auto):
+                raise ValueError("A missed or assisted review can be marked Again or Hard only.")
             snap = last["snapshot"]
             orig_ts = last.get("ts") or time.time()
             self.rep_progress.restore(line_id, snap)
@@ -1288,6 +1330,7 @@ class AppState:
                 "snapshot": snap,
                 "ts": orig_ts,
                 "rating": target,
+                "auto_rating": auto,
             }
             now = time.time()
             ln = self.openings_by_id[line_id]
@@ -1821,7 +1864,11 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/revision":
-                    self._send_json({"revision": app_state.revision, "study_day": app_state.progress.day(time.time())})
+                    self._send_json({
+                        "revision": app_state.revision,
+                        "study_day": app_state.progress.day(time.time()),
+                        "syncing": app_state.syncing or app_state._startup_sync,
+                    })
                     return
 
                 if path == "/api/desktop/status":

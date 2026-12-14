@@ -12,6 +12,19 @@ const API_TOKEN = document.querySelector('meta[name="scid-token"]')?.content || 
 // what acts on that PC's desktop (file pickers, opening folders) is hidden
 const SCID_REMOTE = document.querySelector('meta[name="scid-remote"]')?.content === "1";
 document.documentElement.classList.toggle("remote-client", SCID_REMOTE);
+// The UI zoom on one of your other devices: read it (no argument) or save it
+function localUiScale(value) {
+  try {
+    if (value === undefined) {
+      const v = Number(localStorage.getItem("scid_ui_scale"));
+      return v > 0 ? v : null;
+    }
+    localStorage.setItem("scid_ui_scale", String(value));
+  } catch (_) {
+    // Storage blocked: the zoom just isn't remembered
+  }
+  return null;
+}
 const DEFAULT_MARKER_PATTERN = String.raw`\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b`;
 // Canonical scoring & eval-curve constants (mirrored from server /api/state.constants)
 const WIN_PCT_K = 0.00368208;

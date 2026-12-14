@@ -833,6 +833,44 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.state.record_result(ex2, solved=False, hinted=False)
         self.assertIsNone(self.state.regrade_last_record_easy(ex2))
 
+    def _regrade_to(self, ex_id, rating):
+        return self.state.regrade_last_record_easy(ex_id, request={"rating": rating})
+
+    def test_a_missed_review_can_be_regraded_only_to_again_or_hard(self):
+        os.makedirs(self.state.cache_dir, exist_ok=True)
+        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
+            f.write('[Event "Endgames"]\n[Round "1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n')
+        self.state.run_sync()
+        ex_id = self.state.exercises[0].id
+        self.state.record_result(ex_id, solved=False, hinted=False)
+        with self.assertRaisesRegex(ValueError, "Again or Hard"):
+            self._regrade_to(ex_id, 3)
+        hard = self._regrade_to(ex_id, 2)
+        self.assertEqual(hard["rating"], 2)
+        # Still capped after the first correction
+        with self.assertRaises(ValueError):
+            self._regrade_to(ex_id, 4)
+        # An assisted solve is capped the same way; a clean one isn't
+        self.state.record_result(ex_id, solved=True, hinted=True)
+        with self.assertRaises(ValueError):
+            self._regrade_to(ex_id, 3)
+        self.state.record_result(ex_id, solved=True, hinted=False)
+        self.assertEqual(self._regrade_to(ex_id, 4)["rating"], 4)
+        self.assertEqual(self._regrade_to(ex_id, 1)["rating"], 1)
+        self.assertEqual(self._regrade_to(ex_id, 3)["rating"], 3)
+
+    def test_startup_sync_runs_once_in_the_background(self):
+        self.state.cfg["auto_sync_on_startup"] = True
+        self.assertTrue(self.state.start_startup_sync())
+        for _ in range(200):
+            if not self.state.get_state_payload()["syncing"]:
+                break
+            time.sleep(0.05)
+        self.assertFalse(self.state.get_state_payload()["syncing"])
+        self.assertIsNotNone(self.state.last_sync_summary)
+        self.state.cfg["auto_sync_on_startup"] = False
+        self.assertFalse(self.state.start_startup_sync())
+
 
 if __name__ == "__main__":
     unittest.main()

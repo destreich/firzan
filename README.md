@@ -6,7 +6,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 
 The app opens in browse mode on **Drills** (and selecting **Drills** or **Openings** in the sidebar returns to browsing) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to open it, or choose **Start queue** to train with the current filters and order.
 
-Use **Settings → Daily limits** for new material and study-day rollover. Use **Settings → Scheduling** for FSRS parameters. **Book drills** holds per-book rules. **Board options** keeps presentation controls near the board.
+Use **Settings → Daily limits** for new material and study-day rollover. Use **Settings → Scheduling** for FSRS parameters. **Book drills** holds per-book rules, and **Board & replies** the board look and opponent replies.
 
 - **Study day.** Hard, Good and Easy come due at the start of a future study day (04:00 on the main PC by default). Existing reviews align once on upgrade. Changing the start hour moves them to the new boundary on their scheduled study date, at least one study day after the attempt. Again uses elapsed minutes, even across the boundary. The laptop follows the PC's study day.
 - **Workload.** Book, repertoire and personal limits are independent. Personal cards share two new slots by default. Advice starts from your configured maximum and can reduce it after 20 delayed reviews or a large backlog. Enable Apply suggested limits for automatic reduction. Keep going opts into extra work.
@@ -21,7 +21,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 
 ### Read-only SCID sync
 - **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to a cached PGN, and the copy is deleted.
-- **Automatic sync on startup.** Only databases that changed since the last sync are re-exported. New exercises are picked up, and existing progress is kept.
+- **Automatic sync on startup.** The app syncs once when it starts; windows opened later (a reload, your laptop) just load. Only databases that changed since the last sync are re-exported. New exercises are picked up, and existing progress is kept.
 - **New databases are imported automatically** (unless you've switched them off on the Sources page). Databases from other folders can be added too; same-named files are told apart by their folder.
 - **Databases can be renamed** on the Sources page: hover a row and click the pencil. Only the name shown in the app changes; progress is unaffected, and an empty name restores the file's name.
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Sources page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
@@ -30,7 +30,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Two exercise formats:**
   - FEN-setup exercises that start directly at the puzzle position.
   - Full games with `DIAGRAM POSITION` / `EVALUATION POSITION` / `EXERCISE POSITION` markers. One game can contain several diagrams (e.g. *300 Most Important Chess Positions*). The marker pattern is editable in Settings.
-- **Hybrid grading** gives Again for a first-move miss or reveal, Hard after assistance or a continuation error, and Good for a clean solution. In Training & FSRS → Book grading & alternatives, choose First move or Strict instead. Stockfish-equivalent alternatives can earn a retry (default), be accepted, or be disabled in favor of the author's line. The default compares off-book moves, so a thorough engine search can take several seconds.
+- **Hybrid grading** gives Again for a first-move miss or reveal, Hard after assistance or a continuation error, and Good for a clean solution. In **Settings → Book drills**, choose First move or Strict instead. Stockfish-equivalent alternatives can earn a retry (default), be accepted, or be disabled in favor of the author's line. The default compares off-book moves, so a thorough engine search can take several seconds.
 - **Calculate** lets you enter both sides before checking the predicted main line. Undo ply edits the prediction. Enter or Check line compares it to the book and highlights the first difference. This mode uses the written line, including the opponent's replies.
 - **Repair** repeats a missed decision without grading. Restart preserves unfinished assistance and replays a recorded attempt ungraded. Use the four grade buttons or keys 1–4 to correct the latest result.
 - **Comments stay hidden while you solve.** Afterwards, the explorer shows the main line, sidelines, NAG symbols and book comments, and you can play free moves from any position.
@@ -88,7 +88,7 @@ Add your Lichess username under **Settings → Lichess** to see which of your re
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
 - Drag-and-drop or click-to-move (moving the king onto its rook castles), a promotion chooser, right-click arrows and circles, optional sounds.
-- 3 UI themes (*Midnight Slate*, *Solarized Dark*, *Warm Paper Light*), 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`).
+- A dark slate UI, 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`; on your other devices the zoom is kept per device).
 - One copy runs at a time: launching it again brings the running window up.
 
 ### Your laptop (and other devices), over Tailscale
@@ -164,7 +164,7 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 |---|---|
 | `H` | Hint (highlights the piece to move) |
 | `R` | Restart the current item |
-| `1`, `2`, `3`, `4` | After a graded drill, set Again, Hard, Good or Easy |
+| `1`, `2`, `3`, `4` | After a graded drill, set Again, Hard, Good or Easy (after a miss or an assisted solve, only Again or Hard) |
 | `S` | Show answer (main line, sidelines and comments). Games: show the game move |
 | `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill. Games: start guessing |
 | `Esc` | Games: back to the game position after looking at earlier moves |

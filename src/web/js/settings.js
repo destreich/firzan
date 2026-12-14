@@ -28,7 +28,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     } else {
       const rowsHtml = dbs.map((db) => {
         const total = Math.max(0, db.exercise_count || 0);
-        const solved = db.solved || 0;
+        // Started (reviewed at least once), as the Stats page counts it
+        const solved = db.tried ?? db.solved ?? 0;
         const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
         const progHtml = db.selected
           ? `<span class="prog-track"><span class="prog-fill ex" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
@@ -69,7 +70,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                 <tr>
                   <th class="db-col-toggle">Sync</th>
                   <th>Database</th>
-                  <th class="num">Solved</th>
+                  <th class="num" title="Reviewed at least once">Started</th>
                   <th class="num">Due</th>
                   <th class="num">New</th>
                   <th class="num">Mast</th>
@@ -90,7 +91,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const repRows = reps.map((r) => {
         const lines = openings.filter((o) => o.db_name === r.name);
         const total = lines.length || r.line_count || 0;
-        const solved = lines.filter((o) => o.status === "solved").length;
+        const solved = lines.filter((o) => o.status).length;
         const due = lines.filter((o) => o.state === "due").length;
         const nw = lines.filter((o) => o.state === "new").length;
         const mastered = lines.filter((o) => o.mastered).length;
@@ -125,7 +126,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                 <tr>
                   <th class="db-col-side" title="The side this repertoire is played from">Side</th>
                   <th>Repertoire</th>
-                  <th class="num">Solved</th>
+                  <th class="num" title="Reviewed at least once">Started</th>
                   <th class="num">Due</th>
                   <th class="num">New</th>
                   <th class="num">Mast</th>
@@ -184,7 +185,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           if (bits.length) blPart = ` · ${bits.join(", ")}`;
         }
       }
-      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.covered ?? 0} in book${escapeHtml(blPart)} · synced ${escapeHtml(when)}</span>`;
+      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · synced ${escapeHtml(when)}</span>`;
     }
     const bl = lc.blunders || {};
     const scanning = bl.state === "scanning";
@@ -650,7 +651,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       hint.textContent = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
     } else {
       const when = lc.last_fetch ? ` · last fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "";
-      hint.textContent = `${lc.games ?? 0} games in the period, ${lc.covered ?? 0} of them in your repertoire${when}`;
+      hint.textContent = `${lc.games ?? 0} games in the period, ${lc.in_book ?? 0} of them reached your repertoire${when}`;
     }
   }
 
@@ -735,7 +736,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       lichess_blunder_speeds: [...document.querySelectorAll("[data-lichess-blunder-speed]")]
         .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessBlunderSpeed),
     };
-    if (!SCID_REMOTE) {
+    if (SCID_REMOTE) {
+      // Zoom belongs to this device (see applyUiScale)
+      localUiScale(payload.ui_scale);
+      delete payload.ui_scale;
+    } else {
       Object.assign(payload, {
         run_in_background: document.getElementById("set-run-bg").checked,
         start_with_windows: document.getElementById("set-autostart").checked,

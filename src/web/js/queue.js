@@ -14,6 +14,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const orderVal = document.getElementById("filter-order").value;
     const hideRetired = document.getElementById("filter-hide-retired").checked;
     const terms = this._searchTerms();
+    // The item on the board stays listed until you move on, even once drilling it takes it out of
+    // the status filter (no longer due, now failed, ...), so it stays highlighted
+    const cur = this.currentRow;
+    const keepId = cur && (isOp ? cur.kind === "opening" : cur.kind !== "opening") ? cur.id : null;
+    this._queueKeptId = null;
 
     const list = all.filter((ex) => {
       if (terms.length && !this._matchesSearch(ex, terms)) return false;
@@ -23,18 +28,29 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
       }
       if (!itemInChapterFilter(ex, chVal)) return false;
-      if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
-      if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
-      if (statusVal === "due" && ex.state !== "due") return false;
-      if (statusVal === "new" && ex.state !== "new") return false;
-      if (statusVal === "added" && !ex.is_new) return false;
-      if (statusVal === "failed" && ex.status !== "failed") return false;
-      if (statusVal === "leeches" && !ex.leech) return false;
-      if (statusVal === "mastered" && !ex.mastered) return false;
-      if (statusVal === "retired" && ex.state !== "retired") return false;
-      return true;
+      if (ex.id === keepId && !this._passesStatusFilter(ex, statusVal, hideRetired)) {
+        this._queueKeptId = ex.id;
+        return true;
+      }
+      return this._passesStatusFilter(ex, statusVal, hideRetired);
     });
+    return this._sortQueue(list, orderVal, isOp);
+  }
 
+  _passesStatusFilter(ex, statusVal, hideRetired) {
+    if (hideRetired && statusVal !== "retired" && ex.state === "retired") return false;
+    if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
+    if (statusVal === "due" && ex.state !== "due") return false;
+    if (statusVal === "new" && ex.state !== "new") return false;
+    if (statusVal === "added" && !ex.is_new) return false;
+    if (statusVal === "failed" && ex.status !== "failed") return false;
+    if (statusVal === "leeches" && !ex.leech) return false;
+    if (statusVal === "mastered" && !ex.mastered) return false;
+    if (statusVal === "retired" && ex.state !== "retired") return false;
+    return true;
+  }
+
+  _sortQueue(list, orderVal, isOp) {
     if (orderVal === "book") {
       list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
     } else if (orderVal === "newest_added") {
@@ -680,7 +696,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const n = ex.played || 0;
     if (!n) return "Not reached in your Lichess games";
     const last = ex.played_last ? `, last on ${new Date(ex.played_last).toLocaleDateString()}` : "";
-    return `Reached in ${n} of your Lichess game${n === 1 ? "" : "s"}${last}`;
+    return `Reached in ${n} of your Lichess games${last}`;
   }
 
   // Your Lichess games per chapter, keyed as the grid keys chapters (database and chapter name)
@@ -873,7 +889,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
         const nGames = gamesOf(items[0].db_name, ch);
         const chCounts = counts(items, false) + (nGames
-          ? `<span class="qg-count games" title="Reached in ${nGames} of your Lichess game${nGames === 1 ? "" : "s"}">` +
+          ? `<span class="qg-count games" title="Reached in ${nGames} of your Lichess games">` +
             `${nGames} game${nGames === 1 ? "" : "s"}</span>`
           : "");
         html += `<div class="qg-chapter"><div class="qg-ch-side">` +

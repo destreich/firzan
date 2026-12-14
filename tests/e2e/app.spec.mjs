@@ -1536,7 +1536,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator("#queue-body tr").first().locator(".col-ref"))
     .toHaveAttribute("title", /Reached in 3 of your Lichess games/);
   await expect(page.locator("#queue-body tr").nth(1).locator(".col-ref"))
-    .toHaveAttribute("title", /Reached in 1 of your Lichess game\b/);
+    .toHaveAttribute("title", /Reached in 1 of your Lichess games/);
   await page.click('.queue-view-btn[data-queue-view="grid"]');
   await expect(page.locator("#queue-grid .qg-ch-counts .qg-count.games")).toHaveText("4 games");
   const mainId = await page.evaluate(() => window.app.state.openings.find((r) => r.ref === "main").id);

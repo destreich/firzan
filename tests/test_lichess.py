@@ -294,6 +294,14 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(opp["1.c4"]["path"], "")
         self.assertEqual(opp["1.c4"]["games"][0]["url"], "https://lichess.org/b1/black#0")
 
+    def test_in_book_counts_only_games_that_reach_the_repertoire(self):
+        # Every game here has a White repertoire ("covered"); 1.d4 never reaches a chapter
+        res = self.analyze([
+            game("a", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5"),
+            game("z", "d4 d5 c4 e6 Nc3 Nf6"),
+        ])
+        self.assertEqual((res["games"], res["covered"], res["in_book"]), (2, 2, 1))
+
     def test_transpositions_stay_in_book(self):
         # 2.Bc4 Nc6 3.Nf3 reaches the Italian position by another move order
         res = self.analyze([game("t", "e4 e5 Bc4 Nc6 Nf3 Nf6 d3 Be7", color="b")])

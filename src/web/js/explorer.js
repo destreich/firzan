@@ -118,9 +118,10 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       let force = Boolean(start.comment);
       for (let cur = start; cur.children?.length;) {
         const next = cur.children[0];
+        if (!visible(next)) break;
         html += moveBtn(next, false, numFor(next, force)) + note(next);
         force = Boolean(next.comment);
-        const alts = cur.children.slice(1);
+        const alts = cur.children.slice(1).filter(visible);
         if (alts.length) {
           html += alts.map(sideLine).join("");
           force = true;
