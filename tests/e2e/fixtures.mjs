@@ -49,7 +49,8 @@ export const test = base.extend({
     });
     await page.goto(url);
     await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
-    await page.click("#btn-start-queue");
+    // Start the queue with the default filters (the Review button narrows them to due or new)
+    await page.evaluate(() => window.app.startQueue());
     // Wait for the first item to finish loading, not just for its queue row to be selected
     await page.waitForFunction(() => {
       const a = window.app;

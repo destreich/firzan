@@ -109,6 +109,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     document.getElementById("btn-review-now").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = row;
+    this._updateReviewDueButton();
     // The previous item stayed listed only while it was on the board (see _computeFilteredQueue)
     if (this._queueKeptId && this._queueKeptId !== row.id) {
       this.filtered = this._computeFilteredQueue();
@@ -1208,6 +1209,25 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     // Wrong move in opening line -> check if it's an annotated SCID trap!
     const trap = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
     this.sound.wrong();
+    // Graded by where the slip was: the first slip away from the line's branch move gets another
+    // try and makes the line Hard if the rest is clean; a slip at the branch move, or a second
+    // slip, makes it Again.
+    if (this._openingSlipForgiven()) {
+      this.study.slips = 1;
+      this.drillHinted = true;
+      this._renderBoardForNode(this.currentNode, { interactive: false, arrows: [{ from, to, kind: "wrong" }] });
+      this.setFeedback(
+        "warn",
+        trap ? `✗ Trap: ${trap.san}${trap.nag_text || ""} — not your repertoire move.` : `✗ ${san || uci} isn't your repertoire move.`,
+        "One slip: try again. Hard if the rest is clean; another slip makes it Again.",
+        trap ? extractTrapNote(trap) : ""
+      );
+      this._updateActionButtons();
+      this._schedule(650, () => {
+        if (this.drillState === "playing_opening") this._renderBoardForNode(this.currentNode, { interactive: true });
+      });
+      return;
+    }
     this.openingMissed = true;
     const wasUnrecorded = !this.drillRecorded;
     if (!this.drillRecorded) {
@@ -1408,6 +1428,17 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       `${this._gameEngineText(res, { refLabel })} ${missed ? this._missNote() : `Next review in ${dueTxt}.`}`,
       this.currentNode
     );
+  }
+
+  // A first slip that isn't at the line's branch move (the decision this line is about) and
+  // comes before anything was recorded; never in ungraded practice, which records nothing anyway
+  _openingSlipForgiven() {
+    const d = this.currentDetail;
+    if (!d || !this.study || this.study.replay || this.drillRecorded || this.openingMissed || this.study.slips) return false;
+    const branch = d.branch_ply || 0;
+    const ply = this.currentNode?.ply ?? 0;
+    const atBranch = ply >= branch && ply - branch < 2;
+    return !atBranch;
   }
 
   _gradedMiss() {

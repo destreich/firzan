@@ -96,7 +96,7 @@ test("explorer: V folds the Solution & Variations card; solving the next item ex
 // Open the Openings page and wait for its first line to finish loading
 async function openOpenings(page) {
   await page.click("#nav-openings");
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await page.waitForFunction(() => {
     const a = window.app;
     return a.isOpeningMode() && a.currentRow?.id?.startsWith("rep:") && a.currentDetail?.id === a.currentRow.id &&
@@ -638,6 +638,13 @@ test("review due: one button shows every due card, whatever the filters, and sta
     window.app.state.summary.due = 0;
     window.app.rebuildQueueAndSelect();
   });
+  // With new cards left today it offers those instead
+  await expect(btn).toBeEnabled();
+  await expect(btn).toHaveText(/Learn \d+ new/);
+  await page.evaluate(() => {
+    for (const ex of window.app.state.exercises) if (ex.state === "new") ex.state = "later";
+    window.app.rebuildQueueAndSelect();
+  });
   await expect(btn).toBeDisabled();
   await expect(btn).toHaveText("Nothing due");
 
@@ -820,8 +827,7 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
   await expect(rows.nth(3)).toContainText("2 cards");
   await expect(rows.nth(3).locator("[data-until]")).toHaveCount(0);
   await expect(body).not.toContainText("4:00");
-  const later = await page.evaluate(() => window.app.statsData.forecast[3].label);
-  await expect(page.locator("#stats-upnext-later")).toContainText(`${later} 2`);
+  await expect(page.locator("#stats-upnext-later")).toHaveCount(0);
 
   // No countdown for a normal batch, even before 4 AM on the calendar day it comes due.
   await page.evaluate(() => {
@@ -1414,13 +1420,11 @@ test("games: replies are manual by default, separately from the other modes", as
   await openGames(page);
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
   // Switching Games to Auto leaves Exercises alone, and the choice is saved
-  await page.click("#board-options summary");
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
   await page.click("#nav-drills");
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await expect(page.locator("#btn-reply-mode")).toContainText("Auto");
-  await page.click("#board-options summary");
   await page.click("#btn-reply-mode");
   await expect(page.locator("#btn-reply-mode")).toContainText("Manual");
   await openGames(page);
@@ -2047,7 +2051,7 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
   await expect(page.locator("#queue-legend")).toBeHidden();
 
   // Z toggles Zen / Focus mode while drilling, hiding sidebar & queue; Esc exits cleanly
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await page.waitForFunction(() => window.app.drillState === "awaiting_first");
   await page.keyboard.press("z");
   await expect(page.locator(".app-shell")).toHaveClass(/zen-focus/);

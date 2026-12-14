@@ -2,7 +2,7 @@
 mixinMethods(ScidDrillsApp, class InsightMethods {
   _renderInsights() {
     const host = document.getElementById("insights");
-    const {scope, games, insights, lichess, summary} = this.statsData;
+    const {scope, games, insights, lichess} = this.statsData;
     const days = this.recallDays || 30;
     const data = insights?.[days] || {groups:{}, sources:[], mistakes:[]};
     const filters = scope === "exercises" ? ["All", "Book exercises", "Personal cards"] : [];
@@ -109,12 +109,14 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       const target = label==="Openings" ? "openings" : "exercises";
       return `<button class="btn btn-ghost btn-xs" title="Open the detailed recall breakdown for this category." data-compare="${target}" data-filter="${label}">${label} →</button>`;
     };
+    // "Previous" stays hidden until there is an earlier period to compare with
+    const hasPrev = (p.total || 0) > 0;
     const rows = (scope==="all" ? ["Openings","Book exercises","Personal cards"].map(label=>({
       label,...data.groups[label]
     })) : sources.slice().sort((a,b)=>(b.current.total||0)-(a.current.total||0))).filter(r=>r.current?.total || r.previous?.total)
       .map(({label,side,chapter,current:m,previous})=>`<tr>
         <td>${sourceName(label,side,chapter)}</td>
-        <td class="recall-cell">${m.total?meter(m):""}<span class="recall-val">${rate(m)}</span></td><td>${rate(previous)}</td><td>${m.hint||0}</td><td>${m.miss||0}</td></tr>`);
+        <td class="recall-cell">${m.total?meter(m):""}<span class="recall-val">${rate(m)}</span></td>${hasPrev?`<td>${rate(previous)}</td>`:""}<td>${m.hint||0}</td><td>${m.miss||0}</td></tr>`);
     const extra = scope==="openings" ?
       metric("From move one",rate(data.groups.full?.current),"Clean recall")+
       metric("From branch",rate(data.groups.branch?.current),"Clean recall") :
@@ -122,25 +124,27 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       metric("Full solution",share(c.complete,c.lines),"Multi-move exercises") :
       metric("Assisted",c.hint||0,"Hint, correction or Hard","is-warn")+metric("Missed",c.miss||0,"Rated Again","is-bad");
     const practice = repeat ? `<div class="insight-tip">${escapeHtml(this._findRow(repeat.id).event)} ·
-      ${repeat.count} delayed reviews with an error at ply ${repeat.ply+1}
+      ${repeat.count} delayed reviews with an error at move ${Math.floor(repeat.ply/2)+1}
       <button class="btn btn-secondary btn-xs" title="Retry this decision without changing its grade or due date." data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
-    const pill = c.total ? `${percent(c.clean,c.total)} · ${c.clean||0}/${c.total} (${days}d)` : `${days}d`;
-    host.innerHTML = panel("Delayed recall", pill, `<div class="insight-split">
-      <div class="insight-values">
-        ${metric("Clean recall",percent(c.clean,c.total),`${c.clean||0} of ${c.total||0} reviews`)}
-        ${metric("Change",change,`Prior ${days} days · ${rate(p)}`)}
-        ${extra}${scope==="all" ? metric("Due now",summary.due||0,`${summary.ex_due||0} ex · ${summary.op_due||0} op`) :
-          metric("Median time",c.seconds?this._duration(c.seconds):"—","Per timed review")}
-      </div>
+    // The headline figures are the predicted and actual recall above; the delayed (clean) recall
+    // totals sit in the fold, with the per-source breakdown in the table
+    const pill = `by ${scope==="all" ? "training" : "source"} · ${days}d`;
+    const labels = [scope==="all"?"Training":"Source","Clean recall",...(hasPrev?["Previous"]:[]),"Assisted","Missed"];
+    host.innerHTML = panel("Delayed recall", pill, `
       <div class="insight-table-pane">
-        ${this._insightTable([scope==="all"?"Training":"Source","Clean recall","Previous","Assisted","Missed"],rows,
+        ${this._insightTable(labels,rows,
           "No delayed reviews in either period. New cards and same-day retries are excluded.")}
       </div>
-      </div>
       ${practice}
-      <details class="insight-help"><summary>How recall is counted</summary>First attempt per card per study day, at least 12 hours after the last review.
+      <details class="insight-help"><summary>Delayed recall totals · how recall is counted</summary>
+      <div class="insight-values">
+        ${metric("Clean recall",percent(c.clean,c.total),`${c.clean||0} of ${c.total||0} reviews`)}
+        ${p.total ? metric("Change",change,`Prior ${days} days · ${rate(p)}`) : ""}
+        ${extra}${scope==="all" ? "" : metric("Median time",c.seconds?this._duration(c.seconds):"—","Per timed review")}
+      </div>
+      <p>First attempt per card per study day, at least 12 hours after the last review.
       Clean means Good or Easy without help or errors. Change is in percentage points. Missing measurements are shown as a dash.
-      First moves and starting positions are only available for newly recorded reviews. Filters apply to this panel. The schedule below includes all sources in this tab.</details>`,
+      First moves and starting positions are only available for newly recorded reviews. Filters apply to this panel. The schedule below includes all sources in this tab.</p></details>`,
       switcher+(scope==="openings"?'<button class="btn btn-secondary btn-xs" title="Compare chapter recall with departures in your imported games." data-compare="lichess">Compare with Lichess →</button>':""));
     this._applyStatsCollapsed();
   }

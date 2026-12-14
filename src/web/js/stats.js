@@ -87,7 +87,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;
     document.querySelector(".stats-sheet").scrollTop = 0;
     document.getElementById("btn-drill-hardest").disabled = true;
-    document.getElementById("btn-drill-leeches").disabled = true;
+    document.getElementById("btn-drill-trouble").disabled = true;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
       b.classList.toggle("active", b.dataset.statsScope === scope);
@@ -351,9 +351,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     // Measured pass rate well under target: the model is optimistic, or recent reviews went badly
     const passLow = hasPass7d && pass7d < targetRet - 15;
     const retSub = hasPass7d
-      ? `target ${targetRet}% · <span class="${passLow ? "sub-warn" : ""}">actual 7d ${Math.round(pass7d)}%</span>`
+      ? `<span class="${passLow ? "sub-warn" : ""}">actual ${Math.round(pass7d)}% (7d)</span> · target ${targetRet}%`
       : (accLife !== null && accLife !== undefined
-        ? `target ${targetRet}% · actual ${Math.round(accLife)}%`
+        ? `actual ${Math.round(accLife)}% · target ${targetRet}%`
         : `target ${targetRet}% · no reviews yet`);
     const retTip = hasRet
       ? "Predicted recall: the chance FSRS gives, averaged over every studied item, that you'd solve it " +
@@ -431,7 +431,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     document.getElementById("stats-kpi-grid").innerHTML = `
       <div class="kpi-card" title="${escapeHtml(retTip)}">
-        <div class="kpi-label">Predicted Recall</div>
+        <div class="kpi-label">Recall · predicted</div>
         <div class="kpi-value ${retCls}">${retTxt}</div>
         <div class="kpi-sub">${retSub}${accDelta}</div>
       </div>
@@ -646,18 +646,42 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
 
     this._setStatsAccPill("progress", s.total ? `${s.tried || 0} / ${s.total}` : "");
-    this._renderRankedTable("hardest", st.hardest || [], scope);
-    this._renderRankedTable("leeches", st.leeches || [], scope, leechCnt);
+    this._troubleLists = {
+      hardest: { items: st.hardest || [], count: (st.hardest || []).length },
+      leeches: { items: st.leeches || [], count: leechCnt },
+    };
+    this._renderTroubleCards(scope);
     this._renderUpNext(st, scope);
   }
 
+  // Trouble cards: the hardest cards (highest difficulty) or the leeches (most lapses), one list
+  // with a switch between the two; "Drill these" opens the shown list in order
+  setTroubleList(ranking) {
+    if (!["hardest", "leeches"].includes(ranking)) return;
+    this.statsTrouble = ranking;
+    this._renderTroubleCards(this.statsData?.scope || this.statsScope);
+  }
+
+  _renderTroubleCards(scope) {
+    const ranking = this.statsTrouble === "leeches" ? "leeches" : "hardest";
+    document.querySelectorAll("#stats-trouble-sort [data-trouble]").forEach((b) => {
+      const on = b.dataset.trouble === ranking;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    const hardBtn = document.getElementById("btn-drill-hardest");
+    if (hardBtn) hardBtn.disabled = !this._troubleLists?.hardest?.items?.length;
+    const { items = [], count = 0 } = this._troubleLists?.[ranking] || {};
+    this._renderRankedTable(ranking, items, scope, count);
+  }
+
   _renderRankedTable(ranking, items, scope, count = items.length) {
-    const body = document.getElementById("stats-" + ranking + "-body");
+    const body = document.getElementById("stats-trouble-body");
     const empty = ranking === "leeches"
       ? "No leeches. A card qualifies after two lapses, or one with D ≥ 8.2."
       : "Complete some drills to track difficulty.";
-    document.getElementById("btn-drill-" + ranking).disabled = !items.length;
-    this._setStatsAccPill(ranking, count > items.length ? `Top ${items.length} of ${count}` : String(count));
+    document.getElementById("btn-drill-trouble").disabled = !items.length;
+    this._setStatsAccPill("trouble", count > items.length ? `Top ${items.length} of ${count}` : String(count));
     if (!items.length) {
       body.innerHTML = `<tr><td colspan="5" class="stats-empty">${empty}</td></tr>`;
       return;
@@ -731,7 +755,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   // Up Next: what's due now, then the cards that come due next, by day
   _renderUpNext(st, scope) {
     const body = document.getElementById("stats-upnext-body");
-    const laterEl = document.getElementById("stats-upnext-later");
     const metaEl = document.getElementById("stats-upnext-meta");
     const s = st.summary || {};
     const nowTs = Date.now() / 1000;
@@ -781,15 +804,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
     body.innerHTML = rows.join("");
 
-    const later = forecast.filter((d) => d.day_offset > lastOff && d.count > 0 && lastOff >= 0);
-    laterEl.innerHTML = later.length
-      ? `<span class="upnext-later-lbl">Then</span>${later.map((d) => `<span class="upnext-later-day"><span>${escapeHtml(d.label)}</span> ${d.count}</span>`).join("")}`
-      : "";
 
     body.querySelector("[data-upnext-now]")?.addEventListener("click", () => {
       const toOpenings = scope === "openings" || (scope === "all" && !(s.ex_due > 0));
       this.showPage(toOpenings ? "openings" : "drills");
-      this.reviewDue();
+      this.reviewDue("due");
     });
     body.querySelectorAll("[data-upnext-idx]").forEach((tr) => {
       tr.addEventListener("click", () => this._openStatsItem(shown[Number(tr.dataset.upnextIdx)][0]));

@@ -438,10 +438,14 @@ class ScidDrillsApp {
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
     // Stats page controls
-    document.getElementById("btn-refresh-stats")?.addEventListener("click", () => this.loadStats());
     document.getElementById("btn-fetch-lichess")?.addEventListener("click", () => this.triggerLichessFetch());
     document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this._drillRanked("hardest"));
-    document.getElementById("btn-drill-leeches").addEventListener("click", () => this._drillRanked("leeches"));
+    document.getElementById("btn-drill-trouble").addEventListener("click", () =>
+      this._drillRanked(this.statsTrouble === "leeches" ? "leeches" : "hardest"));
+    document.getElementById("stats-trouble-sort").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-trouble]");
+      if (b) this.setTroubleList(b.dataset.trouble);
+    });
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((btn) => {
       btn.addEventListener("click", () => this.setStatsScope(btn.dataset.statsScope));
     });
@@ -471,9 +475,6 @@ class ScidDrillsApp {
       this.toggleSessionCapPopover(false);
       this.openSettings();
     };
-    document.addEventListener("click",e=>{
-      if(!e.target.closest("#board-options")) document.getElementById("board-options").open=false;
-    });
     document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings());
     document.getElementById("btn-close-settings").addEventListener("click", () => this.closeSettings());
     document.getElementById("btn-cancel-settings").addEventListener("click", () => this.closeSettings());
@@ -979,8 +980,8 @@ class ScidDrillsApp {
     if (!btn) return;
     const auto = this._isAutoReply();
     btn.innerHTML = auto
-      ? `${ICONS.autoReply}<span>Auto</span>`
-      : `${ICONS.manualReply}<span>Manual</span>`;
+      ? `${ICONS.autoReply}<span>Auto replies</span>`
+      : `${ICONS.manualReply}<span>Manual replies</span>`;
     btn.classList.toggle("manual", !auto);
     const delay = this.state?.settings?.opponent_delay_ms ?? 800;
     btn.title = auto

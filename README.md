@@ -4,7 +4,7 @@ Spaced-repetition chess trainer for exercises and opening repertoires stored in 
 
 ## Daily training
 
-The app opens in browse mode on **Drills** (and selecting **Drills** or **Openings** in the sidebar returns to browsing) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to open it, or choose **Start queue** to train with the current filters and order.
+The app opens in browse mode on **Drills** (and selecting **Drills** or **Openings** in the sidebar returns to browsing) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to start there, or press **Review N due** in the top bar (**Learn N new** when nothing is due) to work through today's queue. The button hides while you drill. On **Games**, **Start queue** opens the next game.
 
 Use **Settings → Daily limits** for new material and study-day rollover. Use **Settings → Scheduling** for FSRS parameters. **Book drills** holds per-book rules, and **Board & replies** the board look and opponent replies.
 

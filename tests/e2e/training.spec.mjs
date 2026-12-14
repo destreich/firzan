@@ -13,10 +13,10 @@ test("Sidebar browsing keeps the starting board in place without loading a card"
     await expect(page.locator(".queue-card")).toBeVisible();
     await page.selectOption("#filter-status","new");
     await page.fill("#queue-search","no such item");
-    await expect(page.locator("#btn-start-queue")).toBeDisabled();
     await page.fill("#queue-search","");
     await page.evaluate(()=>window.app._takeFreshState(structuredClone(window.app.state)));
-    await expect(page.locator("#btn-start-queue")).toBeEnabled();
+    await expect(page.locator("#btn-start-queue")).toBeHidden();
+    await expect(page.locator("#btn-review-due")).toBeEnabled();
     expect(await page.evaluate(()=> {
       const {fen,flipped,interactive}=window.app.board;
       return {fen,flipped,interactive};
@@ -24,7 +24,7 @@ test("Sidebar browsing keeps the starting board in place without loading a card"
     expect(await page.evaluate(()=>[window.app.currentRow,window.app.currentDetail,window.app.study])).toEqual([null,null,null]);
   }
   expect(requests).toEqual([]);
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await page.click("#btn-drill-now");
   await expect(page.locator(".queue-card")).toBeVisible();
   await page.click("#nav-openings");
@@ -41,7 +41,7 @@ test("Sidebar browsing keeps the starting board in place without loading a card"
 
 test("Opening drill keeps queue and labels visible, and two hints grade Again",async({app:page})=>{
   await page.click("#nav-openings");
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await page.waitForFunction(()=>window.app.drillState==="learning_opening");
   await expect(page.locator("#pre-prompt")).toBeVisible();
   await page.click("#btn-drill-now");
@@ -55,6 +55,38 @@ test("Opening drill keeps queue and labels visible, and two hints grade Again",a
   expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
   await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
   await expect(page.locator("#pre-prompt")).toBeVisible();
+});
+
+test("Opening slips: a first slip after the branch move is Hard, a slip at the branch move is Again",async({app:page})=>{
+  await page.click("#nav-openings");
+  const ids=await page.evaluate(()=>window.app.state.openings.filter(r=>r.player_moves_branch>=2).slice(0,2).map(r=>r.id));
+  expect(ids.length).toBe(2);
+  const open=async id=>{
+    await page.evaluate(id=>{
+      const a=window.app;
+      a._learnedLineId=id; // skip the walkthrough of a new line
+      a.loadExercise(a.state.openings.find(r=>r.id===id));
+    },id);
+    await page.waitForFunction(id=>window.app.currentDetail?.id===id && window.app.drillState==="playing_opening" && window.app.board.interactive,id);
+  };
+  // The branch move right, then one slip: another try, nothing recorded yet, Hard at the end
+  await open(ids[0]);
+  await clickMove(page,await page.evaluate(()=>getMainlineChild(window.app.currentNode).uci));
+  await page.waitForFunction(()=>{
+    const a=window.app;
+    return a.board.interactive && !a.awaitingReply && a.drillState==="playing_opening" && a._isMyTurnAt(a.currentNode);
+  });
+  await clickMove(page,await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toContainText("One slip");
+  expect(await page.evaluate(()=>window.app.drillRecorded)).toBe(false);
+  await solveCurrent(page);
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(2);
+  // A slip at the branch move: Again straight away
+  await open(ids[1]);
+  await clickMove(page,await wrongMove(page));
+  await page.waitForFunction(()=>window.app.drillRecorded);
+  await solveCurrent(page);
+  expect(await page.evaluate(()=>window.app.study.rating)).toBe(1);
 });
 
 test("hybrid continuation, manual adjustment and ungraded repair",async({app:page})=>{
@@ -137,7 +169,7 @@ test("training preferences survive reload and strict book grading counts continu
   expect(settings.hour).toBe(3);
   expect(settings.adaptive).toBe(true);
   expect(settings.books.Endgames.grade).toBe("strict");
-  await page.click("#btn-start-queue");
+  await page.click("#btn-review-due");
   await expect(page.locator("#thinking-clock")).toBeVisible();
   await solveCurrent(page);
   await page.click("#btn-next");
@@ -163,8 +195,8 @@ test("Keyboard focus tooltip shows button descriptions and dismisses on Escape",
   await page.click("#nav-openings");
   await expect(page.locator("#nav-today,#nav-inbox,#library-toggle")).toHaveCount(0);
   await page.keyboard.press("Tab");
-  await page.locator("#btn-start-queue").focus();
-  await expect(page.locator(".keyboard-tip")).toContainText("Load the first item");
+  await page.locator("#btn-review-due").focus();
+  await expect(page.locator(".keyboard-tip")).toContainText("Start today's");
   await page.keyboard.press("Escape");
   await expect(page.locator(".keyboard-tip")).toBeHidden();
 });
@@ -199,7 +231,7 @@ test("Stats compares matching periods and carries the personal filter into Exerc
   await panel.locator("[data-group='Book exercises']").click();
   await expect(panel).not.toContainText("Missed moves");
   await panel.locator("[data-days='90']").click();
-  await expect(panel).toContainText("Prior 90 days");
+  await expect(panel).toContainText("90d");
   await page.click('[data-stats-scope="openings"]');
   await panel.locator("[data-compare='lichess']").click();
   await expect(page.locator('[data-stats-scope="lichess"]')).toHaveClass(/active/);
@@ -269,8 +301,11 @@ for (const view of ["list","grid"]) {
       a.renderStats();
       return [first.id,second.id];
     },view);
-    await expect(page.locator("#stats-hardest-body tr").first()).toContainText("9.0");
-    await expect(page.locator("#stats-leeches-body tr")).toHaveCount(1);
+    // Trouble cards: Hardest first, Leeches one click away
+    await expect(page.locator("#stats-trouble-body tr").first()).toContainText("9.0");
+    await page.click('#stats-trouble-sort [data-trouble="leeches"]');
+    await expect(page.locator("#stats-trouble-body tr")).toHaveCount(1);
+    await page.click('#stats-trouble-sort [data-trouble="hardest"]');
     await page.click("#btn-drill-hardest");
     await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[1]);
     await expect(page.locator("#queue-search")).toHaveValue("");
@@ -283,7 +318,8 @@ for (const view of ["list","grid"]) {
       Object.assign(a.statsData,{leeches:[a.state.openings[0]],leech_count:1});
       a.renderStats();
     });
-    await page.click("#btn-drill-leeches");
+    await page.click('#stats-trouble-sort [data-trouble="leeches"]');
+    await page.click("#btn-drill-trouble");
     await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[0]);
     await expect(page.locator("#filter-status")).toHaveValue("leeches");
     await expect(page.locator("#filter-order")).toHaveValue("lapses");
@@ -292,7 +328,7 @@ for (const view of ["list","grid"]) {
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toBeVisible();
     // Navigating away via sidebar clears the Back to Stats return flag
     await page.click("#nav-drills");
-    await page.click("#btn-start-queue");
+    await page.click("#btn-review-due");
     await page.waitForFunction(() => window.app.currentDetail != null);
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toHaveCount(0);
   });

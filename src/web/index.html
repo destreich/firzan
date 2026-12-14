@@ -191,17 +191,14 @@
             <div class="board-footer">
               <div class="move-dots" id="move-dots" title="Variation progress"></div>
               <div class="board-tools">
-                <details id="board-options"><summary>Board options</summary><div>
-                <small>Saved preferences</small>
                 <button class="btn btn-ghost btn-sm btn-start-mode hidden" id="btn-start-mode" title="Start from the branch point or from move 1">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
                   <span>From branch</span>
                 </button>
                 <button class="btn btn-ghost btn-sm btn-reply-mode" id="btn-reply-mode" title="Toggle between automatic opponent replies and manual advance">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
-                  <span>Auto</span>
+                  <span>Auto replies</span>
                 </button>
-                </div></details>
                 <button class="btn btn-ghost btn-sm" id="btn-flip" title="View the position from the other side of the board (F).">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
                   <span>Flip</span>
@@ -532,10 +529,6 @@
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
             </button>
-            <button class="btn btn-ghost btn-sm" id="btn-refresh-stats" title="Reload this tab with the latest saved results.">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Refresh</span>
-            </button>
           </div>
         </header>
 
@@ -683,17 +676,22 @@
                         <tbody id="stats-upnext-body"></tbody>
                       </table>
                     </div>
-                    <div class="stats-upnext-later" id="stats-upnext-later"></div>
                   </section>
 
-                  <section class="stats-sheet-section" data-stats-section="hardest">
+                  <section class="stats-sheet-section" data-stats-section="trouble">
                     <div class="stats-sheet-head stats-acc-head">
-                      <button type="button" class="stats-acc-toggle" data-acc-target="hardest" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
+                      <button type="button" class="stats-acc-toggle" data-acc-target="trouble" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
                         <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
-                        <span class="stats-sheet-title">Hardest</span>
-                        <span class="stats-acc-pill" id="stats-acc-pill-hardest"></span>
+                        <span class="stats-sheet-title">Trouble cards</span>
+                        <span class="stats-acc-pill" id="stats-acc-pill-trouble"></span>
                       </button>
-                      <span class="stats-sheet-meta" id="stats-hardest-meta">Highest difficulty first</span>
+                      <div class="stats-sheet-head-right">
+                        <div class="scope-switcher scope-sm" id="stats-trouble-sort" role="group" aria-label="Which trouble cards">
+                          <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="The hardest cards: highest FSRS difficulty first.">Hardest</button>
+                          <button type="button" class="scope-btn" data-trouble="leeches" aria-pressed="false" title="Leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Leeches</button>
+                        </div>
+                        <button class="btn btn-secondary btn-xs" id="btn-drill-trouble" title="Drill this list in order, even cards that aren't due.">Drill these</button>
+                      </div>
                     </div>
                     <div class="stats-table-wrap">
                       <table class="stats-table stats-table-hardest">
@@ -706,31 +704,7 @@
                             <th class="num col-due">Due</th>
                           </tr>
                         </thead>
-                        <tbody id="stats-hardest-body"></tbody>
-                      </table>
-                    </div>
-                  </section>
-                  <section class="stats-sheet-section" data-stats-section="leeches">
-                    <div class="stats-sheet-head stats-acc-head">
-                      <button type="button" class="stats-acc-toggle" data-acc-target="leeches" aria-expanded="true" title="Expand or collapse this section. Your choice is remembered.">
-                        <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
-                        <span class="stats-sheet-title">Leeches</span>
-                        <span class="stats-acc-pill" id="stats-acc-pill-leeches"></span>
-                      </button>
-                      <button class="btn btn-secondary btn-xs" id="btn-drill-leeches" title="Drill only leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Drill leeches</button>
-                    </div>
-                    <div class="stats-table-wrap">
-                      <table class="stats-table stats-table-hardest">
-                        <thead>
-                          <tr>
-                            <th class="col-pos">Position</th>
-                            <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
-                            <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
-                            <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
-                            <th class="num col-due">Due</th>
-                          </tr>
-                        </thead>
-                        <tbody id="stats-leeches-body"></tbody>
+                        <tbody id="stats-trouble-body"></tbody>
                       </table>
                     </div>
                   </section>

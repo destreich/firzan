@@ -164,6 +164,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   _setBrowsing(browse) {
     this._browsing = browse;
     document.getElementById("page-drills").classList.toggle("browsing", browse);
+    this._updateReviewDueButton();
   }
 
   startQueue() {
@@ -260,6 +261,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     // The Due filter (Review due sets it) ran out: say so, rather than "all done for today"
     const dueOnly = !pick.dueNow && document.getElementById("filter-status").value === "due";
     this._queuePanel = pick.dueNow ? "due" : (dueOnly ? "due_done" : (pick.capReached ? "cap" : "done"));
+    this._updateReviewDueButton();
     const isOp = this.isOpeningMode();
     const noun = isOp ? "lines" : "exercises";
     const summ = isOp ? this.state?.opening_summary : this.state?.summary;
@@ -339,7 +341,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   // Review due: every due card on this page (as the sidebar badge counts them), whatever the
   // filters were, most urgent first; the first one opens on the board
-  reviewDue() {
+  reviewDue(status = null) {
     if (!this.state || this.isGamesMode()) return;
     const isOp = this.isOpeningMode();
     const search = document.getElementById("queue-search");
@@ -347,9 +349,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     document.getElementById("filter-db").value = "__all__";
     this.state.settings[isOp ? "opening_filter_side" : "filter_db"] = "__all__";
     this.refreshChapterOptions("__all__");
-    document.getElementById("filter-status").value = "due";
+    const due = (isOp ? this.state.opening_summary : this.state.summary)?.due || 0;
+    document.getElementById("filter-status").value = status || (due ? "due" : "new");
     document.getElementById("filter-order").value = "review";
-    this._persistFilters();
+    // Not saved: your own filters come back next time (Reset shows the queue is narrowed)
     this.startQueue();
   }
 
@@ -377,17 +380,36 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.rebuildQueueAndSelect();
   }
 
+  // The one start button (Drills and Openings): Review the due items, or Learn new ones when
+  // nothing is due; hidden while you're drilling, back when you browse or the queue is done
   _updateReviewDueButton() {
     const btn = document.getElementById("btn-review-due");
     if (!btn) return;
-    const summ = this.isOpeningMode() ? this.state?.opening_summary : this.state?.summary;
+    const isOp = this.isOpeningMode();
+    const summ = isOp ? this.state?.opening_summary : this.state?.summary;
     const due = summ?.due || 0;
-    btn.disabled = due === 0;
-    document.getElementById("review-due-text").textContent = due ? `Review ${due} due` : "Nothing due";
+    const fresh = this._newSlotsToday();
+    const reviewing = !this._browsing && Boolean(this.currentRow) && !this._queuePanel;
+    btn.classList.toggle("hidden", reviewing);
+    btn.disabled = !due && !fresh;
+    btn.dataset.start = due ? "due" : "new";
+    const noun = isOp ? (due === 1 || fresh === 1 ? "line" : "lines") : (due === 1 || fresh === 1 ? "exercise" : "exercises");
+    document.getElementById("review-due-text").textContent = due ? `Review ${due} due` : fresh ? `Learn ${fresh} new` : "Nothing due";
     btn.title = due
-      ? `Show the ${due} ${this.isOpeningMode() ? "lines" : "exercises"} due for review, most urgent first, and start the first`
-      : "Nothing is due for review right now";
+      ? `Review the ${due} ${noun} due, most urgent first`
+      : fresh ? `Start today's ${fresh} new ${noun}` : "Nothing is due for review right now";
   }
+
+  // New items you can still start today in this mode (each kind within its daily limit)
+  _newSlotsToday() {
+    if (!this.state || this.isGamesMode()) return 0;
+    const isOp = this.isOpeningMode();
+    const rows = isOp ? this.state.openings : this.state.exercises;
+    if (this._capOverridden()) return rows.filter((e) => e.state === "new").length;
+    return (isOp ? ["opening"] : ["exercise", "personal"]).reduce((sum, k) =>
+      sum + Math.min(this._left(k), rows.filter((e) => this._kind(e) === k && e.state === "new").length), 0);
+  }
+
 
   _filtersAreDefault() {
     const search = document.getElementById("queue-search")?.value.trim() || "";
@@ -424,9 +446,6 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isOp = this.isOpeningMode();
     const list = this.filtered;
     const total = list.length;
-    const tried = list.filter((e) => e.status).length;
-    const solved = list.filter((e) => e.status === "solved").length;
-    const mastered = list.filter((e) => e.mastered).length;
     const due = list.filter((e) => e.state === "due").length;
     const newCount = list.filter((e) => e.state === "new").length;
     const newCap = isOp
@@ -436,9 +455,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const newToday = this.state.training?.limits?.[isOp?"opening":"exercise"]?.started ?? activeSummary?.new_today ?? 0;
     const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
 
+    // Counts for the whole page (not the filtered list), plus how many the filters show
     const noun = isOp ? "lines" : "exercises";
-    let text = total ? `${total} ${noun}` : "";
-    if (tried) text += ` · ${tried} tried · ${solved} solved · ${mastered} mastered`;
+    const allRows = (isOp ? this.state.openings : this.state.exercises) || [];
+    const allStarted = allRows.filter((e) => e.status).length;
+    const allMastered = allRows.filter((e) => e.mastered).length;
+    let text = allRows.length ? `${allRows.length} ${noun}` : "";
+    if (allStarted) text += ` · ${allStarted} started · ${allMastered} mastered`;
+    if (total !== allRows.length) text += ` · ${total} shown`;
     document.getElementById("drill-summary-text").textContent = text;
 
     const pill = document.getElementById("today-pill");
@@ -482,9 +506,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const waiting=modeRows.filter(e=>e.status==="failed" && e.state==="later").length;
     const slots=(isOp?["opening"]:["exercise","personal"]).reduce((sum,k)=>sum+Math.min(this._left(k),modeRows.filter(e=>this._kind(e)===k && e.state==="new").length),0);
     const remaining = (activeSummary?.due ?? due) + slots + waiting;
-    if (waiting) todayText.textContent=due+" due here · "+waiting+" pending retry";
-    else if (total!==modeRows.length) todayText.textContent=due+" due here · "+slots+" new across mode";
-    else if (slots!==newLeft) todayText.textContent=due+" due · "+slots+" new";
+    if (total) {
+      const parts = [`${activeSummary?.due ?? due} due`, `${slots} new`];
+      if (waiting) parts.push(`${waiting} ${waiting === 1 ? "retry" : "retries"} soon`);
+      if (remaining) todayText.textContent = parts.join(" · ");
+    }
     pill.classList.toggle("done",remaining===0);
     const doneToday = activeSummary?.reviewed_today ?? 0;
     const goalTotal = doneToday + remaining;
@@ -526,7 +552,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   renderQueueTable() {
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
-    document.getElementById("btn-start-queue").disabled = !this.filtered.length;
+    const startBtn = document.getElementById("btn-start-queue");
+    startBtn.disabled = !this.filtered.length;
+    // Drills and Openings start from the top bar's Review button; Games has no due items
+    startBtn.classList.toggle("hidden", !this.isGamesMode());
     const activeId = this.currentRow?.id;
     const isOp = this.isOpeningMode();
     const dbVal = document.getElementById("filter-db")?.value || "__all__";

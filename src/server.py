@@ -1588,7 +1588,7 @@ class AppState:
                     valid = {
                         "insights", "activity", "forecast", "memory",
                         "gm_timeline", "gm_phases",
-                        "progress", "upnext", "hardest", "leeches",
+                        "progress", "upnext", "trouble",
                         "games_played", "games_recent", "lc_openings", "lc_recent",
                     }
                     val = list(dict.fromkeys(str(x) for x in val if str(x) in valid))
