@@ -51,36 +51,36 @@
   --text-strong: #f4f6fa;
   --text-muted: #8f98aa;
 
-  /* Ableton Amber armed/primary chrome + Viridis data signals (+ vermilion for miss/relearn) */
-  --accent: #f29b38;
-  --accent-fg: #16181c;
-  --accent-hover: #fba94a;
-  --accent-soft: rgba(242, 155, 56, 0.16);
-  --accent-border: rgba(242, 155, 56, 0.5);
-  --accent-text: #f29b38;
-  --due-now: #4ca0bd;
-  --due-new: #2aa384;
-  --note-text: #b5def0;
-  --note-border: rgba(76, 160, 189, 0.65);
-  --series-ex: #79ce58;
-  --series-op: #2aa384;
-  --mat-learning: #4ca0bd;
-  --mat-young: #52b87a;
-  --mat-mastered: #e5c33e;
-  --diff-easy: #79ce58;
-  --diff-medium: #2aa384;
-  --diff-hard: #4ca0bd;
-  --hm-s1: #33728d;
-  --hm-s2: #2aa384;
-  --hm-s3: #79ce58;
-  --hm-s4: #e5c33e;
-  --hm-s5: #f7f4d4;
-  --good: #52b87a;
-  --good-bg: rgba(82, 184, 122, 0.15);
-  --bad: #df5d52;
-  --bad-bg: rgba(223, 93, 82, 0.15);
-  --warn: #e5c33e;
-  --warn-bg: rgba(229, 195, 62, 0.14);
+  /* Pre-redesign steel-blue accent, turquoise annotations, and viridis data palette */
+  --accent: #427ba1;
+  --accent-fg: #ffffff;
+  --accent-hover: #296c97;
+  --accent-soft: rgba(66, 123, 161, 0.24);
+  --accent-border: rgba(145, 197, 234, 0.4);
+  --accent-text: #91c5ea;
+  --due-now: #91c5ea;
+  --due-new: #4fc8b8;
+  --note-text: #4fc8b8;
+  --note-border: rgba(79, 200, 184, 0.55);
+  --series-ex: #22a486;
+  --series-op: #b2dd2d;
+  --mat-learning: #2c748e;
+  --mat-young: #76cf55;
+  --mat-mastered: #fde725;
+  --diff-easy: #76cf55;
+  --diff-medium: #22a486;
+  --diff-hard: #2c748e;
+  --hm-s1: #2c748e;
+  --hm-s2: #22a486;
+  --hm-s3: #76cf55;
+  --hm-s4: #fde725;
+  --hm-s5: #ffffff;
+  --good: #8ec669;
+  --good-bg: rgba(142, 198, 105, 0.11);
+  --bad: #e56b6f;
+  --bad-bg: rgba(229, 107, 111, 0.1);
+  --warn: #e6a74c;
+  --warn-bg: rgba(230, 167, 76, 0.11);
   --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   --sq-light: #e7decb;
   --sq-dark: #7a98a8;
@@ -88,7 +88,7 @@
   --sq-last-dark: #a6b76c;
   --sq-sel-light: #9fd7c8;
   --sq-sel-dark: #69b1a0;
-  --sq-hint: rgba(242, 155, 56, 0.52);
+  --sq-hint: rgba(230, 167, 76, 0.52);
 }
 
 /* Silver & Slate board palette (default across all app themes) */
@@ -123,12 +123,12 @@
 
 /* Move-quality text colors in Solution & Variations */
 :root {
-  --nag-brilliant: #4ca0bd;
-  --nag-good: #52b87a;
-  --nag-interesting: #79ce58;
-  --nag-dubious: #e5c33e;
-  --nag-mistake: #e5934c;
-  --nag-blunder: #df5d52;
+  --nag-brilliant: #22b8cf;
+  --nag-good: #20c997;
+  --nag-interesting: #82c91e;
+  --nag-dubious: #fab005;
+  --nag-mistake: #fd7e14;
+  --nag-blunder: #fa5252;
 }
 
 * {
@@ -1326,12 +1326,12 @@ select:focus, input:focus {
   background: var(--accent);
   color: var(--accent-fg) !important;
 }
-.mv-btn.active.nag-brilliant { background: var(--nag-brilliant); color: var(--accent-fg) !important; }
-.mv-btn.active.nag-good { background: var(--nag-good); color: var(--accent-fg) !important; }
-.mv-btn.active.nag-interesting { background: var(--nag-interesting); color: var(--accent-fg) !important; }
-.mv-btn.active.nag-dubious { background: var(--nag-dubious); color: var(--accent-fg) !important; }
-.mv-btn.active.nag-mistake { background: var(--nag-mistake); color: var(--accent-fg) !important; }
-.mv-btn.active.nag-blunder { background: var(--nag-blunder); color: #fff !important; }
+.mv-btn.active.nag-brilliant { background: #0c8599; color: #fff !important; }
+.mv-btn.active.nag-good { background: #099268; color: #fff !important; }
+.mv-btn.active.nag-interesting { background: #66a80f; color: #fff !important; }
+.mv-btn.active.nag-dubious { background: #d97706; color: #fff !important; }
+.mv-btn.active.nag-mistake { background: #d9480f; color: #fff !important; }
+.mv-btn.active.nag-blunder { background: #c92a2a; color: #fff !important; }
 
 .btn-reply-mode,
 .btn-start-mode {
@@ -1628,15 +1628,15 @@ select:focus, input:focus {
   border-color: color-mix(in srgb, var(--good) 34%, transparent);
   color: var(--good);
 }
-/* Due is what to do next (Path 2 Viridis Steel-Blue) */
+/* Due is what to do next */
 .qg-tile.is-due,
 .qg-swatch.is-due {
-  --tile: var(--due-now);
-  background: color-mix(in srgb, var(--due-now) 22%, var(--field));
-  border-color: color-mix(in srgb, var(--due-now) 62%, transparent);
+  --tile: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, var(--field));
+  border-color: color-mix(in srgb, var(--accent-text) 55%, transparent);
 }
-.qg-tile.is-due { color: color-mix(in srgb, var(--due-now) 82%, white); font-weight: 600; }
-.qg-tile.is-due:hover { background: var(--due-now); border-color: var(--due-now); color: var(--accent-fg); }
+.qg-tile.is-due { color: var(--accent-text); font-weight: 600; }
+.qg-tile.is-due:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .qg-tile.is-failed,
 .qg-swatch.is-failed {
   --tile: var(--bad);
@@ -1668,12 +1668,12 @@ select:focus, input:focus {
 .qg-tile.is-retired,
 .qg-swatch.is-retired { --tile: var(--text-muted); background: transparent; border-style: dashed; }
 .qg-tile.is-retired { color: var(--text-muted); opacity: 0.6; }
-/* Active tile: Ableton armed clip slot (solid Viridis Gold, near-black ink) */
+/* Active tile always wins over status colors for unmistakable focus */
 .qg-tile.active,
 .qg-tile.active:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--text-strong);
+  border-color: var(--text-strong);
+  color: var(--bg);
   font-weight: 700;
   opacity: 1;
   outline: none;
@@ -2647,10 +2647,10 @@ select:focus, input:focus {
   left: 0;
   top: 0;
   bottom: 0;
-  background: var(--mat-young);
+  background: var(--series-ex);
   border-radius: 0;
 }
-.prog-fill.op { background: var(--series-op); }
+.prog-fill.op { background: var(--series-ex); }
 .prog-mast {
   position: absolute;
   left: 0;
@@ -4265,7 +4265,7 @@ select:focus, input:focus {
   border-radius: 2px;
   display: inline-block;
 }
-.ql-sw.due { background: var(--due-now); }
+.ql-sw.due { background: var(--accent); }
 .ql-sw.fail { background: var(--bad); }
 .ql-sw.good { background: var(--good); }
 .ql-sw.mastered { background: var(--mat-mastered); }
@@ -4667,7 +4667,7 @@ select:focus, input:focus {
   background: var(--seam);
 }
 .session-progress-fill {
-  background: linear-gradient(90deg, var(--due-now), var(--due-new), var(--series-ex));
+  background: linear-gradient(90deg, var(--accent), var(--due-new));
 }
 .topbar-icon-btn {
   width: 1.85rem;
@@ -4816,7 +4816,7 @@ select:focus, input:focus {
   margin: 0.45rem 0.85rem 0.2rem;
   background: var(--field);
   border: 1px solid var(--border);
-  border-left: 2px solid var(--due-now);
+  border-left: 2px solid var(--note-border);
   border-radius: 2px;
 }
 #page-drills .variation-card .var-tree {
@@ -5515,8 +5515,10 @@ select:focus, input:focus {
 .stats-lists-pane .stats-tables-grid:not(.hidden) {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 2px;
   overflow: hidden;
 }
@@ -5528,6 +5530,8 @@ select:focus, input:focus {
   border: none;
   padding: 0;
   gap: 0;
+  width: 100%;
+  min-width: 0;
   flex: 1 1 0;
   min-height: 4.4rem;
   display: flex;
@@ -5558,6 +5562,9 @@ select:focus, input:focus {
   white-space: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
   padding: 0.18rem 0.68rem 0.22rem;
   font-size: 0.65rem;
   background: var(--sidebar);

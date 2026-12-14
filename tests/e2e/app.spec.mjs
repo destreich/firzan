@@ -210,8 +210,8 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   const legend = page.locator("#stats-heatmap-legend .hm-cell");
   await expect(legend).toHaveCount(7);
   const bg = (i) => legend.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await bg(1)).toBe("rgb(51, 114, 141)");
-  expect(await bg(6)).toBe("rgb(247, 244, 212)");
+  expect(await bg(1)).toBe("rgb(44, 116, 142)");
+  expect(await bg(6)).toBe("rgb(255, 255, 255)");
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
 
   await page.click("#nav-databases");
@@ -2167,6 +2167,20 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
   ]);
   await expect(progSec).toHaveClass(/is-collapsed/);
   await expect(progTable).toBeHidden();
+
+  // Both collapsed and expanded right-pane sections fill exact pane width with zero horizontal overflow
+  const widthCheck = await page.evaluate(() => {
+    const pane = document.querySelector(".stats-lists-pane").getBoundingClientRect();
+    const secs = [...document.querySelectorAll(".stats-lists-pane .stats-tables-grid:not(.hidden) .stats-sheet-section")];
+    return secs.map((s) => {
+      const r = s.getBoundingClientRect();
+      return { key: s.dataset.statsSection, diffRight: Math.abs(r.right - pane.right), diffWidth: Math.abs(r.width - pane.width) };
+    });
+  });
+  for (const s of widthCheck) {
+    expect(s.diffRight, `${s.key} right edge`).toBeLessThanOrEqual(2);
+    expect(s.diffWidth, `${s.key} width`).toBeLessThanOrEqual(2);
+  }
 
   await page.reload();
   await page.click("#nav-stats");
