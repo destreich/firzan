@@ -67,6 +67,39 @@ class Ledger:
             store.ledger = self
         self.export()
 
+    def align_reviews(self, hour):
+        """Migrate legacy times once and keep both queues on the configured local boundary."""
+        app = self.app
+        previous = self.extra.get("review_hour")
+        schedules = (app.progress, app.rep_progress)
+        if previous != hour:
+            old_hour = hour if previous is None else previous
+            originals = [p.data for p in schedules]
+            try:
+                for progress in schedules:
+                    progress.data = copy.deepcopy(progress.data)
+                    for entry in progress.data.values():
+                        progress.align_review(entry, old_hour, hour)
+                self.extra["review_hour"] = hour
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    self.persist(db)
+            except Exception:
+                for progress, original in zip(schedules, originals, strict=True):
+                    progress.data = original
+                if previous is None:
+                    self.extra.pop("review_hour", None)
+                else:
+                    self.extra["review_hour"] = previous
+                raise
+            # Undoing the latest grade must not bring back the previous start hour.
+            for undo in (app._last_record_undo, app._last_opening_undo):
+                if undo:
+                    app.progress.align_review(undo["snapshot"], old_hour, hour)
+        for progress in schedules:
+            progress.day_hour = hour
+        if previous != hour:
+            self.export()
+
     def documents(self):
         return dict(events=self.events, extra=self.extra, **{k: v.data for k, v in self.stores.items()})
 

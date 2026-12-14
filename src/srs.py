@@ -195,8 +195,28 @@ class Progress:
 
     day_hour = None
 
+    @staticmethod
+    def study_date(ts, hour):
+        return (datetime.datetime.fromtimestamp(ts) - datetime.timedelta(hours=hour)).date()
+
     def date(self, ts):
-        return (datetime.datetime.fromtimestamp(ts) - datetime.timedelta(hours=self.day_hour or 0)).date()
+        return self.study_date(ts, self.day_hour or 0)
+
+    @staticmethod
+    def day_start(date, hour):
+        return datetime.datetime.combine(date, datetime.time(hour)).timestamp()
+
+    @classmethod
+    def align_review(cls, entry, old_hour, new_hour):
+        """Preserve the scheduled study date, leaving elapsed-minute retries alone."""
+        if not entry or entry.get("last") != "solved" or entry.get("due") is None:
+            return
+        date = cls.study_date(entry["due"], old_hour)
+        if entry.get("seen"):
+            # A change across midnight can otherwise put a one-day review before its attempt.
+            earliest = cls.study_date(entry["seen"], new_hour) + datetime.timedelta(days=1)
+            date = max(date, earliest)
+        entry["due"] = cls.day_start(date, new_hour)
 
     def day(self, ts):
         return self.date(ts).isoformat()
@@ -347,7 +367,7 @@ class Progress:
             due = now + interval_days * DAY
             if self.day_hour is not None:
                 date = self.date(now) + datetime.timedelta(days=interval_days)
-                due = datetime.datetime.combine(date, datetime.time(self.day_hour)).timestamp()
+                due = self.day_start(date, self.day_hour)
 
         entry["attempts"] = entry.get("attempts", 0) + 1
         entry["solved"] = entry.get("solved", 0) + int(passed)

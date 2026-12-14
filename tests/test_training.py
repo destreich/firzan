@@ -103,6 +103,53 @@ class RecoveryTests(unittest.TestCase):
             forecast = progress.forecast([SimpleNamespace(id="test")], now=now)
             self.assertEqual([x["count"] for x in forecast[:2]], [0, 1])
 
+    def test_schedule_migration_and_hour_changes(self):
+        import json
+        from datetime import datetime
+
+        import server
+
+        def stamp(day, hour, minute=0):
+            return datetime(2026, 12, day, hour, minute).timestamp()
+
+        with tempfile.TemporaryDirectory() as folder:
+            def start():
+                return server.AppState(
+                    settings_path=folder + "/settings.json", progress_path=folder + "/progress.json",
+                    sync_state_path=folder + "/state.json", cache_dir=folder + "/cache",
+                )
+
+            solved = dict(last="solved", seen=stamp(1, 19), due=stamp(4, 16, 12),
+                          stability=4.5, difficulty=7.3, attempts=4, lapses=1)
+            retry = dict(last="failed", seen=stamp(3, 3, 55), due=stamp(3, 4, 5))
+            Path(folder, "progress.json").write_text(json.dumps({"book": solved, "retry": retry}))
+            Path(folder, "repertoire_progress.json").write_text(json.dumps({
+                "line": {**solved, "due": stamp(5, 2)}, "new": {"retired": True},
+            }))
+            app = start()
+            self.assertEqual(app.progress.data["book"], {**solved, "due": stamp(4, 4)})
+            self.assertEqual(app.rep_progress.due("line"), stamp(4, 4))
+            self.assertEqual(app.progress.data["retry"], retry)
+            app._last_record_undo = {"snapshot": app.progress.snapshot("book")}
+            app.update_settings({"training": {"hour": 8}})
+            self.assertEqual(app._last_record_undo["snapshot"]["due"], stamp(4, 8))
+            self.assertEqual(app.rep_progress.due("line"), stamp(4, 8))
+            app = start()
+            self.assertEqual(app.progress.due("book"), stamp(4, 8))
+            self.assertEqual(app.rep_progress.data["new"], {"retired": True})
+            with patch.object(app.ledger, "persist", side_effect=OSError("full")):
+                with self.assertRaises(OSError):
+                    app.update_settings({"training": {"hour": 1}})
+            self.assertEqual(app.progress.day_hour, 8)
+            self.assertEqual(app.cfg["training"]["hour"], 8)
+            self.assertEqual(app.progress.due("book"), stamp(4, 8))
+            app.update_settings({"training": {"hour": 0}})
+            app = start()
+            self.assertEqual(app.progress.due("book"), stamp(4, 0))
+            self.assertEqual(app.rep_progress.due("line"), stamp(4, 0))
+            self.assertEqual(app.progress.data["retry"], retry)
+            self.assertEqual(app.ledger.events, [])
+
     def test_weakness_threshold_dedup_and_undo(self):
         from types import SimpleNamespace
 

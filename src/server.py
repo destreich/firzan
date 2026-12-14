@@ -254,7 +254,7 @@ class AppState:
             history=self.guess_history,
         )
         self.ledger = Ledger(self, base_data_dir)
-        self.progress.day_hour = self.rep_progress.day_hour = self.cfg.get("training", {}).get("hour", 4)
+        self.ledger.align_reviews(self.cfg.get("training", {}).get("hour", 4))
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
         # The evaluation graph after guess the move: every position of a game, in the background
@@ -1468,9 +1468,9 @@ class AppState:
             # Whether this PC stays reachable is decided on this PC, not from another device
             payload = {k: v for k, v in payload.items() if k not in LOCAL_ONLY_SETTINGS}
         with self.lock:
+            previous_training = self.cfg["training"]
             if "training" in payload:
-                self.cfg["training"] = training.options(payload["training"])
-                self.progress.day_hour = self.rep_progress.day_hour = self.cfg["training"]["hour"]
+                self.cfg["training"] = training.options({**previous_training, **payload["training"]})
                 rebuild_blunders = True
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
@@ -1636,7 +1636,15 @@ class AppState:
                     relearn_minutes=self.cfg.get("fsrs_relearn_minutes", srs.DEFAULT_RELEARN_MINUTES),
                     enable_fuzz=self.cfg.get("fsrs_enable_fuzz", srs.DEFAULT_ENABLE_FUZZ),
                 )
-            self.save_cfg()
+            # Save settings first. If interrupted, startup reconciles the ledger's recorded hour.
+            try:
+                self.save_cfg()
+                if "training" in payload:
+                    self.ledger.align_reviews(self.cfg["training"]["hour"])
+            except Exception:
+                self.cfg["training"] = previous_training
+                self.save_cfg()
+                raise
             if rebuild_blunders:
                 self._apply_blunder_cards()
             if resync:
