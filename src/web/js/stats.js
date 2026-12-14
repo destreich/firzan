@@ -22,9 +22,7 @@ function heatmapColor(count) {
   return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
 }
 
-// Up Next: rows shown, and how close together two cards of one chapter must come due to share a row
 const UPNEXT_ROWS = 10;
-const UPNEXT_MERGE_SECS = 30 * 60;
 const UPNEXT_TICK_MS = 30 * 1000;
 
 // Time until a card comes due: "now", "47 min", "1 h 05", "14 h", "1 d 3 h", "9 d"
@@ -42,35 +40,17 @@ function untilText(secs) {
   return days < 7 && hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
 }
 
-// Whole calendar days from today to ts (0 today, 1 tomorrow)
-function dayOffset(ts, nowTs) {
-  const a = new Date(nowTs * 1000);
-  const b = new Date(ts * 1000);
-  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  return Math.round((day(b) - day(a)) / 86400000);
+// Use the host's study date even before the day boundary or on a remote device.
+function upNextDayHeading(item) {
+  if (item.day_offset === 0) return "Later today";
+  if (item.day_offset === 1) return "Tomorrow";
+  return new Date(item.date + "T12:00:00").toLocaleDateString([], {
+    weekday: "short", month: "short", day: "numeric",
+  });
 }
 
-// When a card comes due: the time today, the weekday and time this week, else the date
-function timeText(ts) {
-  return new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-function clockText(ts, nowTs) {
-  const d = new Date(ts * 1000);
-  const time = timeText(ts);
-  const off = dayOffset(ts, nowTs);
-  if (off === 0) return time;
-  if (off < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-function upNextDayHeading(off, ts) {
-  if (off === 0) return "Later today";
-  if (off === 1) return "Tomorrow";
-  const d = new Date(ts * 1000);
-  return off < 7
-    ? d.toLocaleDateString([], { weekday: "long" })
-    : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+function upcomingCount(item) {
+  return item.day_count + (item.day_count === 1 ? " card" : " cards");
 }
 
 // Stephen Few dual-layer bullet bar: tried % track with mastered % overlaid
@@ -84,16 +64,18 @@ function bulletBarHtml(tried, mastered, total, kindCls) {
     `</span>`;
 }
 
-// Consecutive cards of one chapter coming due close together share a row
+// Each retry has its own deadline. Only combine regular reviews of the same chapter.
 function groupUpcoming(upcoming) {
   const groups = [];
   for (const item of upcoming) {
-    const g = groups[groups.length - 1];
-    if (g && g.kind === item.kind && g.event === item.event && g.side === item.side
-        && item.due - g.due <= UPNEXT_MERGE_SECS) {
-      g.items.push(item);
+    const group = groups.at(-1);
+    const first = group?.[0];
+    if (first && !first.retry && !item.retry && first.date === item.date &&
+        first.kind === item.kind && first.db_label === item.db_label &&
+        first.event === item.event && first.side === item.side) {
+      group.push(item);
     } else {
-      groups.push({ kind: item.kind, event: item.event, side: item.side, due: item.due, items: [item] });
+      groups.push([item]);
     }
   }
   return groups;
@@ -408,15 +390,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const nextUp = upcoming[0];
     let nextHtml = `<div class="kpi-value is-dim">—</div><div class="kpi-sub">nothing scheduled</div>`;
     let nextTip = "No card is waiting to come due: drill some new ones to schedule them";
-    if (nextUp) {
-      const within2h = upcoming.filter((u) => u.due - nextUp.due <= 2 * 3600).length;
-      const then = within2h > 1
-        ? ` · ${within2h} within 2 h`
-        : (upcoming[1] ? ` · then ${clockText(upcoming[1].due, nowTs)}` : "");
+    if (nextUp?.retry) {
       nextHtml = `<div class="kpi-value" data-until="${nextUp.due}">${untilText(nextUp.due - nowTs)}</div>
-        <div class="kpi-sub">${escapeHtml(clockText(nextUp.due, nowTs) + then)}</div>`;
-      nextTip = `The next card comes due ${new Date(nextUp.due * 1000).toLocaleString()}` +
-        (within2h > 1 ? ` · ${within2h} cards come due in the 2 hours from then` : "");
+        <div class="kpi-sub">Failed card retry</div>`;
+      nextTip = "Time until your next failed card is ready to retry.";
+    } else if (nextUp) {
+      const day = upNextDayHeading(nextUp);
+      nextHtml = `<div class="kpi-value">${upcomingCount(nextUp)}</div>
+        <div class="kpi-sub">${escapeHtml(day)}</div>`;
+      nextTip = "Upcoming reviews on the next scheduled study day.";
     }
 
     // 6. Momentum (Streak + Today + 7d Avg Pace)
@@ -752,14 +734,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const forecast = st.forecast || [];
     const dueNow = s.due || 0;
     const laterToday = Math.max(0, ((forecast[0] || {}).count || 0) - dueNow);
-    metaEl.textContent = upcoming.length || dueNow
-      ? `${laterToday} later today · click to drill early`
-      : "";
+    metaEl.textContent = upcoming.length ? "Click a position to drill early" : "";
     const upPill = dueNow > 0 && laterToday > 0
       ? `${dueNow} due · +${laterToday} today`
       : dueNow > 0 ? `${dueNow} due`
         : laterToday > 0 ? `${laterToday} today`
-          : upcoming.length ? `${upcoming.length} scheduled` : "";
+          : upcoming.length ? upNextDayHeading(upcoming[0]) : "";
     this._setStatsAccPill("upnext", upPill);
 
     const groups = groupUpcoming(upcoming);
@@ -767,33 +747,32 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const rows = [];
     if (dueNow > 0) {
       rows.push(`<tr class="clickable-row" data-upnext-now="1" title="Review the cards due now">
-        <td class="num due-now">now</td><td class="num is-dim">·</td>
         <td><span class="src-name">${dueNow} due now</span> <span class="stats-row-sub">· review them</span></td>
       </tr>`);
     }
     let lastOff = -1;
-    shown.forEach((g, idx) => {
-      const off = dayOffset(g.due, nowTs);
-      if (off !== lastOff) {
-        rows.push(`<tr class="upnext-day"><td colspan="3">${escapeHtml(upNextDayHeading(off, g.due))}</td></tr>`);
-        lastOff = off;
+    let displayed = 0;
+    shown.forEach((items, idx) => {
+      const item = items[0];
+      if (item.day_offset !== lastOff) {
+        rows.push(`<tr class="upnext-day"><td>${escapeHtml(upNextDayHeading(item))} · ${upcomingCount(item)}</td></tr>`);
+        lastOff = item.day_offset;
+        displayed = 0;
       }
+      displayed += items.length;
+      const retry = item.retry
+        ? `<span class="upnext-retry">Retry in <span data-until="${item.due}">${untilText(item.due - nowTs)}</span></span>`
+        : "";
       rows.push(`<tr class="clickable-row" data-upnext-idx="${idx}">
-        <td class="num" data-until="${g.due}">${untilText(g.due - nowTs)}</td>
-        <td class="num upnext-at">${escapeHtml(off < 7 ? timeText(g.due) : clockText(g.due, nowTs))}</td>
-        <td>${this._statsItemPosHtml(g.items[0], scope, g.items.length)}</td>
+        <td>${retry}${this._statsItemPosHtml(item, scope, items.length)}</td>
       </tr>`);
     });
-    // The rest of the last day shown, then the days after it from the forecast
     if (shown.length) {
-      const rest = groups.slice(UPNEXT_ROWS).filter((g) => dayOffset(g.due, nowTs) === lastOff)
-        .reduce((n, g) => n + g.items.length, 0);
-      if (rest > 0) {
-        rows.push(`<tr class="upnext-more"><td></td><td></td><td>+${rest} more ${lastOff === 0 ? "later today" : lastOff === 1 ? "tomorrow" : "that day"}</td></tr>`);
-      }
+      const rest = shown.at(-1)[0].day_count - displayed;
+      if (rest > 0) rows.push(`<tr class="upnext-more"><td>+${rest} more</td></tr>`);
     }
     if (!rows.length) {
-      rows.push(`<tr><td colspan="3" class="stats-empty">Nothing scheduled: cards get a due time once you've drilled them.</td></tr>`);
+      rows.push(`<tr><td class="stats-empty">Nothing scheduled. Review a card to see it here.</td></tr>`);
     }
     body.innerHTML = rows.join("");
 
@@ -808,7 +787,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       this.reviewDue();
     });
     body.querySelectorAll("[data-upnext-idx]").forEach((tr) => {
-      tr.addEventListener("click", () => this._openStatsItem(shown[parseInt(tr.dataset.upnextIdx, 10)]?.items[0]));
+      tr.addEventListener("click", () => this._openStatsItem(shown[Number(tr.dataset.upnextIdx)][0]));
     });
     this._startUpNextTick(upcoming[0]?.due);
   }

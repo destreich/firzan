@@ -3116,12 +3116,8 @@ select:focus, input:focus {
   min-width: 0;
 }
 .stats-table-upnext { table-layout: fixed; }
-.stats-table-upnext .col-in { width: 4.6rem; text-align: left; }
-.stats-table-upnext td:first-child { text-align: left; }
-.stats-table-upnext .col-at { width: 5.6rem; }
-.stats-table-upnext .col-pos { width: auto; padding-left: 1.1rem; }
-.stats-table-upnext td:nth-child(3) { padding-left: 1.1rem; }
-.stats-table-upnext td.upnext-at { color: var(--text-muted); }
+.stats-table-upnext td { text-align:left; }
+.upnext-retry { float:right; margin-left:.75rem; font:500 .8rem var(--mono); color:var(--accent-text); }
 .stats-table-upnext tr.upnext-day td {
   padding: 0.7rem 0 0.25rem;
   font-family: var(--mono);

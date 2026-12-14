@@ -773,9 +773,8 @@ test("stats: an opening family's row filters the queue to all its chapters", asy
 });
 
 test("stats: Next due card and the Up Next list", async ({ app: page }) => {
-  // Noon, so the cards below come due today, not past midnight
-  // (in the page's own time zone, which may not be this process's)
-  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 7, 12, 0, 0).getTime()));
+  // Before the main PC’s 4 AM boundary, the next study day starts this calendar morning.
+  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 8, 2, 0, 0).getTime()));
   await page.click("#nav-stats");
   await page.click('[data-stats-scope="exercises"]');
   await page.waitForFunction(() => window.app.statsData?.scope === "exercises");
@@ -789,11 +788,10 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
     const now = Date.now() / 1000;
     const card = (e, mins, like = e) => ({
       id: e.id, kind: "exercise", db_label: e.db_label, event: like.event, ref: e.ref, side: like.side,
-      due: now + mins * 60,
+      due: now + mins * 60, retry: true, day_offset: 0, day_count: 3, date: "2026-12-07",
     });
     const tomorrow = new Date(Date.now());
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(10, 0, 0, 0);
+    tomorrow.setHours(4, 0, 0, 0);
     const st = app.statsData;
     st.summary.due = 1;
     st.forecast[0].count = 4;
@@ -801,8 +799,9 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
     st.upcoming = [
       card(ex[0], 5),
       card(ex[1], 12),
-      card(ex[2], 20, ex[1]),   // same chapter, 8 minutes later: shares a row
-      { ...card(ex[3], 0), due: tomorrow.getTime() / 1000 },
+      card(ex[2], 20, ex[1]),   // retries in one chapter still have distinct deadlines
+      ...[ex[3], ex[0]].map(e => ({ ...card(e, 0, ex[3]), due: tomorrow.getTime() / 1000,
+        retry: false, day_offset: 1, day_count: 2, date: "2026-12-08" })),
     ];
     app.renderStats();
     return ex.map((e) => e.id);
@@ -810,24 +809,35 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
 
   const next = page.locator("#kpi-next-due");
   await expect(next.locator(".kpi-value")).toHaveText("5 min");
-  await expect(next.locator(".kpi-sub")).toContainText("3 within 2 h");
+  await expect(next.locator(".kpi-sub")).toContainText("Failed card retry");
 
   const body = page.locator("#stats-upnext-body");
-  await expect(page.locator("#stats-upnext-meta")).toHaveText("3 later today · click to drill early");
-  await expect(body.locator("tr.upnext-day")).toHaveText(["Later today", "Tomorrow"]);
+  await expect(page.locator("#stats-upnext-meta")).toHaveText("Click a position to drill early");
+  await expect(body.locator("tr.upnext-day")).toHaveText(["Later today · 3 cards", "Tomorrow · 2 cards"]);
   const rows = body.locator("tr[data-upnext-idx]");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0).locator("td").first()).toHaveText("5 min");
-  await expect(rows.nth(1)).toContainText("2 cards");
-  await expect(rows.nth(1).locator("td").first()).toHaveText("12 min");
-  await expect(rows.nth(2).locator("td").first()).toHaveText("22 h");
+  await expect(rows).toHaveCount(4);
+  await expect(body.locator(".upnext-retry")).toHaveText(["Retry in 5 min", "Retry in 12 min", "Retry in 20 min"]);
+  await expect(rows.nth(3)).toContainText("2 cards");
+  await expect(rows.nth(3).locator("[data-until]")).toHaveCount(0);
+  await expect(body).not.toContainText("4:00");
   const later = await page.evaluate(() => window.app.statsData.forecast[3].label);
   await expect(page.locator("#stats-upnext-later")).toContainText(`${later} 2`);
 
-  // A row opens its card on the Drills page
-  await rows.nth(1).click();
+  // No countdown for a normal batch, even before 4 AM on the calendar day it comes due.
+  await page.evaluate(() => {
+    const app = window.app;
+    app.statsData.upcoming = app.statsData.upcoming.filter(item => !item.retry);
+    app.statsData.forecast[0].count = 1;
+    app.renderStats();
+  });
+  await expect(next.locator(".kpi-value")).toHaveText("2 cards");
+  await expect(next.locator(".kpi-sub")).toHaveText("Tomorrow");
+  await expect(page.locator("#page-stats [data-until]")).toHaveCount(0);
+
+  // A grouped row opens its first card on the Drills page.
+  await rows.first().click();
   await expect(page.locator("#page-drills")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.app.currentRow?.id)).toBe(ids[1]);
+  await expect.poll(() => page.evaluate(() => window.app.currentRow?.id)).toBe(ids[3]);
 
   // "due now" opens the Drills queue on what's due
   await page.click("#nav-stats");

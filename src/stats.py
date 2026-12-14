@@ -1,6 +1,6 @@
 """Stats payload aggregation for FSRS drills/openings, guess-the-move games, and Lichess."""
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import blunders as blunders_mod
 import games as games_mod
@@ -376,6 +376,7 @@ def build_stats_payload(app_state, scope="all", now=None):
         hardest_sorted = ranked_cards(tried_pairs)[:12]
         leeches = ranked_cards(tried_pairs, leeches=True)
 
+        study_today = app_state.progress.date(now_ts)
         upcoming = sorted(
             (
                 {
@@ -386,12 +387,19 @@ def build_stats_payload(app_state, scope="all", now=None):
                     "ref": obj.ref,
                     "side": obj.side,
                     "due": p.due(obj.id),
+                    "retry": p.status(obj.id) == "failed",
                 }
                 for obj, p, _ in item_pairs
                 if p.state(obj.id, now_ts) == "later"
             ),
             key=lambda r: r["due"],
-        )[:UPCOMING_LIMIT]
+        )
+        # Count the whole study day even when only the first few cards reach the preview.
+        days = Counter(app_state.progress.date(row["due"]) for row in upcoming)
+        upcoming = upcoming[:UPCOMING_LIMIT]
+        for row in upcoming:
+            day = app_state.progress.date(row["due"])
+            row.update(day_offset=(day - study_today).days, date=day.isoformat(), day_count=days[day])
 
         mat_mastered = mat_young = mat_learning = mat_unseen = 0
         for obj, p, _ in item_pairs:
