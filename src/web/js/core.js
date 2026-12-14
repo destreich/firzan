@@ -78,6 +78,9 @@ class ScidDrillsApp {
       this._ro.observe(grid);
       const hmWrap = document.getElementById("stats-activity-heatmap");
       if (hmWrap) this._ro.observe(hmWrap);
+      // The left Stats column changes height with the window and the Delayed recall fold
+      const graphs = document.querySelector(".stats-graphs-pane");
+      if (graphs) this._ro.observe(graphs);
     }
     const sidebar = document.querySelector(".sidebar");
     if (sidebar) {
@@ -146,9 +149,10 @@ class ScidDrillsApp {
       const maxH = Math.max(300, window.innerHeight * 0.56);
       raw = Math.max(256, Math.min(maxW, maxH, 584));
     } else if (isZen) {
-      const availH = Math.max(280, rect.height - footerH - graphH - padY - 12);
-      const minCoachW = Math.max(360, Math.min(460, rect.width * 0.30));
-      const availW = Math.max(280, rect.width - minCoachW - 64 - padX);
+      const availH = Math.max(280, rect.height - footerH - graphH - padY);
+      // The coach column has its own width (see .zen-focus .drill-grid); the board gets the rest
+      const coachW = document.querySelector("#page-drills .coach-column")?.getBoundingClientRect().width || 400;
+      const availW = Math.max(280, rect.width - coachW - 2 - padX);
       raw = Math.max(280, Math.min(availH, availW, 920));
     } else {
       const availH = Math.max(264, rect.height - footerH - graphH - padY);

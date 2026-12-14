@@ -253,7 +253,7 @@ def build_stats_payload(app_state, scope="all", now=None):
             return {
                 "scope": "games",
                 "activity": app_state.progress.activity_calendar(
-                    weeks=26, now=now_ts, kind="game", games_by_day=games_by_day(app_state.guess_history)
+                    weeks=52, now=now_ts, kind="game", games_by_day=games_by_day(app_state.guess_history)
                 ),
                 "games": game_stats_payload(app_state.games, app_state.games_by_id, app_state.guess_history),
             }
@@ -286,14 +286,14 @@ def build_stats_payload(app_state, scope="all", now=None):
             summary = dict(ex_summ)
             forecast = [{**d, "ex_count": d["count"], "op_count": 0} for d in ex_fc]
             breakdown = ex_books
-            activity = app_state.progress.activity_calendar(weeks=26, now=now_ts, kind="exercise")
+            activity = app_state.progress.activity_calendar(weeks=52, now=now_ts, kind="exercise")
             item_pairs = [(e, app_state.progress, app_state._serialize_exercise_row) for e in app_state.exercises]
             backup_count = len(app_state.progress.backup_files())
         elif scope == "openings":
             summary = dict(op_summ)
             forecast = [{**d, "ex_count": 0, "op_count": d["count"]} for d in op_fc]
             breakdown = op_chapters
-            activity = app_state.rep_progress.activity_calendar(weeks=26, now=now_ts, kind="opening")
+            activity = app_state.rep_progress.activity_calendar(weeks=52, now=now_ts, kind="opening")
             item_pairs = [(ln, app_state.rep_progress, app_state._serialize_opening_row) for ln in app_state.openings]
             backup_count = len(app_state.rep_progress.backup_files())
         else:
@@ -330,7 +330,7 @@ def build_stats_payload(app_state, scope="all", now=None):
             ]
             breakdown = ex_books + op_books
             activity = app_state.progress.activity_calendar(
-                weeks=26, now=now_ts, kind=None, extra_progress=[app_state.rep_progress],
+                weeks=52, now=now_ts, kind=None, extra_progress=[app_state.rep_progress],
                 games_by_day=games_by_day(app_state.guess_history),
             )
             item_pairs = (

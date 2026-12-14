@@ -159,16 +159,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         ? "Finished games per day"
         : "Reviews per day, plus finished games in the All view";
     }
-    // Start at the first month with any activity (keeping at least 3 months), not with months of
-    // empty squares before you started
-    const allMonths = act.months || [];
-    const busy = (m) => (m.weeks || []).some((w) => (w.days || []).some((d) => d && !d.future && d.count > 0));
-    const firstBusy = allMonths.findIndex(busy);
-    const months = firstBusy < 0 ? allMonths.slice(-3) : allMonths.slice(Math.min(firstBusy, Math.max(0, allMonths.length - 3)));
-    const actTitle = document.getElementById("stats-activity-title");
-    if (actTitle && months.length) {
-      actTitle.textContent = `Activity · ${months.length} ${months.length === 1 ? "Month" : "Months"}`;
-    }
+    // Every month the server sends is rendered; _fitActivityHeatmap shows as many of the latest
+    // as fill the width, and sets the title
+    const months = act.months || [];
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
       const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
@@ -216,40 +209,69 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
   }
 
-  // Dynamically fit the 7-month activity heatmap to the available pane width:
-  // expands crisply to fill high-res 1440p screens and scales down when windowed (never scrolls horizontally).
+  // Fit the activity heatmap to its panel: as many of the latest months as fill the width, with
+  // squares as big as the height allows. In the two-column layout the left column should show
+  // every panel without scrolling, so when it overflows the squares shrink (and more months fit).
   _fitActivityHeatmap() {
     const wrap = document.getElementById("stats-activity-heatmap");
     const anki = wrap?.querySelector(".hm-anki");
-    if (!wrap || !anki) return;
+    if (!wrap || !anki || !wrap.offsetParent) return;
     const availW = wrap.clientWidth - 6;
     if (availW <= 0) return;
-
-    const grids = [...anki.querySelectorAll(".hm-month-grid")];
-    if (!grids.length) return;
-    const totalCols = grids.reduce((acc, g) => acc + (parseInt(g.style.getPropertyValue("--m-cols"), 10) || 5), 0);
-    if (totalCols <= 0) return;
-
-    const nMonths = grids.length;
+    const groups = [...anki.querySelectorAll(".hm-month-group")];
+    if (!groups.length) return;
+    const colsOf = groups.map((g) => parseInt(g.querySelector(".hm-month-grid").style.getPropertyValue("--m-cols"), 10) || 5);
     const dowEl = anki.querySelector(".hm-dow-col");
     const dowW = dowEl ? Math.ceil(dowEl.getBoundingClientRect().width) : 28;
-    let cellGap = availW >= 760 ? 4 : availW >= 480 ? 3 : 2;
-    let monthGap = Math.max(4, Math.min(16, Math.round(availW * 0.014)));
-    let overhead = dowW + nMonths * monthGap + (totalCols - nMonths) * cellGap + 2;
-    let cell = Math.floor((availW - overhead) / totalCols);
-    if (cell < 7) {
-      cellGap = 1;
-      monthGap = 3;
-      overhead = dowW + nMonths * monthGap + (totalCols - nMonths) * cellGap + 2;
-      cell = Math.floor((availW - overhead) / totalCols);
-    }
-    // Fewer months (it starts at your first review) get somewhat bigger squares, never huge ones
-    cell = Math.max(5, Math.min(nMonths >= 6 ? 26 : 34, cell));
+    const MAX_CELL = 26;
+    const MIN_CELL = 6;
 
-    anki.style.setProperty("--hm-cell", `${cell}px`);
-    anki.style.setProperty("--hm-gap", `${cellGap}px`);
-    anki.style.setProperty("--hm-month-gap", `${monthGap}px`);
-    anki.classList.toggle("is-compact", cell <= 10);
+    const gapsFor = (cell) => ({
+      cellGap: cell >= 16 ? 4 : cell >= 10 ? 3 : cell >= 7 ? 2 : 1,
+      monthGap: Math.max(4, Math.min(14, Math.round(cell * 0.6))),
+    });
+    // Width of the latest n months at a given square size
+    const widthOf = (n, cell) => {
+      const { cellGap, monthGap } = gapsFor(cell);
+      let w = dowW + 2;
+      for (let i = groups.length - n; i < groups.length; i++) {
+        w += monthGap + colsOf[i] * cell + (colsOf[i] - 1) * cellGap;
+      }
+      return w;
+    };
+    // The most months that fit at this square size, then the squares that fill the width exactly
+    const layout = (cap) => {
+      let n = 1;
+      while (n < groups.length && widthOf(n + 1, cap) <= availW) n++;
+      if (n < groups.length) n++; // one more month, squares a touch smaller, so the row is full
+      let cell = cap;
+      while (cell > MIN_CELL && widthOf(n, cell) > availW) cell--;
+      while (cell < cap && widthOf(n, cell + 1) <= availW) cell++;
+      return { n, cell };
+    };
+    const apply = ({ n, cell }) => {
+      const { cellGap, monthGap } = gapsFor(cell);
+      groups.forEach((g, i) => g.classList.toggle("hidden", i < groups.length - n));
+      anki.style.setProperty("--hm-cell", `${cell}px`);
+      anki.style.setProperty("--hm-gap", `${cellGap}px`);
+      anki.style.setProperty("--hm-month-gap", `${monthGap}px`);
+      anki.classList.toggle("is-compact", cell <= 10);
+      const title = document.getElementById("stats-activity-title");
+      if (title) title.textContent = `Activity · ${n} ${n === 1 ? "Month" : "Months"}`;
+    };
+
+    let fit = layout(MAX_CELL);
+    apply(fit);
+    // Shrink the squares until the left column needs no scrolling (it only scrolls in the
+    // two-column layout; stacked, the page scrolls and nothing needs to fit)
+    const pane = wrap.closest(".stats-graphs-pane");
+    for (let i = 0; pane && i < 4; i++) {
+      const excess = pane.scrollHeight - pane.clientHeight;
+      if (excess <= 0 || fit.cell <= MIN_CELL) break;
+      const cap = Math.max(MIN_CELL, fit.cell - Math.ceil(excess / 7));
+      fit = layout(cap);
+      apply(fit);
+    }
   }
 
   // Collapsible right-pane list sections on Stats (persisted in settings.json)
@@ -277,9 +299,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const next = [...set];
     if (this.state?.settings) this.state.settings.stats_collapsed = next;
     this._applyStatsCollapsed();
-    if (key === "activity" && !set.has("activity")) {
-      requestAnimationFrame(() => this._fitActivityHeatmap());
-    }
+    // Any panel opening or closing changes the room the heatmap has
+    requestAnimationFrame(() => this._fitActivityHeatmap());
     if (key === "forecast" && !set.has("forecast")) {
       requestAnimationFrame(() => this._fitForecastLabels());
     }
