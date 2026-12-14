@@ -86,7 +86,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
   setStatsScope(scope) {
     if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;
     document.querySelector(".stats-sheet").scrollTop = 0;
-    document.getElementById("btn-drill-hardest").disabled = true;
     document.getElementById("btn-drill-trouble").disabled = true;
     this.statsScope = scope;
     document.querySelectorAll(".scope-btn[data-stats-scope]").forEach((b) => {
@@ -309,7 +308,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.querySelectorAll("[data-stats-lichess]").forEach((el) => el.classList.toggle("hidden", !lichess));
     document.getElementById("stats-split-workspace")?.classList.toggle("hidden", lichess);
     document.getElementById("stats-ribbon").classList.toggle("hidden", lichess);
-    document.getElementById("btn-drill-hardest")?.classList.toggle("hidden", games || lichess);
     document.getElementById("stats-meta-summary").title = "";
     const kpiGrid = document.getElementById("stats-kpi-grid");
     kpiGrid.classList.toggle("kpi-6", !games);
@@ -675,8 +673,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     });
-    const hardBtn = document.getElementById("btn-drill-hardest");
-    if (hardBtn) hardBtn.disabled = !this._troubleLists?.hardest?.items?.length;
     const { items = [], count = 0 } = this._troubleLists?.[ranking] || {};
     this._renderRankedTable(ranking, items, scope, count);
   }

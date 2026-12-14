@@ -123,7 +123,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       scope==="exercises" ? metric("First move",share(c.first_clean,c.first_n),"Unassisted")+
       metric("Full solution",share(c.complete,c.lines),"Multi-move exercises") :
       metric("Assisted",c.hint||0,"Hint, correction or Hard","is-warn")+metric("Missed",c.miss||0,"Rated Again","is-bad");
-    const practice = repeat ? `<div class="insight-tip">${escapeHtml(this._findRow(repeat.id).event)} ·
+    const practice = repeat ? `<div class="insight-tip"><span class="insight-tip-label">Most repeated mistake</span>${escapeHtml(this._findRow(repeat.id).event)} ·
       ${repeat.count} delayed reviews with an error at move ${Math.floor(repeat.ply/2)+1}
       <button class="btn btn-secondary btn-xs" title="Retry this decision without changing its grade or due date." data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
     // The headline figures are the predicted and actual recall above; the delayed (clean) recall

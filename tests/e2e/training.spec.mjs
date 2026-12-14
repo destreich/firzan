@@ -290,7 +290,7 @@ for (const view of ["list","grid"]) {
     await page.click("#nav-stats");
     await page.click('[data-stats-scope="openings"]');
     await page.waitForFunction(()=>window.app.statsData?.scope==="openings");
-    await expect(page.locator("#btn-drill-hardest")).toBeDisabled();
+    await expect(page.locator("#btn-drill-trouble")).toBeDisabled();
     const ids=await page.evaluate(view=>{
       const a=window.app;
       a.state.settings.opening_queue_view=view;
@@ -306,7 +306,7 @@ for (const view of ["list","grid"]) {
     await page.click('#stats-trouble-sort [data-trouble="leeches"]');
     await expect(page.locator("#stats-trouble-body tr")).toHaveCount(1);
     await page.click('#stats-trouble-sort [data-trouble="hardest"]');
-    await page.click("#btn-drill-hardest");
+    await page.click("#btn-drill-trouble");
     await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[1]);
     await expect(page.locator("#queue-search")).toHaveValue("");
     await expect(page.locator("#filter-order")).toHaveValue("hardest");

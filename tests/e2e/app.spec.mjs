@@ -1229,7 +1229,6 @@ test("stats: the Games view, and a finished game on the All view's heatmap", asy
   await expect(page.locator("#stats-activity-foot-meta")).toContainText("1 game");
   await page.click('[data-stats-scope="games"]');
   await expect(page.locator("#stats-forecast-chart")).toBeHidden();
-  await expect(page.locator("#btn-drill-hardest")).toBeHidden();
   await expect(page.locator("#stats-meta-summary")).toHaveText("1 of 2 games played · 1 attempt");
   await expect(page.locator("#stats-kpi-grid")).toContainText("100%");
   await expect(page.locator("#insights")).toContainText("First plays");

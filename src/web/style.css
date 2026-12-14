@@ -5320,6 +5320,13 @@ select:focus, input:focus {
   font-size: 0.75rem;
 }
 .insight-tip button { margin-left: auto; }
+.insight-tip-label {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
 .insight-help {
   padding: 0.2rem 0.72rem 0.28rem;
   border-top: 1px solid var(--border-subtle);

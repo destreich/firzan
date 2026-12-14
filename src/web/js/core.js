@@ -440,7 +440,6 @@ class ScidDrillsApp {
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
     // Stats page controls
-    document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this._drillRanked("hardest"));
     document.getElementById("btn-drill-trouble").addEventListener("click", () =>
       this._drillRanked(this.statsTrouble === "leeches" ? "leeches" : "hardest"));
     document.getElementById("stats-trouble-sort").addEventListener("click", (e) => {
