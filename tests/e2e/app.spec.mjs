@@ -206,12 +206,12 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   await expect(page.locator("#page-stats")).toBeVisible();
   await expect(page.locator("#stats-kpi-grid")).not.toBeEmpty();
   await expect(page.locator("#stats-forecast-chart")).not.toBeEmpty();
-  // The heatmap legend samples the smooth scale: 1 review is the first stop, 250+ is white
+  // The heatmap legend samples the Viridis scale: 1 review is --hm-s1, 250+ is --hm-s5
   const legend = page.locator("#stats-heatmap-legend .hm-cell");
   await expect(legend).toHaveCount(7);
   const bg = (i) => legend.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await bg(1)).toBe("rgb(44, 116, 142)");
-  expect(await bg(6)).toBe("rgb(255, 255, 255)");
+  expect(await bg(1)).toBe("rgb(51, 114, 141)");
+  expect(await bg(6)).toBe("rgb(247, 244, 212)");
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
 
   await page.click("#nav-databases");
@@ -2181,6 +2181,35 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
   ]);
   await expect(progTable).toBeVisible();
 
+  // Collapsing Insights and Activity dynamically frees vertical space for Forecast
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const forecastSec = page.locator('[data-stats-section="forecast"]');
+  const forecastBefore = (await forecastSec.boundingBox()).height;
+  const insightsSec = page.locator('[data-stats-section="insights"]');
+  const actSec = page.locator('[data-stats-section="activity"]');
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    insightsSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await expect(insightsSec).toHaveClass(/is-collapsed/);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    actSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await expect(actSec).toHaveClass(/is-collapsed/);
+  const forecastAfter = (await forecastSec.boundingBox()).height;
+  expect(forecastAfter).toBeGreaterThan(forecastBefore + 30);
+  // Restore Insights and Activity
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    insightsSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
+    actSec.locator(".stats-acc-toggle").click(),
+  ]);
+  await expect(actSec).not.toHaveClass(/is-collapsed/);
+
   // Narrow / half-screen (960x800) and short (1280x600) windows stack cleanly into one column
   for (const vp of [{ width: 960, height: 800 }, { width: 1280, height: 600 }]) {
     await page.setViewportSize(vp);
@@ -2238,4 +2267,13 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
   await page.waitForFunction(() => window.app?.statsData?.scope === "openings");
   await expect(page.locator('#stats-ch-side .scope-btn[data-ch-side="White"]')).toHaveClass(/active/);
   await expect(page.locator("#btn-ch-started")).toHaveClass(/active/);
+
+  // Opening family collapse/expand works even when Started is active
+  const famRow = page.locator("#stats-books-body tr.stats-fam-row").first();
+  if (await famRow.count()) {
+    const wasExpanded = await famRow.evaluate((el) => el.classList.contains("expanded"));
+    await famRow.click();
+    await expect(famRow).toHaveClass(wasExpanded ? /^(?!.*\bexpanded\b)/ : /\bexpanded\b/);
+    await famRow.click();
+  }
 });

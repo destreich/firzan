@@ -71,7 +71,6 @@ class TestServerAPI(unittest.TestCase):
         st = self._post_json(
             "/api/settings",
             {
-                "theme": "solarized",
                 "board_theme": "classic",
                 "auto_play_reply": False,
                 "opponent_delay_ms": 950,
@@ -85,7 +84,6 @@ class TestServerAPI(unittest.TestCase):
             },
             token=self.srv.api_token,
         )
-        self.assertEqual(st["settings"]["theme"], "solarized")
         self.assertEqual(st["settings"]["board_theme"], "classic")
         self.assertFalse(st["settings"]["auto_play_reply"])
         self.assertEqual(st["settings"]["opponent_delay_ms"], 950)

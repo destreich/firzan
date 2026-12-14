@@ -430,11 +430,7 @@ def _run(args):
             use_webview = False
 
     if use_webview:
-        bg = "#111112"
-        if state.cfg.get("theme") == "solarized":
-            bg = "#00252f"
-        elif state.cfg.get("theme") == "light":
-            bg = "#f5f5f4"
+        bg = "#0d0f13"
 
         win_w, win_h = _default_window_size()
         in_tray = bool(state.cfg.get("run_in_background"))

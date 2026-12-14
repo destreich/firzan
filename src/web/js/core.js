@@ -933,19 +933,6 @@ class ScidDrillsApp {
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
-  async setTheme(theme) {
-    document.documentElement.dataset.theme = theme;
-    document.querySelectorAll(".theme-pill").forEach((p) => {
-      p.classList.toggle("active", p.dataset.themeChoice === theme);
-    });
-    if (this.state) {
-      this.state.settings.theme = theme;
-      try {
-        await apiPost("/api/settings", { theme });
-      } catch (_) {}
-    }
-  }
-
   async toggleSound() {
     this.sound.enabled = !this.sound.enabled;
     this._updateSoundButton();
@@ -1377,13 +1364,9 @@ class ScidDrillsApp {
     const cfg = st.settings;
 
     // Theme, board palette, coordinates, UI scale, reply mode & sound
-    const theme = cfg.theme || "slate";
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = "slate";
     document.documentElement.dataset.board = cfg.board_theme || "encroissant";
     document.documentElement.dataset.coords = cfg.board_coords || "inside";
-    document.querySelectorAll(".theme-pill").forEach((p) => {
-      p.classList.toggle("active", p.dataset.themeChoice === theme);
-    });
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
     this.statsChSide = ["all", "White", "Black"].includes(cfg.stats_ch_side) ? cfg.stats_ch_side : "all";

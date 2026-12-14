@@ -272,6 +272,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const next = [...set];
     if (this.state?.settings) this.state.settings.stats_collapsed = next;
     this._applyStatsCollapsed();
+    if (key === "activity" && !set.has("activity")) {
+      requestAnimationFrame(() => this._fitActivityHeatmap());
+    }
+    if (key === "forecast" && !set.has("forecast")) {
+      requestAnimationFrame(() => this._fitForecastLabels());
+    }
     if (this.state) {
       apiPost("/api/settings", { stats_collapsed: next }).catch(() => {});
     }
@@ -910,10 +916,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
       const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
       const untouched = !(b.tried > 0 || b.due > 0);
+      const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, "op");
       return `
         <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
           <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
-          <td class="num ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</td>
+          <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</span></span></td>
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${bAccCls}">${bAcc}</td>
@@ -930,7 +937,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           htmlParts.push(chapterRowHtml(f.items[0], false));
           continue;
         }
-        const open = this.statsChStartedOnly || this.statsExpandedGroups.has(f.key);
+        const open = this.statsExpandedGroups.has(f.key);
         const famIdx = familyLookup.length;
         familyLookup.push({ side: f.side, key: f.fam });
         const hasAcc = f.attempts > 0;

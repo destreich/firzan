@@ -424,7 +424,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const bTheme = cfg.board_theme || "encroissant";
     document.getElementById("set-board-theme").value = bTheme;
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
-    document.getElementById("set-app-theme").value = cfg.theme || document.documentElement.dataset.theme || "slate";
     this._renderBoardSwatch(bTheme);
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
     document.getElementById("set-game-auto-reply").checked = cfg.game_auto_reply === true;
@@ -717,7 +716,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
-      theme: document.getElementById("set-app-theme").value || "slate",
       auto_play_reply: document.getElementById("set-auto-reply").checked,
       game_auto_reply: document.getElementById("set-game-auto-reply").checked,
       opening_learn_new: document.getElementById("set-opening-learn").checked,

@@ -539,29 +539,39 @@
         </header>
 
         <div class="stats-sheet">
-          <section id="insights" aria-label="Study insights"></section>
-          <!-- Schedule or game summary -->
+          <!-- 1. Compact Horizontal KPI Instrumentation Strip -->
           <div class="stats-kpi-grid" id="stats-kpi-grid"></div>
 
-          <!-- 2. Two-Column Split Workspace for FSRS & Games: Graphs Left | Collapsible Lists Right -->
+          <!-- 2. Collapsible Delayed Recall / Study Insights Docked Pane -->
+          <section id="insights" class="stats-sheet-section" data-stats-section="insights" aria-label="Study insights"></section>
+
+          <!-- 3. Two-Column Split Workbench for FSRS & Games: Collapsible Graphs Left | Collapsible Lists Right -->
           <div class="stats-split-workspace" id="stats-split-workspace">
             <div class="stats-graphs-pane">
               <div class="stats-ribbon" id="stats-ribbon">
-                <section class="stats-ribbon-activity">
-                  <div class="stats-sheet-head">
-                    <span class="stats-sheet-title" id="stats-activity-title">Activity · 7 Months</span>
+                <section class="stats-ribbon-activity stats-graph-pane" data-stats-section="activity">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="activity" aria-expanded="true" title="Expand or collapse Activity. Your choice is remembered.">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title" id="stats-activity-title">Activity · 7 Months</span>
+                    </button>
                     <span class="stats-sheet-meta" id="stats-activity-meta"></span>
                   </div>
-                  <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
-                  <div class="heatmap-foot">
-                    <span class="heatmap-meta" id="stats-activity-foot-meta"></span>
-                    <div class="heatmap-legend" id="stats-heatmap-legend" aria-hidden="true"></div>
+                  <div class="stats-pane-body">
+                    <div class="heatmap-wrap" id="stats-activity-heatmap"></div>
+                    <div class="heatmap-foot">
+                      <span class="heatmap-meta" id="stats-activity-foot-meta"></span>
+                      <div class="heatmap-legend" id="stats-heatmap-legend" aria-hidden="true"></div>
+                    </div>
                   </div>
                 </section>
 
-                <section class="stats-ribbon-forecast" data-stats-fsrs>
-                  <div class="stats-sheet-head">
-                    <span class="stats-sheet-title">21-Day FSRS Forecast</span>
+                <section class="stats-ribbon-forecast stats-graph-pane" data-stats-fsrs data-stats-section="forecast">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="forecast" aria-expanded="true" title="Expand or collapse the 21-Day FSRS Forecast. Your choice is remembered.">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">21-Day FSRS Forecast</span>
+                    </button>
                     <div class="forecast-head-right">
                       <span class="forecast-legend hidden" id="stats-forecast-legend">
                         <span class="fl-item"><span class="fl-dot ex"></span>Ex</span>
@@ -570,32 +580,49 @@
                       <span class="stats-sheet-meta strong" id="stats-forecast-total"></span>
                     </div>
                   </div>
-                  <div class="forecast-chart" id="stats-forecast-chart"></div>
+                  <div class="stats-pane-body">
+                    <div class="forecast-chart" id="stats-forecast-chart"></div>
+                  </div>
                 </section>
 
-                <section class="stats-ribbon-memory" data-stats-fsrs>
-                  <div class="stats-sheet-head">
-                    <span class="stats-sheet-title">Memory &amp; Maturity</span>
+                <section class="stats-ribbon-memory stats-graph-pane" data-stats-fsrs data-stats-section="memory">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="memory" aria-expanded="true" title="Expand or collapse Memory &amp; Maturity. Your choice is remembered.">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">Memory &amp; Maturity</span>
+                    </button>
                     <span class="stats-sheet-meta" id="stats-memory-meta"></span>
                   </div>
-                  <div class="memory-panel" id="stats-memory-body"></div>
+                  <div class="stats-pane-body">
+                    <div class="memory-panel" id="stats-memory-body"></div>
+                  </div>
                 </section>
 
                 <!-- Games view: score over time and by phase of the game -->
-                <section class="stats-ribbon-forecast hidden" data-stats-games>
-                  <div class="stats-sheet-head">
-                    <span class="stats-sheet-title">Score per Attempt</span>
+                <section class="stats-ribbon-forecast stats-graph-pane hidden" data-stats-games data-stats-section="gm_timeline">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="gm_timeline" aria-expanded="true" title="Expand or collapse Score per Attempt. Your choice is remembered.">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">Score per Attempt</span>
+                    </button>
                     <span class="stats-sheet-meta" id="stats-gm-timeline-meta"></span>
                   </div>
-                  <div class="gm-timeline" id="stats-gm-timeline"></div>
+                  <div class="stats-pane-body">
+                    <div class="gm-timeline" id="stats-gm-timeline"></div>
+                  </div>
                 </section>
-                <section class="stats-ribbon-memory hidden" data-stats-games>
-                  <div class="stats-sheet-head">
-                    <span class="stats-sheet-title">By Phase of the Game</span>
+                <section class="stats-ribbon-memory stats-graph-pane hidden" data-stats-games data-stats-section="gm_phases">
+                  <div class="stats-sheet-head stats-acc-head">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="gm_phases" aria-expanded="true" title="Expand or collapse By Phase of the Game. Your choice is remembered.">
+                      <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+                      <span class="stats-sheet-title">By Phase of the Game</span>
+                    </button>
                     <span class="stats-sheet-meta" id="stats-gm-phase-meta"></span>
                   </div>
-                  <div class="diff-chart gm-phases" id="stats-gm-phases"></div>
-                  <div class="gm-phase-note">Opening: the first 12 moves. Endgame: from 20 points of pieces left (queen 9, rook 5, bishop or knight 3).</div>
+                  <div class="stats-pane-body">
+                    <div class="diff-chart gm-phases" id="stats-gm-phases"></div>
+                    <div class="gm-phase-note">Opening: the first 12 moves. Endgame: from 20 points of pieces left (queen 9, rook 5, bishop or knight 3).</div>
+                  </div>
                 </section>
               </div>
             </div>
@@ -1164,14 +1191,6 @@
                 <option value="1.1">110%</option>
                 <option value="1.2">120%</option>
                 <option value="1.35">135% (Large)</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label for="set-app-theme">App theme</label>
-              <select id="set-app-theme">
-                <option value="slate">Midnight Slate (dark)</option>
-                <option value="solarized">Solarized Dark</option>
-                <option value="light">Warm Paper (light)</option>
               </select>
             </div>
 </div>          <div class="settings-group" id="settings-devices">

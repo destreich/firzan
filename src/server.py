@@ -1543,6 +1543,8 @@ class AppState:
                     if not isinstance(val, list):
                         continue
                     valid = {
+                        "insights", "activity", "forecast", "memory",
+                        "gm_timeline", "gm_phases",
                         "progress", "upnext", "hardest", "leeches",
                         "games_played", "games_recent", "lc_openings", "lc_recent",
                     }
@@ -1555,7 +1557,7 @@ class AppState:
                     if not isinstance(val, list):
                         continue
                     val = lichess_mod.clean_blunder_speeds(val)
-                elif key == "theme" and val not in ("slate", "solarized", "light"):
+                elif key == "theme" and val != "slate":
                     continue
                 elif key == "board_theme" and val not in ("encroissant", "winter", "science", "classic"):
                     continue
