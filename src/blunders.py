@@ -29,23 +29,26 @@ REFUTATION_PLIES = 5     # plies appended after the blunder move (total 6 plies 
 STORE_VERSION = 1
 
 
-def format_eval_short(ev):
-    """Compact human eval from White's side, e.g. '+1.2', '-3.8', '#3', '-#2'."""
+def format_eval_short(ev, side="White"):
+    """Compact human eval from `side`'s point of view, e.g. '+1.2', '-3.8', '#3', '-#2'."""
     if not isinstance(ev, dict):
         return ""
+    sign = 1 if side == "White" else -1
     mate = ev.get("mate")
     if mate is not None:
+        mate *= sign
         return f"#{mate}" if mate > 0 else f"-#{abs(mate)}"
     cp = ev.get("cp")
     if cp is not None:
-        val = cp / 100.0
+        val = cp * sign / 100.0
         return f"+{val:.1f}" if val >= 0 else f"{val:.1f}"
     return ""
 
 
-def eval_change_text(eb, ea):
-    a = format_eval_short(eb)
-    b = format_eval_short(ea)
+def eval_change_text(eb, ea, side="White"):
+    """The eval before and after a move, from the side that moved."""
+    a = format_eval_short(eb, side)
+    b = format_eval_short(ea, side)
     if a and b:
         return f"{a} → {b}"
     return b or a
@@ -412,8 +415,9 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
 
     pos_fen = board.fen()
     move_num = board.fullmove_number
-    eval_txt = eval_change_text(blunder.get("eb"), blunder.get("ea"))
-    best_eval = format_eval_short(blunder.get("eb"))
+    # Evals on the card read from your side: + is good for you
+    eval_txt = eval_change_text(blunder.get("eb"), blunder.get("ea"), side)
+    best_eval = format_eval_short(blunder.get("eb"), side)
 
     # Build mainline from PV (best_uci + follow-up plies)
     root = ex_mod.MoveNode(
@@ -435,8 +439,8 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
         b_pv.push(mv)
         comment = ""
         if idx == 0:
-            prefix = f"{move_num}. " if side == "White" else f"{move_num}… "
-            comment = f"Best move: {prefix}{san}" + (f" ({best_eval})." if best_eval else ".")
+            # The move list and note label already name the move; the note adds what it's worth
+            comment = f"Best move: {best_eval} for you." if best_eval else "Best move."
         node = ex_mod.MoveNode(
             uci=u, san=san, fen=b_pv.fen(), comment=comment,
             nags=(1,) if idx == 0 else (), parent=cur, ply_from_start=idx + 1, is_mainline=True,

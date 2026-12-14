@@ -1498,7 +1498,7 @@ class AppState:
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
-                "engine_think", "engine_threads", "engine_strictness",
+                "engine_think", "engine_check_think", "engine_threads", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1629,7 +1629,7 @@ class AppState:
                     continue
                 elif key == "engine_path":
                     val = str(val or "").strip()  # empty: use the detected engine
-                elif key == "engine_think" and val not in engine_mod.THINK_TIMES:
+                elif key in ("engine_think", "engine_check_think") and val not in engine_mod.THINK_TIMES:
                     continue
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue

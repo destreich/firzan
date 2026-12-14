@@ -35,7 +35,9 @@ CACHE_SIZE = 512
 
 # Settings (Settings > Engine & Lichess > Stockfish).
 # Per preset: (search_seconds, hash_mb, scan_seconds, analysis_seconds)
-# - search_seconds: single-position calls (move grading and Lichess blunder refutation lines)
+# - search_seconds: single-position calls (Lichess blunder refutation lines; move checks use the
+#   search_seconds of their own preset, engine_check_think, so a thorough scan setting doesn't
+#   make every off-book move in a drill wait)
 # - scan_seconds: per-ply time during local Lichess blunder game scans
 # - analysis_seconds: per-ply time for whole-game eval graphs
 THINK_TIMES = {
@@ -61,10 +63,12 @@ class Options:
     think: str = "normal"
     threads: int = 1
     strictness: str = "normal"
+    check_think: str = "normal"
 
     @classmethod
     def from_settings(cls, cfg):
         think = cfg.get("engine_think")
+        check = cfg.get("engine_check_think")
         strictness = cfg.get("engine_strictness")
         try:
             threads = int(cfg.get("engine_threads", 1))
@@ -74,11 +78,17 @@ class Options:
             think=think if think in THINK_TIMES else "normal",
             threads=max(1, min(MAX_THREADS, threads)),
             strictness=strictness if strictness in STRICTNESS else "normal",
+            check_think=check if check in THINK_TIMES else "normal",
         )
 
     @property
     def search_seconds(self):
         return THINK_TIMES[self.think][0]
+
+    @property
+    def check_seconds(self):
+        """Per search when checking a move in a drill or a guess in a game."""
+        return THINK_TIMES[self.check_think][0]
 
     @property
     def hash_mb(self):
@@ -189,6 +199,7 @@ def _score_out(score, turn):
         "cp": white.score(),
         "mate": white.mate(),
         "mover_cp": score.pov(turn).score(mate_score=MATE_CP),
+        "mover_mate": score.pov(turn).mate(),
     }
 
 
@@ -297,7 +308,7 @@ class Grader:
         if not engine_path:
             return {"available": False, "error": "No engine found"}
 
-        key = (engine_path, board.fen(), move.uci(), game.uci(), options.think, options.threads)
+        key = (engine_path, board.fen(), move.uci(), game.uci(), options.check_think, options.threads)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
@@ -318,7 +329,7 @@ class Grader:
     def _run_locked(self, engine_path, board, move, game, options):
         """The two searches: (the result without its verdict, win % lost, win % gained)."""
         turn = board.turn
-        limit = chess.engine.Limit(time=options.search_seconds)
+        limit = chess.engine.Limit(time=options.check_seconds)
         eng = self._get_engine_locked(engine_path, options)
         pair = eng.analyse(board, limit, multipv=2, root_moves=[move, game])
         best = eng.analyse(board, limit)

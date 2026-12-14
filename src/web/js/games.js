@@ -341,9 +341,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     if (node) p.startMove = node.fullmove;
     if (writeInput || document.activeElement !== input) input.value = String(p.startMove);
 
-    document.getElementById("side-pill").classList.remove("hidden");
-    document.getElementById("side-swatch").className = `side-swatch ${p.side === "White" ? "white" : "black"}`;
-    document.getElementById("side-label").textContent = `Playing ${p.side}`;
+    // The Play as switch already shows the side while you set up
+    document.getElementById("side-pill").classList.add("hidden");
 
     this.currentNode = node || d.tree;
     this._renderBoardForNode(this.currentNode, { interactive: false, clearDrawings });
@@ -671,19 +670,22 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     else this._gameCredit(uci, san, expected, res);
   }
 
-  // "Engine: Nf3 +0.3, Nc3 +0.4. Its pick: Bd3 (+0.9)." (evaluations from White's side)
+  // "Engine, for you: Nf3 +0.3, Nc3 +0.4. Its pick: Bd3 (+0.9)." (evaluations from the mover's side)
   // While the game move is still to be found, naming it (or the engine's pick) would give the
   // answer away: hideGame gives the two evaluations without the game move's name, and yoursOnly
   // (a missed-move card) just your move's.
   _gameEngineText(res, { yoursOnly = false, hideGame = false, refLabel = "the game move" } = {}) {
+    // From the side that moves, so + is good for you whichever colour you play
     const fmt = (s) => {
-      if (s.mate !== null && s.mate !== undefined) return `#${s.mate}`;
-      const cp = s.cp || 0;
+      const mate = s.mover_mate ?? s.mate;
+      if (mate !== null && mate !== undefined) return mate < 0 ? `−#${-mate}` : `#${mate}`;
+      const cp = Number.isFinite(s.mover_cp) ? s.mover_cp : (s.cp || 0);
       return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
     };
-    if (yoursOnly) return `Engine: ${res.move.san} ${fmt(res.move)}.`;
-    if (hideGame) return `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${fmt(res.game)}.`;
-    let text = `Engine: ${res.move.san} ${fmt(res.move)}, ${refLabel} ${res.game.san} ${fmt(res.game)}.`;
+    const head = "Engine, for you:";
+    if (yoursOnly) return `${head} ${res.move.san} ${fmt(res.move)}.`;
+    if (hideGame) return `${head} ${res.move.san} ${fmt(res.move)}, ${refLabel} ${fmt(res.game)}.`;
+    let text = `${head} ${res.move.san} ${fmt(res.move)}, ${refLabel} ${res.game.san} ${fmt(res.game)}.`;
     const best = res.best;
     const moveCp = res.move?.mover_cp;
     const gameCp = res.game?.mover_cp;

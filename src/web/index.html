@@ -57,27 +57,26 @@
           <span class="nav-label">Games</span>
           <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
-        <button class="nav-item" data-page="stats" id="nav-stats" title="Study Stats &amp; FSRS Forecast">
+        <button class="nav-item" data-page="stats" id="nav-stats" title="Study stats and review forecast">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 4v15a1 1 0 0 0 1 1h15"/><path d="m8 15 3.5-4 3 2.5L19 8"/></svg>
           <span class="nav-label">Stats</span>
         </button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-footer">
-        <button class="nav-item" data-page="databases" id="nav-databases" title="Choose the SCID databases to sync and manage imported material.">
+        <button class="nav-item" data-page="databases" id="nav-databases" title="Your sources: SCID databases, repertoires, game collections and Lichess. Sync them here.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="12.5" height="12.5" rx="1.5"/><path d="M4 16.5v-11A1.5 1.5 0 0 1 5.5 4h11"/><path d="M7.5 13.75h12.5M13.75 7.5v12.5"/><path d="M8.3 8.3H13V13H8.3zM14.5 14.5h4.7v4.7h-4.7z" fill="currentColor" stroke="none" opacity=".45"/></svg>
           <span class="nav-label">Sources</span>
           <span class="nav-badge muted hidden" id="badge-dbs">0</span>
-        </button>
-        <button class="btn btn-secondary btn-full" id="btn-sync-side" title="Sync SCID databases (read-only)">
-          <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          <span class="sync-label" id="sync-label-side">Sync SCID</span>
         </button>
 
         <div class="sidebar-row">
           <button class="btn btn-ghost flex-1" id="btn-open-settings" title="Adjust daily limits, training, board appearance and connections.">
             <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="btn-label">Settings</span>
+          </button>
+          <button class="btn btn-ghost btn-icon" id="btn-sync-side" title="Sync now: your SCID databases (read-only) and Lichess games. The rest is on the Sources page." aria-label="Sync now">
+            <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           </button>
           <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds" aria-label="Toggle board sounds">
             <svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
@@ -223,7 +222,6 @@
           <div class="coach-column">
             <!-- Coach Pane -->
             <div class="card coach-card">
-              <div id="review-tools"></div>
               <div class="coach-head">
                 <div class="coach-breadcrumb" id="coach-breadcrumb">Select or sync a SCID database</div>
                 <div class="side-pill hidden" id="side-pill">
@@ -259,6 +257,9 @@
               <div class="feedback-box neutral" id="feedback-box">
                 Syncing your selected SCID databases…
               </div>
+
+              <!-- Grades, Calculate and the thinking clock, next to the result they belong to -->
+              <div id="review-tools"></div>
 
               <!-- Action Row -->
               <div class="action-row">
@@ -449,7 +450,7 @@
                   <option value="smart">Smart review</option>
                   <option value="book">Book order</option>
                   <option value="newest_added">Newly added first</option>
-                  <option value="hardest">Hardest (highest D)</option>
+                  <option value="hardest">Hardest first</option>
                   <option value="lapses">Most lapses</option>
                   <option value="played" id="order-played" hidden disabled>Most played on Lichess</option>
                   <option value="random">Random</option>
@@ -479,8 +480,8 @@
                     <th class="col-ref" id="th-ref">#</th>
                     <th class="col-side">Side</th>
                     <th class="col-moves">Moves</th>
-                    <th class="col-rec" title="Predicted recall right now (FSRS)">Rec</th>
-                    <th class="col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
+                    <th class="col-rec" title="Your predicted chance of recalling it right now">Recall</th>
+                    <th class="col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                     <th class="col-menu"></th>
                   </tr>
                 </thead>
@@ -521,10 +522,6 @@
               <button class="scope-btn" data-lc-side="White" title="Filter your Lichess results to White.">As White</button>
               <button class="scope-btn" data-lc-side="Black" title="Filter your Lichess results to Black.">As Black</button>
             </div>
-            <button class="btn btn-secondary btn-sm hidden" id="btn-fetch-lichess" data-stats-lichess title="Fetch new games from Lichess">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Fetch games</span>
-            </button>
             <button class="btn btn-secondary btn-sm" id="btn-drill-hardest" title="Open the highest-D active card in this Stats tab, even if it isn’t due. Ties favour more lapses, then lower stability.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
               <span>Drill hardest</span>
@@ -562,9 +559,9 @@
 
                 <section class="stats-ribbon-forecast stats-graph-pane" data-stats-fsrs data-stats-section="forecast">
                   <div class="stats-sheet-head stats-acc-head">
-                    <button type="button" class="stats-acc-toggle" data-acc-target="forecast" aria-expanded="true" title="Expand or collapse the 21-Day FSRS Forecast. Your choice is remembered.">
+                    <button type="button" class="stats-acc-toggle" data-acc-target="forecast" aria-expanded="true" title="Expand or collapse the 21-day forecast. Your choice is remembered.">
                       <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
-                      <span class="stats-sheet-title">21-Day FSRS Forecast</span>
+                      <span class="stats-sheet-title">21-Day Forecast</span>
                     </button>
                     <div class="forecast-head-right">
                       <span class="forecast-legend hidden" id="stats-forecast-legend">
@@ -653,7 +650,7 @@
                           <th class="num col-mast" title="Mastered: stability of 21 days or more">Mast</th>
                           <th class="num col-due" title="Due for review now">Due</th>
                           <th class="num col-acc" title="Accuracy: share of all reviews passed">Acc</th>
-                          <th class="num col-avgs" title="Average stability: days until predicted recall drops to 90%">Avg S</th>
+                          <th class="num col-avgs" title="Average memory: how long until your chance of recalling one falls to 90%">Memory</th>
                         </tr>
                       </thead>
                       <tbody id="stats-books-body"></tbody>
@@ -687,7 +684,7 @@
                       </button>
                       <div class="stats-sheet-head-right">
                         <div class="scope-switcher scope-sm" id="stats-trouble-sort" role="group" aria-label="Which trouble cards">
-                          <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="The hardest cards: highest FSRS difficulty first.">Hardest</button>
+                          <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="The hardest cards: highest difficulty first.">Hardest</button>
                           <button type="button" class="scope-btn" data-trouble="leeches" aria-pressed="false" title="Leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Leeches</button>
                         </div>
                         <button class="btn btn-secondary btn-xs" id="btn-drill-trouble" title="Drill this list in order, even cards that aren't due.">Drill these</button>
@@ -699,8 +696,8 @@
                           <tr>
                             <th class="col-pos">Position</th>
                             <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
-                            <th class="num col-diff" title="FSRS difficulty, 1 (easy) to 10 (hard)">Diff</th>
-                            <th class="num col-stab" title="Memory stability: days until predicted recall drops to 90%">Stab</th>
+                            <th class="num col-diff" title="Difficulty, 1 (easy) to 10 (hard)">Diff</th>
+                            <th class="num col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                             <th class="num col-due">Due</th>
                           </tr>
                         </thead>
@@ -832,7 +829,7 @@
       <section class="page" id="page-databases">
         <header class="topbar">
           <div class="topbar-left">
-            <h1 class="page-title">SCID Databases</h1>
+            <h1 class="page-title">Sources</h1>
             <span class="meta-summary" id="db-paths-summary"></span>
           </div>
           <div class="topbar-right">
@@ -844,9 +841,9 @@
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
               <span>Force re-export all</span>
             </button>
-            <button class="btn btn-primary btn-sm" id="btn-sync-dbs" title="Import changes from the selected SCID databases.">
+            <button class="btn btn-primary btn-sm" id="btn-sync-dbs" title="Import changes from the selected SCID databases and fetch new Lichess games.">
               <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Sync selected now</span>
+              <span>Sync now</span>
             </button>
           </div>
         </header>
@@ -888,8 +885,7 @@
 <div class="modal-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
 <span class="settings-category">Training</span>
 <button type="button" class="modal-tab" data-settings-tab="drills" id="tab-drills" aria-controls="prefs-drills" role="tab" title="Set daily allowances and study-day rollover.">Daily limits</button>
-<button type="button" class="modal-tab" data-settings-tab="opening" id="tab-opening" aria-controls="prefs-opening" role="tab" title="Choose how repertoire reviews begin.">Opening practice</button>
-<button type="button" class="modal-tab" data-settings-tab="books" id="tab-books" aria-controls="prefs-books" role="tab" title="Choose how each exercise book is practised and graded.">Book drills</button>
+<button type="button" class="modal-tab" data-settings-tab="opening" id="tab-opening" aria-controls="prefs-opening" role="tab" title="How opening lines begin, and how each exercise book is practised and graded.">Practice &amp; grading</button>
 <button type="button" class="modal-tab" data-settings-tab="appearance" id="tab-appearance" aria-controls="prefs-appearance" role="tab" title="Adjust the board, appearance and opponent replies.">Board &amp; replies</button>
 <button type="button" class="modal-tab" data-settings-tab="schedule" id="tab-schedule" aria-controls="prefs-schedule" role="tab" title="Adjust retention targets, review intervals and relearning.">Scheduling</button>
 <span class="settings-category">Sources</span>
@@ -913,7 +909,7 @@
 <label class="pref-setting"><span>Study day starts<small>Local hour on your main PC (0–23). Changing it moves scheduled reviews to the new start time. Failed cards keep their retry times.</small></span><input type="number" data-pref="hour" min="0" max="23"></label>
 </div>
 </div>
-<div class="settings-panel" data-settings-panel="opening" role="tabpanel" id="prefs-opening" aria-labelledby="tab-opening"><h2>Opening practice</h2>
+<div class="settings-panel" data-settings-panel="opening" role="tabpanel" id="prefs-opening" aria-labelledby="tab-opening"><h2>Practice &amp; grading</h2>
 <div class="settings-group"><div class="settings-group-head">Repertoire reviews</div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-opening-learn">
@@ -926,16 +922,14 @@
 </div>
 <label class="pref-setting"><span>Full reviews (%)<small>How often a due line starts at move one instead of the branch point.</small></span><input type="number" data-pref="full" min="0" max="100"></label>
 </div>
-</div>
-<div class="settings-panel" data-settings-panel="books" role="tabpanel" id="prefs-books" aria-labelledby="tab-books"><h2>Book drills</h2>
-<div class="settings-group"><div class="settings-group-head">Alternative moves</div>
+<div class="settings-group"><div class="settings-group-head">Book sidelines</div>
 <div class="pref-setting"><div>                <label for="set-unmarked-sideline">Unmarked sidelines (Drills)</label>
 </div>                <select id="set-unmarked-sideline">
                   <option value="retry">Retry without penalty (default)</option>
-                  <option value="miss">Count as miss (FSRS lapse)</option>
+                  <option value="miss">Count as a miss</option>
                 </select>
 </div>
-            <div class="field-hint">Sidelines marked ! / !! / !? always retry; ? / ?? / ?! always count as a miss.</div>
+            <div class="field-hint">A sideline the book gives for your move. Marked ! / !! / !? always retry; ? / ?? / ?! always count as a miss. A book set to "Author only" below counts every sideline as a miss. Moves the book doesn't give at all follow that book's Alternatives setting.</div>
 </div>
 <div class="settings-group"><div class="settings-group-head">Grading by book</div>
 <p class="field-hint">Hybrid grades a missed continuation Hard. Strict grades it Again. First move ignores later errors for grading. Equivalent moves are checked by Stockfish when available.</p>
@@ -1065,16 +1059,27 @@
               </div>
               <div class="field-hint" id="engine-hint"></div>
             </div>
-            <div class="form-row three-col">
+            <div class="form-row two-col">
               <div>
-                <label for="set-engine-think">Thinking time</label>
-                <select id="set-engine-think">
+                <label for="set-engine-check-think" title="How long Stockfish takes to judge a move that isn't the expected one, in drills and in guess-the-move games. You wait for it.">Move checks</label>
+                <select id="set-engine-check-think">
                   <option value="quick">Quick (~0.7 s)</option>
                   <option value="normal">Normal (~1 s)</option>
                   <option value="deep">Deep (~2.5 s)</option>
                   <option value="thorough">Thorough (~5.5 s)</option>
                 </select>
               </div>
+              <div>
+                <label for="set-engine-think" title="How hard Stockfish looks at each position in Lichess blunder scans and game graphs. These run in the background.">Scans and graphs</label>
+                <select id="set-engine-think">
+                  <option value="quick">Quick</option>
+                  <option value="normal">Normal</option>
+                  <option value="deep">Deep</option>
+                  <option value="thorough">Thorough</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row two-col">
               <div>
                 <label for="set-engine-threads">Threads</label>
                 <select id="set-engine-threads"></select>
@@ -1088,7 +1093,7 @@
                 </select>
               </div>
             </div>
-            <div class="field-hint">Strictness: win-% points a move may give up and still be as good / decent. Thinking time scales move grading, blunder refutations, and (proportionally) whole-game scans and eval graphs.</div>
+            <div class="field-hint">Move checks: how long you wait when a move isn't the expected one. Scans and graphs: blunder scans, refutation lines and game graphs, in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
           </div>
 </div>
 <div class="settings-panel" data-settings-panel="scid" role="tabpanel" id="prefs-scid" aria-labelledby="tab-scid"><h2>SCID &amp; sync</h2>
@@ -1134,13 +1139,6 @@
             <div class="settings-group-head">
               <span>Sync &amp; Parsing</span>
             </div>
-            <div class="form-row">
-              <label for="set-marker">Position marker regex (for multi-diagram games)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-marker">
-                <button class="btn btn-ghost btn-sm" id="btn-reset-marker" title="Restore the default pattern for detecting exercise markers.">Default</button>
-              </div>
-            </div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-auto-sync">
               <span>Sync on startup</span>
@@ -1149,6 +1147,16 @@
               <input type="checkbox" id="set-auto-import">
               <span>Add new databases in the exercises folder automatically</span>
             </label>
+            <details class="settings-advanced">
+              <summary>Advanced</summary>
+              <div class="form-row">
+                <label for="set-marker">Position marker regex (for multi-diagram games)</label>
+                <div class="input-with-btn">
+                  <input type="text" id="set-marker">
+                  <button class="btn btn-ghost btn-sm" id="btn-reset-marker" title="Restore the default pattern for detecting exercise markers.">Default</button>
+                </div>
+              </div>
+            </details>
             <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
           </div>
 </div>

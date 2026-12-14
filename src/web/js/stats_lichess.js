@@ -34,13 +34,6 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const meta = document.getElementById("stats-meta-summary");
     const fetching = lc.state === "fetching" ? `fetching… ${lc.fetched || 0} new` : "";
 
-    const fetchBtn = document.getElementById("btn-fetch-lichess");
-    if (fetchBtn) {
-      fetchBtn.classList.toggle("hidden", !lc.enabled);
-      fetchBtn.disabled = lc.state === "fetching";
-      const lbl = fetchBtn.querySelector("span");
-      if (lbl) lbl.textContent = lc.state === "fetching" ? "Fetching…" : "Fetch games";
-    }
     this._renderInsights();
     this._renderLichessBlundersBar(lc);
 

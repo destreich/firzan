@@ -655,11 +655,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     };
     const dTxt = row.difficulty?.toFixed(1) ?? "—";
     if (row.stability === null || row.stability === undefined) {
-      srsEl.innerHTML = `${pipHtml(0)}<span>FSRS: New</span>`;
-      srsEl.title = "New card — complete to initialize FSRS stability and difficulty";
+      srsEl.innerHTML = `${pipHtml(0)}<span>New</span>`;
+      srsEl.title = "New: finish it once to start its review schedule";
     } else if (row.status === "failed") {
-      srsEl.innerHTML = `${pipHtml(1, "bad")}<span>FSRS: Relearn · D ${dTxt} · ${escapeHtml(duePart)}</span>`;
-      srsEl.title = `Stability: ${row.stability}d · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
+      srsEl.innerHTML = `${pipHtml(1, "bad")}<span>Relearning · Difficulty ${dTxt} · ${escapeHtml(duePart)}</span>`;
+      srsEl.title = `Missed last time, so it comes back soon. Memory: ${row.stability_text} · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
     } else {
       const stab = Number(row.stability) || 0;
       const lvl = stab >= 21 ? 4 : stab >= 7 ? 3 : stab >= 1 ? 2 : 1;
@@ -668,8 +668,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         ? `${Math.round(row.retrievability * 100)}%`
         : "—";
       const tail = this.drillState === "completed" ? "" : ` · ${escapeHtml(duePart)}`;
-      srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>S ${escapeHtml(row.stability_text)} · D ${dTxt}${tail}</span>`;
-      srsEl.title = `Stability: ${row.stability} days · Difficulty: ${row.difficulty ?? "—"}/10 · Recall prob: ${rPct} · Lapses: ${row.lapses}`;
+      srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>Memory ${escapeHtml(row.stability_text)} · Difficulty ${dTxt}${tail}</span>`;
+      srsEl.title = `Memory ${row.stability_text}: how long until your chance of recalling it falls to 90%.\nDifficulty ${row.difficulty ?? "—"} of 10 · Recall now: ${rPct} · Lapses: ${row.lapses}`;
     }
   }
 
@@ -714,7 +714,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const underWay = ["loading", "awaiting_first", "playing_line", "playing_opening", "guessing"]
       .includes(this.drillState);
     document.getElementById("btn-hint").disabled = !active;
-    document.getElementById("btn-restart").disabled = !have;
+    document.getElementById("btn-restart").disabled = !have || setup;
     document.getElementById("btn-answer").disabled = games
       ? !(this.game && this._gameCanGuessAt(this.game.live))
       : !have || this.drillState === "completed" || learning;

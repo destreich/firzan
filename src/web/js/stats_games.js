@@ -90,7 +90,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     const ticks = [50, 100];
     document.getElementById("stats-gm-timeline").innerHTML = timeline.length
       ? `<div class="gm-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${t}%">${t}%</span>`).join("")}</div>
-        <div class="gm-plot">${ticks.map((t) => `<span class="gm-grid" style="bottom:${t}%"></span>`).join("")}${bars}</div>`
+        <div class="gm-plot${timeline.length < 16 ? " is-sparse" : ""}">${ticks.map((t) => `<span class="gm-grid" style="bottom:${t}%"></span>`).join("")}${bars}</div>`
       : `<span class="gm-timeline-empty">Finish a game on the Games page to see your scores here.</span>`;
 
     // By phase: score per phase, with how many moves it rests on

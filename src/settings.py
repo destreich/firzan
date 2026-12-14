@@ -11,6 +11,7 @@ DEFAULTS = {
     "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
     "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
     "engine_path": "",             # Stockfish (file or folder) for grading guesses; "" = detect it
+    "engine_check_think": "normal", # move checks in drills and games (see engine.THINK_TIMES)
     "engine_think": "normal",      # "quick" | "normal" | "deep" | "thorough" (see engine.THINK_TIMES)
     "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)

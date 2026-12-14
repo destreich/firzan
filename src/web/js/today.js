@@ -104,8 +104,17 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
         `Drills · up to ${bookCap} book + ${personal} personal. Including openings · up to ${bookCap + personal + value("#set-opening-new-cap")} new cards per day.`;
       panel.querySelector('[data-pref="full"]').closest("label").classList.toggle("hidden", start.value === "start");
     };
-    panel.oninput = preview;
+    // Opening priorities can only use the speeds you import
+    const syncPrioritySpeeds = () => panel.querySelectorAll('[data-pref^="speed-"]').forEach((box) => {
+      const speed = box.dataset.pref.slice(6);
+      const imported = panel.querySelector(`[data-lichess-speed="${speed}"]`)?.checked !== false;
+      box.disabled = !imported;
+      box.closest("label").classList.toggle("is-disabled", !imported);
+      box.closest("label").title = imported ? "" : `Import ${speed} games above to use them here.`;
+    });
+    panel.oninput = () => { preview(); syncPrioritySpeeds(); };
     preview();
+    syncPrioritySpeeds();
   }
 
   _readTrainingSettings() {

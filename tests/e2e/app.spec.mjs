@@ -858,9 +858,11 @@ test("stats: Next due card and the Up Next list", async ({ app: page }) => {
   await expect(page.locator("#filter-status")).toHaveValue("due");
 });
 
-// Open the Games page and wait for the first game's setup screen
+// Open the Games page (it opens in browse mode), start the list and wait for the first game's setup
 async function openGames(page) {
   await page.click("#nav-games");
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
+  await page.click("#btn-start-queue");
   await page.waitForFunction(() => {
     const a = window.app;
     return a.isGamesMode() && a.currentDetail?.kind === "game" && a.drillState === "game_setup";
@@ -998,7 +1000,7 @@ test("games: the engine gives credit for a move as good as the game move", async
   await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "Qe6");
   await clickMove(page, "d1d2");
   await expect(page.locator("#feedback-box")).toContainText("Rd2 is as good as the game move, 15. Bxd7+");
-  await expect(page.locator("#feedback-box")).toContainText("Engine: Rd2 +2.5, the game move game +3.0.");
+  await expect(page.locator("#feedback-box")).toContainText("Engine, for you: Rd2 +2.5, the game move game +3.0.");
   const equal = page.locator("#var-tree .mv-btn.mark-equal");
   await expect(equal).toContainText("Bxd7+");
   await expect(equal.locator(".mv-mark")).toHaveAttribute("title", "You played Rd2: as good as the game move");
@@ -1016,7 +1018,7 @@ test("games: the engine gives credit for a move as good as the game move", async
   await clickMove(page, "d1e1");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
   // Both evaluations, but not the game move's name: it's still to be found
-  await expect(page.locator("#feedback-box")).toContainText("Engine: Re1 +2.5, the game move +3.0.");
+  await expect(page.locator("#feedback-box")).toContainText("Engine, for you: Re1 +2.5, the game move +3.0.");
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "d1d8");
   await page.waitForFunction(() => window.app.drillState === "completed");
@@ -1200,7 +1202,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
   await expect(page.locator("#feedback-box")).toContainText("d3 isn't the game move.");
   // Only your move's evaluation: the game move is still to be found
-  await expect(page.locator("#feedback-box")).toHaveText(/d3 isn't the game move\.\s*Engine: d3 \+0\.1\.$/);
+  await expect(page.locator("#feedback-box")).toHaveText(/d3 isn't the game move\.\s*Engine, for you: d3 \+0\.1\.$/);
   await expect(page.locator("#feedback-box")).not.toContainText("the game move game");
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "g2g4");
@@ -1549,7 +1551,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
 
   // Exercises have no Most played order
   await page.click("#nav-drills");
-  await expect(page.locator("#order-played")).toBeDisabled();
+  await expect(page.locator("#order-played")).toHaveCount(0);
 });
 
 test("lichess: chapters of one opening fold into a family row for each side", async ({ app: page }) => {
@@ -1879,8 +1881,7 @@ test("review order: new items stay in grid order and Next continues from the til
     ops[0].played = 1;
     ops[1].played = 5;
     window.app.state.lichess = { ...window.app.state.lichess, enabled: true, chapters: [] };
-    document.getElementById("order-played").hidden = false;
-    document.getElementById("order-played").disabled = false;
+    window.app._syncPlayedOrderOption();
   });
   await page.selectOption("#filter-order", "played");
   const visualIds = await page.locator("#queue-grid .qg-tile").evaluateAll((els) => els.map((el) => el.dataset.id));
@@ -2071,11 +2072,11 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   await solveCurrent(page);
   await expect(easyBtn).toBeVisible();
   await expect(easyBtn).toBeEnabled();
-  await expect(page.locator("#srs-pill")).toContainText("D 5.3");
+  await expect(page.locator("#srs-pill")).toContainText("Difficulty 5.3");
 
   await page.keyboard.press("e");
   await expect(page.locator("#feedback-box")).toContainText("Marked Easy");
-  await expect(page.locator("#srs-pill")).toContainText("D 3.2");
+  await expect(page.locator("#srs-pill")).toContainText("Difficulty 3.2");
   await expect(easyBtn).toBeEnabled();
   await expect(easyBtn).toHaveAttribute("aria-pressed", "true");
   await expect(easyBtn).toContainText("Marked Easy");
@@ -2084,7 +2085,7 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   // Clicking Marked Easy (or pressing E again) reverts cleanly back to Good
   await easyBtn.click();
   await expect(page.locator("#feedback-box")).toContainText("Reverted to Good");
-  await expect(page.locator("#srs-pill")).toContainText("D 5.3");
+  await expect(page.locator("#srs-pill")).toContainText("Difficulty 5.3");
   await expect(easyBtn).toHaveAttribute("aria-pressed", "false");
   await expect(easyBtn).toContainText("Easy");
   expect(await page.evaluate((id) => window.app.state.exercises.find((e) => e.id === id).attempts, first)).toBe(1);
@@ -2251,6 +2252,7 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
       return {
         wrapW: wrap.clientWidth,
         ankiW: anki ? Math.ceil(anki.getBoundingClientRect().width) : 0,
+        cell: anki ? parseInt(anki.style.getPropertyValue("--hm-cell"), 10) : 0,
         barW: bar ? bar.getBoundingClientRect().width : 0,
         uniqueBarWidths: [...new Set(allBars)],
       };
@@ -2263,7 +2265,8 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
 
   await page.setViewportSize({ width: 2560, height: 1368 });
   const hiM = await measureGraphs();
-  expect(hiM.ankiW).toBeGreaterThanOrEqual(hiM.wrapW * 0.85);
+  // It fills the width, or its squares reached their largest size (few months shown)
+  expect(hiM.ankiW >= hiM.wrapW * 0.85 || hiM.cell >= 26).toBe(true);
   expect(hiM.ankiW).toBeLessThanOrEqual(hiM.wrapW + 1);
   expect(hiM.barW).toBeGreaterThan(winM.barW);
   expect(hiM.uniqueBarWidths.length).toBeLessThanOrEqual(1);

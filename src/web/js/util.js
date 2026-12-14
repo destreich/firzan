@@ -92,7 +92,7 @@ async function openLichessUrl(url) {
 function formatDueLive(dueTs, nowSec) {
   if (dueTs === null || dueTs === undefined) return "new";
   const delta = dueTs - nowSec;
-  if (delta <= 0) return "due";
+  if (delta <= 0) return "now";
   if (delta < 3600) return `${Math.max(1, Math.round(delta / 60))} min`;
   if (delta < 86400) return `${Math.max(1, Math.round(delta / 3600))} h`;
   return `${Math.max(1, Math.round(delta / 86400))} d`;

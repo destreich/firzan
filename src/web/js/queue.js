@@ -632,7 +632,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
         <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts` : "Not attempted yet"}">${recTxt}</td>
-        <td class="col-stab ${stabCls}" title="${hasStab ? `FSRS stability: ${ex.stability_text}` : "No stability yet"}">${escapeHtml(stabTxt)}</td>
+        <td class="col-stab ${stabCls}" title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${escapeHtml(stabTxt)}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Show actions for this item, including progress and export options.">⋯</button></td>
       </tr>`;
     }).join("");
@@ -750,7 +750,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       att ? `${ex.solved_count || 0}/${att} passed${ex.status === "failed" ? " · last try missed" : ""}` : "Not attempted yet",
     ];
     if (ex.stability_text && ex.stability_text !== "—") {
-      parts.push(`Stability ${ex.stability_text}${ex.mastered ? " (mastered)" : ""}`);
+      parts.push(`Memory ${ex.stability_text}${ex.mastered ? " (mastered)" : ""}`);
     }
     const played = isOp ? this._lichessLineText(ex) : "";
     if (played) parts.push(played);

@@ -182,7 +182,7 @@ class TestGrader(unittest.TestCase):
         self.assertEqual(len(made), 1)
 
         # A longer search with more threads closes the old warm process and opens a new one
-        deep = engine.Options(think="deep", threads=engine.MAX_THREADS)
+        deep = engine.Options(think="deep", threads=engine.MAX_THREADS, check_think="deep")
         grader.grade("sf", START, "d2d4", "e2e4", deep)
         self.assertEqual(len(made), 2)
         self.assertTrue(made[0].quit_called and made[0].closed)
@@ -200,6 +200,11 @@ class TestGrader(unittest.TestCase):
         expected_threads = min(2, engine.MAX_THREADS)
         self.assertEqual((opts.think, opts.threads, opts.strictness), ("thorough", expected_threads, "strict"))
         self.assertEqual((opts.search_seconds, opts.hash_mb, opts.limits), (2.5, 128, (2.0, 6.0)))
+        # Move checks have their own, faster default, whatever the scan setting
+        self.assertEqual((opts.check_think, opts.check_seconds), ("normal", 0.35))
+        quick = engine.Options.from_settings({"engine_check_think": "quick", "engine_think": "thorough"})
+        self.assertEqual((quick.check_seconds, quick.scan_seconds), (0.2, 0.5))
+        self.assertEqual(engine.Options.from_settings({"engine_check_think": "x"}).check_think, "normal")
         bad = engine.Options.from_settings({"engine_think": "forever", "engine_threads": 999, "engine_strictness": "x"})
         self.assertEqual((bad.think, bad.threads, bad.strictness), ("normal", engine.MAX_THREADS, "normal"))
         self.assertEqual(engine.Options.from_settings({}), engine.Options())

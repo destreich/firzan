@@ -160,10 +160,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         ? "Finished games per day"
         : "Reviews per day, plus finished games in the All view";
     }
-    const months = act.months || [];
+    // Start at the first month with any activity (keeping at least 3 months), not with months of
+    // empty squares before you started
+    const allMonths = act.months || [];
+    const busy = (m) => (m.weeks || []).some((w) => (w.days || []).some((d) => d && !d.future && d.count > 0));
+    const firstBusy = allMonths.findIndex(busy);
+    const months = firstBusy < 0 ? allMonths.slice(-3) : allMonths.slice(Math.min(firstBusy, Math.max(0, allMonths.length - 3)));
     const actTitle = document.getElementById("stats-activity-title");
     if (actTitle && months.length) {
-      actTitle.textContent = `Activity · ${months.length} Months`;
+      actTitle.textContent = `Activity · ${months.length} ${months.length === 1 ? "Month" : "Months"}`;
     }
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
@@ -239,7 +244,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       overhead = dowW + nMonths * monthGap + (totalCols - nMonths) * cellGap + 2;
       cell = Math.floor((availW - overhead) / totalCols);
     }
-    cell = Math.max(5, Math.min(26, cell));
+    // Fewer months (it starts at your first review) get somewhat bigger squares, never huge ones
+    cell = Math.max(5, Math.min(nMonths >= 6 ? 26 : 34, cell));
 
     anki.style.setProperty("--hm-cell", `${cell}px`);
     anki.style.setProperty("--hm-gap", `${cellGap}px`);
@@ -375,7 +381,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
     const medStabTxt = st.median_stability_text && st.median_stability_text !== "—" ? st.median_stability_text : "—";
     const diffPart = st.avg_difficulty !== null && st.avg_difficulty !== undefined
-      ? `diff ${st.avg_difficulty.toFixed(1)}`
+      ? `difficulty ${st.avg_difficulty.toFixed(1)}`
       : "no reviews yet";
     const stabSub = hasStab ? `median ${medStabTxt} · ${diffPart}` : diffPart;
 
@@ -440,8 +446,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
         <div class="kpi-sub">${escapeHtml(covSub)}</div>
       </div>
-      <div class="kpi-card" title="Average FSRS memory stability across studied items (days until recall drops to 90%)">
-        <div class="kpi-label">Avg Stability</div>
+      <div class="kpi-card" title="Average memory across studied items: how long until your chance of recalling one falls to 90%">
+        <div class="kpi-label">Memory · average</div>
         <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
         <div class="kpi-sub">${escapeHtml(stabSub)}</div>
       </div>
@@ -559,7 +565,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         </div>
         <div class="diff-block">
           <div class="diff-head">
-            <span class="diff-title">FSRS Difficulty</span>
+            <span class="diff-title">Difficulty</span>
             <span class="diff-meta">${dbands.total || 0} active</span>
           </div>
           <div class="diff-chart">${dBarsHtml}</div>
@@ -700,7 +706,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       return `<tr class="clickable-row" data-hard-idx="${idx}">
         <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
         <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
-        <td class="num ${diffCls}" title="FSRS difficulty · ${hasDiff ? item.difficulty : "—"}">${dTxt}</td>
+        <td class="num ${diffCls}" title="Difficulty · ${hasDiff ? item.difficulty : "—"}">${dTxt}</td>
         <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
         <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
       </tr>`;

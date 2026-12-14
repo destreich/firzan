@@ -410,6 +410,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const detected = this.state?.engine?.detected;
     engineInp.placeholder = detected ? `Found: ${detected}` : "Stockfish folder or .exe";
     document.getElementById("set-engine-think").value = cfg.engine_think || "normal";
+    document.getElementById("set-engine-check-think").value = cfg.engine_check_think || "normal";
     const choices = this.state?.engine?.thread_choices || [1];
     const threadSel = document.getElementById("set-engine-threads");
     threadSel.innerHTML = choices.map((n) => `<option value="${n}">${n}</option>`).join("");
@@ -707,6 +708,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       games_dir: document.getElementById("set-games-dir").value.trim(),
       engine_path: document.getElementById("set-engine-path").value.trim(),
       engine_think: document.getElementById("set-engine-think").value || "normal",
+      engine_check_think: document.getElementById("set-engine-check-think").value || "normal",
       engine_threads: parseInt(document.getElementById("set-engine-threads").value, 10) || 1,
       engine_strictness: document.getElementById("set-engine-strictness").value || "normal",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),

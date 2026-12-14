@@ -203,7 +203,9 @@ class ScidDrillsApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;
-        this.showPage(page, false, page === "drills" || page === "openings");
+        // Every trainer page opens in browse mode, except Games with a game paused mid-way
+        const browse = page === "drills" || page === "openings" || (page === "games" && !this._pausedGame);
+        this.showPage(page, false, browse);
       });
     });
     document.getElementById("btn-toggle-sidebar")?.addEventListener("click", () => {
@@ -438,7 +440,6 @@ class ScidDrillsApp {
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
     // Stats page controls
-    document.getElementById("btn-fetch-lichess")?.addEventListener("click", () => this.triggerLichessFetch());
     document.getElementById("btn-drill-hardest")?.addEventListener("click", () => this._drillRanked("hardest"));
     document.getElementById("btn-drill-trouble").addEventListener("click", () =>
       this._drillRanked(this.statsTrouble === "leeches" ? "leeches" : "hardest"));
@@ -775,12 +776,16 @@ class ScidDrillsApp {
 
   // Order by Most played: opening lines only, once a Lichess username is set
   _syncPlayedOrderOption() {
-    const played = document.getElementById("order-played");
+    // Taken out of the list rather than hidden: some dropdowns still list a hidden option
+    this._playedOption ||= document.getElementById("order-played");
+    const played = this._playedOption;
     const show = this.isOpeningMode() && Boolean(this.state?.lichess?.enabled);
-    played.hidden = !show;
-    played.disabled = !show;
     const orderSel = document.getElementById("filter-order");
     if (!show && orderSel.value === "played") orderSel.value = "review";
+    played.hidden = !show;
+    played.disabled = !show;
+    if (show && !played.isConnected) orderSel.insertBefore(played, orderSel.querySelector('option[value="random"]'));
+    else if (!show && played.isConnected) played.remove();
   }
 
   _restoreModeFiltersFromSettings() {
@@ -1026,6 +1031,7 @@ class ScidDrillsApp {
     if (opBadge) {
       if (opDue > 0) {
         opBadge.textContent = opDue;
+        opBadge.title = `${opDue} due`;
         opBadge.classList.remove("hidden");
       } else {
         opBadge.classList.add("hidden");
@@ -1092,9 +1098,8 @@ class ScidDrillsApp {
   // ------------------------------------------------------------- sync & state
   setSyncBusy(busy) {
     const icon = document.getElementById("sync-icon-side");
-    const label = document.getElementById("sync-label-side");
     icon.classList.toggle("spinning", busy);
-    label.textContent = busy ? "Syncing…" : "Sync SCID";
+    document.getElementById("btn-sync-side").setAttribute("aria-label", busy ? "Syncing…" : "Sync now");
     for (const id of ["btn-sync-side", "btn-sync-dbs", "btn-force-sync"]) {
       document.getElementById(id).disabled = busy;
     }
@@ -1418,6 +1423,7 @@ class ScidDrillsApp {
     const dueBadge = document.getElementById("badge-due");
     if (st.summary.due > 0) {
       dueBadge.textContent = st.summary.due;
+      dueBadge.title = `${st.summary.due} due`;
       dueBadge.classList.remove("hidden");
     } else {
       dueBadge.classList.add("hidden");
@@ -1428,6 +1434,7 @@ class ScidDrillsApp {
     if (opBadge) {
       if (opDue > 0) {
         opBadge.textContent = opDue;
+        opBadge.title = `${opDue} due`;
         opBadge.classList.remove("hidden");
       } else {
         opBadge.classList.add("hidden");
@@ -1445,7 +1452,7 @@ class ScidDrillsApp {
       if (st.databases.length) tipParts.push(`${selCount}/${st.databases.length} exercise DB${st.databases.length === 1 ? "" : "s"}`);
       if (repCount) tipParts.push(`${repCount} repertoire${repCount === 1 ? "" : "s"}`);
       if (gameColCount) tipParts.push(`${gameColCount} game collection${gameColCount === 1 ? "" : "s"}`);
-      dbBadge.title = tipParts.join(" · ");
+      dbBadge.title = `${totalActiveDbs} in use: ${tipParts.join(" · ")}`;
       dbBadge.classList.remove("hidden");
     } else {
       dbBadge.classList.add("hidden");

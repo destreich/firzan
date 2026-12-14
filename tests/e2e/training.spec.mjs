@@ -159,7 +159,7 @@ test("training preferences survive reload and strict book grading counts continu
   await page.click('[data-settings-tab="drills"]');
   await page.check('[data-pref="adaptive"]');
   await page.fill('[data-pref="hour"]',"3");
-  await page.click("[data-settings-tab=books]");
+  await page.click("[data-settings-tab=opening]");
   await page.selectOption('[data-rule="grade"]',"strict");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
