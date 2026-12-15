@@ -4091,6 +4091,29 @@ select:focus, input:focus {
   overflow-wrap: anywhere;
 }
 .coach-title-row .srs-pill { margin-left: auto; }
+/* Full line / Ungraded chips sit just before the memory readout, and wrap with it as one */
+.coach-title-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.coach-title-row .study-chips {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+.coach-title-row .study-chips:empty { display: none; }
+.study-chip {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  line-height: 1.5;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--text-muted);
+  cursor: help;
+}
+.study-chip.is-full { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .coach-title-row .srs-pill {
   display: inline-flex;
   align-items: center;

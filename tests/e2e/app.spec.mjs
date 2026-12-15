@@ -1527,6 +1527,16 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   // The exact missed decision opens ungraded at that ply, with the queue visible.
   await page.waitForFunction(()=>window.app.currentNode?.ply===4 && window.app.study?.replay);
   await expect(page.locator(".queue-card")).toBeVisible();
+  // It says so in a chip beside the title, not as loose text among the buttons
+  await expect(page.locator("#study-chips .study-chip.is-ungraded")).toHaveText("Ungraded");
+  await expect(page.locator("#study-chips .study-chip.is-ungraded")).toHaveAttribute("title", /doesn't change/);
+  await expect(page.locator("#review-tools")).not.toContainText("Ungraded");
+  // A full review gets a Full line chip explaining why it starts at move 1
+  await page.evaluate(() => { window.app.study.full = true; window.app.study.replay = false; window.app._recallControls(); });
+  await expect(page.locator("#study-chips .study-chip.is-full")).toHaveText("Full line");
+  await expect(page.locator("#study-chips .study-chip.is-full")).toHaveAttribute("title", /Full reviews/);
+  await expect(page.locator("#study-chips .study-chip.is-ungraded")).toHaveCount(0);
+  await page.evaluate(() => { window.app.study.full = false; window.app.study.replay = true; window.app._recallControls(); });
 
   // In-book games also open ungraded via the drill button
   await page.locator("#review-tools button", { hasText: "Back to Stats" }).click();

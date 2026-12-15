@@ -46,8 +46,25 @@ mixinMethods(ScidDrillsApp, class Recall {
   _recallControls() {
     const box = document.getElementById("review-tools");
     box.replaceChildren();
+    const chips = document.getElementById("study-chips");
+    chips.replaceChildren();
     if (!this.currentDetail || this.isGamesMode() || this._isLearning() ||
         ["loading","idle"].includes(this.drillState)) return;
+    // What kind of attempt this is, beside the title: a full review or ungraded practice
+    const chip = (label, title, cls) => {
+      const c = document.createElement("span");
+      c.className = `study-chip ${cls}`;
+      c.textContent = label;
+      c.title = title;
+      chips.append(c);
+    };
+    if (this.study?.full && this.currentDetail.kind === "opening") {
+      chip("Full line", "A full review: this one starts at move 1 instead of the branch point, so you rehearse the whole line. " +
+        "Set how often under Settings → Practice & grading → Full reviews.", "is-full");
+    }
+    if (this.study?.replay) {
+      chip("Ungraded", "Ungraded practice: this attempt doesn't change the line's schedule or grade.", "is-ungraded");
+    }
     const button = (label, fn, title = "") => {
       const b = document.createElement("button");
       b.className = "btn btn-secondary btn-xs";
@@ -57,8 +74,6 @@ mixinMethods(ScidDrillsApp, class Recall {
       box.append(b);
       return b;
     };
-    if (this.study?.full && this.drillState==="playing_opening") box.append("From move one ");
-    if (this.study?.replay) box.append("Ungraded practice ");
     if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
         !this.currentDetail.personal && !this.study?.hints) {
       button("Calculate", () => this._startCalculation(), "Enter both sides before checking the line");
