@@ -703,7 +703,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let more;
     if (this._searchTerms().length) more = this._searchNextRow() !== null;
     else if (games) more = this._neighbour(1) !== null;
-    else if (!["review","smart"].includes(order)) more = this._neighbour(1) !== null;
+    else if (order !== "review") more = this._neighbour(1) !== null;
     else if (this._usesDailyQueue()) more = Boolean(this.currentRow); // leads to next item or end-of-queue panel
     else more = this.filtered.length > 1;
 
@@ -1607,7 +1607,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       nxt = this._searchNextRow();
     } else if (this.isGamesMode()) {
       nxt = this._neighbour(1);
-    } else if (["smart","review"].includes(order)) {
+    } else if (order === "review") {
       const curRow = this.currentRow;
       const curId = curRow.id;
       this.filtered = this._computeFilteredQueue();

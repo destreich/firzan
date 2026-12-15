@@ -1548,9 +1548,39 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator(`#queue-grid .qg-tile[data-id="${mainId}"]`))
     .toHaveAttribute("title", /Reached in 3 of your Lichess games/);
 
-  // Exercises have no Most played order
+  // Review: among due lines, one your Lichess games left the repertoire on comes before a line
+  // you're more likely to have forgotten, and the tooltip says so
+  await page.selectOption("#filter-order", "review");
+  await expect(page.locator("#filter-order")).toHaveAttribute("title", /Lichess games left the repertoire/);
+  const firstIsPriority = await page.evaluate(() => {
+    const a = window.app;
+    const [forgotten, played] = a.state.openings;
+    for (const r of [forgotten, played]) Object.assign(r, { state: "due", status: "", retired: false });
+    forgotten.retrievability = 0.2;
+    played.retrievability = 0.9;
+    a.state.training = { ...a.state.training, inbox: [{ source: played.id, decision: "", weight: 1, count: 2, exposure: 2 }] };
+    const ids = a._computeFilteredQueue().map((r) => r.id);
+    return ids.indexOf(played.id) < ids.indexOf(forgotten.id);
+  });
+  expect(firstIsPriority).toBe(true);
+
+  // Exercises have no Most played order, and their Review order doesn't mention Lichess
   await page.click("#nav-drills");
   await expect(page.locator("#order-played")).toHaveCount(0);
+  await expect(page.locator("#filter-order")).not.toHaveAttribute("title", /Lichess/);
+
+  // A saved order that has since been merged away opens as its replacement
+  expect(await page.evaluate(() => {
+    const a = window.app;
+    const out = ["lapses", "smart", "newest_added"].map((v) => {
+      a.state.settings.filter_order = v;
+      a._restoreModeFiltersFromSettings();
+      return document.getElementById("filter-order").value;
+    });
+    a.state.settings.filter_order = "review";
+    a._restoreModeFiltersFromSettings();
+    return out;
+  })).toEqual(["hardest", "review", "review"]);
 });
 
 test("lichess: chapters of one opening fold into a family row for each side", async ({ app: page }) => {
@@ -1847,8 +1877,6 @@ test("review order: new items stay in grid order and Next continues from the til
       .map((r) => r.id)
   );
   expect(ids).toEqual(bookIds);
-  await page.selectOption("#filter-order", "newest_added");
-  expect(await page.evaluate(() => window.app.filtered[0].id)).toBe(bookIds[3]);
   await page.selectOption("#filter-order", "review");
 
   // Pick tile 2 (index 1) in the grid: Next walks 2 -> 3 -> 4 -> wraps to 1

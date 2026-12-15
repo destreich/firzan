@@ -14,6 +14,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const orderVal = document.getElementById("filter-order").value;
     const hideRetired = document.getElementById("filter-hide-retired").checked;
     const terms = this._searchTerms();
+    this._syncOrderHint(isOp, orderVal, statusVal);
     // The item on the board stays listed until you move on, even once drilling it takes it out of
     // the status filter (no longer due, now failed, ...), so it stays highlighted
     const cur = this.currentRow;
@@ -34,7 +35,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       }
       return this._passesStatusFilter(ex, statusVal, hideRetired);
     });
-    return this._sortQueue(list, orderVal, isOp);
+    return this._sortQueue(list, orderVal, isOp, statusVal);
   }
 
   _passesStatusFilter(ex, statusVal, hideRetired) {
@@ -50,17 +51,17 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return true;
   }
 
-  _sortQueue(list, orderVal, isOp) {
+  _sortQueue(list, orderVal, isOp, statusVal = "") {
     if (orderVal === "book") {
       list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
-    } else if (orderVal === "newest_added") {
-      list.sort((a, b) => (b.is_new - a.is_new) || a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
-    } else if (orderVal === "hardest" || orderVal === "lapses") {
+    } else if (orderVal === "hardest") {
+      // Highest difficulty first; with Status on Leeches, most lapses first
+      const lapsesFirst = statusVal === "leeches";
       list.sort((a, b) => {
         const difficulty = (b.difficulty ?? 0) - (a.difficulty ?? 0);
         const lapses = (b.lapses || 0) - (a.lapses || 0);
         return Number(Boolean(b.status)) - Number(Boolean(a.status)) ||
-          (orderVal === "hardest" ? difficulty || lapses : lapses || difficulty) ||
+          (lapsesFirst ? lapses || difficulty : difficulty || lapses) ||
           (a.stability ?? 1e9) - (b.stability ?? 1e9);
       });
     } else if (orderVal === "played" && isOp) {
@@ -70,17 +71,19 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     } else if (orderVal === "random") {
       this._seededShuffle(list, this._randomSeed);
     } else {
-      // FSRS review queue: due (relearn first, then lowest retrievability) -> new -> later -> retired
+      // Review: due (just failed first, then lines your Lichess games went wrong on, then lowest
+      // predicted recall) -> new -> later -> retired
       const rank = { due: 0, new: 1, later: 2, retired: 3 };
       list.sort((a, b) => {
         const ra = rank[a.state] ?? 9;
         const rb = rank[b.state] ?? 9;
         if (ra !== rb) return ra - rb;
         if (a.state === "due") {
-          if (orderVal==="smart") return this._smartScore(b)-this._smartScore(a);
           const fa = a.status === "failed" ? 0 : 1;
           const fb = b.status === "failed" ? 0 : 1;
           if (fa !== fb) return fa - fb;
+          const lichess = this._lichessPriority(b) - this._lichessPriority(a);
+          if (lichess) return lichess;
           const retDiff = (a.retrievability ?? 0) - (b.retrievability ?? 0);
           if (Math.abs(retDiff) > 1e-6) return retDiff;
           return (a.due || 0) - (b.due || 0);
@@ -92,6 +95,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       });
     }
     return list;
+  }
+
+  // The Order dropdown's tooltip says what the chosen order does
+  _syncOrderHint(isOp, order, status) {
+    const hints = {
+      review: isOp
+        ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines follow, up to your daily limit."
+        : "Due items first: ones you just failed, then the ones you're most likely to have forgotten. New items follow, up to your daily limit.",
+      book: "In book and chapter order.",
+      hardest: status === "leeches" ? "Most lapses first, then highest difficulty." : "Highest difficulty first, then most lapses.",
+      played: "Lines reached most often in your Lichess games first.",
+      random: "Shuffled. The order holds while you work through it.",
+    };
+    document.getElementById("filter-order").title = hints[order] || "";
   }
 
   // Shuffles the list in place. The same seed gives the same order, so a random queue holds still
@@ -143,7 +160,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   // Ranked practice follows the global ranking even when tiles are grouped by chapter.
   _visualQueueList() {
-    if (!this.isGamesMode() && ["hardest", "lapses"].includes(document.getElementById("filter-order").value)) {
+    if (!this.isGamesMode() && document.getElementById("filter-order").value === "hardest") {
       return this.filtered;
     }
     if (this._queueView() === "grid" && this._gridOrdered?.length) {
@@ -223,7 +240,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (this.isGamesMode()) return false;
     const order = document.getElementById("filter-order").value;
     const status = document.getElementById("filter-status").value;
-    return ["review","smart"].includes(order) && ["all", "due_new", "due", "new", "added"].includes(status) &&
+    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status) &&
       this._searchTerms().length === 0;
   }
 
@@ -796,7 +813,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
     const books = new Map();
     const orderVal = document.getElementById("filter-order").value;
-    const ranked = orderVal === "hardest" || orderVal === "lapses";
+    const ranked = orderVal === "hardest";
     // Insertion order puts the best-ranked book, chapter and tile first.
     for (const ex of ranked ? this.filtered : [...this.filtered].sort(bookOrder)) {
       let book = books.get(ex.db_name);
@@ -815,11 +832,6 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (isOp && orderVal === "played") {
       for (const [dbName, book] of books) {
         book.chapters = new Map([...book.chapters].sort((a, b) => gamesOf(dbName, b[0]) - gamesOf(dbName, a[0])));
-      }
-    } else if (orderVal === "newest_added") {
-      const newCnt = (items) => items.reduce((n, e) => n + (e.is_new ? 1 : 0), 0);
-      for (const book of books.values()) {
-        book.chapters = new Map([...book.chapters].sort((a, b) => newCnt(b[1]) - newCnt(a[1])));
       }
     } else if (orderVal === "random") {
       for (const book of books.values()) {

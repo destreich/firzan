@@ -324,7 +324,7 @@ for (const view of ["list","grid"]) {
     await page.click("#btn-drill-trouble");
     await page.waitForFunction(id=>window.app.currentDetail?.id===id,ids[0]);
     await expect(page.locator("#filter-status")).toHaveValue("leeches");
-    await expect(page.locator("#filter-order")).toHaveValue("lapses");
+    await expect(page.locator("#filter-order")).toHaveValue("hardest");
     expect(await page.evaluate(()=>window.app.filtered.map(r=>r.id))).toEqual([ids[0]]);
     await page.click("#btn-drill-now");
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toBeVisible();

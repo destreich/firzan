@@ -784,7 +784,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     if (ranking) {
       document.getElementById("filter-hide-retired").checked = true;
       document.getElementById("filter-status").value = ranking === "leeches" ? "leeches" : "all";
-      document.getElementById("filter-order").value = ranking === "leeches" ? "lapses" : "hardest";
+      document.getElementById("filter-order").value = "hardest";
     }
     this._statsReturn = true;
     this.filtered = this._computeFilteredQueue();

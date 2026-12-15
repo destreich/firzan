@@ -23,13 +23,16 @@ mixinMethods(ScidDrillsApp, class Today {
     return Math.max(0, allowed - limit.started);
   }
 
-  _smartScore(row) {
-    const data = this.state.training;
-    const overdue = (Date.now() / 1000 - row.due) / 86400;
-    const priority = data?.inbox?.filter(r => r.source === row.id && !["dismiss", "intentional"].includes(r.decision)) || [];
-    const score = priority.reduce((n, r) => n + (r.decision === "priority" ? 100 : 10) + r.weight * r.count / r.exposure, 0);
-    return (row.status === "failed" ? 10000 : 0) + (overdue >= 2 ? 1000 : 0) + Math.min(50, overdue) +
-      Math.min(200, score) + Math.min(8, row.lapses || 0) + Math.min(4, data?.exposure?.[row.id] || 0);
+  // How strongly your Lichess games point at an opening line: positions where you left the
+  // repertoire in it (more for ones marked as a priority, recent and often-repeated ones weigh
+  // more). 0 for lines your games never went wrong on, and for book exercises.
+  _lichessPriority(row) {
+    if (row.kind !== "opening") return 0;
+    const inbox = this.state.training?.inbox;
+    if (!inbox?.length) return 0;
+    const score = inbox.filter(r => r.source === row.id && !["dismiss", "intentional"].includes(r.decision))
+      .reduce((n, r) => n + (r.decision === "priority" ? 100 : 10) + r.weight * r.count / Math.max(1, r.exposure), 0);
+    return Math.min(200, Math.round(score));
   }
 
   _findRow(id) { return [...this.state.exercises, ...this.state.openings].find(e => e.id === id); }

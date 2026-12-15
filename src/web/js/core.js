@@ -323,7 +323,7 @@ class ScidDrillsApp {
       this.rebuildQueueAndSelect();
     });
     document.getElementById("filter-status").addEventListener("change", e => {
-      if (e.target.value === "leeches") document.getElementById("filter-order").value = "lapses";
+      if (e.target.value === "leeches") document.getElementById("filter-order").value = "hardest";
       this._refreshChapterKeepingPick();
       this._persistFilters();
       this.rebuildQueueAndSelect();
@@ -804,7 +804,9 @@ class ScidDrillsApp {
 
     const orderSel = document.getElementById("filter-order");
     this._syncPlayedOrderOption();
-    const ov = cfg[orderKey] || "review";
+    // Orders that were merged away: Most lapses into Hardest first, Smart review and Newly added
+    // first into Review
+    const ov = ({ lapses: "hardest", smart: "review", newest_added: "review" })[cfg[orderKey]] || cfg[orderKey] || "review";
     orderSel.value = [...orderSel.options].some((o) => o.value === ov && !o.disabled) ? ov : "review";
 
     document.getElementById("filter-hide-retired").checked = cfg[hideKey] !== false;
