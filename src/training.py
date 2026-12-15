@@ -65,6 +65,19 @@ def _weakness_ref(fen, line_ref):
     return f"move {number}{'…' if black else ''} · {line}"
 
 
+def _in_move_order(cards):
+    """Weakness cards are found line by line; list each chapter's in the order of the moves they test."""
+
+    def move_ply(card):
+        parts = card.fen.split()
+        return int(parts[5]) * 2 + (parts[1] == "b") if len(parts) > 5 else 0
+
+    ordered = sorted(cards, key=lambda c: (c.db_name, c.event, move_ply(c)))
+    for i, card in enumerate(ordered):
+        card.order_index = i
+    return ordered
+
+
 def rebuild(app):
     """Derive triggers from events, so undo also retracts a spurious trigger."""
     base = [e for e in app.exercises if e.db_name not in (OPEN, CALC)]
@@ -144,7 +157,7 @@ def rebuild(app):
                 )
                 card.source_id = src.id
                 cards[key] = card
-    app.exercises = base + list(cards.values())
+    app.exercises = base + _in_move_order(cards.values())
     app.exercises_by_id = {e.id: e for e in app.exercises}
 
 

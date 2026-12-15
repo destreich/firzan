@@ -796,9 +796,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
     // A missed game move's ref is "move 16" (White) or "move 16…" (Black): its tile shows "16" / "16…".
     // A Lichess blunder's ref is "3-2": its tile shows "3-2".
+    // An opening weakness chapter is one side ("Black · E5 Italian"), so its tiles drop the "…"
+    // that marks a Black move: "6…" reads like cut-off text
     const shortRef = (ex) => {
       const m = String(ex.ref || "").replace(/^move\s+/, "").match(/^([^\s(#]{1,5})(?:\s|$)/);
-      return m ? m[1] : null;
+      if (!m) return null;
+      return ex.db_name === "__opening_weakness__" ? m[1].replace(/…$/, "") : m[1];
     };
     const ordinal = new Map();
     const counter = new Map();

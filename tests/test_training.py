@@ -282,3 +282,15 @@ class BookRuleTests(unittest.TestCase):
         self.assertEqual(training._weakness_ref(start, "main"), "move 1 · main line")
         self.assertEqual(training._weakness_ref(black12, "4.0-O"), "move 12… · line 4.0-O")
         self.assertEqual(training._weakness_ref(start, "line 2"), "move 1 · line 2")
+
+    def test_weakness_cards_sort_by_move_within_a_chapter(self):
+        from types import SimpleNamespace as NS
+
+        def card(event, move, side):
+            return NS(db_name=training.OPEN, event=event, order_index=0, fen=f"8/8/8/8/8/8/8/8 {side} - - 0 {move}")
+
+        found = [card("Black · E5", 6, "b"), card("Black · E5", 5, "b"), card("White · E1", 10, "w"), card("White · E1", 9, "w")]
+        ordered = training._in_move_order(found)
+        self.assertEqual([(c.event, c.fen.split()[-1]) for c in ordered],
+                         [("Black · E5", "5"), ("Black · E5", "6"), ("White · E1", "9"), ("White · E1", "10")])
+        self.assertEqual([c.order_index for c in ordered], [0, 1, 2, 3])
