@@ -171,6 +171,8 @@ class RecoveryTests(unittest.TestCase):
             training.rebuild(app)
             self.assertEqual(len(app.exercises), int(i == 2))
         self.assertEqual(app.exercises[0].root.mainline_child.san, "e4")
+        # Labelled by the move it tests, then the line it comes from
+        self.assertRegex(app.exercises[0].ref, r"^move 1 · (main line|line .+)$")
         app.ledger.events.pop()
         training.rebuild(app)
         self.assertFalse(app.exercises)
@@ -273,3 +275,10 @@ class BookRuleTests(unittest.TestCase):
         self.assertEqual(books["b"]["sideline"], "miss")
         self.assertEqual(books["c"]["sideline"], "marked")
         self.assertNotIn("d", books)
+
+    def test_weakness_ref_names_the_move_then_the_line(self):
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        black12 = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 4 12"
+        self.assertEqual(training._weakness_ref(start, "main"), "move 1 · main line")
+        self.assertEqual(training._weakness_ref(black12, "4.0-O"), "move 12… · line 4.0-O")
+        self.assertEqual(training._weakness_ref(start, "line 2"), "move 1 · line 2")

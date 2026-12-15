@@ -55,6 +55,16 @@ def identify(fen, opening=True):
     return ("weak:" if opening else "calc:") + digest(lichess.position_key(fen))
 
 
+def _weakness_ref(fen, line_ref):
+    """An opening weakness card is labelled by the move it tests, like a missed game move
+    ("move 12", "move 8…"; its tile shows "12" / "8…"), then the line it comes from."""
+    parts = fen.split()
+    number = parts[5] if len(parts) > 5 else "1"
+    black = len(parts) > 1 and parts[1] == "b"
+    line = "main line" if line_ref == "main" else line_ref if line_ref.startswith("line ") else f"line {line_ref}"
+    return f"move {number}{'…' if black else ''} · {line}"
+
+
 def rebuild(app):
     """Derive triggers from events, so undo also retracts a spurious trigger."""
     base = [e for e in app.exercises if e.db_name not in (OPEN, CALC)]
@@ -117,7 +127,7 @@ def rebuild(app):
                     order_index=len(cards),
                     event=src.side + " · " + (src.chapter if opening else src.event),
                     site="",
-                    ref=src.ref,
+                    ref=_weakness_ref(node.fen, src.ref) if opening else src.ref,
                     white="",
                     black="",
                     date="",
