@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-Compiles the native Windows launcher "SCID Drills.exe" with the cropped Bishop icon embedded.
+Compiles the native Windows launcher "SCID Drills.exe" with the Knight icon embedded.
 
 .DESCRIPTION
 Uses Windows' built-in .NET Framework C# compiler (csc.exe) to build SCID Drills.exe
 with assets\scid-drills.ico embedded directly in the executable so pinning it to the
-Windows 11 Taskbar, Start Menu, or Desktop displays the Bishop icon and launches reliably.
+Windows 11 Taskbar, Start Menu, or Desktop displays the Knight icon and launches reliably.
 
 Usage:
   .\Build Launcher.ps1              # Builds SCID Drills.exe in this folder
