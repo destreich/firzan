@@ -85,9 +85,10 @@ window.resolveNagBadge = resolveNagBadge;
 const CASTLE_BY_ROOK_SQUARE = { e1h1: "g1", e1a1: "c1", e8h8: "g8", e8a8: "c8" };
 
 class SoundFX {
-  // Calibrated so 50% on the volume slider matches 75% on the Warm Studio Wood audition page
-  // (0.50^2 * 2.25 = 0.5625), giving +12 dB of clean headroom up to 100%.
-  static GAIN_CALIBRATION = 2.25;
+  // Normalized so 100% reaches ~-1.5 dBFS (matching Lichess/desktop apps, protected by the
+  // safety limiter) and 50% sits ~9.6 dB below peak via a perceptual ^1.6 taper.
+  static GAIN_CALIBRATION = 4.2;
+  static VOLUME_EXPONENT = 1.6;
 
   constructor() {
     this.enabled = true;
@@ -100,7 +101,7 @@ class SoundFX {
 
   _volumeGain(vol = this.volume) {
     const v = Math.max(0, Math.min(100, Number(vol) || 0));
-    return v <= 0 ? 0.00001 : Math.pow(v / 100, 2) * SoundFX.GAIN_CALIBRATION;
+    return v <= 0 ? 0.00001 : Math.pow(v / 100, SoundFX.VOLUME_EXPONENT) * SoundFX.GAIN_CALIBRATION;
   }
 
   setVolume(vol) {
