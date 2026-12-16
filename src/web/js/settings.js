@@ -426,6 +426,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-board-theme").value = bTheme;
     document.getElementById("set-board-coords").value = cfg.board_coords || "inside";
     this._renderBoardSwatch(bTheme);
+    const setSoundEn = document.getElementById("set-sound-enabled");
+    const setSoundVol = document.getElementById("set-sound-volume");
+    if (setSoundEn) setSoundEn.checked = cfg.sound_enabled !== false;
+    if (setSoundVol) setSoundVol.value = String(cfg.sound_volume ?? 50);
+    this._syncSettingsVolumeUi();
     document.getElementById("set-auto-reply").checked = cfg.auto_play_reply !== false;
     document.getElementById("set-game-auto-reply").checked = cfg.game_auto_reply === true;
     document.getElementById("set-opening-learn").checked = cfg.opening_learn_new !== false;
@@ -717,6 +722,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       ui_scale: parseFloat(document.getElementById("set-ui-scale").value) || 1.0,
       board_theme: document.getElementById("set-board-theme").value || "encroissant",
       board_coords: document.getElementById("set-board-coords").value || "inside",
+      sound_enabled: document.getElementById("set-sound-enabled")?.checked ?? (prev.sound_enabled !== false),
+      sound_volume: (() => {
+        const raw = parseInt(document.getElementById("set-sound-volume")?.value, 10);
+        return Number.isNaN(raw) ? (prev.sound_volume ?? 50) : Math.max(0, Math.min(100, raw));
+      })(),
       auto_play_reply: document.getElementById("set-auto-reply").checked,
       game_auto_reply: document.getElementById("set-game-auto-reply").checked,
       opening_learn_new: document.getElementById("set-opening-learn").checked,

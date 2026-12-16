@@ -42,6 +42,7 @@ DEFAULTS = {
     "opening_learn_new": True,          # Walk through a never-drilled opening line once before testing it
     "auto_sync_on_startup": True,
     "sound_enabled": True,
+    "sound_volume": 50,                # Master sound volume (0 - 100); 50% is calibrated studio default
     "marker_pattern": DEFAULT_MARKER_PATTERN,
     "filter_db": "__all__",
     "filter_chapter": "__all__",

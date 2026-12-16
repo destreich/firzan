@@ -2385,3 +2385,65 @@ test("telemetry polish: 5-review HIST pips in queue & Stats, and 0ms floating ho
   await page.keyboard.press("Escape");
   await expect(hud).toBeHidden();
 });
+
+test("audio volume: sidebar micro-slider, collapse behavior, persistence & settings sync", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sidebar = page.locator("aside.sidebar");
+  const slider = page.locator("#sidebar-volume");
+  const valEl = page.locator("#sidebar-volume-val");
+  const muteBtn = page.locator("#btn-toggle-sound");
+
+  // Default sidebar starts collapsed -> speaker icon visible, micro-slider hidden
+  if (!(await sidebar.evaluate((el) => el.classList.contains("is-collapsed")))) {
+    await page.click("#btn-toggle-sidebar");
+  }
+  await expect(muteBtn).toBeVisible();
+  await expect(slider).toBeHidden();
+
+  // Expand sidebar -> inline micro-slider & default 50% readout appear
+  await page.click("#btn-toggle-sidebar");
+  await expect(slider).toBeVisible();
+  await expect(valEl).toHaveText("50%");
+
+  // Adjust volume via sidebar micro-slider -> persists across reload
+  const saveReq = page.waitForResponse((r) => r.url().includes("/api/settings") && r.request().method() === "POST");
+  await slider.evaluate((el) => {
+    el.value = "78";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await saveReq;
+  await expect(valEl).toHaveText("78%");
+
+  // Reload and verify 78% persisted
+  await page.reload();
+  await page.waitForFunction(() => Boolean(window.app?.state));
+  await expect(page.locator("#sidebar-volume-val")).toHaveText("78%");
+  await expect(page.locator("#sidebar-volume")).toHaveValue("78");
+
+  // Mute preserves volume level (78%) and dims row; unmute restores it
+  const muteReq = page.waitForResponse((r) => r.url().includes("/api/settings") && r.request().method() === "POST");
+  await page.click("#btn-toggle-sound");
+  await muteReq;
+  await expect(page.locator("#sidebar-volume-row")).toHaveClass(/\bis-muted\b/);
+  await expect(page.locator("#sidebar-volume-val")).toHaveText("78%");
+
+  // Open Settings -> Board & replies and verify Audio controls match & save cleanly
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="appearance"]');
+  await expect(page.locator("#set-sound-enabled")).not.toBeChecked();
+  await expect(page.locator("#set-sound-volume")).toHaveValue("78");
+  await expect(page.locator("#set-sound-volume-val")).toHaveText("78%");
+
+  await page.locator("#set-sound-volume").evaluate((el) => {
+    el.value = "64";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.locator("#set-sound-enabled")).toBeChecked();
+  await expect(page.locator("#set-sound-volume-val")).toHaveText("64%");
+  const saveModal = page.waitForResponse((r) => r.url().includes("/api/settings") && r.request().method() === "POST");
+  await page.click("#btn-save-settings");
+  await saveModal;
+  await expect(page.locator("#sidebar-volume-row")).not.toHaveClass(/\bis-muted\b/);
+  await expect(page.locator("#sidebar-volume-val")).toHaveText("64%");
+});

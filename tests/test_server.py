@@ -102,6 +102,12 @@ class TestServerAPI(unittest.TestCase):
         for bc in ("outside", "hidden", "inside"):
             st_bc = self._post_json("/api/settings", {"board_coords": bc}, token=self.srv.api_token)
             self.assertEqual(st_bc["settings"]["board_coords"], bc)
+        st_vol = self._post_json("/api/settings", {"sound_volume": 72}, token=self.srv.api_token)
+        self.assertEqual(st_vol["settings"]["sound_volume"], 72)
+        st_vol_hi = self._post_json("/api/settings", {"sound_volume": 150}, token=self.srv.api_token)
+        self.assertEqual(st_vol_hi["settings"]["sound_volume"], 100)
+        st_vol_lo = self._post_json("/api/settings", {"sound_volume": -10}, token=self.srv.api_token)
+        self.assertEqual(st_vol_lo["settings"]["sound_volume"], 0)
         st_fsrs = self._post_json(
             "/api/settings",
             {

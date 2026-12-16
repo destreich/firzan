@@ -1528,7 +1528,7 @@ class AppState:
                 "opponent_delay_ms", "auto_play_reply", "game_auto_reply", "game_start_repertoire",
                 "opening_start_mode",
                 "opening_learn_new", "auto_sync_on_startup", "auto_import_new_dbs",
-                "sound_enabled", "marker_pattern",
+                "sound_enabled", "sound_volume", "marker_pattern",
                 "filter_db", "filter_chapter", "filter_status", "filter_order", "filter_hide_retired",
                 "opening_filter_side", "opening_filter_chapter", "opening_filter_status",
                 "opening_filter_order", "opening_filter_hide_retired",
@@ -1571,6 +1571,11 @@ class AppState:
                 elif key == "ui_scale":
                     try:
                         val = round(max(0.75, min(1.50, float(val))), 2)
+                    except (TypeError, ValueError):
+                        continue
+                elif key == "sound_volume":
+                    try:
+                        val = max(0, min(100, int(round(float(val)))))
                     except (TypeError, ValueError):
                         continue
                 elif key in (

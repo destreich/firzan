@@ -73,9 +73,14 @@
           <button class="btn btn-ghost btn-icon" id="btn-sync-side" title="Sync now: your SCID databases (read-only) and Lichess games. The rest is on the Sources page." aria-label="Sync now">
             <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           </button>
+        </div>
+
+        <div class="sidebar-volume-row" id="sidebar-volume-row">
           <button class="btn btn-ghost btn-icon" id="btn-toggle-sound" title="Toggle board sounds" aria-label="Toggle board sounds">
             <svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           </button>
+          <input type="range" id="sidebar-volume" class="volume-slider sidebar-volume-slider" min="0" max="100" step="1" value="50" aria-label="Sound volume" title="Board sound volume">
+          <span class="sidebar-volume-val" id="sidebar-volume-val">50%</span>
         </div>
 
         <button class="btn btn-ghost sidebar-toggle-btn" id="btn-toggle-sidebar" title="Expand or collapse sidebar" aria-label="Expand or collapse sidebar" aria-expanded="false">
@@ -964,6 +969,26 @@
                 </select>
               </div>
               <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="settings-group">
+            <div class="settings-group-head">
+              <span>Audio</span>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-sound-enabled">
+              <span>Enable board sounds</span>
+            </label>
+            <div class="pref-setting settings-volume-setting">
+              <div>
+                <label for="set-sound-volume">Volume</label>
+                <small>50% is the calibrated studio default; up to 100% adds +12 dB of clean boost.</small>
+              </div>
+              <div class="settings-volume-ctrl" id="settings-volume-ctrl">
+                <input type="range" id="set-sound-volume" class="volume-slider" min="0" max="100" step="1" value="50" aria-label="Sound volume">
+                <span class="settings-volume-val" id="set-sound-volume-val">50%</span>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-test-sound" title="Play a sample move and confirmation sound at this volume">Test</button>
+              </div>
             </div>
           </div>
 </div>

@@ -887,12 +887,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   _playMoveSound(san, node) {
     const isCapture = Boolean(san && san.includes("x"));
+    const pan = this.sound.filePan(node?.uci, this.board?.flipped);
     if (node?.check_sq || (san && (san.includes("+") || san.includes("#")))) {
-      this.sound.check(isCapture);
+      this.sound.check(isCapture, pan);
     } else if (isCapture) {
-      this.sound.capture();
+      this.sound.capture(pan);
     } else {
-      this.sound.move();
+      this.sound.move(pan);
     }
   }
 

@@ -85,18 +85,68 @@ window.resolveNagBadge = resolveNagBadge;
 const CASTLE_BY_ROOK_SQUARE = { e1h1: "g1", e1a1: "c1", e8h8: "g8", e8a8: "c8" };
 
 class SoundFX {
+  // Calibrated so 50% on the volume slider matches 75% on the Warm Studio Wood audition page
+  // (0.50^2 * 2.25 = 0.5625), giving +12 dB of clean headroom up to 100%.
+  static GAIN_CALIBRATION = 2.25;
+
   constructor() {
     this.enabled = true;
+    this.volume = 50; // 0..100
     this._ctx = null;
+    this._masterGain = null;
+    this._limiter = null;
     this._noiseBuf = null;
   }
 
-  _getCtx() {
-    if (!this.enabled) return null;
+  _volumeGain(vol = this.volume) {
+    const v = Math.max(0, Math.min(100, Number(vol) || 0));
+    return v <= 0 ? 0.00001 : Math.pow(v / 100, 2) * SoundFX.GAIN_CALIBRATION;
+  }
+
+  setVolume(vol) {
+    const v = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
+    this.volume = v;
+    if (this._masterGain && this._ctx) {
+      this._masterGain.gain.setTargetAtTime(this._volumeGain(v), this._ctx.currentTime, 0.015);
+    }
+  }
+
+  filePan(uci, flipped = false) {
+    if (!uci || uci.length < 4) return 0;
+    const f = FILES.indexOf(uci[2]);
+    if (f < 0) return 0;
+    const pan = ((f - 3.5) / 3.5) * 0.18;
+    return flipped ? -pan : pan;
+  }
+
+  _hPitch() {
+    return 1 + (Math.random() * 2 - 1) * 0.04;
+  }
+
+  _hGain() {
+    return 1 + (Math.random() * 2 - 1) * 0.07;
+  }
+
+  _getCtx(force = false) {
+    if (!force && (!this.enabled || this.volume <= 0)) return null;
     if (!this._ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       this._ctx = new AC();
+      this._masterGain = this._ctx.createGain();
+      this._masterGain.gain.setValueAtTime(this._volumeGain(), this._ctx.currentTime);
+      if (this._ctx.createDynamicsCompressor) {
+        this._limiter = this._ctx.createDynamicsCompressor();
+        this._limiter.threshold.setValueAtTime(-2, this._ctx.currentTime);
+        this._limiter.knee.setValueAtTime(6, this._ctx.currentTime);
+        this._limiter.ratio.setValueAtTime(12, this._ctx.currentTime);
+        this._limiter.attack.setValueAtTime(0.002, this._ctx.currentTime);
+        this._limiter.release.setValueAtTime(0.08, this._ctx.currentTime);
+        this._masterGain.connect(this._limiter);
+        this._limiter.connect(this._ctx.destination);
+      } else {
+        this._masterGain.connect(this._ctx.destination);
+      }
     }
     if (this._ctx.state === "suspended") {
       this._ctx.resume().catch(() => {});
@@ -104,9 +154,18 @@ class SoundFX {
     return this._ctx;
   }
 
+  _makeDest(ctx, pan = 0, outNode = null) {
+    const dest = outNode || this._masterGain || ctx.destination;
+    if (!pan || !ctx.createStereoPanner) return dest;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-0.20, Math.min(0.20, pan));
+    panner.connect(dest);
+    return panner;
+  }
+
   _getNoiseBuffer(ctx) {
     if (this._noiseBuf && this._noiseBuf.sampleRate === ctx.sampleRate) return this._noiseBuf;
-    const len = Math.floor(ctx.sampleRate * 0.25);
+    const len = Math.floor(ctx.sampleRate * 0.3);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -114,29 +173,45 @@ class SoundFX {
     return buf;
   }
 
-  _tone(freq, duration, type = "triangle", gainPeak = 0.08, delay = 0, freqEnd = null, attack = 0.008) {
-    const ctx = this._getCtx();
+  _tone(opts, ctxOverride = null, outNode = null) {
+    const ctx = ctxOverride || this._getCtx();
     if (!ctx) return;
+    const {
+      freq, freqEnd = null, dur = 0.08, type = "sine", gain = 0.1,
+      delay = 0, attack = 0.004, lpf = null, pan = 0,
+    } = opts;
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const g = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (freqEnd) {
-      osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + dur);
     }
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gain, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    let tail = osc;
+    if (lpf) {
+      const flt = ctx.createBiquadFilter();
+      flt.type = "lowpass";
+      flt.frequency.setValueAtTime(lpf, now);
+      tail.connect(flt);
+      tail = flt;
+    }
+    tail.connect(g);
+    g.connect(this._makeDest(ctx, pan, outNode));
     osc.start(now);
-    osc.stop(now + duration + 0.012);
+    osc.stop(now + dur + 0.02);
   }
 
-  _noiseBurst(duration, filterType, freq, q, gainPeak, delay = 0, attack = 0.002) {
-    const ctx = this._getCtx();
+  _noiseBurst(opts, ctxOverride = null, outNode = null) {
+    const ctx = ctxOverride || this._getCtx();
     if (!ctx) return;
+    const {
+      dur = 0.03, filterType = "bandpass", freq = 1000, q = 1.5,
+      gain = 0.12, delay = 0, attack = 0.0015, pan = 0,
+    } = opts;
     const now = ctx.currentTime + delay;
     const src = ctx.createBufferSource();
     src.buffer = this._getNoiseBuffer(ctx);
@@ -144,48 +219,79 @@ class SoundFX {
     flt.type = filterType;
     flt.frequency.setValueAtTime(freq, now);
     flt.Q.setValueAtTime(q, now);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gain, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     src.connect(flt);
-    flt.connect(gain);
-    gain.connect(ctx.destination);
+    flt.connect(g);
+    g.connect(this._makeDest(ctx, pan, outNode));
     src.start(now);
-    src.stop(now + duration + 0.015);
+    src.stop(now + dur + 0.02);
   }
 
-  move() {
-    this._tone(210, 0.055, "triangle", 0.09, 0, 115);
+  // Warm wooden marimba / acoustic mallet pluck (fundamental + fast-decaying 2nd partial + wood click)
+  _mallet(freq, dur, gain, delay = 0, lpf = 2200, pan = 0, ctxOverride = null, outNode = null) {
+    this._tone({ freq, dur, type: "sine", gain, delay, attack: 0.003, lpf, pan }, ctxOverride, outNode);
+    this._tone({ freq: freq * 2, dur: dur * 0.42, type: "sine", gain: gain * 0.24, delay, attack: 0.002, lpf, pan }, ctxOverride, outNode);
+    this._noiseBurst({ dur: 0.012, filterType: "bandpass", freq: Math.min(2600, freq * 3), q: 2.2, gain: gain * 0.28, delay, attack: 0.001, pan }, ctxOverride, outNode);
   }
 
-  capture() {
-    this._noiseBurst(0.026, "bandpass", 1450, 1.3, 0.16, 0, 0.0015);
-    this._tone(175, 0.068, "triangle", 0.11, 0, 82, 0.004);
-    this._tone(380, 0.024, "sine", 0.045, 0, 180, 0.002);
+  move(pan = 0) {
+    const p = this._hPitch();
+    const g = this._hGain();
+    this._tone({ freq: 182 * p, freqEnd: 66 * p, dur: 0.065, type: "sine", gain: 0.24 * g, attack: 0.0025, lpf: 1200, pan });
+    this._noiseBurst({ dur: 0.022, filterType: "bandpass", freq: 920 * p, q: 2.0, gain: 0.14 * g, attack: 0.001, pan });
   }
 
-  check(isCapture = false) {
-    if (isCapture) this.capture();
-    else this.move();
-    this._tone(392, 0.075, "triangle", 0.055, 0.015);
-    this._tone(587.33, 0.12, "sine", 0.055, 0.065);
+  capture(pan = 0) {
+    const p = this._hPitch();
+    const g = this._hGain();
+    this._noiseBurst({ dur: 0.024, filterType: "bandpass", freq: 1480 * p, q: 1.4, gain: 0.28 * g, attack: 0.001, pan });
+    this._tone({ freq: 195 * p, freqEnd: 74 * p, dur: 0.075, type: "triangle", gain: 0.22 * g, attack: 0.0025, lpf: 1400, pan });
+    this._tone({ freq: 410 * p, freqEnd: 175 * p, dur: 0.026, type: "sine", gain: 0.09 * g, attack: 0.0015, pan });
+  }
+
+  check(isCapture = false, pan = 0) {
+    if (isCapture) this.capture(pan);
+    else this.move(pan);
+    const p = this._hPitch();
+    this._mallet(392 * p, 0.11, 0.11, 0.018, 1900, pan);
+    this._mallet(587.33 * p, 0.17, 0.11, 0.068, 2100, pan);
   }
 
   correct() {
-    this._tone(523.25, 0.11, "sine", 0.065, 0);
-    this._tone(659.25, 0.16, "sine", 0.07, 0.075);
+    this._mallet(587.33, 0.12, 0.10, 0, 2200);
+    this._mallet(880, 0.16, 0.09, 0.065, 2200);
   }
 
   complete() {
-    this._tone(523.25, 0.10, "sine", 0.06, 0);
-    this._tone(659.25, 0.10, "sine", 0.065, 0.07);
-    this._tone(783.99, 0.22, "sine", 0.075, 0.14);
+    this._mallet(587.33, 0.12, 0.09, 0, 2100);
+    this._mallet(739.99, 0.13, 0.095, 0.068, 2200);
+    this._mallet(880, 0.24, 0.11, 0.136, 2400);
   }
 
   wrong() {
-    this._tone(185, 0.11, "sawtooth", 0.045, 0, 145);
-    this._tone(155, 0.14, "sawtooth", 0.045, 0.09, 120);
+    const p = this._hPitch();
+    this._tone({ freq: 162 * p, freqEnd: 112 * p, dur: 0.085, type: "triangle", gain: 0.17, delay: 0, attack: 0.004, lpf: 480 });
+    this._noiseBurst({ dur: 0.022, filterType: "lowpass", freq: 520, q: 1.0, gain: 0.12, delay: 0 });
+    this._tone({ freq: 128 * p, freqEnd: 88 * p, dur: 0.115, type: "triangle", gain: 0.18, delay: 0.082, attack: 0.004, lpf: 420 });
+    this._noiseBurst({ dur: 0.025, filterType: "lowpass", freq: 440, q: 1.0, gain: 0.11, delay: 0.082 });
+  }
+
+  // Preview a move + chime at an arbitrary volume (0..100) without mutating saved volume/mute state
+  preview(vol = this.volume) {
+    const v = Math.max(0, Math.min(100, Number(vol) || 0));
+    if (v <= 0) return;
+    const ctx = this._getCtx(true);
+    if (!ctx) return;
+    const tempGain = ctx.createGain();
+    tempGain.gain.setValueAtTime(this._volumeGain(v), ctx.currentTime);
+    tempGain.connect(this._limiter || ctx.destination);
+    this._tone({ freq: 182, freqEnd: 66, dur: 0.065, type: "sine", gain: 0.24, attack: 0.0025, lpf: 1200 }, ctx, tempGain);
+    this._noiseBurst({ dur: 0.022, filterType: "bandpass", freq: 920, q: 2.0, gain: 0.14, attack: 0.001 }, ctx, tempGain);
+    this._mallet(587.33, 0.12, 0.10, 0.13, 2200, 0, ctx, tempGain);
+    this._mallet(880, 0.16, 0.09, 0.195, 2200, 0, ctx, tempGain);
   }
 }
 

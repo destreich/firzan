@@ -291,8 +291,13 @@ class ScidDrillsApp {
       else this.varStepBack();
     }, { passive: false });
 
-    // Sound toggle
+    // Sound toggle & sidebar volume micro-slider
     document.getElementById("btn-toggle-sound").addEventListener("click", () => this.toggleSound());
+    const sideVol = document.getElementById("sidebar-volume");
+    if (sideVol) {
+      sideVol.addEventListener("input", () => this.onSidebarVolumeInput(sideVol.value));
+      sideVol.addEventListener("change", () => this.commitSidebarVolume(sideVol.value));
+    }
 
     // Sync buttons
     document.getElementById("btn-sync-side").addEventListener("click", () => this.triggerSync(false, false));
@@ -495,6 +500,27 @@ class ScidDrillsApp {
     document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
+    });
+    const setVol = document.getElementById("set-sound-volume");
+    const setSoundEn = document.getElementById("set-sound-enabled");
+    if (setVol) {
+      setVol.addEventListener("input", () => {
+        const v = Math.max(0, Math.min(100, parseInt(setVol.value, 10) || 0));
+        if (v > 0 && setSoundEn && !setSoundEn.checked) setSoundEn.checked = true;
+        this._syncSettingsVolumeUi();
+      });
+    }
+    if (setSoundEn) {
+      setSoundEn.addEventListener("change", () => {
+        if (setSoundEn.checked && setVol && (parseInt(setVol.value, 10) || 0) <= 0) {
+          setVol.value = "50";
+        }
+        this._syncSettingsVolumeUi();
+      });
+    }
+    document.getElementById("btn-test-sound")?.addEventListener("click", () => {
+      const v = setVol ? (parseInt(setVol.value, 10) || 0) : this.sound.volume;
+      this.sound.preview(v > 0 ? v : 50);
     });
     // Clicking the backdrop closes Settings, but only when the press also started there (a text
     // selection dragged out of a field shouldn't close it), and it asks first if anything changed.
@@ -960,19 +986,72 @@ class ScidDrillsApp {
 
   async toggleSound() {
     this.sound.enabled = !this.sound.enabled;
+    const payload = { sound_enabled: this.sound.enabled };
+    if (this.sound.enabled && this.sound.volume <= 0) {
+      this.sound.setVolume(50);
+      payload.sound_volume = 50;
+    }
     this._updateSoundButton();
     if (this.state) {
       this.state.settings.sound_enabled = this.sound.enabled;
+      if (payload.sound_volume !== undefined) this.state.settings.sound_volume = payload.sound_volume;
       try {
-        await apiPost("/api/settings", { sound_enabled: this.sound.enabled });
+        await apiPost("/api/settings", payload);
+      } catch (_) {}
+    }
+  }
+
+  onSidebarVolumeInput(rawVal) {
+    const v = Math.max(0, Math.min(100, parseInt(rawVal, 10) || 0));
+    this.sound.setVolume(v);
+    this.sound.enabled = v > 0;
+    this._updateSoundButton();
+  }
+
+  async commitSidebarVolume(rawVal) {
+    const v = Math.max(0, Math.min(100, parseInt(rawVal, 10) || 0));
+    this.sound.setVolume(v);
+    this.sound.enabled = v > 0;
+    this._updateSoundButton();
+    if (v > 0) this.sound.move();
+    if (this.state) {
+      this.state.settings.sound_volume = v;
+      this.state.settings.sound_enabled = this.sound.enabled;
+      try {
+        await apiPost("/api/settings", { sound_volume: v, sound_enabled: this.sound.enabled });
       } catch (_) {}
     }
   }
 
   _updateSoundButton() {
     const btn = document.getElementById("btn-toggle-sound");
-    btn.innerHTML = this.sound.enabled ? ICONS.soundOn : ICONS.soundOff;
-    btn.title = this.sound.enabled ? "Board sounds: ON" : "Board sounds: OFF";
+    const row = document.getElementById("sidebar-volume-row");
+    const slider = document.getElementById("sidebar-volume");
+    const valEl = document.getElementById("sidebar-volume-val");
+    const vol = this.sound.volume ?? 50;
+    const audible = this.sound.enabled && vol > 0;
+    btn.innerHTML = audible ? ICONS.soundOn : ICONS.soundOff;
+    btn.title = audible ? `Board sounds: ON (${vol}%) — click to mute` : "Board sounds: OFF — click to unmute";
+    if (row) row.classList.toggle("is-muted", !audible);
+    if (slider) {
+      slider.value = String(vol);
+      slider.style.setProperty("--vol-pct", `${vol}%`);
+      slider.title = `Board sound volume: ${vol}%`;
+    }
+    if (valEl) valEl.textContent = `${vol}%`;
+  }
+
+  _syncSettingsVolumeUi() {
+    const setVol = document.getElementById("set-sound-volume");
+    const setSoundEn = document.getElementById("set-sound-enabled");
+    const valEl = document.getElementById("set-sound-volume-val");
+    const ctrl = document.getElementById("settings-volume-ctrl");
+    if (!setVol) return;
+    const v = Math.max(0, Math.min(100, parseInt(setVol.value, 10) || 0));
+    const muted = (setSoundEn && !setSoundEn.checked) || v <= 0;
+    setVol.style.setProperty("--vol-pct", `${v}%`);
+    if (valEl) valEl.textContent = `${v}%`;
+    if (ctrl) ctrl.classList.toggle("is-muted", muted);
   }
 
   // Guess the move has its own setting, Manual unless you turn it on, so there's time to read
@@ -1406,6 +1485,7 @@ class ScidDrillsApp {
     if (SCID_REMOTE) cfg.ui_scale = localUiScale() ?? 1.0;
     this.applyUiScale(cfg.ui_scale ?? 1.0, false, false);
     this.sound.enabled = cfg.sound_enabled !== false;
+    this.sound.setVolume(cfg.sound_volume ?? 50);
     this.statsChSide = ["all", "White", "Black"].includes(cfg.stats_ch_side) ? cfg.stats_ch_side : "all";
     this.statsChStartedOnly = Boolean(cfg.stats_ch_started_only);
     document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
