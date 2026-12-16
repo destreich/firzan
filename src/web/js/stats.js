@@ -164,6 +164,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const months = act.months || [];
     const hmEl = document.getElementById("stats-activity-heatmap");
     if (hmEl) {
+      const bestDayCnt = Math.max(0, ...months.flatMap((m) =>
+        (m.weeks || []).flatMap((w) => (w.days || []).filter((d) => d && !d.future).map((d) => d.count || 0))
+      ));
+      const fmtDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString([], {
+        weekday: "short", month: "short", day: "numeric",
+      });
       const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""];
       let html = `<div class="hm-anki">`;
       html += `<div class="hm-dow-col"><span class="hm-month-title">&nbsp;</span><div class="hm-dow-rows">${dayLabels.map((l) => `<span class="hm-dow-lbl">${l}</span>`).join("")}</div></div>`;
@@ -180,14 +186,49 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
               continue;
             }
             let title = day.date;
+            let hudAttr = "";
             if (!day.future) {
               const gm = day.gm_count || 0;
+              const exC = day.ex_count || 0;
+              const opC = day.op_count || 0;
               const split = (scope === "all" && day.count > 0)
-                ? ` (${day.ex_count || 0} ex, ${day.op_count || 0} op, ${gm} ${gm === 1 ? "game" : "games"})`
+                ? ` (${exC} ex, ${opC} op, ${gm} ${gm === 1 ? "game" : "games"})`
                 : "";
               title = scope === "all"
                 ? `${day.date}: ${day.count}${split}`
                 : `${day.date}: ${day.count} ${unit(day.count)}`;
+              const rows = [];
+              const bar = [];
+              if (scope === "all" && day.count > 0) {
+                const exPct = Math.round((exC * 100) / day.count);
+                const opPct = Math.round((opC * 100) / day.count);
+                const gmPct = Math.max(0, 100 - exPct - opPct);
+                if (exC > 0) {
+                  bar.push({ pct: exPct, color: "var(--series-ex)" });
+                  rows.push({ k: "Exercises", v: `${exC} (${exPct}%)`, cls: "series-ex" });
+                }
+                if (opC > 0) {
+                  bar.push({ pct: opPct, color: "var(--series-op)" });
+                  rows.push({ k: "Openings", v: `${opC} (${opPct}%)`, cls: "series-op" });
+                }
+                if (gm > 0) {
+                  bar.push({ pct: gmPct, color: "var(--due-now)" });
+                  rows.push({ k: "Games", v: `${gm}`, cls: "due" });
+                }
+              } else if (day.count === 0) {
+                rows.push({ k: "Activity", v: `No ${unit(0)}`, cls: "is-dim" });
+              }
+              const isPeak = day.count > 0 && day.count === bestDayCnt;
+              hudAttr = ` data-hud="${encodeHud({
+                title: fmtDay(day.date),
+                badge: `${day.count} ${unit(day.count)}`,
+                badgeCls: day.count > 0 ? "due" : "",
+                bar,
+                rows,
+                footLeft: day.today ? "Today" : day.date,
+                footRight: isPeak ? "Peak day" : "",
+                footRightCls: isPeak ? "mastered" : "",
+              })}"`;
             }
             const color = day.future ? "" : heatmapColor(day.count);
             const cls = [
@@ -197,7 +238,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
               day.future ? "future" : "",
             ].filter(Boolean).join(" ");
             const style = color ? ` style="background:${color}"` : "";
-            html += `<span class="${cls}"${style} title="${escapeHtml(title)}"></span>`;
+            html += `<span class="${cls}"${style} title="${escapeHtml(title)}"${hudAttr}></span>`;
           }
         }
         html += `</div></div>`;
@@ -514,6 +555,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     if (legendEl) legendEl.classList.toggle("hidden", scope !== "all");
 
     const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
+    const load7d = forecast.slice(0, 7).reduce((a, d) => a + (d.count || 0), 0);
+    const fmtFcDate = (d) => {
+      const pretty = new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+      if (d.day_offset === 0) return `Today · ${pretty}`;
+      if (d.day_offset === 1) return `Tomorrow · ${pretty}`;
+      return pretty;
+    };
     const chartEl = document.getElementById("stats-forecast-chart");
     chartEl.style.setProperty("--fc-days", String(forecast.length || 21));
     chartEl.innerHTML = forecast.map((d) => {
@@ -539,8 +587,42 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const tip = scope === "all" && cnt > 0
         ? `${d.date}: ${cnt} (${d.ex_count || 0} exercises, ${d.op_count || 0} openings)`
         : `${d.date}: ${cnt} review${cnt === 1 ? "" : "s"}`;
+      const fcRows = [];
+      const fcBar = [];
+      if (scope === "all" && cnt > 0) {
+        const exC = d.ex_count || 0;
+        const opC = d.op_count || 0;
+        const exPct = Math.round((exC * 100) / cnt);
+        const opPct = 100 - exPct;
+        if (exC > 0) {
+          fcBar.push({ pct: exPct, color: "var(--series-ex)" });
+          fcRows.push({ k: "Exercises", v: `${exC} card${exC === 1 ? "" : "s"}`, cls: "series-ex" });
+        }
+        if (opC > 0) {
+          fcBar.push({ pct: opPct, color: "var(--series-op)" });
+          fcRows.push({ k: "Opening lines", v: `${opC} line${opC === 1 ? "" : "s"}`, cls: "series-op" });
+        }
+      } else if (cnt === 0) {
+        fcRows.push({ k: "Scheduled", v: "None", cls: "is-dim" });
+      }
+      const shareTxt = cnt > 0
+        ? (d.day_offset < 7 && load7d > 0
+          ? `${Math.round((cnt * 100) / load7d)}% of 7d load`
+          : totalFc > 0 ? `${Math.round((cnt * 100) / totalFc)}% of 21d load` : "")
+        : "";
+      const isPeak = cnt > 0 && cnt === maxCnt;
+      const fcHud = encodeHud({
+        title: fmtFcDate(d),
+        badge: `${cnt} due`,
+        badgeCls: cnt > 0 ? "due" : "",
+        bar: fcBar,
+        rows: fcRows,
+        footLeft: shareTxt,
+        footRight: isPeak ? "Peak day" : "",
+        footRightCls: isPeak ? "warn" : "",
+      });
       const weekSep = d.day_offset > 0 && d.day_offset % 7 === 0 ? " week-start" : "";
-      return `<div class="forecast-col${weekSep}" title="${escapeHtml(tip)}">
+      return `<div class="forecast-col${weekSep}" title="${escapeHtml(tip)}" data-hud="${fcHud}">
         <span class="forecast-val ${cnt > 0 ? (d.day_offset === 0 ? "today" : "") : "zero"}">${cnt > 0 ? cnt : ""}</span>
         <div class="forecast-bar-wrap">${barHtml}</div>
         <span class="forecast-lbl ${d.day_offset === 0 ? "today" : ""}" data-full-lbl="${escapeHtml(shortLbl)}">${escapeHtml(shortLbl)}</span>
@@ -566,12 +648,27 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         { key: "learning", label: "Learning", val: mat.learning || 0, tip: "<1d stability or relearning" },
         { key: "unseen", label: "Unseen", val: mat.unseen || 0, tip: "Not yet reviewed" },
       ];
+      const studiedTot = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
       const barSegs = mStages
         .filter((x) => x.val > 0)
-        .map((x) => `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%" title="${x.label} (${x.tip}): ${x.val}"></span>`)
+        .map((x) => {
+          const shareAll = Math.round((100 * x.val) / mTot);
+          const mRows = [{ k: "Range", v: x.tip }];
+          if (x.key !== "unseen" && studiedTot > 0) {
+            mRows.push({ k: "Share of studied", v: `${Math.round((100 * x.val) / studiedTot)}% (${x.val}/${studiedTot})` });
+          }
+          const mHud = encodeHud({
+            title: `${x.label} Cards`,
+            badge: `${x.val} · ${shareAll}%`,
+            badgeCls: x.key === "mastered" ? "mastered" : x.key === "young" ? "good" : x.key === "learning" ? "due" : "",
+            rows: mRows,
+          });
+          return `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%" title="${x.label} (${x.tip}): ${x.val}" data-hud="${mHud}"></span>`;
+        })
         .join("");
 
       const dMax = Math.max(1, dbands.easy || 0, dbands.medium || 0, dbands.hard || 0, dbands.leech || 0);
+      const dTot = Math.max(1, dbands.total || 0);
       const dItems = [
         { key: "easy", label: "Easy", range: "D < 5", val: dbands.easy || 0 },
         { key: "medium", label: "Med", range: "D 5–7", val: dbands.medium || 0 },
@@ -582,7 +679,16 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const wPct = b.val > 0 ? Math.max(2, Math.round((b.val / dMax) * 100)) : 0;
         const barEl = b.val > 0 ? `<div class="diff-bar ${b.key}" style="width:${wPct}%"></div>` : "";
         const jump = b.clickable && b.val > 0;
-        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-leeches="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}">
+        const dHud = encodeHud({
+          title: `${b.label} Band`,
+          badge: `${b.val} · ${Math.round((100 * b.val) / dTot)}%`,
+          badgeCls: b.key === "leech" && b.val > 0 ? "bad" : "",
+          rows: [{ k: "Criteria", v: b.range }],
+          footLeft: `${dbands.total || 0} active cards`,
+          footRight: jump ? "Click to drill" : "",
+          footRightCls: jump ? "bad" : "",
+        });
+        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-leeches="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}" data-hud="${dHud}">
           <span class="diff-lbl">${b.label}</span>
           <div class="diff-track">${barEl}</div>
           <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val}</span>
@@ -645,7 +751,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       booksBody.innerHTML = rows.map((b, idx) => {
         const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
         const acc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-        const accCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
+        const accCls = dcAccClass(b.accuracy);
         const isRep = b.kind === "repertoire";
         const dot = scope === "all"
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
@@ -653,13 +759,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, isRep ? "op" : "ex");
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+        const stabClsB = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
         return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
           <td title="${escapeHtml(b.db_label)}"><span class="src-cell">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span>${hoverCta}</span></td>
           <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></span></td>
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${accCls}">${acc}</td>
-          <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+          <td class="num ${stabClsB}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
         </tr>`;
       }).join("");
       booksBody.querySelectorAll("[data-bd-idx]").forEach((tr) => {
@@ -724,25 +831,29 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.getElementById("btn-drill-trouble").disabled = !items.length;
     this._setStatsAccPill("trouble", count > items.length ? `Top ${items.length} of ${count}` : String(count));
     if (!items.length) {
-      body.innerHTML = `<tr><td colspan="5" class="stats-empty">${empty}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="6" class="stats-empty">${empty}</td></tr>`;
       return;
     }
     body.innerHTML = items.map((item, idx) => {
       const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
       const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
-      const diffCls = hasDiff && item.difficulty >= 8.2 ? "val-strong" : (hasDiff ? "" : "is-dim");
+      const diffCls = dcDiffClass(item.difficulty);
       const sub = [item.event, item.ref].filter(Boolean).join(" · ");
       const posHtml = this._statsItemPosHtml(item, scope);
       const laps = item.lapses || 0;
-      const lapCls = laps >= 2 ? "bad" : (laps === 1 ? "warn" : "is-dim");
+      const lapCls = dcLapseClass(laps);
       const dueTxt = item.due_text || "·";
       const dueSoon = /^(now|due)$/i.test(dueTxt) || /min\b/i.test(dueTxt);
-      const stabTxt = item.stability_text && item.stability_text !== "—" ? item.stability_text : "·";
+      const hasStab = item.stability_text && item.stability_text !== "—";
+      const stabTxt = hasStab ? item.stability_text : "·";
+      const stabCls = hasStab ? dcStabClass(item.stability, item.mastered) : "is-dim";
+      const histHtml = recentPipsHtml(item.recent_ratings);
       return `<tr class="clickable-row" data-hard-idx="${idx}">
         <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
+        <td class="num col-hist">${histHtml}</td>
         <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
         <td class="num ${diffCls}" title="Difficulty · ${hasDiff ? item.difficulty : "—"}">${dTxt}</td>
-        <td class="num ${stabTxt === "·" ? "is-dim" : ""}">${escapeHtml(stabTxt)}</td>
+        <td class="num ${stabCls}">${escapeHtml(stabTxt)}</td>
         <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
       </tr>`;
     }).join("");
@@ -973,8 +1084,9 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       chapterLookup.push(b);
       const hasAccB = b.accuracy !== null && b.accuracy !== undefined;
       const bAcc = hasAccB ? `${b.accuracy.toFixed(0)}%` : "·";
-      const bAccCls = !hasAccB ? "is-dim" : (b.accuracy < 50 ? "warn" : "");
+      const bAccCls = dcAccClass(b.accuracy);
       const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
+      const bStabCls = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
       const untouched = !(b.tried > 0 || b.due > 0);
       const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, "op");
       return `
@@ -984,7 +1096,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${bAccCls}">${bAcc}</td>
-          <td class="num ${hasStabB ? "" : "is-dim"}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
+          <td class="num ${bStabCls}">${hasStabB ? escapeHtml(b.avg_stability_text) : "·"}</td>
         </tr>`;
     };
 
@@ -1003,9 +1115,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const hasAcc = f.attempts > 0;
         const accNum = hasAcc ? Math.round((100 * f.passed) / f.attempts) : null;
         const acc = hasAcc ? `${accNum}%` : "·";
-        const accCls = !hasAcc ? "is-dim" : (accNum < 50 ? "warn" : "");
+        const accCls = dcAccClass(accNum);
         const hasStab = f.stabCnt > 0;
-        const avgS = hasStab ? `${(f.stabSum / f.stabCnt).toFixed(1)}d` : "·";
+        const avgStabVal = hasStab ? (f.stabSum / f.stabCnt) : null;
+        const avgS = hasStab ? `${avgStabVal.toFixed(1)}d` : "·";
+        const fStabCls = hasStab ? dcStabClass(avgStabVal) : "is-dim";
         const progHtml = bulletBarHtml(f.tried, f.mastered, f.total, "op");
         htmlParts.push(`
           <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
@@ -1017,7 +1131,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
             <td class="num ${f.mastered > 0 ? "mastered" : "is-dim"}">${f.mastered > 0 ? f.mastered : "·"}</td>
             <td class="num ${f.due > 0 ? "due-now" : "is-dim"}">${f.due > 0 ? f.due : "·"}</td>
             <td class="num ${accCls}">${acc}</td>
-            <td class="num ${hasStab ? "" : "is-dim"}">${avgS}</td>
+            <td class="num ${fStabCls}">${avgS}</td>
           </tr>
         `);
         if (open) {

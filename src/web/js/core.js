@@ -204,6 +204,7 @@ class ScidDrillsApp {
   // ------------------------------------------------------------- DOM bindings
   _bindControls() {
     // Sidebar navigation
+    initHoverHud();
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;

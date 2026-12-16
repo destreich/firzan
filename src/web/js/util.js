@@ -264,3 +264,173 @@ function mixinMethods(target, source) {
     Object.defineProperty(target.prototype, name, Object.getOwnPropertyDescriptor(source.prototype, name));
   }
 }
+
+// ------------------------------------------------------------- Dark Cockpit thresholds
+// Calibrated to surface the bottom ~10-25% anomalies while keeping nominal values quiet slate.
+function dcAccClass(acc) {
+  if (acc === null || acc === undefined) return "is-dim";
+  if (acc < 60) return "bad";
+  if (acc < 70) return "warn";
+  return "";
+}
+
+function dcScoreClass(score, games = 3) {
+  if (score === null || score === undefined) return "is-dim";
+  if (games >= 3 && score < 40) return "bad";
+  if (games >= 3 && score < 48) return "warn";
+  return "";
+}
+
+function dcDiffClass(diff) {
+  if (diff === null || diff === undefined) return "is-dim";
+  if (diff >= 9.0) return "bad";
+  if (diff >= 8.0) return "warn";
+  return "";
+}
+
+function dcLapseClass(laps) {
+  if (!laps) return "is-dim";
+  if (laps >= 4) return "bad";
+  if (laps >= 2) return "warn";
+  return "";
+}
+
+function dcStabClass(stabDays, mastered = false) {
+  if (stabDays === null || stabDays === undefined) return "is-dim";
+  if (mastered || stabDays >= 21) return "mastered";
+  if (stabDays < 1) return "warn";
+  return "";
+}
+
+function dcRecallClass(retr) {
+  if (retr === null || retr === undefined) return "is-dim";
+  if (retr < 0.8) return "bad";
+  if (retr < 0.9) return "warn";
+  return "";
+}
+
+// ------------------------------------------------------------- 5-Review Micro-Trajectory Pips
+const RATING_NAMES = { 1: "Again", 2: "Hard", 3: "Good", 4: "Easy" };
+
+function recentPipsHtml(ratings, { withTitle = true } = {}) {
+  const list = Array.isArray(ratings) ? ratings.slice(-5) : [];
+  const padded = new Array(Math.max(0, 5 - list.length)).fill(0).concat(list);
+  const label = list.length
+    ? `Last ${list.length}: ${list.map((r) => RATING_NAMES[r] || r).join(" · ")}`
+    : "No reviews yet";
+  const pips = padded.map((r) => `<i class="pip-sq p${r}"></i>`).join("");
+  const attr = withTitle ? ` title="${escapeHtml(label)}"` : "";
+  return `<span class="pips" aria-label="${escapeHtml(label)}"${attr}>${pips}</span>`;
+}
+
+// ------------------------------------------------------------- 0ms Custom Floating Hover HUD
+function encodeHud(payload) {
+  return escapeHtml(JSON.stringify(payload));
+}
+
+function initHoverHud() {
+  const hud = document.getElementById("hover-hud");
+  if (!hud || hud.dataset.bound) return;
+  hud.dataset.bound = "1";
+  let activeEl = null;
+
+  const restoreTitle = (el) => {
+    if (el && el.dataset && "_savedTitle" in el.dataset) {
+      el.setAttribute("title", el.dataset._savedTitle);
+      delete el.dataset._savedTitle;
+    }
+  };
+
+  const hide = () => {
+    if (activeEl) restoreTitle(activeEl);
+    activeEl = null;
+    hud.classList.add("hidden");
+    hud.setAttribute("aria-hidden", "true");
+  };
+
+  const position = (x, y) => {
+    const pad = 12;
+    const gap = 14;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = hud.getBoundingClientRect();
+    let left = x + gap;
+    let top = y + gap;
+    if (left + rect.width + pad > vw) left = Math.max(pad, x - rect.width - gap);
+    if (top + rect.height + pad > vh) top = Math.max(pad, y - rect.height - gap);
+    hud.style.left = `${Math.round(left)}px`;
+    hud.style.top = `${Math.round(top)}px`;
+  };
+
+  const renderHud = (raw) => {
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch (_) {
+      return false;
+    }
+    if (!data || !data.title) return false;
+    const badgeHtml = data.badge
+      ? `<span class="hud-badge${data.badgeCls ? ` is-${escapeHtml(data.badgeCls)}` : ""}">${escapeHtml(data.badge)}</span>`
+      : "";
+    const barHtml = Array.isArray(data.bar) && data.bar.length
+      ? `<div class="hud-bar">${data.bar.map((seg) => `<i style="width:${Number(seg.pct) || 0}%;background:${seg.color}"></i>`).join("")}</div>`
+      : "";
+    const rowsHtml = (data.rows || []).map((r) => {
+      const val = Array.isArray(r.pips)
+        ? recentPipsHtml(r.pips, { withTitle: false })
+        : `<span class="hud-v${r.cls ? ` ${escapeHtml(r.cls)}` : ""}">${escapeHtml(r.v)}</span>`;
+      return `<div class="hud-row"><span class="hud-k">${escapeHtml(r.k)}</span>${val}</div>`;
+    }).join("");
+    const footHtml = (data.footLeft || data.footRight)
+      ? `<div class="hud-foot"><span>${escapeHtml(data.footLeft || "")}</span>` +
+        `<span${data.footRightCls ? ` class="${escapeHtml(data.footRightCls)}"` : ""}>${escapeHtml(data.footRight || "")}</span></div>`
+      : "";
+    hud.innerHTML = `<div class="hud-top"><span class="hud-title">${escapeHtml(data.title)}</span>${badgeHtml}</div>${barHtml}${rowsHtml}${footHtml}`;
+    return true;
+  };
+
+  document.addEventListener("pointerover", (e) => {
+    const el = e.target.closest?.("[data-hud]");
+    if (!el) {
+      if (activeEl) hide();
+      return;
+    }
+    if (el === activeEl) return;
+    if (activeEl) restoreTitle(activeEl);
+    activeEl = el;
+    if (el.hasAttribute("title")) {
+      el.dataset._savedTitle = el.getAttribute("title");
+      el.removeAttribute("title");
+    }
+    if (!renderHud(el.dataset.hud)) {
+      hide();
+      return;
+    }
+    hud.classList.remove("hidden");
+    hud.setAttribute("aria-hidden", "false");
+    position(e.clientX, e.clientY);
+  });
+
+  document.addEventListener("pointermove", (e) => {
+    if (!activeEl) return;
+    if (!document.contains(activeEl)) {
+      hide();
+      return;
+    }
+    position(e.clientX, e.clientY);
+  });
+
+  document.addEventListener("pointerout", (e) => {
+    if (!activeEl) return;
+    const to = e.relatedTarget?.closest?.("[data-hud]");
+    if (to !== activeEl) hide();
+  });
+
+  document.addEventListener("pointerdown", hide, true);
+  document.addEventListener("scroll", hide, true);
+  window.addEventListener("blur", hide);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+  });
+}

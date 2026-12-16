@@ -445,6 +445,7 @@ def build_stats_payload(app_state, scope="all", now=None):
             "total": diff_easy + diff_medium + diff_hard + diff_leech,
         }
 
+        recent_map = app_state.ledger.recent_ratings_map(5)
         return {
             "scope": scope,
             "insights": review_insights(app_state, scope, now_ts),
@@ -455,7 +456,7 @@ def build_stats_payload(app_state, scope="all", now=None):
             "difficulty_bands": difficulty_bands,
             "breakdown": breakdown,
             "books": ex_books,
-            "hardest": [ser(obj, now_ts) for obj, _, ser in hardest_sorted],
+            "hardest": [ser(obj, now_ts, recent_map) for obj, _, ser in hardest_sorted],
             "upcoming": upcoming,
             "total_attempts": total_attempts,
             "total_passed": total_passed,
@@ -471,6 +472,6 @@ def build_stats_payload(app_state, scope="all", now=None):
             "next_7d_due": next_7d_due,
             "total_lapses": total_lapses,
             "leech_count": len(leeches),
-            "leeches": [ser(obj, now_ts) for obj, _, ser in leeches[:12]],
+            "leeches": [ser(obj, now_ts, recent_map) for obj, _, ser in leeches[:12]],
             "backup_count": backup_count,
         }

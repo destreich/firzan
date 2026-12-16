@@ -6008,3 +6008,213 @@ select:focus, input:focus {
   margin-right: -0.42rem;
   overflow: hidden;
 }
+
+/* ==========================================================================
+   9. Dark Cockpit Thresholds, 5-Review Micro-Trajectories & 0ms Hover HUD
+   ========================================================================== */
+
+/* Dark Cockpit: quiet baseline for healthy rows, clear signal on true leaks & anomalies */
+.stats-table td.bad,
+.queue-table td.bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+.stats-table td.warn,
+.queue-table td.warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.stats-table td.mastered,
+.queue-table td.mastered {
+  color: var(--mat-mastered);
+  font-weight: 600;
+}
+#page-stats .stats-table tbody tr.is-leak {
+  background: rgba(229, 107, 111, 0.065);
+}
+#page-stats .stats-table tbody tr.is-leak:hover {
+  background: rgba(229, 107, 111, 0.13);
+}
+
+/* Compact 5-review trajectory squares (oldest -> newest) */
+.pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  vertical-align: middle;
+}
+.pip-sq {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+.pip-sq.p0 {
+  background: var(--field);
+  border: 1px solid #323946;
+}
+.pip-sq.p1 { background: var(--bad); }
+.pip-sq.p2 { background: var(--warn); }
+.pip-sq.p3 { background: var(--mat-young); }
+.pip-sq.p4 { background: var(--mat-mastered); }
+
+/* Column widths for Hist (Queue) & Last 5 (Trouble Cards) */
+.queue-table .col-hist,
+.queue-card .queue-table:not(.is-games) .col-hist {
+  width: 3.9rem;
+  text-align: right !important;
+}
+.stats-table-hardest .col-hist {
+  width: 4rem;
+  text-align: right !important;
+}
+@media (max-width: 1080px) {
+  .queue-table .col-hist { display: none; }
+}
+
+/* Subtle crisp target outline when hovering HUD-enabled telemetry elements */
+.stats-graphs-pane .hm-cell[data-hud]:hover {
+  outline: 1.5px solid var(--text-strong);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 3;
+}
+.stats-graphs-pane .forecast-col[data-hud]:hover .forecast-bar-wrap > div {
+  outline: 1.5px solid var(--text-strong);
+  outline-offset: 1px;
+}
+.stats-graphs-pane .mat-seg[data-hud]:hover {
+  filter: brightness(1.15);
+}
+.stats-graphs-pane .diff-row[data-hud]:hover .diff-lbl {
+  color: var(--text-strong);
+}
+
+/* 0ms Floating Telemetry Hover Readout (#hover-hud) */
+.hover-hud {
+  position: fixed;
+  z-index: 10050;
+  pointer-events: none;
+  min-width: 12.5rem;
+  max-width: min(21rem, calc(100vw - 24px));
+  background: #161a21;
+  border: 1px solid #4d586b;
+  border-radius: 2px;
+  padding: 0.45rem 0.6rem;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.hud-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.28rem;
+}
+.hud-title {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud-badge {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  font-weight: 600;
+  padding: 0.03rem 0.34rem;
+  border-radius: 2px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hud-badge.is-due {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+.hud-badge.is-bad {
+  background: var(--bad-bg);
+  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+  color: var(--bad);
+}
+.hud-badge.is-warn {
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  color: var(--warn);
+}
+.hud-badge.is-good {
+  background: var(--good-bg);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  color: var(--good);
+}
+.hud-badge.is-mastered {
+  background: color-mix(in srgb, var(--mat-mastered) 16%, var(--field));
+  border-color: color-mix(in srgb, var(--mat-mastered) 50%, transparent);
+  color: var(--mat-mastered);
+}
+.hud-badge.is-new {
+  background: color-mix(in srgb, var(--due-new) 15%, var(--field));
+  border-color: color-mix(in srgb, var(--due-new) 48%, transparent);
+  color: var(--due-new);
+}
+.hud-bar {
+  height: 5px;
+  background: var(--seam);
+  border-radius: 1px;
+  overflow: hidden;
+  display: flex;
+  margin: 0.28rem 0 0.24rem;
+}
+.hud-bar i {
+  display: block;
+  height: 100%;
+}
+.hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  padding: 0.1rem 0;
+}
+.hud-k {
+  color: var(--text-muted);
+}
+.hud-v {
+  color: var(--text-strong);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.hud-v.due { color: var(--due-now); font-weight: 600; }
+.hud-v.bad { color: var(--bad); font-weight: 600; }
+.hud-v.warn { color: var(--warn); font-weight: 600; }
+.hud-v.good { color: var(--good); font-weight: 600; }
+.hud-v.mastered { color: var(--mat-mastered); font-weight: 600; }
+.hud-v.series-ex { color: var(--series-ex); font-weight: 600; }
+.hud-v.series-op { color: var(--series-op); font-weight: 600; }
+.hud-v.is-dim { color: var(--text-muted); }
+.hud-foot {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 0.28rem;
+  padding-top: 0.26rem;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.hud-foot .due { color: var(--due-now); font-weight: 600; }
+.hud-foot .bad { color: var(--bad); font-weight: 600; }
+.hud-foot .warn { color: var(--warn); font-weight: 600; }
+.hud-foot .mastered { color: var(--mat-mastered); font-weight: 600; }

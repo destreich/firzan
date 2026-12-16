@@ -14,6 +14,8 @@ const UTIL = [
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
   "parseFamilyFilter", "itemInChapterFilter",
   "COLLECTION_FILTER_PREFIX", "collectionFilterValue", "parseCollectionFilter",
+  "dcAccClass", "dcScoreClass", "dcDiffClass", "dcLapseClass", "dcStabClass", "dcRecallClass",
+  "recentPipsHtml", "encodeHud", "initHoverHud",
 ];
 
 export default [

@@ -206,6 +206,37 @@ class Ledger:
         self.events.append(event)
         self.flush()
 
+    def recent_ratings_map(self, limit=5):
+        """Return {item_id: [r1, ..., rk]} (oldest -> newest) of up to `limit` ratings."""
+        out = {}
+        for ev in self.events:
+            item_id = ev.get("id")
+            rating = ev.get("rating")
+            if not item_id or rating not in (1, 2, 3, 4):
+                continue
+            bucket = out.get(item_id)
+            if bucket is None:
+                out[item_id] = [rating]
+            else:
+                bucket.append(rating)
+                if len(bucket) > limit:
+                    del bucket[:-limit]
+        return out
+
+    def recent_ratings(self, item_id, limit=5):
+        """Return up to `limit` recent ratings (oldest -> newest) for one item."""
+        res = []
+        for i in range(len(self.events) - 1, -1, -1):
+            ev = self.events[i]
+            if ev.get("id") == item_id:
+                rating = ev.get("rating")
+                if rating in (1, 2, 3, 4):
+                    res.append(rating)
+                    if len(res) >= limit:
+                        break
+        res.reverse()
+        return res
+
     def undo(self, key):
         for i in range(len(self.events) - 1, -1, -1):
             event = self.events[i]

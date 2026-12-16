@@ -475,6 +475,7 @@
                     <th class="col-ref" id="th-ref">#</th>
                     <th class="col-side">Side</th>
                     <th class="col-moves">Moves</th>
+                    <th class="col-hist" title="Last 5 reviews (oldest to newest)">Hist</th>
                     <th class="col-rec" title="Your predicted chance of recalling it right now">Recall</th>
                     <th class="col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                     <th class="col-menu"></th>
@@ -686,6 +687,7 @@
                         <thead>
                           <tr>
                             <th class="col-pos">Position</th>
+                            <th class="num col-hist" title="Last 5 reviews (oldest to newest)">Last 5</th>
                             <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
                             <th class="num col-diff" title="Difficulty, 1 (easy) to 10 (hard)">Diff</th>
                             <th class="num col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
@@ -862,6 +864,8 @@
 
   <!-- Context Menu for Queue Items -->
   <div class="context-menu hidden" id="context-menu"></div>
+  <!-- 0ms Floating Telemetry Hover HUD -->
+  <div class="hover-hud hidden" id="hover-hud" role="tooltip" aria-hidden="true"></div>
 
   <!-- Settings Modal -->
   <div class="modal-backdrop hidden" id="settings-modal">

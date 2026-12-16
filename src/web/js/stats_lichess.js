@@ -252,11 +252,11 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const sides = side === "all" ? ["White", "Black"] : [side];
     if (!this._lcFamOpen) this._lcFamOpen = new Set();
     const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
-    const scoreCls = (score) => (score == null ? "is-dim" : score >= 60 ? "good" : score < 40 ? "warn" : "");
+    const isLeak = (r) => r.games >= 3 && r.score != null && r.score < 40;
     const figures = (r) => `
-        <td class="num val-strong">${r.games}</td>
-        <td class="num ${r.avg_your_moves == null ? "is-dim" : ""}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
-        <td class="num ${scoreCls(r.score)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
+        <td class="num ${isLeak(r) ? "val-strong" : ""}">${r.games}</td>
+        <td class="num ${r.avg_your_moves == null ? "is-dim" : "is-muted"}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
+        <td class="num ${dcScoreClass(r.score, r.games)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
         <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
     const chapters = [];
     const families = [];
@@ -295,7 +295,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       }
       const chapterRow = (c, cls) => {
         chapters.push(c);
-        return `<tr class="clickable-row ${cls}" data-lc-ch="${chapters.length - 1}" ` +
+        const leakCls = isLeak(c) ? " is-leak" : "";
+        return `<tr class="clickable-row ${cls}${leakCls}" data-lc-ch="${chapters.length - 1}" ` +
           `title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
           <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c)}</tr>`;
       };
@@ -312,7 +313,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         };
         const reached = `${f.list.length} chapter${f.list.length === 1 ? "" : "s"} reached` +
           `${f.pre ? `, and ${f.pre.games} game${f.pre.games === 1 ? "" : "s"} left book before any one of them` : ""}`;
-        html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
+        html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}${isLeak(row) ? " is-leak" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
           `title="${escapeHtml(`${f.key}: ${reached} · click to ${open ? "fold" : "show"} them`)}">
           <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
           ${figures(row)}</tr>`;

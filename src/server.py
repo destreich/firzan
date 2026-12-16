@@ -796,12 +796,22 @@ class AppState:
         self.exercises = base + list(unique.values())
         self.exercises_by_id = {e.id: e for e in self.exercises}
 
-    def _serialize_exercise_row(self, ex, now):
+    def _serialize_exercise_row(self, ex, now, recent_map=None):
         st = self.progress.state(ex.id, now)
         due_ts = self.progress.due(ex.id)
         stab = self.progress.stability(ex.id)
         diff = self.progress.difficulty(ex.id)
         retr = self.progress.current_retrievability(ex.id, now)
+        attempts = self.progress.attempts(ex.id)
+        recent = (
+            []
+            if attempts == 0
+            else (
+                recent_map.get(ex.id, [])
+                if recent_map is not None
+                else self.ledger.recent_ratings(ex.id, 5)
+            )
+        )
         return {
             "id": ex.id,
             "kind": "exercise",
@@ -845,16 +855,27 @@ class AppState:
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
             "attempt_id": self.progress.data.get(ex.id, {}).get("attempt_id"),
             "version": self.progress.data.get(ex.id, {}).get("version", ""),
-            "attempts": self.progress.attempts(ex.id),
+            "attempts": attempts,
             "solved_count": self.progress.solved_count(ex.id),
+            "recent_ratings": recent,
         }
 
-    def _serialize_opening_row(self, ln, now):
+    def _serialize_opening_row(self, ln, now, recent_map=None):
         st = self.rep_progress.state(ln.id, now)
         due_ts = self.rep_progress.due(ln.id)
         stab = self.rep_progress.stability(ln.id)
         diff = self.rep_progress.difficulty(ln.id)
         retr = self.rep_progress.current_retrievability(ln.id, now)
+        attempts = self.rep_progress.attempts(ln.id)
+        recent = (
+            []
+            if attempts == 0
+            else (
+                recent_map.get(ln.id, [])
+                if recent_map is not None
+                else self.ledger.recent_ratings(ln.id, 5)
+            )
+        )
         return {
             "id": ln.id,
             "kind": "opening",
@@ -887,8 +908,9 @@ class AppState:
             "due_text": "retired" if st == "retired" else srs.format_due(due_ts, now),
             "attempt_id": self.rep_progress.data.get(ln.id, {}).get("attempt_id"),
             "version": self.rep_progress.data.get(ln.id, {}).get("version", ""),
-            "attempts": self.rep_progress.attempts(ln.id),
+            "attempts": attempts,
             "solved_count": self.rep_progress.solved_count(ln.id),
+            "recent_ratings": recent,
         }
 
     def _serialize_game_row(self, g):
@@ -990,7 +1012,8 @@ class AppState:
             op_summary["next_due_text"] = srs.format_due(op_summary["next_due"], now) if op_summary["next_due"] else ""
             op_summary["new_today"] = self.rep_progress.new_today(now)
 
-            opening_rows = [self._serialize_opening_row(ln, now) for ln in self.openings]
+            recent_map = self.ledger.recent_ratings_map(5)
+            opening_rows = [self._serialize_opening_row(ln, now, recent_map) for ln in self.openings]
             lich = self._lichess_analysis()
             if lich is not None:
                 for row in opening_rows:
@@ -1011,7 +1034,7 @@ class AppState:
                     "thread_choices": engine_mod.THREAD_CHOICES,
                 },
                 "databases": dbs_out,
-                "exercises": [self._serialize_exercise_row(e, now) for e in self.exercises],
+                "exercises": [self._serialize_exercise_row(e, now, recent_map) for e in self.exercises],
                 "summary": summary,
                 "openings": opening_rows,
                 "opening_summary": op_summary,

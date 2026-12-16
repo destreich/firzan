@@ -2344,3 +2344,44 @@ test("stats split layout: graphs left, collapsible lists right with persistence,
     await famRow.click();
   }
 });
+
+test("telemetry polish: 5-review HIST pips in queue & Stats, and 0ms floating hover HUD", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const id = await currentId(page);
+  await solveCurrent(page);
+
+  // Queue list row shows 5 compact square pips with the latest rating (Good = p3)
+  const rowPips = page.locator(`#queue-body tr[data-id="${id}"] .col-hist .pip-sq`);
+  await expect(rowPips).toHaveCount(5);
+  await expect(rowPips.nth(4)).toHaveClass(/\bp3\b/);
+
+  // Grid tile hover pops 0ms #hover-hud with Last 5 reviews, and restores title on leave
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  const tile = page.locator(`#queue-grid .qg-tile[data-id="${id}"]`);
+  const hud = page.locator("#hover-hud");
+  await expect(hud).toBeHidden();
+  await tile.hover();
+  await expect(hud).toBeVisible();
+  await expect(hud).toContainText("Last 5 reviews");
+  await expect(hud.locator(".pip-sq.p3")).toHaveCount(1);
+  await page.mouse.move(10, 10);
+  await expect(hud).toBeHidden();
+  await expect(tile).toHaveAttribute("title", /passed/);
+
+  // Stats page: Trouble Cards has Last 5 pips, and Heatmap + Forecast pop #hover-hud
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => Boolean(window.app?.statsData));
+  await expect(page.locator("#stats-trouble-body tr").first().locator(".col-hist .pip-sq")).toHaveCount(5);
+
+  const todayCell = page.locator("#stats-activity-heatmap .hm-cell.today").first();
+  await todayCell.hover();
+  await expect(hud).toBeVisible();
+  await expect(hud).toContainText(/1 review|review/);
+
+  const fcCol = page.locator("#stats-forecast-chart .forecast-col").first();
+  await fcCol.hover();
+  await expect(hud).toBeVisible();
+  await expect(hud).toContainText("Today");
+  await page.keyboard.press("Escape");
+  await expect(hud).toBeHidden();
+});

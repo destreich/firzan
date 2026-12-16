@@ -635,11 +635,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         : ex.solver_moves;
       const att = ex.attempts || 0;
       const sol = ex.solved_count || 0;
-      const recTxt = att > 0 ? `${sol}/${att}` : "·";
-      const recCls = att === 0 ? "is-dim" : (ex.leech ? "bad" : (sol === att && att >= 2 ? "good" : ""));
+      const hasRetr = ex.retrievability !== null && ex.retrievability !== undefined;
+      const recTxt = hasRetr ? `${Math.round(ex.retrievability * 100)}%` : (att > 0 ? `${sol}/${att}` : "·");
+      const recCls = hasRetr ? dcRecallClass(ex.retrievability) : (att === 0 ? "is-dim" : (ex.leech ? "bad" : ""));
       const hasStab = ex.stability_text && ex.stability_text !== "—";
       const stabTxt = hasStab ? ex.stability_text : "·";
-      const stabCls = !hasStab ? "is-dim" : (ex.mastered ? "mastered" : "");
+      const stabCls = hasStab ? dcStabClass(ex.stability, ex.mastered) : "is-dim";
+      const histHtml = recentPipsHtml(ex.recent_ratings);
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
@@ -648,7 +650,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
-        <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts` : "Not attempted yet"}">${recTxt}</td>
+        <td class="col-hist">${histHtml}</td>
+        <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts${hasRetr ? ` · ${Math.round(ex.retrievability * 100)}% predicted recall` : ""}` : "Not attempted yet"}">${recTxt}</td>
         <td class="col-stab ${stabCls}" title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${escapeHtml(stabTxt)}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Show actions for this item, including progress and export options.">⋯</button></td>
       </tr>`;
@@ -658,9 +661,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const noun = isOp ? "opening lines" : "exercises";
       const any = (isOp ? this.state?.openings : this.state?.exercises)?.length;
       const message = any ? "No " + noun + " match these filters." : "No " + noun + " available. Check your databases or sync SCID.";
-      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">${message}</td></tr>`;
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">${message}</td></tr>`;
     } else if (!this.filtered.length && query) {
-      tbody.innerHTML = `<tr class="queue-empty"><td colspan="10">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
         `“${escapeHtml(query)}”. Press Escape to clear the search.</td></tr>`;
     }
 
@@ -752,6 +755,56 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (!lc?.enabled) return out;
     for (const c of lc.chapters || []) out.set(`${c.db_name}\u0000${c.chapter}`, c.games);
     return out;
+  }
+
+  _queueTileHud(ex, isOp, st) {
+    const badgeMap = {
+      failed: ["Relearn", "bad"],
+      due: ["Due", "due"],
+      mastered: ["Mastered", "mastered"],
+      later: ["Learned", "good"],
+      new: [ex.is_new ? "Added" : "New", "new"],
+      retired: ["Retired", ""],
+    };
+    const [badge, badgeCls] = badgeMap[st] || ["", ""];
+    const moves = isOp
+      ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+      : ex.solver_moves;
+    const dueVal = ex.state === "due" ? "now"
+      : ex.state === "new" ? "not started"
+        : ex.state === "retired" ? "retired" : `in ${ex.due_text}`;
+    const rows = [{ k: "Due", v: dueVal, cls: ex.state === "due" ? "due" : "" }];
+    const att = ex.attempts || 0;
+    if (att > 0) {
+      const dTxt = ex.difficulty != null ? `D ${ex.difficulty.toFixed(1)}` : "D —";
+      const sTxt = ex.stability_text && ex.stability_text !== "—" ? ex.stability_text : "—";
+      rows.push({
+        k: "Difficulty / Memory",
+        v: `${dTxt} · ${sTxt}`,
+        cls: dcDiffClass(ex.difficulty) || dcStabClass(ex.stability, ex.mastered),
+      });
+      if (ex.retrievability != null) {
+        const pct = Math.round(ex.retrievability * 100);
+        rows.push({ k: "Predicted recall", v: `${pct}%`, cls: dcRecallClass(ex.retrievability) });
+      }
+      rows.push({ k: "Last 5 reviews", pips: ex.recent_ratings || [] });
+    }
+    if (isOp && this.state?.lichess?.enabled && ex.played !== undefined) {
+      rows.push({ k: "Lichess", v: ex.played ? `${ex.played} game${ex.played === 1 ? "" : "s"}` : "Not reached" });
+    }
+    const laps = ex.lapses || 0;
+    const footLeft = att > 0
+      ? `${moves} move${moves === 1 ? "" : "s"} · ${laps} lapse${laps === 1 ? "" : "s"}`
+      : `${moves} move${moves === 1 ? "" : "s"} · Not attempted`;
+    return encodeHud({
+      title: `${ex.event || "(No chapter)"} · ${ex.ref}`,
+      badge,
+      badgeCls,
+      rows,
+      footLeft,
+      footRight: "Click to drill",
+      footRightCls: "due",
+    });
   }
 
   _queueTileTitle(ex, isOp) {
@@ -905,7 +958,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           const label = useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? "");
           const cls = `qg-tile is-${st}${ex.is_new && st === "new" ? " is-added" : ""}${ex.id === activeId ? " active" : ""}`;
           return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
-            `title="${escapeHtml(this._queueTileTitle(ex, isOp))}">${escapeHtml(label)}</button>`;
+            `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
+            `data-hud="${this._queueTileHud(ex, isOp, st)}">${escapeHtml(label)}</button>`;
         }).join("");
         // Clicking narrows one step (everything, then the family, then the chapter); clicking the
         // chapter in use widens one step back
