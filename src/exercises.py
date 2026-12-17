@@ -98,6 +98,9 @@ class Exercise:
     blunder_uci: str = ""         # Lichess blunder cards: the blunder played in the game
     blunder_san: str = ""         # Formatted move label, e.g. "18. Qd2"
     blunder_eval: str = ""        # Eval swing, e.g. "+0.4 → -3.8"
+    blunder_phase: str = ""       # "Opening" | "Middlegame" | "Endgame"
+    blunder_subphase: str = ""    # Structural sub-category, e.g. "Rook + minor", "Queenless middlegame"
+    blunder_situation: str = ""   # "Equal / sharp" | "Conversion (+2+)" | "Defense" | "Missed mate" | "Allowed mate"
     blunder_has_refutation: bool = False  # True once the blunder sideline has an engine refutation PV
     lichess_url: str = ""         # Direct link to the blunder move on Lichess
 

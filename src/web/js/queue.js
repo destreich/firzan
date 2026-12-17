@@ -127,17 +127,32 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   }
 
   // ------------------------------------------------------------- search
-  // The words typed in the queue's search box, lower case; a row has to match every one
+  // The words (or "quoted exact phrases") typed in the queue's search box, lower case
   _searchTerms() {
-    const q = document.getElementById("queue-search")?.value || "";
-    return q.toLowerCase().split(/\s+/).filter(Boolean);
+    const q = (document.getElementById("queue-search")?.value || "").trim().toLowerCase();
+    if (!q) return [];
+    const out = [];
+    const re = /"([^"]+)"|(\S+)/g;
+    let m;
+    while ((m = re.exec(q)) !== null) {
+      if (m[1]) out.push({ exact: true, text: m[1].trim() });
+      else if (m[2]) out.push({ exact: false, text: m[2] });
+    }
+    return out.filter((t) => t.text);
   }
 
   _matchesSearch(ex, terms) {
-    const hay = [ex.db_label, ex.event, ex.ref, ex.players, ex.side, ex.year, ex.eco, ex.site, ex.annotator,
-      ex.kind === "game" ? ex.result : ""]
-      .filter(Boolean).join(" ").toLowerCase();
-    return terms.every((t) => hay.includes(t));
+    const fields = [
+      ex.db_label, ex.event, ex.ref, ex.players, ex.side, ex.year, ex.eco, ex.site, ex.annotator,
+      ex.blunder_phase, ex.blunder_subphase, ex.blunder_situation,
+      ex.kind === "game" ? ex.result : "",
+    ].filter(Boolean).map((s) => String(s).toLowerCase());
+    const hay = fields.join(" ");
+    return terms.every((t) => {
+      if (typeof t === "string") return hay.includes(t);
+      if (t.exact) return fields.some((f) => f === t.text);
+      return hay.includes(t.text);
+    });
   }
 
   // Typing narrows the list but leaves the item on the board alone; click a row (or press Enter)
@@ -627,9 +642,12 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       // Sorted by Most played: each line says how many of your Lichess games reached it
       const playedHtml = isOp && byPlayed && ex.played
         ? ` <span class="ref-played">${ex.played} game${ex.played === 1 ? "" : "s"}</span>` : "";
+      const subHtml = ex.blunder_subphase
+        ? ` <span class="ref-parent">${escapeHtml(ex.blunder_subphase)}</span>`
+        : "";
       const refHtml = (refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
-        : escapeHtml(ex.ref)) + playedHtml;
+        : escapeHtml(ex.ref)) + subHtml + playedHtml;
       const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
         : ex.solver_moves;
@@ -647,7 +665,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
         <td class="col-ch" title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
+        <td class="col-ref" title="${escapeHtml([ex.ref, ex.blunder_subphase, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
         <td class="col-hist">${histHtml}</td>
@@ -788,6 +806,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         rows.push({ k: "Predicted recall", v: `${pct}%`, cls: dcRecallClass(ex.retrievability) });
       }
       rows.push({ k: "Last 5 reviews", pips: ex.recent_ratings || [] });
+    }
+    if (ex.blunder_subphase) {
+      rows.push({ k: "Category", v: `${ex.blunder_phase || ex.event} · ${ex.blunder_subphase}` });
     }
     if (isOp && this.state?.lichess?.enabled && ex.played !== undefined) {
       rows.push({ k: "Lichess", v: ex.played ? `${ex.played} game${ex.played === 1 ? "" : "s"}` : "Not reached" });

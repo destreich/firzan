@@ -35,7 +35,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const fetching = lc.state === "fetching" ? `fetching… ${lc.fetched || 0} new` : "";
 
     this._renderInsights();
-    this._renderLichessBlundersBar(lc);
+    this._renderLichessBlundersBar(lc, this.statsData?.lichess?.blunder_phases);
 
     let msg = "";
     if (!lc.enabled) {
@@ -129,9 +129,10 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       if (r.opp) metaParts.push(`vs ${escapeHtml(r.opp)}`);
       if (r.speed) metaParts.push(escapeHtml(r.speed));
       if (r.t) metaParts.push(escapeHtml(shortDate(r.t)));
+      const phSuffix = r.blunder_phases?.length ? ` · ${escapeHtml(r.blunder_phases.join(" / "))}` : "";
       const blunderBtn = r.blunder_count > 0 && r.first_blunder_id
         ? `<button type="button" class="lc-blunder-btn" data-blunder-id="${escapeHtml(r.first_blunder_id)}" ` +
-          `title="Drill blunder from this game in Drills">${r.blunder_count} blunder${r.blunder_count === 1 ? "" : "s"}</button>`
+          `title="Drill blunder from this game in Drills">${r.blunder_count} blunder${r.blunder_count === 1 ? "" : "s"}${phSuffix}</button>`
         : "";
       const metaHtml = `<div class="lc-game-meta">${metaParts.join(" · ")}${blunderBtn}</div>`;
 
@@ -358,7 +359,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     });
   }
 
-  _renderLichessBlundersBar(lc) {
+  _renderLichessBlundersBar(lc, bpAll) {
     const bar = document.getElementById("stats-lc-blunders-bar");
     if (!bar) return;
     const bl = lc?.blunders;
@@ -367,23 +368,26 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       return;
     }
     bar.classList.remove("hidden");
+    const side = this.lcSide || "all";
+    const bp = bpAll?.[side] || bpAll?.all || null;
     const scanning = bl.state === "scanning";
     const speedTxt = (bl.speeds || ["rapid", "classical"]).join(" / ");
-    let text;
+    let metaHtml;
     if (scanning) {
-      text = `<strong>Lichess blunders</strong> · Scanning ${bl.done || 0} / ${bl.total || 0} ${escapeHtml(speedTxt)} games… ` +
+      metaHtml = `Scanning ${bl.done || 0} / ${bl.total || 0} ${escapeHtml(speedTxt)} games… ` +
         `${bl.found || 0} new blunder${bl.found === 1 ? "" : "s"} found`;
     } else if (bl.state === "error") {
-      text = `<strong>Lichess blunders</strong> · <span class="due-now">${escapeHtml(bl.error)}</span>`;
+      metaHtml = `<span class="due-now">${escapeHtml(bl.error)}</span>`;
     } else {
+      const cardCnt = bp ? bp.total : (bl.cards || 0);
+      const sideLabel = side === "all" ? "" : ` as ${side}`;
       const parts = [
-        `<strong>Lichess blunders</strong>`,
-        `${bl.cards || 0} drill card${bl.cards === 1 ? "" : "s"} (${escapeHtml(speedTxt)}, out of book)`,
+        `${cardCnt} drill card${cardCnt === 1 ? "" : "s"}${sideLabel} (${escapeHtml(speedTxt)}, out of book)`,
       ];
       if (bl.unanalyzed > 0) {
         parts.push(`${bl.unanalyzed} unanalyzed game${bl.unanalyzed === 1 ? "" : "s"}`);
       }
-      text = parts.join(" · ");
+      metaHtml = parts.join(" · ");
     }
     const drillBtn = bl.cards > 0
       ? `<button type="button" class="btn btn-primary btn-xs" title="Open your Lichess blunder cards in Drills." data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
@@ -393,10 +397,166 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       : (bl.unanalyzed > 0 && bl.engine_available
         ? `<button type="button" class="btn btn-secondary btn-xs" title="Analyse unscanned games with Stockfish to find new blunder cards." data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
         : "");
-    bar.innerHTML = `<div class="db-lichess-status">${text}</div><div class="db-lichess-actions">${drillBtn}${scanBtn}</div>`;
+
+    const headHtml = `
+      <div class="stats-sheet-head stats-acc-head">
+        <div class="lc-bp-head-left">
+          <button type="button" class="stats-acc-toggle" data-acc-target="lc_blunders" aria-expanded="true" title="Expand or collapse Lichess Blunders by Phase. Your choice is remembered.">
+            <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
+            <span class="stats-sheet-title">Lichess Blunders · By Phase</span>
+          </button>
+          <span class="stats-sheet-meta">${metaHtml}</span>
+        </div>
+        <div class="db-lichess-actions">${drillBtn}${scanBtn}</div>
+      </div>`;
+
+    let bodyHtml = "";
+    if (bp && bp.total > 0) {
+      if (!this._lcPhaseOpen) this._lcPhaseOpen = new Set();
+      const phCls = { Opening: "open", Middlegame: "mid", Endgame: "end" };
+      const maxPhCount = Math.max(1, ...bp.phases.map((p) => p.count || 0));
+      const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
+
+      const segsHtml = bp.phases
+        .filter((p) => p.count > 0)
+        .map((p) => {
+          const w = (100 * p.count / bp.total).toFixed(1);
+          const cls = phCls[p.phase] || "mid";
+          return `<button type="button" class="lc-bp-seg ${cls}" style="width:${w}%" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`${p.phase}: ${p.count} blunder${p.count === 1 ? "" : "s"} (${p.pct}%) — click to drill`)}"></button>`;
+        }).join("");
+
+      const legHtml = bp.phases.map((p) => {
+        const cls = phCls[p.phase] || "mid";
+        return `<span class="lc-bp-leg-item"><i class="lc-bp-dot ${cls}"></i>${escapeHtml(p.phase)} <strong>${p.pct}%</strong></span>`;
+      }).join("");
+
+      const sitHtml = (bp.situations || []).length
+        ? `<div class="lc-bp-sit-wrap">
+            <div class="lc-bp-sit-head">
+              <span>Situation Tags</span>
+              <span class="lc-bp-sit-hint">click to filter Drills</span>
+            </div>
+            <div class="lc-bp-sit-chips">
+              ${bp.situations.map((s) => {
+                const cls = s.tag.startsWith("Conversion") ? "is-conv"
+                  : (s.tag.includes("mate") ? "is-mate" : "");
+                return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" title="${escapeHtml(`Drill ${s.count} ${s.tag} blunder${s.count === 1 ? "" : "s"}`)}">${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
+              }).join("")}
+            </div>
+          </div>`
+        : "";
+
+      const rowsHtml = bp.phases.map((p) => {
+        const cls = phCls[p.phase] || "mid";
+        const open = this._lcPhaseOpen.has(p.phase);
+        const barW = p.count ? Math.max(4, Math.round(100 * p.count / maxPhCount)) : 0;
+        const accTxt = p.acc == null ? "·" : `${p.acc}%`;
+        const accCls = p.acc == null ? "is-dim" : dcAccClass(p.acc);
+        const avgTxt = p.avg_s_text || "·";
+        const avgCls = p.avg_s == null ? "is-dim" : dcStabClass(p.avg_s, false);
+        const hasSubs = (p.subs || []).length > 0;
+        const chevBtn = hasSubs
+          ? `<button type="button" class="lc-bp-chev" data-bp-toggle="${escapeHtml(p.phase)}" aria-expanded="${open ? "true" : "false"}" title="${open ? "Collapse" : "Expand"} ${escapeHtml(p.phase)} sub-categories">${chevSvg}</button>`
+          : `<span class="lc-bp-chev-pad"></span>`;
+        const phRow = `<tr class="clickable-row lc-bp-ph-row${open ? " expanded" : ""}${p.count === 0 ? " is-dim" : ""}" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`Drill ${p.count} ${p.phase.toLowerCase()} blunder${p.count === 1 ? "" : "s"}`)}">
+          <td>${chevBtn}<i class="lc-bp-dot ${cls}"></i><span class="lc-bp-name">${escapeHtml(p.phase)}</span></td>
+          <td class="num"><span class="lc-bp-share"><span class="lc-bp-track"><span class="lc-bp-fill ${cls}" style="width:${barW}%"></span></span><span class="lc-bp-cnt">${p.count}</span><span class="lc-bp-pct">${p.pct}%</span></span></td>
+          <td class="num ${p.started ? "" : "is-dim"}">${p.started}/${p.count}</td>
+          <td class="num ${p.due ? "due-now" : "is-dim"}">${p.due || "·"}</td>
+          <td class="num ${accCls}">${accTxt}</td>
+          <td class="num ${avgCls}">${escapeHtml(avgTxt)}</td>
+          <td class="num ${p.conv ? "lc-bp-conv" : "is-dim"}">${p.conv || "·"}</td>
+        </tr>`;
+        if (!open || !hasSubs) return phRow;
+        const subRows = p.subs.map((sub) => {
+          const sBarW = p.count ? Math.max(4, Math.round(100 * sub.count / p.count)) : 0;
+          const sAccTxt = sub.acc == null ? "·" : `${sub.acc}%`;
+          const sAccCls = sub.acc == null ? "is-dim" : dcAccClass(sub.acc);
+          const sAvgTxt = sub.avg_s_text || "·";
+          const sAvgCls = sub.avg_s == null ? "is-dim" : dcStabClass(sub.avg_s, false);
+          return `<tr class="clickable-row lc-bp-sub-row" data-bp-phase="${escapeHtml(p.phase)}" data-bp-sub="${escapeHtml(sub.subphase)}" title="${escapeHtml(`Drill ${sub.count} ${sub.subphase} blunder${sub.count === 1 ? "" : "s"}`)}">
+            <td><span class="lc-bp-sub-name">${escapeHtml(sub.subphase)}</span></td>
+            <td class="num"><span class="lc-bp-share"><span class="lc-bp-track"><span class="lc-bp-fill ${cls} is-sub" style="width:${sBarW}%"></span></span><span class="lc-bp-cnt">${sub.count}</span><span class="lc-bp-pct">${sub.pct}%</span></span></td>
+            <td class="num ${sub.started ? "" : "is-dim"}">${sub.started}/${sub.count}</td>
+            <td class="num ${sub.due ? "due-now" : "is-dim"}">${sub.due || "·"}</td>
+            <td class="num ${sAccCls}">${sAccTxt}</td>
+            <td class="num ${sAvgCls}">${escapeHtml(sAvgTxt)}</td>
+            <td class="num ${sub.conv ? "lc-bp-conv" : "is-dim"}">${sub.conv || "·"}</td>
+          </tr>`;
+        }).join("");
+        return phRow + subRows;
+      }).join("");
+
+      bodyHtml = `
+        <div class="lc-bp-body">
+          <div class="lc-bp-summary">
+            <div>
+              <div class="lc-bp-bar-label">
+                <span>Phase Distribution</span>
+                <span class="lc-bp-total">${bp.total} total</span>
+              </div>
+              <div class="lc-bp-stacked">${segsHtml}</div>
+              <div class="lc-bp-legend">${legHtml}</div>
+            </div>
+            ${sitHtml}
+          </div>
+          <div class="lc-bp-table-wrap">
+            <table class="stats-table stats-table-blunder-phase">
+              <thead>
+                <tr>
+                  <th>Phase / Sub-category</th>
+                  <th class="num">Blunders</th>
+                  <th class="num">Started</th>
+                  <th class="num">Due</th>
+                  <th class="num">Acc</th>
+                  <th class="num">Avg S</th>
+                  <th class="num" title="Blunders made from a winning (+2.0 or better) position">Blew +2</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    bar.innerHTML = headHtml + bodyHtml;
+    this._applyStatsCollapsed();
+
+    bar.querySelector("[data-acc-target='lc_blunders']")?.addEventListener("click", () => {
+      this.toggleStatsSection("lc_blunders");
+    });
     bar.querySelector("[data-lc-drill-blunders]")?.addEventListener("click", () => this.drillLichessBlunders());
     bar.querySelector("[data-lc-scan-blunders]")?.addEventListener("click", () => this.triggerBlunderScan());
     bar.querySelector("[data-lc-stop-scan]")?.addEventListener("click", () => this.stopBlunderScan());
+
+    bar.querySelectorAll("[data-bp-toggle]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const ph = btn.dataset.bpToggle;
+        if (this._lcPhaseOpen.has(ph)) this._lcPhaseOpen.delete(ph);
+        else this._lcPhaseOpen.add(ph);
+        this._renderLichessBlundersBar(lc, bpAll);
+      });
+    });
+    bar.querySelectorAll(".lc-bp-seg[data-bp-phase]").forEach((btn) => {
+      btn.addEventListener("click", () => this.drillLichessBlunders(btn.dataset.bpPhase));
+    });
+    bar.querySelectorAll("tr.lc-bp-ph-row[data-bp-phase]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        if (tr.classList.contains("is-dim")) return;
+        this.drillLichessBlunders(tr.dataset.bpPhase);
+      });
+    });
+    bar.querySelectorAll("tr.lc-bp-sub-row[data-bp-sub]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        this.drillLichessBlunders(tr.dataset.bpPhase, `"${tr.dataset.bpSub}"`);
+      });
+    });
+    bar.querySelectorAll("[data-bp-sit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.drillLichessBlunders("__all__", `"${btn.dataset.bpSit}"`);
+      });
+    });
   }
 
   // The Lichess view's headline figures, for both sides or the one picked

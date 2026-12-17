@@ -1943,11 +1943,28 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await page.click('.scope-btn[data-stats-scope="lichess"]');
   await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 drill card", { timeout: 10_000 });
   await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 unanalyzed game");
+  await expect(page.locator('#stats-lc-blunders-bar .lc-bp-ph-row[data-bp-phase="Opening"]')).toContainText("1");
+  await expect(page.locator('#stats-lc-blunders-bar .lc-sit-chip[data-bp-sit="Equal / sharp"]')).toContainText("1");
 
-  // Jump straight to Drills -> Lichess blunders
+  // Expand Opening sub-categories and click through to Drills filtered by phase + sub-category
+  await page.click('#stats-lc-blunders-bar [data-bp-toggle="Opening"]');
+  const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development / early tactics"]');
+  await expect(subRow).toBeVisible();
+  await subRow.click();
+  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await expect(page.locator("#filter-chapter")).toHaveValue("Opening");
+  await expect(page.locator("#queue-search")).toHaveValue('"Development / early tactics"');
+  await expect(page.locator("#queue-body tr")).toHaveCount(1);
+
+  // Return to Stats -> Lichess and use the main Drill button (clears search)
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
   await page.locator("[data-lc-drill-blunders]").click();
   await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await expect(page.locator("#queue-search")).toHaveValue("");
   await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "d1a4" && window.app.drillState === "awaiting_first");
+  await expect(page.locator("#coach-breadcrumb")).toContainText("Opening");
+  await expect(page.locator("#coach-breadcrumb")).toContainText("Development / early tactics");
   await page.click('.queue-view-btn[data-queue-view="grid"]');
   await expect(page.locator("#queue-grid .qg-tile").first()).toHaveText("1-1");
   await page.click('.queue-view-btn[data-queue-view="list"]');

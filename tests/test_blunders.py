@@ -344,5 +344,78 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         self.assertEqual(cached_ucis, ["c8d7", "a4b3", "d5c4"])
 
 
+class TestBlunderPhaseAndSituation(unittest.TestCase):
+    def test_phase_and_subphase_boundaries(self):
+        cases = [
+            # Opening: development vs early queen trade
+            ("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+             "Opening", "Development / early tactics"),
+            ("rnb3nr/ppk3pp/2p2p2/4p3/2B1P3/2B2N2/PPP2PPP/R3K2R w KQ - 1 10",
+             "Opening", "Early queen trade"),
+            # Developed move 12 -> Middlegame (standard)
+            ("r2q1rk1/pp1b1pp1/2pp1nnp/2b1p3/4P3/P2P1N1P/BPPBNPP1/R2Q1RK1 b - - 3 12",
+             "Middlegame", "Standard middlegame"),
+            # Opposite-side castling middlegame
+            ("r2q1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/2KR3R w - - 0 15",
+             "Middlegame", "Opposite-side castling"),
+            # QRR v QRR (6 pcs, 38 pts) -> Heavy-piece middlegame (NOT endgame!)
+            ("3rr1k1/1pp2pp1/p2pq2p/8/4P3/2PQR3/P1P2PPP/3R2K1 w - - 1 20",
+             "Middlegame", "Heavy-piece middlegame"),
+            # Queenless 8 pcs (RRBN v RRBB) -> Queenless middlegame
+            ("2r3k1/1b4pp/1bp1r3/1p2Pp2/p2P1P2/2R1B3/1P2NKPP/2R5 b - - 6 29",
+             "Middlegame", "Queenless middlegame"),
+            # QRN v QR (5 pcs, 31 pts) -> Heavy-piece endgame
+            ("6rk/1Q3ppp/8/1pp5/5N2/7P/4RP1K/3q4 b - - 0 29",
+             "Endgame", "Heavy-piece"),
+            # QR v QR (4 pcs, 28 pts) -> Heavy-piece endgame
+            ("2k2r2/pp4p1/2ppp2q/8/4P1Q1/3P3P/PPP3P1/R5K1 w - - 0 21",
+             "Endgame", "Heavy-piece"),
+            # RRN v RRN (6 pcs, 26 pts) -> Double-rook + minor endgame
+            ("4r2k/p1p2p2/5npp/2r5/8/1P2N3/PK3PRP/6R1 b - - 5 30",
+             "Endgame", "Double-rook + minor"),
+            # RB v RN (4 pcs, 16 pts) -> Rook + minor endgame
+            ("3r2k1/5ppp/8/3n4/8/2B5/5PPP/3R2K1 w - - 0 33",
+             "Endgame", "Rook + minor"),
+            # BN v BN -> Minor-piece endgame
+            ("6k1/5ppp/3b4/3n4/8/2N2B2/5PPP/6K1 w - - 0 35",
+             "Endgame", "Minor-piece"),
+            # R v R -> Rook endgame
+            ("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 40",
+             "Endgame", "Rook endgame"),
+            # Q v Q -> Queen endgame
+            ("6k1/5ppp/3q4/8/8/3Q4/5PPP/6K1 w - - 0 42",
+             "Endgame", "Queen endgame"),
+            # K+P -> Pawn endgame
+            ("8/5pk1/8/4P3/8/8/5P2/6K1 w - - 0 48",
+             "Endgame", "Pawn endgame"),
+        ]
+        for fen, exp_phase, exp_sub in cases:
+            with self.subTest(fen=fen):
+                ph, sub = blunders.classify_phase(chess.Board(fen))
+                self.assertEqual((ph, sub), (exp_phase, exp_sub))
+
+    def test_situation_classification(self):
+        self.assertEqual(
+            blunders.classify_situation({"cp": None, "mate": 3}, {"cp": 120, "mate": None}, "White"),
+            "Missed mate",
+        )
+        self.assertEqual(
+            blunders.classify_situation({"cp": 50, "mate": None}, {"cp": None, "mate": -2}, "White"),
+            "Allowed mate",
+        )
+        self.assertEqual(
+            blunders.classify_situation({"cp": -320, "mate": None}, {"cp": -10, "mate": None}, "Black"),
+            "Conversion (+2+)",
+        )
+        self.assertEqual(
+            blunders.classify_situation({"cp": -150, "mate": None}, {"cp": -520, "mate": None}, "White"),
+            "Defense",
+        )
+        self.assertEqual(
+            blunders.classify_situation({"cp": 40, "mate": None}, {"cp": -280, "mate": None}, "White"),
+            "Equal / sharp",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

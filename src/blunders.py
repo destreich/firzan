@@ -28,6 +28,116 @@ MAX_PV_PLIES = 6
 REFUTATION_PLIES = 5     # plies appended after the blunder move (total 6 plies matching MAX_PV_PLIES)
 STORE_VERSION = 1
 
+PHASE_ORDER = ("Opening", "Middlegame", "Endgame")
+PHASE_SHORT = {"Opening": "Open", "Middlegame": "Mid", "Endgame": "End"}
+SUBPHASE_ORDER = {
+    "Opening": ("Development / early tactics", "Early queen trade"),
+    "Middlegame": (
+        "Standard middlegame",
+        "Queenless middlegame",
+        "Opposite-side castling",
+        "Heavy-piece middlegame",
+    ),
+    "Endgame": (
+        "Rook + minor",
+        "Double-rook + minor",
+        "Heavy-piece",
+        "Minor-piece",
+        "Rook endgame",
+        "Queen endgame",
+        "Pawn endgame",
+    ),
+}
+SITUATION_ORDER = (
+    "Equal / sharp",
+    "Conversion (+2+)",
+    "Defense",
+    "Missed mate",
+    "Allowed mate",
+)
+
+
+def classify_situation(eb, ea, side="White"):
+    """Classify the blunder's eval context from the mover's perspective."""
+    sign = 1 if side == "White" else -1
+    if isinstance(eb, dict) and eb.get("mate") is not None and eb["mate"] * sign > 0:
+        return "Missed mate"
+    if isinstance(ea, dict) and ea.get("mate") is not None and ea["mate"] * sign < 0:
+        return "Allowed mate"
+    cp_before = _mover_eval_cp(eb, side)
+    if cp_before is not None:
+        if cp_before >= 200:
+            return "Conversion (+2+)"
+        if cp_before <= -100:
+            return "Defense"
+    return "Equal / sharp"
+
+
+def classify_phase(board):
+    """Return `(phase, subphase)` for a `chess.Board` position.
+
+    Thresholds:
+    - Endgame: <= 6 non-pawn pieces AND <= 32 non-pawn material points (Q=9, R=5, B/N=3).
+      Includes RRN v RRN (26), QR v QR (28), QRN v QR (31) and lighter, while keeping
+      QRR v QRR (38) and queenless 7-8 piece positions in Middlegame.
+    - Opening: not Endgame, and either fullmove <= 8, or fullmove <= 14 with unfinished
+      development (>= 2 home minors on either side, or castling rights remaining with >= 1 home minor).
+    - Middlegame: everything else.
+    """
+    tot_q = len(board.pieces(chess.QUEEN, chess.WHITE)) + len(board.pieces(chess.QUEEN, chess.BLACK))
+    tot_r = len(board.pieces(chess.ROOK, chess.WHITE)) + len(board.pieces(chess.ROOK, chess.BLACK))
+    tot_b = len(board.pieces(chess.BISHOP, chess.WHITE)) + len(board.pieces(chess.BISHOP, chess.BLACK))
+    tot_n = len(board.pieces(chess.KNIGHT, chess.WHITE)) + len(board.pieces(chess.KNIGHT, chess.BLACK))
+    tot_m = tot_b + tot_n
+    tot_cnt = tot_q + tot_r + tot_m
+    tot_pts = tot_q * 9 + tot_r * 5 + tot_m * 3
+
+    w_un = (
+        sum(1 for sq in (chess.B1, chess.G1) if board.piece_at(sq) == chess.Piece(chess.KNIGHT, chess.WHITE))
+        + sum(1 for sq in (chess.C1, chess.F1) if board.piece_at(sq) == chess.Piece(chess.BISHOP, chess.WHITE))
+    )
+    b_un = (
+        sum(1 for sq in (chess.B8, chess.G8) if board.piece_at(sq) == chess.Piece(chess.KNIGHT, chess.BLACK))
+        + sum(1 for sq in (chess.C8, chess.F8) if board.piece_at(sq) == chess.Piece(chess.BISHOP, chess.BLACK))
+    )
+    has_castle = bool(board.castling_rights)
+    mv = board.fullmove_number
+
+    if tot_cnt <= 6 and tot_pts <= 32:
+        phase = "Endgame"
+        if tot_cnt == 0:
+            sub = "Pawn endgame"
+        elif tot_q > 0:
+            sub = "Queen endgame" if (tot_r == 0 and tot_m == 0) else "Heavy-piece"
+        elif tot_r > 0 and tot_m == 0:
+            sub = "Rook endgame"
+        elif tot_r == 0 and tot_m > 0:
+            sub = "Minor-piece"
+        elif tot_r >= 3:
+            sub = "Double-rook + minor"
+        else:
+            sub = "Rook + minor"
+    elif mv <= 8 or (mv <= 14 and (w_un >= 2 or b_un >= 2 or (has_castle and (w_un >= 1 or b_un >= 1)))):
+        phase = "Opening"
+        sub = "Early queen trade" if tot_q == 0 else "Development / early tactics"
+    else:
+        phase = "Middlegame"
+        if tot_q == 0:
+            sub = "Queenless middlegame"
+        elif tot_m == 0:
+            sub = "Heavy-piece middlegame"
+        else:
+            wk = board.king(chess.WHITE)
+            bk = board.king(chess.BLACK)
+            wk_f = chess.square_file(wk) if wk is not None else 4
+            bk_f = chess.square_file(bk) if bk is not None else 4
+            if (wk_f <= 2 and bk_f >= 5) or (wk_f >= 5 and bk_f <= 2):
+                sub = "Opposite-side castling"
+            else:
+                sub = "Standard middlegame"
+
+    return phase, sub
+
 
 def format_eval_short(ev, side="White"):
     """Compact human eval from `side`'s point of view, e.g. '+1.2', '-3.8', '#3', '-#2'."""
@@ -479,14 +589,14 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
         has_refutation = False
     root.children.append(blunder_node)
 
-    # Metadata: month chapter, date, opponent, speed, direct Lichess URL at that ply
+    # Metadata: phase chapter, sub-category, situation tag, date, opponent, speed, Lichess URL
+    phase, subphase = classify_phase(board)
+    situation = classify_situation(blunder.get("eb"), blunder.get("ea"), side)
     ts_s = (game.get("t") or 0) / 1000.0
     if ts_s > 0:
         dt = datetime.fromtimestamp(ts_s, tz=UTC).astimezone()
-        month_ch = dt.strftime("%Y-%m")
         date_str = dt.strftime("%Y-%m-%d")
     else:
-        month_ch = "Undated"
         date_str = ""
     speed = str(game.get("s") or "").capitalize()
     opp = str(game.get("opp") or "Opponent")
@@ -506,7 +616,7 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
         db_label=BLUNDER_LABEL,
         game_index=0,
         order_index=0,
-        event=month_ch,
+        event=phase,
         site=lichess_url,
         ref=f"move {move_num}{'' if side == 'White' else '…'}",
         white=white,
@@ -528,22 +638,25 @@ def _build_blunder_card(game, blunder, username, rep_index=None, is_new=False, r
         blunder_uci=played_uci,
         blunder_san=blunder_label,
         blunder_eval=eval_txt,
+        blunder_phase=phase,
+        blunder_subphase=subphase,
+        blunder_situation=situation,
         blunder_has_refutation=has_refutation,
         lichess_url=lichess_url,
     )
 
 
 def build_blunder_cards(games, store, username, speeds, months, rep_index=None, new_ids=(), now_ms=None, threshold=0):
-    """Build Exercise cards for all eligible Lichess blunders (newest month/game first).
+    """Build Exercise cards for all eligible Lichess blunders grouped by phase (Opening/Middlegame/Endgame).
 
-    Within each month, games with blunders are numbered 1, 2, 3... and blunders within each game
-    are numbered 1, 2, 3..., giving compact refs like "3-2" for both list and grid views.
+    Within each phase, games with blunders are numbered newest-first as 1, 2, 3... and blunders within
+    that game & phase as 1, 2, 3..., giving compact refs like "3-2" for both list and grid views.
     """
     elig = _eligible_games(games, speeds, months, now_ms=now_ms)
     dismissed = store.dismissed_set()
-    cards = []
+    by_phase = {ph: [] for ph in PHASE_ORDER}
     seen = set()
-    month_game_counts = {}
+    phase_game_counts = {}
     for g in elig:
         gid = g.get("id") or ""
         if not gid:
@@ -554,9 +667,9 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
             bl_list = store.scanned_blunders(gid)
         else:
             continue
-        game_cards = []
+        game_by_phase = {}
         for bl in sorted(bl_list, key=lambda b: int(b.get("ply") or 0)):
-            if bl.get("drop",20) < threshold:
+            if bl.get("drop", 20) < threshold:
                 continue
             cid = f"blunder:{gid}:{bl.get('ply')}"
             if cid in dismissed or cid in seen:
@@ -567,15 +680,16 @@ def build_blunder_cards(games, store, username, speeds, months, rep_index=None, 
             )
             if card is not None:
                 seen.add(cid)
-                game_cards.append(card)
-        if not game_cards:
-            continue
-        month_ch = game_cards[0].event
-        g_num = month_game_counts.get(month_ch, 0) + 1
-        month_game_counts[month_ch] = g_num
-        for b_idx, card in enumerate(game_cards, start=1):
-            card.ref = f"{g_num}-{b_idx}"
-            cards.append(card)
+                game_by_phase.setdefault(card.event, []).append(card)
+        for ph, ph_cards in game_by_phase.items():
+            g_num = phase_game_counts.get(ph, 0) + 1
+            phase_game_counts[ph] = g_num
+            for b_idx, card in enumerate(ph_cards, start=1):
+                card.ref = f"{g_num}-{b_idx}"
+                by_phase.setdefault(ph, []).append(card)
+    cards = []
+    for ph in PHASE_ORDER:
+        cards.extend(by_phase.get(ph, ()))
     for i, card in enumerate(cards):
         card.order_index = i
     return cards

@@ -239,6 +239,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     crumb.innerHTML = (d.is_new ? `<span class="new-chip">NEW</span>` : "") +
       `<span>${escapeHtml(d.db_label)}</span>` +
       (d.event ? `<span>/</span><span>${escapeHtml(d.event)}</span>` : "") +
+      (d.blunder_subphase ? `<span>/</span><span>${escapeHtml(d.blunder_subphase)}</span>` : "") +
       `<span>/</span><span>${escapeHtml(d.ref)}</span>`;
 
     const sidePill = document.getElementById("side-pill");

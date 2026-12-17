@@ -1322,17 +1322,31 @@ class ScidDrillsApp {
     }
   }
 
-  drillLichessBlunders() {
+  async drillLichessBlunders(phase = "__all__", searchQuery = "") {
     if (!this.state) return;
+    const haveBlunders = (this.state.exercises || []).filter((e) => e.db_label === "Lichess blunders").length;
+    const expected = this.state.lichess?.blunders?.cards ?? 0;
+    if (haveBlunders === 0 || (expected > 0 && haveBlunders !== expected)) {
+      await this._refreshLichessCounts();
+    }
+    const chVal = phase || "__all__";
     this.state.settings.filter_db = "Lichess blunders";
-    this.state.settings.filter_chapter = "__all__";
+    this.state.settings.filter_chapter = chVal;
     this.state.settings.filter_status = "all";
     this.showPage("drills");
     this.refreshBookOptions();
     document.getElementById("filter-db").value = "Lichess blunders";
-    this.refreshChapterOptions("Lichess blunders");
-    document.getElementById("filter-chapter").value = "__all__";
+    this.refreshChapterOptions(chVal);
+    const chSel = document.getElementById("filter-chapter");
+    if ([...chSel.options].some((o) => o.value === chVal)) {
+      chSel.value = chVal;
+    } else {
+      chSel.value = "__all__";
+      this.state.settings.filter_chapter = "__all__";
+    }
     document.getElementById("filter-status").value = "all";
+    const searchInp = document.getElementById("queue-search");
+    if (searchInp) searchInp.value = searchQuery || "";
     this._persistFilters();
     this.rebuildQueueAndSelect(false);
   }

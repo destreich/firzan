@@ -213,39 +213,107 @@ def ranked_cards(tried_pairs, leeches=False):
     )
 
 
+def _blunder_phase_summary(blunder_cards, progress, now_ts):
+    """Aggregate Lichess blunder cards by phase, sub-category, and situation for all/White/Black."""
+    def _metrics(items, denom):
+        cnt = len(items)
+        started = sum(1 for ex in items if progress.attempts(ex.id) > 0)
+        due = sum(1 for ex in items if progress.state(ex.id, now_ts) == "due")
+        attempts = sum(progress.attempts(ex.id) for ex in items)
+        solved = sum(progress.solved_count(ex.id) for ex in items)
+        stabs = [s for ex in items if (s := progress.stability(ex.id)) and s > 0]
+        avg_s = round(sum(stabs) / len(stabs), 2) if stabs else None
+        conv = sum(1 for ex in items if ex.blunder_situation == "Conversion (+2+)")
+        return {
+            "count": cnt,
+            "pct": round(100 * cnt / denom) if denom else 0,
+            "started": started,
+            "due": due,
+            "acc": round(100 * solved / attempts) if attempts else None,
+            "avg_s": avg_s,
+            "avg_s_text": srs.format_stability(avg_s) if avg_s is not None else "",
+            "conv": conv,
+        }
+
+    def _for_side(cards):
+        total = len(cards)
+        phases = []
+        for ph in blunders_mod.PHASE_ORDER:
+            ph_cards = [c for c in cards if (c.blunder_phase or c.event) == ph]
+            order_map = {name: idx for idx, name in enumerate(blunders_mod.SUBPHASE_ORDER.get(ph, ()))}
+            sub_groups = {}
+            for c in ph_cards:
+                key = c.blunder_subphase or "Other"
+                sub_groups.setdefault(key, []).append(c)
+            subs = []
+            for name, sub_cards in sorted(
+                sub_groups.items(),
+                key=lambda kv: (-len(kv[1]), order_map.get(kv[0], 99), kv[0]),
+            ):
+                subs.append({"subphase": name, **_metrics(sub_cards, len(ph_cards))})
+            phases.append({"phase": ph, **_metrics(ph_cards, total), "subs": subs})
+        situations = []
+        for tag in blunders_mod.SITUATION_ORDER:
+            cnt = sum(1 for c in cards if c.blunder_situation == tag)
+            if cnt > 0:
+                situations.append({"tag": tag, "count": cnt})
+        return {"total": total, "phases": phases, "situations": situations}
+
+    return {
+        "all": _for_side(blunder_cards),
+        "White": _for_side([c for c in blunder_cards if c.side == "White"]),
+        "Black": _for_side([c for c in blunder_cards if c.side == "Black"]),
+    }
+
+
 def build_stats_payload(app_state, scope="all", now=None):
     """Build the full `/api/stats` JSON payload for any scope."""
     scope = scope if scope in ("all", "exercises", "openings", "games", "lichess") else "all"
     if scope == "lichess":
         with app_state.lock:
+            now_ts = time.time() if now is None else now
             an = app_state._lichess_analysis()
+            blunder_cards = [ex for ex in app_state.exercises if ex.db_name == blunders_mod.BLUNDER_DB]
             if an is not None and an.get("recent"):
                 by_game = {}
-                for ex in app_state.exercises:
-                    if ex.db_name != blunders_mod.BLUNDER_DB:
-                        continue
+                for ex in blunder_cards:
                     parts = ex.id.split(":")
                     if len(parts) >= 3 and parts[0] == "blunder":
                         try:
                             ply = int(parts[2])
                         except ValueError:
                             ply = 0
-                        by_game.setdefault(parts[1], []).append((ply, ex.id))
+                        by_game.setdefault(parts[1], []).append((ply, ex.id, ex.blunder_phase or ex.event))
                 if by_game:
                     for items in by_game.values():
-                        items.sort(key=lambda pair: pair[0])
+                        items.sort(key=lambda tup: tup[0])
                     enriched = []
                     for row in an["recent"]:
                         bl = by_game.get(row["id"])
                         if bl:
-                            enriched.append({**row, "blunder_count": len(bl), "first_blunder_id": bl[0][1]})
+                            seen_ph = {tup[2] for tup in bl}
+                            ph_shorts = [
+                                blunders_mod.PHASE_SHORT[p]
+                                for p in blunders_mod.PHASE_ORDER
+                                if p in seen_ph
+                            ]
+                            enriched.append({
+                                **row,
+                                "blunder_count": len(bl),
+                                "first_blunder_id": bl[0][1],
+                                "blunder_phases": ph_shorts,
+                            })
                         else:
                             enriched.append(row)
                     an = {**an, "recent": enriched}
             return {
                 "scope": "lichess",
-                "insights": review_insights(app_state, scope, time.time() if now is None else now),
-                "lichess": {"status": app_state.lichess_status(), "analysis": an},
+                "insights": review_insights(app_state, scope, now_ts),
+                "lichess": {
+                    "status": app_state.lichess_status(),
+                    "analysis": an,
+                    "blunder_phases": _blunder_phase_summary(blunder_cards, app_state.progress, now_ts),
+                },
             }
     if scope == "games":
         with app_state.lock:
