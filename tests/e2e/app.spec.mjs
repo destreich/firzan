@@ -1946,6 +1946,17 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect(page.locator('#stats-lc-blunders-bar .lc-bp-ph-row[data-bp-phase="Opening"]')).toContainText("1");
   await expect(page.locator('#stats-lc-blunders-bar .lc-sit-chip[data-bp-sit="Equal / sharp"]')).toContainText("1");
 
+  // Collapsing the Blunders by Phase pane persists on the server (doesn't reopen on state sync/reload)
+  const collapseSave = page.waitForResponse((r) => r.url().includes("/api/settings") && r.request().method() === "POST");
+  await page.click('#stats-lc-blunders-bar [data-acc-target="lc_blunders"]');
+  const collapseResp = await (await collapseSave).json();
+  expect(collapseResp.settings.stats_collapsed).toContain("lc_blunders");
+  await expect(page.locator("#stats-lc-blunders-bar")).toHaveClass(/\bis-collapsed\b/);
+  const expandSave = page.waitForResponse((r) => r.url().includes("/api/settings") && r.request().method() === "POST");
+  await page.click('#stats-lc-blunders-bar [data-acc-target="lc_blunders"]');
+  await expandSave;
+  await expect(page.locator("#stats-lc-blunders-bar")).not.toHaveClass(/\bis-collapsed\b/);
+
   // Expand Opening sub-categories and click through to Drills filtered by phase + sub-category
   await page.click('#stats-lc-blunders-bar [data-bp-toggle="Opening"]');
   const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development / early tactics"]');

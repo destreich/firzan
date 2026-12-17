@@ -108,6 +108,8 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st_vol_hi["settings"]["sound_volume"], 100)
         st_vol_lo = self._post_json("/api/settings", {"sound_volume": -10}, token=self.srv.api_token)
         self.assertEqual(st_vol_lo["settings"]["sound_volume"], 0)
+        st_col = self._post_json("/api/settings", {"stats_collapsed": ["lc_blunders", "bogus"]}, token=self.srv.api_token)
+        self.assertEqual(st_col["settings"]["stats_collapsed"], ["lc_blunders"])
         st_fsrs = self._post_json(
             "/api/settings",
             {

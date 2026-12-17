@@ -1619,7 +1619,7 @@ class AppState:
                         "insights", "activity", "forecast", "memory",
                         "gm_timeline", "gm_phases",
                         "progress", "upnext", "trouble",
-                        "games_played", "games_recent", "lc_openings", "lc_recent",
+                        "games_played", "games_recent", "lc_blunders", "lc_openings", "lc_recent",
                     }
                     val = list(dict.fromkeys(str(x) for x in val if str(x) in valid))
                 elif key == "lichess_speeds":
