@@ -197,6 +197,20 @@ class TestParseIssues(unittest.TestCase):
 [Result "*"]
 
 1. Ke1 $19 Kc2 2. Ke2 *
+
+[Event "Mid-line White +/- and Black -/+"]
+[Site "5"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 $16 Kc2 2. Ke2 $18 *
+
+[Event "Mid-line Black -/+"]
+[Site "6"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 b - - 0 1"]
+[Result "*"]
+
+1... Kd4 $17 2. Ke2 Ke4 *
 """
         exs, _ = exercises.load_pgn_text(pgn, db_name="book")
         by_ref = {e.ref: e for e in exs}
@@ -205,6 +219,8 @@ class TestParseIssues(unittest.TestCase):
         self.assertEqual(by_ref["2"].decisive_ply, 0)   # +- on final move -> no early stop needed
         self.assertEqual(by_ref["3"].decisive_ply, 3)   # Black's 2nd solver move (ply 3) -+
         self.assertEqual(by_ref["4"].decisive_ply, 0)   # -+ on White's move ignored
+        self.assertEqual(by_ref["5"].decisive_ply, 1)   # move 1 +/- stops before terminal +-
+        self.assertEqual(by_ref["6"].decisive_ply, 1)   # Black's move 1 -/+ stops early
 
 
 if __name__ == "__main__":

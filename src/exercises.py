@@ -489,13 +489,13 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
     return out
 
 
-DECISIVE_WHITE_NAGS = frozenset((18, 20))  # +-, +--
-DECISIVE_BLACK_NAGS = frozenset((19, 21))  # -+, --+
+DECISIVE_WHITE_NAGS = frozenset((16, 18, 20))  # +/-, +-, +--
+DECISIVE_BLACK_NAGS = frozenset((17, 19, 21))  # -/+, -+, --+
 
 
 def find_decisive_stop_ply(root, side):
-    """Return the ply of the first solver move carrying a decisive eval NAG favoring `side`
-    (+-/+-- for White, -+/--+ for Black) when further mainline moves follow, else 0."""
+    """Return the ply of the first solver move carrying a clear/decisive eval NAG favoring `side`
+    (±/+-/+-- for White, ∓/-+/--+ for Black) when further mainline moves follow, else 0."""
     wanted = DECISIVE_WHITE_NAGS if side == "White" else DECISIVE_BLACK_NAGS
     cur = root
     while True:

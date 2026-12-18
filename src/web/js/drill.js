@@ -1006,7 +1006,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           const stoppedEarly = !this.currentDetail.single_move && Boolean(getMainlineChild(this.currentNode));
           const endLabel = this.currentDetail.blunder_uci
             ? "Best move found."
-            : stoppedEarly ? "Decisive advantage reached." : "Variation complete.";
+            : stoppedEarly ? "Clear advantage reached." : "Variation complete.";
           const tailNote = stoppedEarly ? this._decisiveTailNote(this.currentNode) : "";
           const baseSub = missed ? this._missNote() : `Next review in ${dueTxt}.`;
           this._enterCompleted(
@@ -1135,7 +1135,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
         const missed = this._gradedMiss();
         const stoppedEarly = Boolean(getMainlineChild(this.currentNode));
-        const endLabel = stoppedEarly ? "Decisive advantage reached." : "Variation complete.";
+        const endLabel = stoppedEarly ? "Clear advantage reached." : "Variation complete.";
         const tailNote = stoppedEarly ? this._decisiveTailNote(this.currentNode) : "";
         const sub = [tailNote, missed ? this._missNote() : ""].filter(Boolean).join(" ");
         this._enterCompleted(
