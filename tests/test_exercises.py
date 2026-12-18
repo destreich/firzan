@@ -168,6 +168,44 @@ class TestParseIssues(unittest.TestCase):
         exs2, _ = exercises.load_pgn_text(pgn, db_name="book")
         self.assertEqual(len(exs2), len(exs))
 
+    def test_find_decisive_stop_ply(self):
+        pgn = """
+[Event "Mid-line White +-"]
+[Site "1"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 $18 Kc2 2. Ke2 Kc1 3. d3 *
+
+[Event "Terminal White +-"]
+[Site "2"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 Kc2 2. Ke2 $18 *
+
+[Event "Mid-line Black -+"]
+[Site "3"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 b - - 0 1"]
+[Result "*"]
+
+1... Kd4 2. Ke2 Ke4 $19 3. d3+ Kd4 *
+
+[Event "Wrong-side NAG ignored"]
+[Site "4"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 $19 Kc2 2. Ke2 *
+"""
+        exs, _ = exercises.load_pgn_text(pgn, db_name="book")
+        by_ref = {e.ref: e for e in exs}
+        self.assertEqual(by_ref["1"].decisive_ply, 1)   # move 1 +- with 2 more solver moves after
+        self.assertEqual(by_ref["1"].solver_moves, 3)   # full line stays intact in the explorer
+        self.assertEqual(by_ref["2"].decisive_ply, 0)   # +- on final move -> no early stop needed
+        self.assertEqual(by_ref["3"].decisive_ply, 3)   # Black's 2nd solver move (ply 3) -+
+        self.assertEqual(by_ref["4"].decisive_ply, 0)   # -+ on White's move ignored
+
 
 if __name__ == "__main__":
     unittest.main()

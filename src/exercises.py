@@ -103,6 +103,7 @@ class Exercise:
     blunder_situation: str = ""   # "Equal / sharp" | "Conversion (+2+)" | "Defense" | "Missed mate" | "Allowed mate"
     blunder_has_refutation: bool = False  # True once the blunder sideline has an engine refutation PV
     lichess_url: str = ""         # Direct link to the blunder move on Lichess
+    decisive_ply: int = 0         # Ply of first solver move with decisive NAG (+- / -+) before line end
 
     @property
     def players(self):
@@ -460,6 +461,7 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
             ref = f"#{game_index}"
 
         last_move = start_node.move.uci() if start_node.move is not None else None
+        side_str = "White" if solver_color == chess.WHITE else "Black"
         out.append(Exercise(
             id=ex_id,
             db_name=db_name,
@@ -474,16 +476,35 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
             date=date,
             fen=fen,
             fen4=f4,
-            side="White" if solver_color == chess.WHITE else "Black",
+            side=side_str,
             last_move=last_move,
             prompt=prompt,
             marker_label=marker_label,
             root=root,
             mainline_plies=ml_len,
             solver_moves=(ml_len + 1) // 2,
+            decisive_ply=find_decisive_stop_ply(root, side_str),
         ))
         order_idx += 1
     return out
+
+
+DECISIVE_WHITE_NAGS = frozenset((18, 20))  # +-, +--
+DECISIVE_BLACK_NAGS = frozenset((19, 21))  # -+, --+
+
+
+def find_decisive_stop_ply(root, side):
+    """Return the ply of the first solver move carrying a decisive eval NAG favoring `side`
+    (+-/+-- for White, -+/--+ for Black) when further mainline moves follow, else 0."""
+    wanted = DECISIVE_WHITE_NAGS if side == "White" else DECISIVE_BLACK_NAGS
+    cur = root
+    while True:
+        nxt = cur.mainline_child
+        if nxt is None:
+            return 0
+        if nxt.ply_from_start % 2 == 1 and wanted.intersection(nxt.nags):
+            return nxt.ply_from_start if nxt.mainline_child is not None else 0
+        cur = nxt
 
 
 def record_parse_issue(issues, game, game_index):

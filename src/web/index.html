@@ -923,10 +923,11 @@
 <label class="pref-setting"><span>Full reviews (%)<small>How often a due line starts at move one instead of the branch point.</small></span><input type="number" data-pref="full" min="0" max="100"></label>
 </div>
 <div class="settings-group"><div class="settings-group-head">Grading by book</div>
+<label class="pref-setting"><span>Stop at decisive verdict (+− / −+)<small>End the graded drill once your move reaches a decisive author evaluation. Any remaining moves still unlock in Solution &amp; Variations.</small></span><input type="checkbox" data-pref="stop_decisive"></label>
 <dl class="field-hint book-rule-help">
   <dt>Grading</dt><dd>Hybrid grades a missed continuation Hard, Strict grades it Again, First move grades only the first move.</dd>
   <dt>Sidelines</dt><dd>A move the book gives as a sideline. Retry lets you try again without penalty, Retry if ! does so only for sidelines marked ! / !! / !?, and Miss counts every sideline as a miss. Sidelines marked ? / ?! / ?? are always a miss.</dd>
-  <dt>Equal moves</dt><dd>A move the book doesn't give that Stockfish rates as good as the book's. Retry asks for the book move without penalty, Accept counts it as solved, Miss counts it as a miss.</dd>
+  <dt>Equal moves</dt><dd>A move the book doesn't give that Stockfish rates as good as the book's. Retry asks for the book move without penalty, Retry 1st, accept later asks for the book move on move 1 and accepts equal moves on continuations, Accept counts it as solved, Miss counts it as a miss.</dd>
 </dl>
  <input type="search" id="book-search" placeholder="Find a book" aria-label="Find a book">
  <div id="training-options"></div></div>

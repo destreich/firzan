@@ -269,12 +269,16 @@ class BookRuleTests(unittest.TestCase):
             "b": {"alternative": "author"},
             "c": {"alternative": "accept", "sideline": "marked"},
             "d": {"sideline": "sometimes"},
+            "e": {"alternative": "retry_first"},
         }})["books"]
         # A rule saved before Sidelines existed keeps its behaviour: Author only made sidelines a miss
         self.assertEqual(books["a"], {"grade": "strict", "alternative": "retry", "sideline": "retry"})
         self.assertEqual(books["b"]["sideline"], "miss")
         self.assertEqual(books["c"]["sideline"], "marked")
         self.assertNotIn("d", books)
+        self.assertEqual(books["e"]["alternative"], "retry_first")
+        self.assertTrue(training.options({})["stop_decisive"])
+        self.assertFalse(training.options({"stop_decisive": False})["stop_decisive"])
 
     def test_weakness_ref_names_the_move_then_the_line(self):
         start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

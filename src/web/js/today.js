@@ -85,8 +85,11 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
     const panel = document.getElementById("settings-modal");
     panel.querySelectorAll("[data-pref]").forEach(el => {
       const key = el.dataset.pref;
-      if (el.type === "checkbox") el.checked = key.startsWith("speed-") ? cfg.speeds.includes(key.slice(6)) : cfg[key];
-      else el.value = cfg[key];
+      if (el.type === "checkbox") {
+        el.checked = key.startsWith("speed-")
+          ? cfg.speeds.includes(key.slice(6))
+          : (key === "stop_decisive" ? cfg[key] !== false : Boolean(cfg[key]));
+      } else el.value = cfg[key];
     });
     const list = document.getElementById("training-options");
     list.innerHTML = `<div class="book-head"><span>Book</span><span>Grading</span><span>Sidelines</span><span>Equal moves</span></div>` +
@@ -96,7 +99,7 @@ mixinMethods(ScidDrillsApp, class TrainingPreferences {
         return `<div class="book-head" data-book-rule="${escapeHtml(key)}"><b>${escapeHtml(label)}</b>
         ${select("grade", rule.grade, { hybrid: "Hybrid", first: "First move", strict: "Strict" })}
         ${select("sideline", sideline, { retry: "Retry", marked: "Retry if !", miss: "Miss" })}
-        ${select("alternative", rule.alternative, { retry: "Retry", accept: "Accept", author: "Miss" })}</div>`;
+        ${select("alternative", rule.alternative, { retry: "Retry", retry_first: "Retry 1st, accept later", accept: "Accept", author: "Miss" })}</div>`;
       }).join("");
     const search = document.getElementById("book-search");
     search.value = "";

@@ -831,6 +831,8 @@ class AppState:
             "prompt": ex.prompt,
             "marker_label": ex.marker_label,
             "solver_moves": ex.solver_moves,
+            "decisive_ply": ex.decisive_ply,
+            "decisive_moves": (ex.decisive_ply + 1) // 2 if ex.decisive_ply else 0,
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
             "personal": ex.db_name.startswith("__"),

@@ -650,7 +650,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         : escapeHtml(ex.ref)) + subHtml + playedHtml;
       const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
-        : ex.solver_moves;
+        : this._exerciseTargetMoves(ex);
       const att = ex.attempts || 0;
       const sol = ex.solved_count || 0;
       const hasRetr = ex.retrievability !== null && ex.retrievability !== undefined;
@@ -787,7 +787,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const [badge, badgeCls] = badgeMap[st] || ["", ""];
     const moves = isOp
       ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
-      : ex.solver_moves;
+      : this._exerciseTargetMoves(ex);
     const dueVal = ex.state === "due" ? "now"
       : ex.state === "new" ? "not started"
         : ex.state === "retired" ? "retired" : `in ${ex.due_text}`;
@@ -835,7 +835,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         : ex.state === "retired" ? "Retired" : `Due in ${ex.due_text}`;
     const moves = isOp
       ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
-      : ex.solver_moves;
+      : this._exerciseTargetMoves(ex);
     const parts = [
       `${due} · ${moves} move${moves === 1 ? "" : "s"}`,
       att ? `${ex.solved_count || 0}/${att} passed${ex.status === "failed" ? " · last try missed" : ""}` : "Not attempted yet",

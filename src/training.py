@@ -25,6 +25,7 @@ def options(raw):
         cfg[name] = min(hi, max(lo, int(raw.get(name, default))))
     for key in ("adaptive", "timer"):
         cfg[key] = bool(raw.get(key, False))
+    cfg["stop_decisive"] = bool(raw.get("stop_decisive", True))
     cfg["speeds"] = [
         s for s in ("bullet", "blitz", "rapid", "classical") if s in raw.get("speeds", ["blitz", "rapid", "classical"])
     ]
@@ -41,7 +42,7 @@ def options(raw):
         for k, v in raw.get("books", {}).items()
         if isinstance(v, dict)
         and v.get("grade", "hybrid") in ("first", "hybrid", "strict")
-        and v.get("alternative", "retry") in ("accept", "retry", "author")
+        and v.get("alternative", "retry") in ("accept", "retry", "retry_first", "author")
         and v.get("sideline") in (None, "", "retry", "marked", "miss")
     }
     return cfg

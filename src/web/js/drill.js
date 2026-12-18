@@ -261,7 +261,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       preEl.classList.add("hidden");
     }
 
-    const mvWord = d.solver_moves === 1 ? "move" : "moves";
+    const targetMoves = this._exerciseTargetMoves(d);
+    const mvWord = targetMoves === 1 ? "move" : "moves";
     if (d.blunder_uci) {
       this.setFeedback(
         "neutral",
@@ -278,13 +279,37 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.setFeedback(
         "neutral",
         `Find the best move for ${d.side}.`,
-        `${d.solver_moves} ${mvWord}`
+        `${targetMoves} ${mvWord}`
       );
     }
 
     this._renderBoardForNode(this.currentNode, { interactive: true, clearDrawings: true });
     this._updateBoardFooter();
     this._updateActionButtons();
+  }
+
+  _exerciseStopPly(ex) {
+    if (!ex || ex.personal || !ex.decisive_ply) return 0;
+    return this._training().stop_decisive === false ? 0 : ex.decisive_ply;
+  }
+
+  _exerciseTargetMoves(ex) {
+    if (!ex) return 0;
+    const stopPly = this._exerciseStopPly(ex);
+    return stopPly > 0 ? Math.floor((stopPly + 1) / 2) : ex.solver_moves;
+  }
+
+  _isLineCompleteAfter(node) {
+    if (!node || !getMainlineChild(node)) return true;
+    const stopPly = this._exerciseStopPly(this.currentDetail);
+    return stopPly > 0 && node.ply >= stopPly;
+  }
+
+  _decisiveTailNote(node) {
+    const full = this.currentDetail?.solver_moves || 0;
+    const done = Math.floor(((node?.ply || 0) + 1) / 2);
+    const rem = full - done;
+    return rem > 0 ? `${rem} more illustrative move${rem === 1 ? "" : "s"} unlocked below.` : "";
   }
 
   _startFreshOpeningDrill(d) {
@@ -632,7 +657,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       const relPly = Math.max(0, (this.currentNode ? this.currentNode.ply : 0) - this.openingStartPly);
       done = Math.min(total, Math.floor((relPly + 1) / 2));
     } else {
-      total = d.solver_moves;
+      total = this._exerciseTargetMoves(d);
       const ply = this.currentNode ? this.currentNode.ply : 0;
       done = Math.min(total, Math.floor((ply + 1) / 2));
     }
@@ -964,7 +989,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     if (this.drillState === "awaiting_first") {
       if (uci === expected.uci) {
         this.canUndoSlip = false;
-        const defer = getMainlineChild(expected) && !this.currentDetail.single_move &&
+        const lineDone = this._isLineCompleteAfter(expected) || this.currentDetail.single_move;
+        const defer = !lineDone &&
           !this.currentDetail.personal && this._bookRules().grade !== "first";
         const token = this._drillToken;
         const rec = defer ? null : await this._recordMove1(true);
@@ -974,15 +1000,19 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         const dueTxt = rec ? rec.due_text : this.currentRow.due_text;
 
         const missed = this._gradedMiss();
-        if (!getMainlineChild(this.currentNode) || this.currentDetail.single_move) {
+        if (lineDone) {
           this.sound.complete();
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
+          const stoppedEarly = !this.currentDetail.single_move && Boolean(getMainlineChild(this.currentNode));
+          const endLabel = this.currentDetail.blunder_uci
+            ? "Best move found."
+            : stoppedEarly ? "Decisive advantage reached." : "Variation complete.";
+          const tailNote = stoppedEarly ? this._decisiveTailNote(this.currentNode) : "";
+          const baseSub = missed ? this._missNote() : `Next review in ${dueTxt}.`;
           this._enterCompleted(
             missed ? "warn" : "good",
-            missed
-              ? `${expected.move_label} — ${this.currentDetail.blunder_uci ? "Best move found." : "Variation complete."}`
-              : `✓ ${expected.move_label} — ${this.currentDetail.blunder_uci ? "Best move found." : "Variation complete."}`,
-            missed ? this._missNote() : `Next review in ${dueTxt}.`,
+            missed ? `${expected.move_label} — ${endLabel}` : `✓ ${expected.move_label} — ${endLabel}`,
+            [tailNote, baseSub].filter(Boolean).join(" "),
             this.currentNode
           );
         } else {
@@ -1049,7 +1079,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           const res = await this._checkCardMove(uci, san, expected);
           if (!res) return;
           if (res.available && (res.verdict === "equal" || res.verdict === "better")) {
-            if (book && policy === "retry") {
+            if (book && (policy === "retry" || policy === "retry_first")) {
               this._renderBoardForNode(this.currentNode,{interactive:true});
               this.setFeedback("neutral","Equivalent alternative · find the book move.","No penalty.");
               return;
@@ -1100,14 +1130,18 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     // Continuation mistakes are scored under the current book policy.
     if (uci === expected.uci) {
       this.currentNode = expected;
-      if (!getMainlineChild(this.currentNode)) {
+      if (this._isLineCompleteAfter(this.currentNode)) {
         this.sound.complete();
         this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
         const missed = this._gradedMiss();
+        const stoppedEarly = Boolean(getMainlineChild(this.currentNode));
+        const endLabel = stoppedEarly ? "Decisive advantage reached." : "Variation complete.";
+        const tailNote = stoppedEarly ? this._decisiveTailNote(this.currentNode) : "";
+        const sub = [tailNote, missed ? this._missNote() : ""].filter(Boolean).join(" ");
         this._enterCompleted(
           missed ? "warn" : "good",
-          missed ? `${expected.move_label} — Variation complete.` : `✓ ${expected.move_label} — Variation complete.`,
-          missed ? this._missNote() : "",
+          missed ? `${expected.move_label} — ${endLabel}` : `✓ ${expected.move_label} — ${endLabel}`,
+          sub,
           this.currentNode
         );
       } else {
@@ -1125,7 +1159,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           const check=await this._checkCardMove(uci,san,expected);
           if (!check) return;
           if (check.available && ["equal","better"].includes(check.verdict)) {
-            if (policy==="accept") {
+            if (policy === "accept" || policy === "retry_first") {
               this.study.alternate=true;
               this.sound.complete();
               this.currentNode = expected;
@@ -1344,7 +1378,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.setFeedback(
         "neutral",
         `Opponent played ${opp.move_label}.`,
-        `Move ${nextNum} of ${this.currentDetail.solver_moves}.`
+        `Move ${nextNum} of ${this._exerciseTargetMoves(this.currentDetail)}.`
       );
     }
     this._updateActionButtons();
