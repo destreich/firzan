@@ -5694,6 +5694,13 @@ select:focus, input:focus {
   padding: 0.27rem 0.55rem;
   border-bottom: 1px solid var(--border-subtle);
 }
+#page-stats .stats-table-lcrecent .col-link {
+  width: 2.85rem;
+  padding-left: 0.25rem;
+  padding-right: 0.65rem;
+  text-align: right;
+  overflow: visible;
+}
 #page-stats .stats-table tbody tr:nth-child(even) {
   background: rgba(255, 255, 255, 0.015);
 }
