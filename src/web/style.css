@@ -4964,6 +4964,14 @@ input.queue-search {
   font-size: var(--fs-xs);
 }
 
+.queue-check-note {
+  flex-shrink: 0;
+  padding: 0.4rem 0.8rem;
+  border-bottom: 1px solid var(--seam);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
 /* Review rating strip (1 Again / 2 Hard / 3 Good / 4 Easy) */
 #review-tools:not(:empty) {
   display: flex;

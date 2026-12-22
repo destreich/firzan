@@ -1888,6 +1888,44 @@ test("review order: new items stay in grid order and Next continues from the til
   expect(await page.evaluate(() => window.app._neighbour(1)?.id)).toBe(visualIds[1]);
 });
 
+test("game mistakes: a window opened while Stockfish checks the blunders follows it live", async ({ app: page }) => {
+  // There is no engine here, so the server's answers are changed to say a check is running
+  let done = 3;
+  const checking = (lichess) => {
+    lichess.enabled = true;
+    Object.assign(lichess.blunders, done < 10
+      ? { enabled: true, state: "checking", done, total: 10 }
+      : { enabled: true, state: "idle", done: 10, total: 10 });
+    return lichess;
+  };
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    checking(json.lichess);
+    await route.fulfill({ response, json });
+  });
+  await page.route("**/api/lichess/status", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: checking(await response.json()) });
+  });
+  await page.reload();
+  const note = page.locator("#queue-check-note");
+  await expect(note).toHaveText("Checking which Lichess blunders make good cards… 3 / 10");
+  done = 7;
+  await expect(note).toContainText("7 / 10");
+
+  // Openings has none of these cards; Stats → Lichess shows the same progress
+  await page.click("#nav-openings");
+  await expect(note).toBeHidden();
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await expect(page.locator("#stats-lc-blunders-bar")).toContainText("Checking which blunders make good cards… 7 / 10");
+  await page.click("#nav-drills");
+  await expect(note).toBeVisible();
+  done = 10;
+  await expect(note).toBeHidden();
+});
+
 test("game mistakes: a missed win and a punished blunder from Lichess games become drill cards", async ({ app: page }) => {
   await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="lichess"]');

@@ -424,10 +424,11 @@ class AppState:
             except Exception as exc:  # noqa: BLE001 - the window still opens; a manual sync retries
                 common.log_event(f"Startup sync failed: {exc!r}")
             finally:
+                # Before "syncing" ends, so that a window waiting for it sees the check running
+                self.start_blunder_checks()
                 with self.lock:
                     self._startup_sync = False
                 self.bump_revision()
-                self.start_blunder_checks()
 
         threading.Thread(target=_run, name="startup-sync", daemon=True).start()
         return sync

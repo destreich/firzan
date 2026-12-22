@@ -181,7 +181,6 @@ class ScidDrillsApp {
         initial = await this._waitForServerSync();
         this.applyServerState(initial);
         this._reportSync(initial.sync, true);
-        this._watchLichessFetch();
       } else {
         this.applyServerState(initial);
       }
@@ -1199,7 +1198,6 @@ class ScidDrillsApp {
       this.applyServerState(st);
       // Startup selects the landing page after sync. Today needs no active exercise.
       if (!startup) this.rebuildQueueAndSelect();
-      this._watchLichessFetch();
       this._reportSync(st.sync, startup);
     } catch (err) {
       this.showToast(`Sync failed: ${err.message}`, "bad", 6000);
@@ -1384,6 +1382,7 @@ class ScidDrillsApp {
           await this._refreshLichessCounts();
         } else {
           this._renderLichessHint();
+          this._renderCheckNote();
           if (this.activePage === "databases") this.renderDatabases();
           if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
         }
@@ -1526,6 +1525,7 @@ class ScidDrillsApp {
   applyServerState(st) {
     const shown = this._shownFilters();
     this.state = st;
+    this._watchLichessFetch();  // this window may have opened, or caught up, while one is running
     const cfg = st.settings;
 
     // Theme, board palette, coordinates, UI scale, reply mode & sound

@@ -392,7 +392,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         `<span title="Blunders with one clearly best move that wins material or mates: the win you missed, or what your move allowed">${cardCnt} drill card${cardCnt === 1 ? "" : "s"}</span>`,
       ];
       if (bl.unchecked > 0) {
-        parts.push(bl.engine_available ? `${bl.unchecked} still to check` : `${bl.unchecked} need Stockfish to become cards (Settings → Engine)`);
+        parts.push(bl.engine_available ? `${bl.unchecked} still to check` : `${bl.unchecked} need Stockfish to become cards (Settings → Stockfish)`);
       }
       if (bl.unanalyzed > 0) {
         parts.push(`${bl.unanalyzed} unanalyzed game${bl.unanalyzed === 1 ? "" : "s"}`);

@@ -426,7 +426,7 @@ class BlunderScanner:
             with self._lock:
                 self._status = {
                     "state": "error", "done": 0, "total": 0, "found": 0,
-                    "error": "Stockfish isn't configured. Set it under Settings → Engine & Lichess.",
+                    "error": "Stockfish isn't configured. Set it under Settings → Stockfish.",
                 }
             return False
         if not games and not (pending and pending()):

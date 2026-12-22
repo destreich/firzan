@@ -655,7 +655,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return true;
   }
 
+  // Game mistakes cards appear as Stockfish checks your blunders, so say how far it is where you
+  // would look for them: in that book, or in all books (it isn't listed before its first card)
+  _renderCheckNote() {
+    const note = document.getElementById("queue-check-note");
+    const bl = this.state?.lichess?.blunders;
+    const book = document.getElementById("filter-db").value || "__all__";
+    const show = this.activePage === "drills" && bl?.enabled && bl.state === "checking" &&
+      ["__all__", MISTAKES_LABEL].includes(book);
+    note.classList.toggle("hidden", !show);
+    if (show) note.textContent = `Checking which Lichess blunders make good cards… ${bl.done || 0} / ${bl.total || 0}`;
+  }
+
   renderQueueTable() {
+    this._renderCheckNote();
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
     const startBtn = document.getElementById("btn-start-queue");
