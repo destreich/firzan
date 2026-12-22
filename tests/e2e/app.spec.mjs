@@ -1970,7 +1970,25 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   // Return to Stats -> Lichess and use the main Drill button (clears search)
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
-  await page.locator("[data-lc-drill-blunders]").click();
+  const drillBlunders = page.locator("[data-lc-drill-blunders]");
+  await expect(drillBlunders).toHaveText("Drill 1 new");
+  // With today's new cards done it offers the list, not the "limit reached" screen
+  const started = await page.evaluate(() => {
+    const limit = window.app.state.training.limits.personal;
+    const was = limit.started;
+    limit.started = limit.cap;
+    window.app.loadStats();
+    return was;
+  });
+  await expect(drillBlunders).toHaveText("Browse blunders");
+  await drillBlunders.click();
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
+  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await expect(page.locator("#queue-body tr")).toHaveCount(1);
+  await page.evaluate((n) => { window.app.state.training.limits.personal.started = n; }, started);
+  await page.click("#nav-stats");
+  await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await drillBlunders.click();
   await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
   await expect(page.locator("#queue-search")).toHaveValue("");
   await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "d1a4" && window.app.drillState === "awaiting_first");
@@ -2528,4 +2546,76 @@ test("drills: the header counts new cards by the suggested limit, as the start b
   expect(seen.button).toBe("Nothing due");
   expect(seen.header).not.toMatch(/[1-9]\d* new/);
   expect(seen.note).toContain("Suggested limit today: 4 new");
+});
+
+test("openings: a new line comes up after every five reviews, the ones your games reach first", async ({ app: page }) => {
+  await page.click("#nav-openings");
+  const got = await page.evaluate(() => {
+    const a = window.app;
+    const base = a.state.openings[0];
+    const row = (id, state, i) => ({ ...base, id, state, status: state === "new" ? null : "solved", order_index: i });
+    a.state.openings = [...Array(9)].map((_, i) => row("due" + i, "due", i))
+      .concat([row("newA", "new", 20), row("newB", "new", 21), row("newC", "new", 22)]);
+    a.state.opening_summary.due = 9;
+    a._training().adaptive = false;
+    a.state.settings.opening_new_per_day = 2;
+    a.state.training.new_order = ["newC"];
+    const limit = a.state.training.limits.opening;
+    const pick = (reviewed, started, after = null) => {
+      Object.assign(limit, { reviewed, started });
+      a.filtered = a._computeFilteredQueue();
+      return a._pickReviewItem(after).row?.id.replace(/\d/, "");
+    };
+    const status = document.getElementById("filter-status");
+    const out = { all: [pick(4, 0), pick(5, 0), pick(5, 1), pick(10, 1), pick(15, 2)] };
+    out.passedOver = pick(5, 0, a.state.openings.at(-1));
+    status.value = "due";
+    out.pickedDue = pick(5, 0); // your own Due filter means only due lines
+    a._dueRun = true;
+    out.reviewButton = pick(5, 0);
+    a.state.openings = a.state.openings.filter((r) => r.state === "new");
+    status.value = "all";
+    out.nothingDue = [pick(0, 0), a._computeFilteredQueue().map((r) => r.id)];
+    return out;
+  });
+  expect(got.all).toEqual(["due", "newC", "due", "newC", "due"]);
+  expect(got.passedOver).toBe("due");
+  expect(got.pickedDue).toBe("due");
+  expect(got.reviewButton).toBe("newC");
+  expect(got.nothingDue).toEqual(["newC", ["newC", "newA", "newB"]]);
+});
+
+test("a state reload keeps the filters on screen, and a finished review goes on to new cards", async ({ app: page }) => {
+  await page.click("#nav-drills");
+  await page.evaluate(() => {
+    const a = window.app;
+    a.state.exercises[1].state = "due";
+    a.state.summary.due = 1;
+    a.reviewDue();
+  });
+  await page.waitForFunction(() => window.app.currentDetail && window.app.drillState === "awaiting_first");
+  await expect(page.locator("#filter-status")).toHaveValue("due");
+  await page.evaluate(() => window.app._takeFreshState(structuredClone(window.app.state)));
+  await expect(page.locator("#filter-status")).toHaveValue("due");
+  const first = await currentId(page);
+  await page.evaluate(() => {
+    const a = window.app;
+    a.currentRow.state = "later";
+    a.state.exercises.find((e) => e.id === a.currentRow.id).state = "later";
+    a.state.summary.due = 0;
+    return a.actionNext();
+  });
+  await waitForNewDrill(page, first);
+  await expect(page.locator("#filter-status")).toHaveValue("all");
+});
+
+test("the daily limit message counts book and personal cards", async ({ app: page }) => {
+  const text = (kinds) => page.evaluate((k) => {
+    window.app.showQueueDonePanel({ capReached: true, newRemaining: 9, kinds: k });
+    return document.getElementById("feedback-box").innerText;
+  }, kinds);
+  const kinds = (ex, personal) => [{ kind: "exercise", started: ex, cap: 4 }, { kind: "personal", started: personal, cap: 2 }];
+  expect(await text(kinds(4, 2))).toContain("You've started 4 new exercises and 2 new personal cards today: that's your daily limit.");
+  expect(await text(kinds(5, 2))).toContain("over your daily limit of 6");
+  expect(await text([{ kind: "personal", started: 1, cap: 1 }])).toContain("You've started 1 new personal card today");
 });

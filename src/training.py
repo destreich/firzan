@@ -172,6 +172,7 @@ def inbox(app):
     if getattr(app, "priority_key", None) != cache_key:
         rows = {}
         exposure = Counter()
+        reach = Counter()
         weights = Counter()
         books = {s: lichess.Book([line for line in app.openings if line.side == s]) for s in ("White", "Black")}
         now = time.time()
@@ -189,6 +190,8 @@ def inbox(app):
             weight = {"bullet": 0.2, "blitz": 0.5, "rapid": 1, "classical": 1.5}.get(g["s"], 1) * 0.5 ** (age / 60)
             for k in set(walk["visited"]):
                 exposure[side, k] += 1
+                if (k.split()[1] == "w") == (side == "White") and book.moves.get(k):
+                    reach[side, k] += weight
             for lid in lichess._lines_for(walk, book):
                 weights[lid] += weight
             if walk["outcome"] != "you":
@@ -221,9 +224,61 @@ def inbox(app):
             r["exposure"] = exposure[r["side"], lichess.position_key(r["fen"])]
         app.priority_rows = sorted((v for v in rows.values() if v["count"] >= 2), key=lambda v: -v["weight"])
         app.priority_exposure = weights
+        app.priority_reach = reach
         app.priority_key = cache_key
     decisions = app.ledger.extra.get("decisions", {})
     return [dict(r, decision=decisions.get(r["id"], "")) for r in app.priority_rows], app.priority_exposure
+
+
+def new_line_order(app):
+    """IDs of the new opening lines your Lichess games reach, most useful first.
+
+    A line is worth the positions it would teach: those where it's your move and no line you've
+    started prepares it, each counted as often as your games got there (recent and slower games
+    weigh more, as in inbox). Each pick counts as taught for the next ones, so five lines sharing
+    one common position don't all come first. A chapter's main line goes before its sidelines.
+    Lines your games never reach are left out: they follow in book order.
+    """
+    inbox(app)  # refreshes app.priority_reach
+    reach = getattr(app, "priority_reach", None)
+    if not reach or not app._lichess_settings()[0]:
+        return []
+    prog = app.rep_progress
+    new = [ln for ln in app.openings if prog.state(ln.id) == "new"]
+    key = (app.priority_key, frozenset(ln.id for ln in new))
+    if getattr(app, "new_order_key", None) == key:
+        return app.new_order
+
+    if getattr(app, "line_positions_gen", None) != app._openings_gen:
+        app.line_positions = {
+            ln.id: {
+                (ln.side, lichess.position_key(node.parent.fen))
+                for node in ln.mainline_nodes()
+                if (node.parent.fen.split()[1] == "w") == (ln.side == "White")
+            }
+            for ln in app.openings
+        }
+        app.line_positions_gen = app._openings_gen
+    positions = app.line_positions
+    fresh = {ln.id for ln in new}
+    taught = set().union(*(positions[ln.id] for ln in app.openings if ln.id not in fresh))
+    left = sorted(new, key=lambda ln: (ln.db_name, ln.order_index))
+    mains = {(ln.db_name, ln.chapter): ln for ln in left if ln.ref == "main"}
+    order = []
+    while left:
+        gains = [sum(reach[p] for p in positions[ln.id] - taught) for ln in left]
+        best = max(gains)
+        if best <= 0:
+            break
+        pick = left[gains.index(best)]
+        main = mains.get((pick.db_name, pick.chapter))
+        if main in left:
+            pick = main
+        left.remove(pick)
+        taught |= positions[pick.id]
+        order.append(pick.id)
+    app.new_order, app.new_order_key = order, key
+    return order
 
 
 def metrics(events):
@@ -328,9 +383,15 @@ def dashboard(app):
             for x in items
             if "first" in prog.data.get(x.id, {})
         )
+        # Older items reviewed today: new opening lines are mixed in after every few of these
+        reviewed = sum(
+            bool(e.get("attempts")) and day(e.get("seen", 0)) == today and day(e.get("first", 0)) != today
+            for e in (prog.data.get(x.id, {}) for x in items)
+        )
         limits[kind] = dict(
             cap=cap,
             started=started,
+            reviewed=reviewed,
             seconds=seconds,
             sample=sample,
             recall=round(100 * recall),
@@ -343,5 +404,6 @@ def dashboard(app):
         limits=limits,
         inbox=rows,
         exposure=weights,
+        new_order=new_line_order(app),
         errors=[dict(id=k[0], move=k[1], ply=k[2], count=v) for k, v in errors.most_common(12)],
     )

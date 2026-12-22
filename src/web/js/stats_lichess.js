@@ -389,8 +389,14 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       }
       metaHtml = parts.join(" · ");
     }
+    // Say what the button starts: the cards due now, then today's new ones
+    const { due, fresh } = this._blundersToDrill();
+    const parts = [due ? `${due} due` : "", fresh ? `${fresh} new` : ""].filter(Boolean);
+    const [drillText, drillTip] = parts.length
+      ? [`Drill ${parts.join(" + ")}`, "Drill the blunder cards that are due, then new ones up to today's limit."]
+      : ["Browse blunders", "Nothing to drill right now: none are due and today's new cards are done. Opens the list so you can pick one."];
     const drillBtn = bl.cards > 0
-      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Lichess blunder cards in Drills." data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      ? `<button type="button" class="btn btn-secondary btn-xs" title="${drillTip}" data-lc-drill-blunders>${drillText}</button>`
       : "";
     const scanBtn = scanning
       ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the scan and keep results from completed games." data-lc-stop-scan>Stop scan</button>`

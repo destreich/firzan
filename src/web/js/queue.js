@@ -2,6 +2,9 @@
  * SCID Drills: Filtering and ordering the queue, the daily new-item cap, the queue table and its context menu.
  */
 
+// While opening lines are due, a new one comes up after every this many reviewed that day
+const REVIEWS_PER_NEW_LINE = 5;
+
 mixinMethods(ScidDrillsApp, class QueueMethods {
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
@@ -74,6 +77,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       // Review: due (just failed first, then lines your Lichess games went wrong on, then lowest
       // predicted recall) -> new -> later -> retired
       const rank = { due: 0, new: 1, later: 2, retired: 3 };
+      // New lines: the ones your Lichess games reach first (training.new_line_order), then book order
+      const place = new Map((isOp ? this.state?.training?.new_order || [] : []).map((id, i) => [id, i]));
       list.sort((a, b) => {
         const ra = rank[a.state] ?? 9;
         const rb = rank[b.state] ?? 9;
@@ -91,6 +96,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (a.state === "later") {
           return (a.due || 0) - (b.due || 0);
         }
+        if (a.state === "new") {
+          const pa = place.get(a.id) ?? Infinity;
+          const pb = place.get(b.id) ?? Infinity;
+          if (pa !== pb) return pa - pb;
+        }
         return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
       });
     }
@@ -101,7 +111,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   _syncOrderHint(isOp, order, status) {
     const hints = {
       review: isOp
-        ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines follow, up to your daily limit."
+        ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines are mixed in, up to your daily limit, starting with the ones your Lichess games reach most."
         : "Due items first: ones you just failed, then the ones you're most likely to have forgotten. New items follow, up to your daily limit.",
       book: "In book and chapter order.",
       hardest: status === "leeches" ? "Most lapses first, then highest difficulty." : "Highest difficulty first, then most lapses.",
@@ -195,6 +205,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   _setBrowsing(browse) {
     this._browsing = browse;
+    if (browse) this._dueRun = false;
     document.getElementById("page-drills").classList.toggle("browsing", browse);
     this._updateReviewDueButton();
   }
@@ -262,13 +273,17 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   _pickReviewItem(afterRow = null) {
     const excludeId = typeof afterRow === "string" ? afterRow : afterRow?.id || null;
     const pool = this.filtered.filter((e) => e.id !== excludeId);
+    const mixed = this._newLineAmongReviews(excludeId, afterRow);
+    if (mixed) return { row: mixed };
     const due = pool.find((e) => e.state === "due");
     if (due) return { row: due };
     const allNew=pool.filter(e=>e.state==="new");
     const info = this._newCapInfo();
     const fresh=allNew.filter(e=>info.overridden || this._left(this._kind(e))>0);
     if (fresh.length) {
-      if (afterRow && typeof afterRow === "object" && afterRow.db_name !== undefined) {
+      // Lines your games reach come in that order; the rest go on from where you are in the book
+      const ranked = this.state.training?.new_order?.includes(fresh[0].id);
+      if (!ranked && afterRow && typeof afterRow === "object" && afterRow.db_name !== undefined) {
         const after = fresh.find((e) =>
           (e.db_name.localeCompare(afterRow.db_name) || (e.order_index - afterRow.order_index)) > 0
         );
@@ -277,10 +292,35 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       return { row: fresh[0] };
     }
     if (allNew.length) {
-      const l=this.state.training.limits[this._kind(allNew[0])];
-      return { capReached:true,newRemaining:allNew.length,...info,cap:this._training().adaptive?l.recommended:l.cap,newToday:l.started };
+      // Book and personal cards each have a limit: report the kinds still waiting here
+      const kinds = [...new Set(allNew.map((e) => this._kind(e)))]
+        .map((kind) => ({ kind, started: this.state.training.limits[kind].started, cap: this._newAllowed(kind) }));
+      return { capReached: true, newRemaining: allNew.length, kinds };
     }
     return { done: true };
+  }
+
+  // New lines would never come up while reviews pile up, so on Openings one is due after every few
+  // reviews of the day, within the daily limit. Null when it isn't time for one, when the filters
+  // leave new lines out, or when you just passed over one (its turn comes after the next review).
+  _newLineAmongReviews(excludeId, afterRow) {
+    const limit = this.state?.training?.limits?.opening;
+    if (!this.isOpeningMode() || !limit || afterRow?.state === "new" || this._left("opening") <= 0) return null;
+    if (limit.started >= Math.floor((limit.reviewed || 0) / REVIEWS_PER_NEW_LINE)) return null;
+    const isFresh = (e) => e.state === "new" && e.id !== excludeId;
+    if (!this._dueRun) return this.filtered.find(isFresh) || null;
+    return this._sortQueue(this.state.openings.filter(isFresh), "review", true)[0] || null;
+  }
+
+  // The Review button narrows the queue to what's due. Once that is done, today's new items follow.
+  _endDueRun() {
+    if (!this._dueRun || this._newSlotsToday() <= 0) return;
+    if (this.filtered.some((e) => e.state === "due" && e.id !== this.currentRow?.id)) return;
+    this._dueRun = false;
+    document.getElementById("filter-status").value = "all";
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
   }
 
   _loadPickOrPanel(pick) {
@@ -313,16 +353,23 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       document.getElementById("btn-review-now").classList.remove("hidden");
     } else if (pick.capReached) {
       document.getElementById("coach-title").textContent = "Daily new limit reached";
-      const started = `${pick.newToday} new ${pick.newToday === 1 ? noun.slice(0, -1) : noun}`;
+      const count = (n, kind) => {
+        const what = kind === "opening" ? "line" : kind === "personal" ? "personal card" : "exercise";
+        return `${n} new ${what}${n === 1 ? "" : "s"}`;
+      };
+      const newToday = pick.kinds.reduce((n, k) => n + k.started, 0);
+      const cap = pick.kinds.reduce((n, k) => n + k.cap, 0);
+      const started = pick.kinds.filter((k) => k.started || pick.kinds.length === 1)
+        .map((k) => count(k.started, k.kind)).join(" and ");
       let strong;
-      if (pick.cap === 0) strong = `✓ New ${noun} are paused (daily limit is 0).`;
-      else if (pick.newToday > pick.cap) strong = `✓ You've started ${started} today, over your daily limit of ${pick.cap}.`;
+      if (cap === 0) strong = `✓ New ${noun} are paused (daily limit is 0).`;
+      else if (newToday > cap) strong = `✓ You've started ${started} today, over your daily limit of ${cap}.`;
       else strong = `✓ You've started ${started} today: that's your daily limit.`;
       this.setFeedback(
         "good",
         strong,
         [
-          `${pick.newRemaining} more new ${noun} waiting.`,
+          `${pick.newRemaining} more new ${isOp ? "lines" : "cards"} waiting.`,
           nextDue,
         ].filter(Boolean).join(" ")
       );
@@ -385,6 +432,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     document.getElementById("filter-status").value = status || (due ? "due" : "new");
     document.getElementById("filter-order").value = "review";
     // Not saved: your own filters come back next time (Reset shows the queue is narrowed)
+    this._dueRun = document.getElementById("filter-status").value === "due";
     this.startQueue();
   }
 

@@ -857,6 +857,7 @@ class ScidDrillsApp {
       this.trainerMode = nextMode;
       this._setBrowsing(browse);
       if (modeChanged) {
+        this._dueRun = false;
         // A search belongs to the list it was typed in
         document.getElementById("queue-search").value = "";
         this._syncModeChrome();
@@ -1348,7 +1349,23 @@ class ScidDrillsApp {
     const searchInp = document.getElementById("queue-search");
     if (searchInp) searchInp.value = searchQuery || "";
     this._persistFilters();
+    this.filtered = this._computeFilteredQueue();
+    if (this._usesDailyQueue() && !this._pickReviewItem().row) {
+      // Nothing due and today's new cards are done: show the list to pick from
+      this._setBrowsing(true);
+      this.showEmptyState();
+    }
     this.rebuildQueueAndSelect(false);
+  }
+
+  // How many Lichess blunder cards you can drill now: the due ones, then new ones within the
+  // daily limit for personal cards
+  _blundersToDrill() {
+    const rows = (this.state?.exercises || []).filter((e) => e.db_label === "Lichess blunders");
+    const due = rows.filter((e) => e.state === "due").length;
+    const waiting = rows.filter((e) => e.state === "new").length;
+    const fresh = this._newCapOverride.exercises === this._todayKey() ? waiting : Math.min(waiting, this._left("personal"));
+    return { due, fresh };
   }
 
   // Your Lichess games (and any local Stockfish blunder scan) run in the background. While either
@@ -1488,7 +1505,28 @@ class ScidDrillsApp {
     this._updateBoardFooter();
   }
 
+  // The filters on screen, which can differ from the saved ones (the Review button, Drill these on
+  // Stats). Games has none of those.
+  _shownFilters() {
+    if (!this.state || !this._onTrainerPage() || this.isGamesMode()) return null;
+    const values = ["filter-db", "filter-chapter", "filter-status", "filter-order"]
+      .map((id) => [id, document.getElementById(id).value]);
+    return { values, hideRetired: document.getElementById("filter-hide-retired").checked };
+  }
+
+  // Put them back after a reload of the state; one whose option is gone keeps the saved value
+  _keepShownFilters(shown) {
+    if (!shown) return;
+    document.getElementById("filter-hide-retired").checked = shown.hideRetired;
+    for (const [id, value] of shown.values) {
+      const sel = document.getElementById(id);
+      if (id === "filter-chapter") this.refreshChapterOptions(value);
+      if ([...sel.options].some((o) => o.value === value && !o.disabled)) sel.value = value;
+    }
+  }
+
   applyServerState(st) {
+    const shown = this._shownFilters();
     this.state = st;
     const cfg = st.settings;
 
@@ -1559,11 +1597,13 @@ class ScidDrillsApp {
     }
 
     this._syncModeChrome();
+    this._keepShownFilters(shown);
     this.renderDatabases();
   }
 
   async _persistFilters() {
     if (!this.state) return;
+    this._dueRun = false; // you picked filters of your own
     const payload = this.isGamesMode()
       ? {
           game_filter_db: document.getElementById("filter-db").value || "__all__",

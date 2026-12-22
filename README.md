@@ -64,6 +64,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 
 ### Daily queue
 - **The Review order** serves items that are due first (ones you just failed, then, for openings, lines your Lichess games went wrong on, then the ones you're most likely to have forgotten), then new items up to the daily limit (**New ex / day** and **New lines / day**, set separately for each mode).
+- **New opening lines** are mixed in while lines are still due: one after every five reviewed that day, within the limit. With a Lichess username set, the first ones are those your games reach most and no line you've started covers, each chapter's main line before its sidelines. The rest follow in book order.
 - **When you reach the limit,** a *Daily new limit reached* panel shows how many new items are waiting. **Keep going** lifts the limit for the rest of the day in that mode.
 - **When nothing is left,** you see *All done for today* with the next due time. Items that aren't due yet are never served automatically, but you can click any row in the queue to practise ahead.
 - **Other orders** (book, hardest first, most played on Lichess, random; hardest first ranks by lapses when Status is Leeches) and the targeted filters (failed, leeches, mastered, retired) browse the list as-is, without the limit.

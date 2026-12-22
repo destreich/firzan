@@ -1005,5 +1005,89 @@ class TestStartupWithSyncOff(unittest.TestCase):
         self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (1, 2, 1))
 
 
+NEW_LINES_PGN = """[Event "A1 Ruy Lopez"]
+[Site "Rep_White"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... Nf6 4. d3 Bc5 5. c3) 4. Ba4 Nf6 5. O-O *
+
+[Event "B1 Petroff"]
+[Site "Rep_White"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 *
+
+[Event "C1 Sicilian"]
+[Site "Rep_White"]
+[Result "*"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 *
+"""
+
+
+class TestNewLineOrder(unittest.TestCase):
+    """New opening lines come in the order your Lichess games need them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        path = lambda *parts: os.path.join(self.tmp.name, *parts)  # noqa: E731
+        os.makedirs(path("rep"))
+        os.makedirs(path("repertoire_cache"))
+        open(path("rep", "white_rep.si5"), "wb").close()
+        with open(path("repertoire_cache", "white_rep.pgn"), "w", encoding="utf-8") as f:
+            f.write(NEW_LINES_PGN)
+        with open(path("settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"exercises_dir": path("none"), "repertoire_dir": path("rep"), "games_dir": path("none"),
+                       "scid_dir": path("none"), "lichess_username": "tester"}, f)
+        self.app = server.AppState(settings_path=path("settings.json"), progress_path=path("progress.json"),
+                                   sync_state_path=path("sync_state.json"), cache_dir=path("pgn_cache"))
+        self.games = []
+        self.app.lichess.games = lambda *_: self.games
+        self.app.run_sync(cached_only=True)
+
+    def _play(self, *games):
+        self.games = [{"id": str(i), "t": int((time.time() - 86400) * 1000), "c": "w", "s": "rapid", "m": m}
+                      for i, m in enumerate(games)]
+        self.app.priority_key = None
+
+    def _order(self):
+        by_id = self.app.openings_by_id
+        ids = self.app.get_state_payload()["training"]["new_order"]
+        return [(by_id[i].chapter[:2], by_id[i].ref) for i in ids]
+
+    def test_lines_your_games_reach_come_first_with_the_main_line_before_its_sidelines(self):
+        self.assertEqual(self._order(), [])  # no games: book order
+        berlin = "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 d2d3 f8c5 b1c3"
+        sicilian = "e2e4 c7c5 g1f3 d7d6 f1c4"
+        self._play(berlin, sicilian, sicilian, sicilian)
+        order = self._order()
+        self.assertEqual([c for c, _ in order], ["C1", "A1", "A1"])  # nothing reached the Petroff
+        self.assertEqual(order[1][1], "main")  # though only the Berlin came up
+
+    def test_a_started_line_leaves_the_order_and_counts_as_taught(self):
+        self._play("e2e4 c7c5 g1f3 d7d6 f1c4", "e2e4 e7e5 g1f3 g8f6 b1c3")
+        self.assertEqual({c for c, _ in self._order()}, {"C1", "B1"})
+        line = next(ln for ln in self.app.openings if ln.chapter.startswith("C1"))
+        self.app.record_opening_result(line.id, solved=True)
+        self.assertEqual([c for c, _ in self._order()], ["B1"])
+
+    def test_without_a_lichess_account_book_order_stays(self):
+        self._play("e2e4 c7c5 g1f3 d7d6 f1c4")
+        self.assertTrue(self._order())
+        self.app.cfg["lichess_username"] = ""
+        self.assertEqual(self._order(), [])
+
+    def test_reviewed_today_leaves_out_lines_started_today(self):
+        old, new = self.app.openings[:2]
+        now = time.time()
+        self.app.rep_progress.record(old.id, now=now - 3 * 86400)
+        limits = lambda: self.app.get_state_payload()["training"]["limits"]["opening"]  # noqa: E731
+        self.assertEqual((limits()["reviewed"], limits()["started"]), (0, 0))
+        self.app.record_opening_result(old.id, solved=True)
+        self.app.record_opening_result(new.id, solved=True)
+        self.assertEqual((limits()["reviewed"], limits()["started"]), (1, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

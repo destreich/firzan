@@ -1649,6 +1649,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.filtered = this._computeFilteredQueue();
       this.renderQueueTable();
       if (this._usesDailyQueue()) {
+        this._endDueRun();
         this._loadPickOrPanel(this._pickReviewItem(curRow));
         return;
       }

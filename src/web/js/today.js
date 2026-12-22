@@ -14,13 +14,18 @@ mixinMethods(ScidDrillsApp, class Today {
 
   _kind(row) { return row.personal ? "personal" : row.kind; }
 
-  _left(kind) {
+  // New cards of a kind allowed today: your limit, or the suggested one when it applies and is lower
+  _newAllowed(kind) {
     const limit = this.state?.training?.limits?.[kind];
     if (!limit) return 0;
     const cap = kind === "exercise" ? this.state.settings.new_per_day :
       kind === "opening" ? this.state.settings.opening_new_per_day : limit.cap;
-    const allowed = this._training().adaptive ? Math.min(cap, limit.recommended) : cap;
-    return Math.max(0, allowed - limit.started);
+    return this._training().adaptive ? Math.min(cap, limit.recommended) : cap;
+  }
+
+  _left(kind) {
+    const started = this.state?.training?.limits?.[kind]?.started || 0;
+    return Math.max(0, this._newAllowed(kind) - started);
   }
 
   // How strongly your Lichess games point at an opening line: positions where you left the
