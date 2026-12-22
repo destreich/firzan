@@ -234,8 +234,13 @@ def sync_databases(
     marker_pattern=None,
     force=False,
     progress_cb=None,
+    cached_only=False,
 ):
     """Sync all selected SCID databases (read-only export if changed) and parse all exercises.
+
+    cached_only: just load the PGNs cached by earlier syncs. Nothing is exported and the sync
+    state isn't touched, so the next real sync still finds what changed or was added. Databases
+    without a cached PGN are skipped. The same goes for sync_repertoires and sync_games.
 
     Returns a dict:
         {
@@ -269,8 +274,10 @@ def sync_databases(
         prev = state.get(name)
         fp = db["fingerprint"]
         needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+        if cached_only and not os.path.isfile(pgn_path):
+            continue
 
-        if needs_export:
+        if needs_export and not cached_only:
             if progress_cb:
                 progress_cb(idx, total, f"Exporting {db['display_name']} (read-only)…")
             try:
@@ -294,7 +301,9 @@ def sync_databases(
         for e in ex_list:
             e.db_label = db["display_name"]
         cur_ids = [e.id for e in ex_list]
-        if prev is None:
+        if cached_only:
+            added_ids = []
+        elif prev is None:
             initial_dbs.append(name)
             added_ids = []
         else:
@@ -307,7 +316,8 @@ def sync_databases(
             new_exercise_ids.extend(added_ids)
 
         now_ts = time.time()
-        if not needs_export or name in exported_dbs:
+        fresh = not cached_only and (not needs_export or name in exported_dbs)
+        if fresh:
             state.update(name, fp, pgn_path, cur_ids, game_count, now=now_ts)
         db_stats[name] = {
             "name": name,
@@ -319,14 +329,14 @@ def sync_databases(
             "exported": name in exported_dbs,
             "initial": name in initial_dbs,
             "added_count": len(added_ids),
-            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "last_synced": now_ts if fresh else (prev or {}).get("last_synced"),
             "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
         all_exercises.extend(ex_list)
 
-    if selected_dbs:
+    if selected_dbs and not cached_only:
         state.save()
     if progress_cb:
         progress_cb(total, total, "Sync complete.")
@@ -347,6 +357,7 @@ def sync_repertoires(
     cache_dir=None,
     sync_state_path=None,
     force=False,
+    cached_only=False,
 ):
     """Strictly read-only SCID sync for opening repertoire databases."""
     cache_dir = cache_dir or common.REPERTOIRE_CACHE_DIR
@@ -368,8 +379,10 @@ def sync_repertoires(
         prev = state.get(name)
         fp = db["fingerprint"]
         needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+        if cached_only and not os.path.isfile(pgn_path):
+            continue
 
-        if needs_export:
+        if needs_export and not cached_only:
             try:
                 export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
                 exported_dbs.append(name)
@@ -388,7 +401,7 @@ def sync_repertoires(
         for ln in lines_list:
             ln.db_label = db["display_name"]
         cur_ids = [ln.id for ln in lines_list]
-        if prev is not None:
+        if prev is not None and not cached_only:
             prev_set = set(prev.get("exercise_ids") or ())
             added_ids = [lid for lid in cur_ids if lid not in prev_set]
             added_set = set(added_ids)
@@ -399,17 +412,17 @@ def sync_repertoires(
         else:
             added_ids = []
 
-        cur_paths = {ln.id: rep_mod.line_path_key(ln) for ln in lines_list}
-        line_history[name] = {
-            "old": dict((prev or {}).get("line_paths") or {}),
-            "new": cur_paths,
-        }
-
         now_ts = time.time()
         # Keep path history even for a standalone cache, but retry the failed export.
-        fresh = not needs_export or name in exported_dbs
-        state.update(name, fp if fresh else (prev or {}).get("fingerprint"), pgn_path, cur_ids, game_count,
-                     now=now_ts if fresh else (prev or {}).get("last_synced", 0), extra={"line_paths": cur_paths})
+        fresh = not cached_only and (not needs_export or name in exported_dbs)
+        if not cached_only:
+            cur_paths = {ln.id: rep_mod.line_path_key(ln) for ln in lines_list}
+            line_history[name] = {
+                "old": dict((prev or {}).get("line_paths") or {}),
+                "new": cur_paths,
+            }
+            state.update(name, fp if fresh else (prev or {}).get("fingerprint"), pgn_path, cur_ids, game_count,
+                         now=now_ts if fresh else (prev or {}).get("last_synced", 0), extra={"line_paths": cur_paths})
         db_stats[name] = {
             "name": name,
             "display_name": db["display_name"],
@@ -419,14 +432,14 @@ def sync_repertoires(
             "line_count": len(lines_list),
             "exported": name in exported_dbs,
             "added_count": len(added_ids),
-            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "last_synced": now_ts if fresh else (prev or {}).get("last_synced"),
             "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
         all_lines.extend(lines_list)
 
-    if repertoire_dbs:
+    if repertoire_dbs and not cached_only:
         state.save()
 
     return {
@@ -439,7 +452,7 @@ def sync_repertoires(
     }
 
 
-def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, force=False):
+def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, force=False, cached_only=False):
     """Strictly read-only SCID sync for master game collections (guess-the-move).
 
     Each database is exported to PGN only when it changed since the last sync, as for exercises
@@ -460,8 +473,10 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
         prev = state.get(name)
         fp = db["fingerprint"]
         needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
+        if cached_only and not os.path.isfile(pgn_path):
+            continue
 
-        if needs_export:
+        if needs_export and not cached_only:
             try:
                 export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
                 exported_dbs.append(name)
@@ -480,7 +495,8 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
         for g in game_list:
             g.db_label = db["display_name"]
         now_ts = time.time()
-        if not needs_export or name in exported_dbs:
+        fresh = not cached_only and (not needs_export or name in exported_dbs)
+        if fresh:
             state.update(name, fp, pgn_path, [g.id for g in game_list], game_count, now=now_ts)
         db_stats[name] = {
             "name": name,
@@ -489,14 +505,14 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
             "pgn_path": pgn_path,
             "game_count": len(game_list),
             "exported": name in exported_dbs,
-            "last_synced": now_ts if not needs_export or name in exported_dbs else (prev or {}).get("last_synced"),
+            "last_synced": now_ts if fresh else (prev or {}).get("last_synced"),
             "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
         }
         all_games.extend(game_list)
 
-    if game_dbs:
+    if game_dbs and not cached_only:
         state.save()
 
     return {

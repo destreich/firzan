@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -876,8 +877,132 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
             time.sleep(0.05)
         self.assertFalse(self.state.get_state_payload()["syncing"])
         self.assertIsNotNone(self.state.last_sync_summary)
-        self.state.cfg["auto_sync_on_startup"] = False
-        self.assertFalse(self.state.start_startup_sync())
+
+
+EXERCISE_PGN = """[Event "Endgames"]
+[Site "1"]
+[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]
+[Result "*"]
+
+1. Kf1 *
+"""
+EXERCISE_PGN_ADDED = EXERCISE_PGN + """
+[Event "Endgames"]
+[Site "2"]
+[FEN "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"]
+[Result "*"]
+
+1. Ke1 *
+"""
+GAMES_PGN = """[Event "Match"]
+[White "Morphy, Paul"]
+[Black "Anderssen, Adolf"]
+[Date "1858.12.20"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 1-0
+"""
+
+
+class TestStartupWithSyncOff(unittest.TestCase):
+    """With "Sync on startup" off, the app opens with what the last sync saved."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pgn = {"book": EXERCISE_PGN, "white_rep": OPENING_PGN_V1, "classics": GAMES_PGN}
+        self.si5 = {}
+        cfg = {"scid_dir": self._path("no_scid"), "auto_sync_on_startup": False}
+        for key, name in (("exercises_dir", "book"), ("repertoire_dir", "white_rep"), ("games_dir", "classics")):
+            cfg[key] = self._path(key)
+            os.makedirs(cfg[key])
+            self.si5[name] = os.path.join(cfg[key], f"{name}.si5")
+            open(self.si5[name], "wb").close()
+        with open(self._path("settings.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        patcher = mock.patch.object(scid_sync, "export_scid_to_pgn", side_effect=self._export)
+        self.export = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def _export(self, si5_path, out_pgn_path, **_kwargs):
+        with open(out_pgn_path, "w", encoding="utf-8") as f:
+            f.write(self.pgn[os.path.splitext(os.path.basename(si5_path))[0]])
+
+    def _app(self):
+        state = server.AppState(
+            settings_path=self._path("settings.json"),
+            progress_path=self._path("progress.json"),
+            sync_state_path=self._path("sync_state.json"),
+            cache_dir=self._path("pgn_cache"),
+        )
+        state.lichess.start = mock.Mock(return_value=False)
+        return state
+
+    def _start(self):
+        """Open the app as src/app.py does, and wait until it has loaded."""
+        state = self._app()
+        state.cfg["lichess_username"] = "someone"
+        self.export.reset_mock()
+        self.assertFalse(state.start_startup_sync())
+        deadline = time.time() + 10
+        while state.get_state_payload()["syncing"]:
+            self.assertLess(time.time(), deadline, "the startup load never finished")
+            time.sleep(0.02)
+        self.export.assert_not_called()
+        state.lichess.start.assert_not_called()
+        return state
+
+    def _sync_files(self, state):
+        out = {}
+        for path in (state.sync_state_path, state.rep_sync_state_path, state.games_sync_state_path):
+            with open(path, encoding="utf-8") as f:
+                out[path] = f.read()
+        return out
+
+    def test_books_load_from_the_last_sync_without_syncing(self):
+        first = self._app()
+        first.run_sync()
+        before = self._sync_files(first)
+        synced = first.db_stats["book"]["last_synced"]
+
+        state = self._start()
+        self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (1, 2, 1))
+        self.assertEqual(state.sync_errors, [])
+        self.assertIsNone(state.last_sync_summary)  # it loaded; it didn't sync
+        self.assertEqual(state.db_stats["book"]["last_synced"], synced)
+        self.assertEqual(self._sync_files(state), before)
+
+    def test_changes_wait_for_the_next_real_sync(self):
+        first = self._app()
+        first.run_sync()
+        berlin = next(ln.id for ln in first.openings if "Nf6" in ln.ref)
+        first.record_opening_result(berlin, solved=True)
+
+        # Both databases are edited in SCID while the app is closed
+        self.pgn.update(book=EXERCISE_PGN_ADDED, white_rep=OPENING_PGN_V2)
+        for name in ("book", "white_rep"):
+            with open(self.si5[name], "wb") as f:
+                f.write(b"edited")
+
+        state = self._start()
+        self.assertEqual(len(state.exercises), 1)
+        self.assertTrue(state.db_stats["book"]["stale"])
+        self.assertIsNotNone(state.rep_progress.snapshot(berlin))
+
+        summary = state.run_sync()
+        self.assertEqual(sorted(summary["exported_dbs"]), ["book", "white_rep"])
+        self.assertEqual((len(state.exercises), summary["new_count"]), (2, 1))
+        self.assertEqual(summary["migrated_opening_count"], 1)
+        state.lichess.start.assert_called_once()
+
+    def test_a_first_start_with_nothing_saved_is_empty_without_errors(self):
+        state = self._start()
+        self.assertEqual((state.exercises, state.openings, state.games, state.sync_errors), ([], [], [], []))
+        state.run_sync()
+        self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (1, 2, 1))
 
 
 if __name__ == "__main__":

@@ -408,19 +408,19 @@ class AppState:
             return [d for d in self.discovered_dbs if d["name"] in wanted]
 
     def start_startup_sync(self):
-        """Sync once when the app starts (when "Sync on startup" is on), in the background.
+        """Sync once when the app starts, in the background. With "Sync on startup" off, load what
+        earlier syncs saved instead: no SCID export, no Lichess fetch. Returns whether it syncs.
 
         Windows opened later (a reload, the laptop over Tailscale) just load the state; one opened
         while this runs waits for it (the state says "syncing").
         """
         with self.lock:
-            if not self.cfg.get("auto_sync_on_startup", True):
-                return False
+            sync = bool(self.cfg.get("auto_sync_on_startup", True))
             self._startup_sync = True
 
         def _run():
             try:
-                self.run_sync()
+                self.run_sync(cached_only=not sync)
             except Exception as exc:  # noqa: BLE001 - the window still opens; a manual sync retries
                 common.log_event(f"Startup sync failed: {exc!r}")
             finally:
@@ -429,23 +429,27 @@ class AppState:
                 self.bump_revision()
 
         threading.Thread(target=_run, name="startup-sync", daemon=True).start()
-        return True
+        return sync
 
-    def run_sync(self, force=False):
-        """Run a read-only SCID sync of all selected databases."""
+    def run_sync(self, force=False, cached_only=False):
+        """Run a read-only SCID sync of all selected databases (cached_only: load the PGNs saved by
+        earlier syncs and nothing else; what changed since waits for the next real sync)."""
         with self.lock:
             if self.syncing:
                 return self.last_sync_summary
             self.syncing = True
             self.refresh_discovered_dbs()
-            new_dbs = list(self._pending_new_dbs)
-            self._pending_new_dbs.clear()
+            new_dbs = []
+            if not cached_only:
+                new_dbs = list(self._pending_new_dbs)
+                self._pending_new_dbs.clear()
             selected = self.selected_databases()
             repertoires = list(self.discovered_repertoires)
             game_dbs = list(self.discovered_games)
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
-        self.start_lichess_fetch()
+        if not cached_only:
+            self.start_lichess_fetch()
 
         try:
             if not selected:
@@ -465,6 +469,7 @@ class AppState:
                     sync_state_path=self.sync_state_path,
                     marker_pattern=marker_pattern,
                     force=force,
+                    cached_only=cached_only,
                 )
 
             if not repertoires:
@@ -482,6 +487,7 @@ class AppState:
                     cache_dir=self.rep_cache_dir,
                     sync_state_path=self.rep_sync_state_path,
                     force=force,
+                    cached_only=cached_only,
                 )
 
             games_res = scid_sync.sync_games(
@@ -490,6 +496,7 @@ class AppState:
                 cache_dir=self.games_cache_dir,
                 sync_state_path=self.games_sync_state_path,
                 force=force,
+                cached_only=cached_only,
             )
 
             with self.lock:
@@ -523,6 +530,8 @@ class AppState:
                         if ex.db_name in new_db_set:
                             ex.is_new = True
                             new_db_ex_ids.append(ex.id)
+                if cached_only:
+                    return None  # not a sync, so there is nothing to report
                 all_new_ids = list(dict.fromkeys(res["new_exercise_ids"] + new_db_ex_ids))
                 self.last_rep_sync_summary = {
                     "timestamp": time.time(),

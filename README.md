@@ -21,7 +21,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 
 ### Read-only SCID sync
 - **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to a cached PGN, and the copy is deleted.
-- **Automatic sync on startup.** The app syncs once when it starts; windows opened later (a reload, your laptop) just load. Only databases that changed since the last sync are re-exported. New exercises are picked up, and existing progress is kept. To sync again, use the sync icon at the bottom of the sidebar or **Sync now** on the Sources page; both also fetch new Lichess games.
+- **Automatic sync on startup.** The app syncs once when it starts; windows opened later (a reload, your laptop) just load. Only databases that changed since the last sync are re-exported. With **Sync on startup** off (Settings → SCID & sync), the app opens with the books from your last sync. New exercises are picked up, and existing progress is kept. To sync again, use the sync icon at the bottom of the sidebar or **Sync now** on the Sources page; both also fetch new Lichess games.
 - **New databases are imported automatically** (unless you've switched them off on the Sources page). Databases from other folders can be added too; same-named files are told apart by their folder.
 - **Databases can be renamed** on the Sources page: hover a row and click the pencil. Only the name shown in the app changes; progress is unaffected, and an empty name restores the file's name.
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Sources page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
