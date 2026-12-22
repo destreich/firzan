@@ -5,6 +5,10 @@
 // While opening lines are due, a new one comes up after every this many reviewed that day
 const REVIEWS_PER_NEW_LINE = 5;
 
+// A learned tile's colour, by its memory in days: blue, teal, then green as it nears mastered (21 days,
+// yellow), as in the Memory bar on Stats
+const TILE_STOPS = [[1, "--hm-s1"], [5, "--hm-s2"], [21, "--hm-s3"]];
+
 mixinMethods(ScidDrillsApp, class QueueMethods {
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
@@ -836,7 +840,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     document.querySelector(".queue-table-wrap").classList.toggle("hidden", view === "grid");
   }
 
-  // A tile's look: failed (last try missed) > due > new > mastered > learning; retired is dimmed
+  // What a tile stands for: failed (last try missed) > due > new > mastered > learning; retired is dimmed
   _queueTileState(ex) {
     if (ex.state === "retired") return "retired";
     if (ex.status === "failed") return "failed";
@@ -1044,8 +1048,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const tileHtml = (ex, label) => {
       const st = this._queueTileState(ex);
       seen.add(st);
-      const cls = `qg-tile is-${st}${ex.is_new && st === "new" ? " is-added" : ""}${ex.id === activeId ? " active" : ""}`;
+      // The fill says how well you know it, so a due tile keeps its own and gets a ring
+      const fill = st === "due" ? (ex.mastered ? "mastered" : "later") : st;
+      const known = fill === "later" ? scaleColor(TILE_STOPS, ex.stability) : "";
+      const cls = ["qg-tile", `is-${fill}`, ex.state === "due" ? "is-due" : "",
+        known && ex.stability < 1.5 ? "is-weak" : "", ex.is_new && st === "new" ? "is-added" : "",
+        ex.id === activeId ? "active" : ""].filter(Boolean).join(" ");
       return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
+        (known ? `style="--tile: ${known}" ` : "") +
         `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
         `data-hud="${this._queueTileHud(ex, isOp, st)}">${escapeHtml(label)}</button>`;
     };
@@ -1123,12 +1133,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       }
       html += "</div>";
     }
-    const legend = [["failed", "Missed last time"], ["due", "Due"], ["new", "New"], ["later", "Learning"],
-      ["mastered", "Mastered"], ["retired", "Retired"]]
-      .filter(([st]) => seen.has(st))
-      .map(([st, text]) => `<span class="qg-key"><span class="qg-swatch is-${st}"></span>${text}</span>`)
-      .join("");
-    grid.innerHTML = `${html}<div class="qg-legend">${legend}</div>`;
+    grid.innerHTML = html;
     const retiredKey = document.getElementById("ql-item-retired");
     if (retiredKey) retiredKey.classList.toggle("hidden", !seen.has("retired"));
   }

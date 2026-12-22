@@ -70,14 +70,10 @@
   --accent-soft: rgba(66, 123, 161, 0.24);
   --accent-border: rgba(145, 197, 234, 0.4);
   --accent-text: #91c5ea;
-  /* Card states, the same everywhere: due blue, relearn --bad, new turquoise, learned green,
-     mastered yellow. A queue tile and its legend swatch use the --clip-* ones: due and relearn at
-     full strength with dark text, as they need work; the green and yellow a step darker. */
-  --clip-due: var(--due-now);
-  --clip-fail: var(--bad);
-  --clip-good: #3f7a2d;
-  --clip-mastered: #b8981a;
-  --clip-ink: #0d1114;
+  /* Card states: in text, due is blue and new turquoise; relearn is --bad and mastered yellow
+     everywhere. A queue tile's fill is its memory, on the same scale as Stats: --hm-s1 to --hm-s3
+     while learned (TILE_STOPS in queue.js), then --mat-mastered. A due one has a white ring. */
+  --tile-ink: #0d1114;
   --due-now: #5cb3f0;
   --due-new: #4fc8b8;
   --note-text: #4fc8b8;
@@ -1653,14 +1649,11 @@ input.queue-search {
 .qg-filter:hover { color: var(--text-strong); text-decoration: underline; text-underline-offset: 3px; }
 .qg-filter:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
 .qg-filter.on { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-text); text-underline-offset: 3px; }
-.qg-tile,
-.qg-swatch {
+.qg-tile {
   --tile: var(--text-muted);
   border: 1px solid transparent;
   background: var(--tile);
   border-radius: var(--radius-sm);
-}
-.qg-tile {
   min-width: 1.6rem;
   height: 1.6rem;
   padding: 0 0.28rem;
@@ -1672,28 +1665,17 @@ input.queue-search {
   transition: background 90ms ease, border-color 90ms ease;
 }
 .qg-tile:hover { background: color-mix(in srgb, var(--tile) 82%, white); }
-.qg-tile.is-later,
-.qg-swatch.is-later { --tile: var(--clip-good); }
-.qg-tile.is-due,
-.qg-swatch.is-due { --tile: var(--clip-due); }
-.qg-tile.is-failed,
-.qg-swatch.is-failed { --tile: var(--clip-fail); }
-.qg-tile.is-mastered,
-.qg-swatch.is-mastered { --tile: var(--clip-mastered); }
-.qg-tile.is-mastered,
-.qg-tile.is-due,
-.qg-tile.is-failed { color: var(--clip-ink); }
-.qg-tile.is-due,
-.qg-tile.is-failed { font-weight: 600; }
-.qg-tile.is-new,
-.qg-swatch.is-new { --tile: var(--field); }
+.qg-tile.is-later { --tile: var(--hm-s1); color: var(--tile-ink); }
+.qg-tile.is-weak { color: var(--text-strong); }
+.qg-tile.is-mastered { --tile: var(--mat-mastered); color: var(--tile-ink); }
+.qg-tile.is-failed { --tile: var(--bad); color: var(--tile-ink); font-weight: 600; }
+.qg-tile.is-due { position: relative; z-index: 1; box-shadow: 0 0 0 2px var(--text-strong); font-weight: 600; }
+.qg-tile.is-new { --tile: var(--field); }
 .qg-tile.is-new { color: var(--text-muted); }
 .qg-tile.is-new:hover { background: var(--surface-hover); color: var(--text-strong); }
 .qg-tile.is-added { color: var(--due-new); font-weight: 600; }
-.qg-tile.is-retired,
-.qg-swatch.is-retired { --tile: transparent; border-color: var(--border); }
-.qg-tile.is-retired { color: var(--text-muted); opacity: 0.6; }
-/* Active tile always wins over status colors for unmistakable focus */
+.qg-tile.is-retired { --tile: transparent; border-color: var(--border); color: var(--text-muted); opacity: 0.6; }
+/* The tile on the board is solid white, with a blue ring set off from it, whatever its state */
 .qg-tile.active,
 .qg-tile.active:hover {
   background: var(--text-strong);
@@ -1702,10 +1684,10 @@ input.queue-search {
   font-weight: 600;
   opacity: 1;
   outline: none;
+  position: relative;
+  z-index: 2;
+  box-shadow: 0 0 0 1px var(--bg), 0 0 0 3px var(--accent-text);
 }
-.qg-legend { display: none; }
-.qg-key { display: inline-flex; align-items: center; gap: 0.35rem; }
-.qg-swatch { display: inline-block; width: 0.7rem; height: 0.7rem; }
 .qg-empty { padding: 1.2rem 1.05rem; color: var(--text-muted); text-align: center; }
 
 .queue-table-wrap {
@@ -4312,10 +4294,10 @@ input.queue-search {
   border-radius: var(--radius);
   display: inline-block;
 }
-.ql-sw.due { background: var(--clip-due); }
-.ql-sw.fail { background: var(--clip-fail); }
-.ql-sw.good { background: var(--clip-good); }
-.ql-sw.mastered { background: var(--clip-mastered); }
+.ql-sw.due { box-shadow: inset 0 0 0 2px var(--text-strong); }
+.ql-sw.fail { background: var(--bad); }
+.ql-sw.good { width: 2.2rem; background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3)); }
+.ql-sw.mastered { background: var(--mat-mastered); }
 .ql-sw.new { background: var(--field); border: 1px solid var(--border); }
 .ql-sw.retired { background: transparent; border: 1px solid var(--border); }
 

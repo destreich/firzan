@@ -12,7 +12,7 @@ const UTIL = [
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
-  "parseFamilyFilter", "itemInChapterFilter", "MISTAKES_LABEL",
+  "parseFamilyFilter", "scaleColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcDiffClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
   "recentPipsHtml", "encodeHud", "initHoverHud",
 ];

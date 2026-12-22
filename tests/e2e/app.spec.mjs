@@ -374,6 +374,27 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   await expect(tile(first)).toHaveClass(/\bis-later\b/);
   await expect(newCount).toHaveText("3 new");
 
+  // A learned tile's colour is its memory: a stronger one is another colour, and a due one keeps
+  // its colour and gets a ring
+  const looks = await page.evaluate((id) => {
+    const app = window.app;
+    const ex = app.state.exercises.find((e) => e.id === id);
+    const old = { stability: ex.stability, state: ex.state };
+    const look = (change) => {
+      Object.assign(ex, change);
+      app._renderQueueGrid(id);
+      const t = document.querySelector(`#queue-grid .qg-tile[data-id="${id}"]`);
+      return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due") };
+    };
+    const out = [look({ stability: 1 }), look({ stability: 12 }), look({ stability: 12, state: "due" })];
+    look(old);
+    return out;
+  }, first);
+  expect(looks[0]).toEqual({ fill: "var(--hm-s1)", due: false });
+  expect(looks[1].fill).toContain("color-mix");
+  expect(looks[1].due).toBe(false);
+  expect(looks[2]).toEqual({ fill: looks[1].fill, due: true });
+
   // Clicking another tile opens it
   const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");
   await tile(other).click();

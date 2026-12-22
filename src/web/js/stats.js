@@ -9,18 +9,7 @@
 const HEATMAP_STOPS = [[1, "--hm-s1"], [15, "--hm-s2"], [40, "--hm-s3"], [100, "--hm-s4"], [250, "--hm-s5"]];
 const HEATMAP_LEGEND_COUNTS = [1, 15, 40, 70, 100, 250];
 
-function heatmapColor(count) {
-  if (!(count > 0)) return "";
-  const last = HEATMAP_STOPS[HEATMAP_STOPS.length - 1];
-  if (count >= last[0]) return `var(${last[1]})`;
-  let i = 0;
-  while (count >= HEATMAP_STOPS[i + 1][0]) i++;
-  const [lo, loVar] = HEATMAP_STOPS[i];
-  const [hi, hiVar] = HEATMAP_STOPS[i + 1];
-  const f = (Math.log(count) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
-  if (f <= 0) return `var(${loVar})`;
-  return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
-}
+const heatmapColor = (count) => scaleColor(HEATMAP_STOPS, count);
 
 const UPNEXT_ROWS = 10;
 const UPNEXT_TICK_MS = 30 * 1000;

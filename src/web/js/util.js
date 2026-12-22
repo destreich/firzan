@@ -171,6 +171,21 @@ function parseFamilyFilter(chVal) {
   return i < 0 ? null : { side: rest.slice(0, i), key: rest.slice(i + 2) };
 }
 
+// A colour on a continuous scale. Each stop is a value and a theme colour; a value between two gets
+// a mix of them, measured on a log scale. Past either end it is that end's colour ("" for none).
+function scaleColor(stops, value) {
+  if (!(value > 0)) return "";
+  const last = stops[stops.length - 1];
+  if (value >= last[0]) return `var(${last[1]})`;
+  let i = 0;
+  while (value >= stops[i + 1][0]) i++;
+  const [lo, loVar] = stops[i];
+  const [hi, hiVar] = stops[i + 1];
+  const f = (Math.log(value) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
+  if (f <= 0) return `var(${loVar})`;
+  return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
+}
+
 // The virtual book of your own mistakes (exercises.py)
 const MISTAKES_LABEL = "Game mistakes";
 
