@@ -38,6 +38,7 @@ MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
 RECENT_MAX = 500  # most recent games kept in the per-game breakdown
+CARRY_DAYS = 30  # book moves in your games: this many days against as many before
 _MATE_CP = 10_000
 # "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (canonical definition in common.py)
 FAMILY_RE = common.FAMILY_RE
@@ -629,7 +630,7 @@ def walk_game(moves, book, user_white):
     "key": that position, "board": the board there, "outcome": "you" (you played a move off book),
     "opp" (your opponent did), "end" (a prepared line ended there) or "short" (the game ended in
     book), "move": the move played there (for you/opp), "visited": positions passed in book,
-    "your_moves": your book moves, "transposed": whether it left book and came back}.
+    "plies": the ply of each, "your_moves": your book moves, "transposed": whether it left book and came back}.
     """
     board = chess.Board()
     key = position_key(board.fen())
@@ -637,6 +638,7 @@ def walk_game(moves, book, user_white):
         return None
     user = chess.WHITE if user_white else chess.BLACK
     visited = [key]
+    plies = [0]
     your_moves = 0
     transposed = False
     i = 0
@@ -662,6 +664,7 @@ def walk_game(moves, book, user_white):
             i += 1
             key = position_key(board.fen())
             visited.append(key)
+            plies.append(i)
             continue
         # Off book here, unless the game comes back to a book position soon (a transposition)
         probe = board.copy(stack=False)
@@ -682,13 +685,14 @@ def walk_game(moves, book, user_white):
             your_moves += yours
             transposed = True
             visited.append(key)
+            plies.append(i)
             continue
         outcome = "you" if board.turn == user else "opp"
         break
     return {
         "ply": i, "key": key, "board": board, "outcome": outcome,
         "move": moves[i] if outcome in ("you", "opp") else None,
-        "visited": visited, "your_moves": your_moves, "transposed": transposed,
+        "visited": visited, "plies": plies, "your_moves": your_moves, "transposed": transposed,
     }
 
 
@@ -756,7 +760,43 @@ def _lines_for(walk, book):
     return list(book.leaf_of.get(walk["key"], ()))
 
 
-def analyze(games, lines, months=12, now_ms=None):
+def carry_over(games, books, studied, now_ms):
+    """Does study carry over to your games? How often you played the book move, in positions from
+    lines you had studied by then and in the rest: {side: {"now"/"before": {"studied"/"new":
+    {"n", "ok", and from move 4 on "late_n", "late_ok"}}}} for the last 30 days and the 30 before
+    ("all" adds both sides up). `studied` is {line id: when you first drilled it (seconds)}.
+    """
+    keys = ("n", "ok", "late_n", "late_ok")
+    out = {
+        side: {when: {kind: dict.fromkeys(keys, 0) for kind in ("studied", "new")} for when in ("now", "before")}
+        for side in ("all", "White", "Black")
+    }
+    for g in games:
+        days = (now_ms - g.get("t", 0)) / 86400000
+        if days >= 2 * CARRY_DAYS:
+            continue
+        side = "White" if g.get("c") == "w" else "Black"
+        book = books[side]
+        walk = walk_game(str(g.get("m") or "").split(), book, side == "White") if book else None
+        if not walk:
+            continue
+        turn = "w" if side == "White" else "b"
+        last = len(walk["visited"]) - 1
+        for i, (k, ply) in enumerate(zip(walk["visited"], walk["plies"], strict=True)):
+            # At the last position you decided something only if you're the one who left book there
+            if k.split()[1] != turn or (i == last and walk["outcome"] != "you"):
+                continue
+            known = any(studied.get(lid, float("inf")) * 1000 < g["t"] for lid in book.through.get(k, ()))
+            right = int(i != last)
+            late = int(ply >= 6)
+            for s in ("all", side):
+                row = out[s]["now" if days < CARRY_DAYS else "before"]["studied" if known else "new"]
+                for key, n in zip(keys, (1, right, late, late * right), strict=True):
+                    row[key] += n
+    return out
+
+
+def analyze(games, lines, months=12, now_ms=None, studied=None):
     """How your games (cached Lichess games) meet your repertoire lines.
 
     Returns {"games": games in the period, "covered": games with a repertoire for your colour,
@@ -765,7 +805,8 @@ def analyze(games, lines, months=12, now_ms=None):
     "avg_your_moves", how covered games left book: "you", "opp", "end" (a line ended), "short" (the
     game did), and "no_chapter": the games that left book before reaching any opening}},
     "lines": {line id: {"n", "last"}}, "chapters": [...], "families": [the games that reached an
-    opening (family_of) but left book before any one of its chapters], "you": [...], "opp": [...]}.
+    opening (family_of) but left book before any one of its chapters], "you": [...], "opp": [...],
+    "book_moves": see carry_over (whatever the period)}.
     """
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     since = window_start_ms(months, now_ms)
@@ -992,4 +1033,5 @@ def analyze(games, lines, months=12, now_ms=None):
         "you": finish("you"),
         "opp": finish("opp"),
         "recent": recent[:RECENT_MAX],
+        "book_moves": carry_over(games, books, studied or {}, now_ms),
     }

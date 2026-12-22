@@ -424,6 +424,7 @@ class ScidDrillsApp {
     document.getElementById("btn-keep-going").addEventListener("click", () => this.actionKeepGoing());
     document.getElementById("btn-review-now").addEventListener("click", () => this.actionReviewNow());
     document.getElementById("btn-show-all-statuses").addEventListener("click", () => this.actionShowAllStatuses());
+    document.getElementById("btn-review-other").addEventListener("click", () => this.actionReviewOther());
     document.getElementById("btn-flip").addEventListener("click", () => this.board.flip());
 
     // Variation stepping & free-play / Lichess

@@ -717,7 +717,10 @@ class AppState:
         )
         if self._lichess_cache[0] != key:
             games = self.lichess.games(username, speeds, rated)
-            self._lichess_cache = (key, lichess_mod.analyze(games, self.openings, months=months))
+            studied = {
+                lid: d["first"] for lid, d in self.rep_progress.data.items() if d.get("attempts") and "first" in d
+            }
+            self._lichess_cache = (key, lichess_mod.analyze(games, self.openings, months=months, studied=studied))
         return self._lichess_cache[1]
 
     @atomic

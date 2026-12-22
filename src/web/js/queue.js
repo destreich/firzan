@@ -328,6 +328,25 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     else this.showQueueDonePanel(pick);
   }
 
+  // Done here, but reviews are due on the other page (Drills or Openings): show the button that
+  // starts them and return the sentence that says so
+  _offerOtherPage() {
+    const isOp = this.isOpeningMode();
+    const due = (isOp ? this.state?.summary : this.state?.opening_summary)?.due || 0;
+    if (!due) return "";
+    const what = `${due} ${isOp ? "exercise" : "opening line"}${due === 1 ? "" : "s"}`;
+    const btn = document.getElementById("btn-review-other");
+    btn.textContent = `Review ${what}`;
+    btn.title = `Go to ${isOp ? "Drills" : "Openings"} and review what's due there`;
+    btn.classList.remove("hidden");
+    return `${what} still due on ${isOp ? "Drills" : "Openings"}.`;
+  }
+
+  actionReviewOther() {
+    this.showPage(this.isOpeningMode() ? "drills" : "openings", true);
+    this.reviewDue();
+  }
+
   showQueueDonePanel(pick) {
     this.showEmptyState();
     // The Due filter (Review due sets it) ran out: say so, rather than "all done for today"
@@ -340,6 +359,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const retries = (isOp?this.state.openings:this.state.exercises).filter(r=>r.status==="failed" && r.state==="later").length;
     const nextDue = summ?.next_due_text ? `Next review due in ${summ.next_due_text}.` : "";
     document.getElementById("coach-breadcrumb").textContent = isOp ? "Openings" : "Exercises";
+    const other = pick.dueNow ? "" : this._offerOtherPage();
 
     if (pick.dueNow) {
       const dueCount = this.filtered.filter((e) => e.state === "due").length;
@@ -371,12 +391,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         [
           `${pick.newRemaining} more new ${isOp ? "lines" : "cards"} waiting.`,
           nextDue,
+          other,
         ].filter(Boolean).join(" ")
       );
       document.getElementById("btn-keep-going").classList.remove("hidden");
     } else if (retries && !summ.due) {
       document.getElementById("coach-title").textContent = "Waiting for review";
-      this.setFeedback("neutral",retries+" pending for another try.",nextDue);
+      this.setFeedback("neutral", `${retries} pending for another try.`, [nextDue, other].filter(Boolean).join(" "));
       if (dueOnly) document.getElementById("btn-show-all-statuses").classList.remove("hidden");
     } else if (dueOnly) {
       document.getElementById("coach-title").textContent = "All due reviews done";
@@ -386,14 +407,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const waiting = fresh && (info.left > 0 || info.overridden)
         ? `${fresh} new ${fresh === 1 ? noun.slice(0, -1) : noun} waiting.`
         : "";
-      this.setFeedback("good", "✓ You've reviewed everything that was due.", [waiting, nextDue].filter(Boolean).join(" "));
+      this.setFeedback("good", "✓ You've reviewed everything that was due.", [waiting, nextDue, other].filter(Boolean).join(" "));
       document.getElementById("btn-show-all-statuses").classList.remove("hidden");
     } else {
       document.getElementById("coach-title").textContent = "All done for today";
       this.setFeedback(
         "good",
         `✓ Nothing is due right now.`,
-        nextDue
+        [nextDue, other].filter(Boolean).join(" ")
       );
     }
     this._updateActionButtons();

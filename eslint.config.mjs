@@ -42,7 +42,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
-      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", openingFamily: "readonly" },
+      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", openingFamily: "readonly", apiPost: "readonly" },
     },
   },
 ];

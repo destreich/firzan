@@ -233,6 +233,29 @@ class TestMatching(unittest.TestCase):
     def analyze(self, games, months=12):
         return lichess.analyze(games, self.lines, months=months, now_ms=NOW)
 
+    def test_book_moves_in_studied_and_unstudied_positions(self):
+        studied = {self.by_ref["W1 Ruy Lopez", "main"]: NOW / 1000 - 5 * 86400}
+        res = lichess.analyze([
+            game("a", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5"),    # the studied line to its end
+            game("b", "e4 c5 Bc4"),                                      # 1.e4 studied, then you leave book
+            game("c", "e4 e5 Nf3 Nc6 Bc4", days_ago=10),                 # before you studied it
+            game("d", "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7", color="b"),
+            game("e", "e4 c5 Nf3 a6", days_ago=40),                      # they leave book: not your miss
+            game("f", "e4 c5 Bc4", days_ago=61),                         # too long ago
+        ], self.lines, months=1, now_ms=NOW, studied=studied)["book_moves"]
+
+        def row(side, when, kind):
+            r = res[side][when][kind]
+            return r["ok"], r["n"], r["late_ok"], r["late_n"]
+
+        self.assertEqual(row("all", "now", "studied"), (7, 7, 3, 3))
+        self.assertEqual(row("White", "now", "new"), (2, 4, 0, 0))
+        self.assertEqual(row("Black", "now", "new"), (4, 4, 1, 1))
+        self.assertEqual(row("all", "now", "new"), (6, 8, 1, 1))
+        # The 30 days before count even when the page covers a shorter period
+        self.assertEqual(row("all", "before", "new"), (2, 2, 0, 0))
+        self.assertEqual(row("all", "before", "studied"), (0, 0, 0, 0))
+
     def test_lines_and_chapters_reached(self):
         res = self.analyze([
             game("a", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5"),       # main line to its end

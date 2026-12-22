@@ -580,6 +580,19 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const topYou = (an.you || []).find(onSide);
     const topOpp = (an.opp || []).find(onSide);
     const all = an.totals?.all || {};
+    // Does study carry over? How often you played the book move, the last 30 days against the 30 before
+    const bookCard = (kind, label, where) => {
+      const now = an.book_moves?.[side]?.now?.[kind] || {};
+      const before = an.book_moves?.[side]?.before?.[kind] || {};
+      const rate = (ok, n) => (n ? `${Math.round((100 * ok) / n)}%` : "—");
+      const count = (r) => (r.n ? `${r.ok} of ${r.n} moves` : "no such positions");
+      const tip = [
+        `How often you played the book move, in ${where}`,
+        `Last 30 days: ${count(now)}${now.late_n ? ` (from move 4 on, ${now.late_ok} of ${now.late_n})` : ""}`,
+        `30 days before: ${count(before)}${before.late_n ? ` (from move 4 on, ${before.late_ok} of ${before.late_n})` : ""}`,
+      ].join("\n");
+      return card(label, rate(now.ok, now.n), `last 30 days${before.n ? ` · was ${rate(before.ok, before.n)}` : ""}`, tip, !now.n);
+    };
     const gamesSub = side === "all"
       ? `${an.totals?.White?.games || 0} as White · ${an.totals?.Black?.games || 0} as Black`
       : `${all.games ? Math.round((100 * (t.games || 0)) / all.games) : 0}% of your games`;
@@ -588,14 +601,12 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         `${t.games || 0} games in the period; ${covered} of them started in your repertoire`),
       card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
         "Your score in these games (a draw counts half)", t.score == null),
-      card("Moves in Book", t.avg_your_moves == null ? "—" : t.avg_your_moves.toFixed(1), "your moves per game",
-        "How many of your moves came from the repertoire before the game left it", t.avg_your_moves == null),
+      bookCard("studied", "Book Moves, Studied", "positions from lines you had already studied when you played"),
+      bookCard("new", "Book Moves, Not Studied", "positions from lines you hadn't studied yet when you played"),
       card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
         "Games where you played a move that isn't in your repertoire", !t.you),
       card("They Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
         "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
-      card("Lines Played Out", `${t.end || 0}`, share(t.end || 0),
-        "Games that stayed in book to the end of one of your lines", !t.end),
     ].join("");
   }
 });

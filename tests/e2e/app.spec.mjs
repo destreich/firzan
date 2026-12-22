@@ -1473,7 +1473,20 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(kpi("Score")).toHaveText("100%");
   await expect(kpi("You Left Book")).toHaveText("1");
   await expect(kpi("They Left Book")).toHaveText("1");
-  await expect(kpi("Lines Played Out")).toHaveText("4");
+  await expect(kpi("Book Moves, Not Studied")).toHaveText(/^\d+%$/);
+  await page.evaluate(() => {
+    const row = (ok, n) => ({ ok, n, late_ok: 1, late_n: 2 });
+    window.app.statsData.lichess.analysis.book_moves.all = {
+      now: { studied: row(49, 50), new: row(8, 10) }, before: { studied: row(9, 10), new: { n: 0, ok: 0 } },
+    };
+    window.app._renderLichessStats();
+  });
+  const cards = page.locator("#stats-kpi-grid .kpi-card");
+  await expect(cards).toHaveCount(6);
+  await expect(cards.nth(2)).toContainText("98%");
+  await expect(cards.nth(2)).toContainText("last 30 days · was 90%");
+  await expect(cards.nth(2)).toHaveAttribute("title", /49 of 50 moves \(from move 4 on, 1 of 2\)/);
+  await expect(cards.nth(3).locator(".kpi-sub")).toHaveText("last 30 days");
   // Games by Opening: every game was as White, so only that side's heading; the Ruy Lopez chapter,
   // then the 2 games that left book before any opening
   const rows = page.locator("#stats-lc-chapters tr");
@@ -1973,21 +1986,24 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   const drillBlunders = page.locator("[data-lc-drill-blunders]");
   await expect(drillBlunders).toHaveText("Drill 1 new");
   // With today's new cards done it offers the list, not the "limit reached" screen
-  const started = await page.evaluate(() => {
-    const limit = window.app.state.training.limits.personal;
-    const was = limit.started;
-    limit.started = limit.cap;
-    window.app.loadStats();
-    return was;
-  });
+  // (set on the server, as a refresh during the scan would undo a change made only on the page)
+  const personalCap = (n) => page.evaluate(async (cap) => {
+    const a = window.app;
+    await apiPost("/api/settings", { training: { ...a.state.settings.training, personal: cap } });
+    await a._refreshLichessCounts();
+    await a.loadStats();
+  }, n);
+  const cap = await page.evaluate(() => window.app.state.settings.training.personal);
+  await personalCap(0);
   await expect(drillBlunders).toHaveText("Browse blunders");
   await drillBlunders.click();
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
   await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
   await expect(page.locator("#queue-body tr")).toHaveCount(1);
-  await page.evaluate((n) => { window.app.state.training.limits.personal.started = n; }, started);
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
+  await personalCap(cap);
+  await expect(drillBlunders).toHaveText("Drill 1 new");
   await drillBlunders.click();
   await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
   await expect(page.locator("#queue-search")).toHaveValue("");
@@ -2618,4 +2634,35 @@ test("the daily limit message counts book and personal cards", async ({ app: pag
   expect(await text(kinds(4, 2))).toContain("You've started 4 new exercises and 2 new personal cards today: that's your daily limit.");
   expect(await text(kinds(5, 2))).toContain("over your daily limit of 6");
   expect(await text([{ kind: "personal", started: 1, cap: 1 }])).toContain("You've started 1 new personal card today");
+});
+
+test("the done panel points to reviews due on the other page, and starts them", async ({ app: page }) => {
+  await page.click("#nav-drills");
+  await page.evaluate(() => {
+    const a = window.app;
+    for (const e of a.state.exercises) e.state = "later";
+    a.state.summary.due = 0;
+    a.state.openings[0].state = "due";
+    a.state.opening_summary.due = 1;
+    a._setBrowsing(false);
+    a.showQueueDonePanel({ done: true });
+  });
+  await expect(page.locator("#coach-title")).toHaveText("All done for today");
+  await expect(page.locator("#srs-pill")).toHaveText("");
+  await expect(page.locator("#feedback-box")).toContainText("1 opening line still due on Openings.");
+  const btn = page.locator("#btn-review-other");
+  await expect(btn).toHaveText("Review 1 opening line");
+  await btn.click();
+  await page.waitForFunction(() => window.app.isOpeningMode() && window.app.currentRow?.id === window.app.state.openings[0].id);
+  await expect(btn).toBeHidden();
+
+  // Nothing due there: no button
+  await page.click("#nav-drills");
+  await page.evaluate(() => {
+    window.app.state.opening_summary.due = 0;
+    window.app._setBrowsing(false);
+    window.app.showQueueDonePanel({ done: true });
+  });
+  await expect(btn).toBeHidden();
+  await expect(page.locator("#feedback-box")).not.toContainText("still due");
 });

@@ -33,6 +33,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._queuePanel = null;
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
+    document.getElementById("btn-review-other").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = null;
     this.currentDetail = null;
@@ -62,7 +63,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._setCoachComplete(false);
     document.getElementById("variation-card").classList.add("hidden");
     document.getElementById("move-dots").innerHTML = "";
-    document.getElementById("srs-pill").textContent = "SRS: —";
+    document.getElementById("srs-pill").innerHTML = "";
 
     if (this.isGamesMode()) {
       const any = (this.state?.games || []).length > 0;
@@ -107,6 +108,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._applyVarCollapsed();
     document.getElementById("btn-keep-going").classList.add("hidden");
     document.getElementById("btn-review-now").classList.add("hidden");
+    document.getElementById("btn-review-other").classList.add("hidden");
     document.getElementById("btn-show-all-statuses").classList.add("hidden");
     this.currentRow = row;
     this._updateReviewDueButton();
