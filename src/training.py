@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 
 import exercises as ex
 import lichess
+import srs
 
 OPEN = "__opening_weakness__"
 CALC = "__calculation_weakness__"
@@ -359,17 +360,8 @@ def dashboard(app):
         seconds = int(statistics.median(durations[-60:])) if len(durations) >= 5 else (90 if kind == "exercise" else 35)
         cap = maximum[kind]
         sample = len(cohort)
-        # Normalize long lines to three decisions before using them to throttle new study.
-        recall = (
-            (
-                sum(e["rating"] >= 3 and not e["study"].get("hints") and not e["study"].get("errors") for e in cohort)
-                / sample
-            )
-            if sample
-            else 0
-        )
-        if kind == "opening" and sample:
-            recall **= min(1, 3 / max(1, statistics.mean(e["study"].get("moves", 1) for e in cohort)))
+        # A pass is what the scheduler counts as one: Hard (say, one slip in a line) or better
+        recall = sum(e["rating"] >= srs.HARD for e in cohort) / sample if sample else 0
         due = sum(prog.state(x.id, now) == "due" for x in items)
         fraction = 1 if sample < 20 or recall >= 0.85 else 0.75 if recall >= 0.75 else 0.5 if recall >= 0.60 else 0.25
         if due * seconds > 1800:

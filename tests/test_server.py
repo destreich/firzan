@@ -1088,6 +1088,25 @@ class TestNewLineOrder(unittest.TestCase):
         self.app.record_opening_result(new.id, solved=True)
         self.assertEqual((limits()["reviewed"], limits()["started"]), (1, 1))
 
+    def _suggested(self, *ratings):
+        """Today's suggested new lines (of 8) after these delayed reviews of long lines yesterday."""
+        self.app.cfg["opening_new_per_day"] = 8
+        self.app.ledger.extra.pop("limits", None)  # the suggestion is otherwise fixed for the day
+        events = [{"kind": "opening", "id": str(i), "ts": time.time() - 86400 - i, "rating": r, "elapsed_days": 3,
+                   "study": {"moves": 9, "errors": [{"expected": "Nf3", "ply": 9}] if r < 3 else []}}
+                  for i, r in enumerate(ratings)]
+        with mock.patch.object(self.app.ledger, "events", events):
+            return self.app.get_state_payload()["training"]["limits"]["opening"]["recommended"]
+
+    def test_the_suggested_limit_counts_hard_as_a_pass(self):
+        again, hard, good = 1, 2, 3
+        self.assertEqual(self._suggested(*[hard] * 10, *[good] * 10), 8)
+        self.assertEqual(self._suggested(*[again] * 3, *[hard] * 17), 8)  # 85% passed
+        self.assertEqual(self._suggested(*[again] * 4, *[good] * 16), 6)  # 80%
+        self.assertEqual(self._suggested(*[again] * 7, *[good] * 13), 4)  # 65%
+        self.assertEqual(self._suggested(*[again] * 10, *[good] * 10), 2)
+        self.assertEqual(self._suggested(*[again] * 19), 8)  # too few to judge
+
 
 if __name__ == "__main__":
     unittest.main()
