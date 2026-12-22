@@ -31,7 +31,7 @@ STORE_VERSION = 1
 PHASE_ORDER = ("Opening", "Middlegame", "Endgame")
 PHASE_SHORT = {"Opening": "Open", "Middlegame": "Mid", "Endgame": "End"}
 SUBPHASE_ORDER = {
-    "Opening": ("Development / early tactics", "Early queen trade"),
+    "Opening": ("Development and early tactics", "Early queen trade"),
     "Middlegame": (
         "Standard middlegame",
         "Queenless middlegame",
@@ -119,7 +119,7 @@ def classify_phase(board):
             sub = "Rook + minor"
     elif mv <= 8 or (mv <= 14 and (w_un >= 2 or b_un >= 2 or (has_castle and (w_un >= 1 or b_un >= 1)))):
         phase = "Opening"
-        sub = "Early queen trade" if tot_q == 0 else "Development / early tactics"
+        sub = "Early queen trade" if tot_q == 0 else "Development and early tactics"
     else:
         phase = "Middlegame"
         if tot_q == 0:

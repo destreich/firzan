@@ -144,7 +144,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           divSub = `<div class="lc-div-sub">book: ${escapeHtml(r.book_moves.join(", "))}</div>`;
         }
       } else if (r.outcome === "opp") {
-        divTop = `<span class="lc-who is-opp">Opp</span><span class="lc-move">${escapeHtml(r.div_move)}</span>`;
+        divTop = `<span class="lc-who is-opp">They</span><span class="lc-move">${escapeHtml(r.div_move)}</span>`;
         if (r.your_moves > 0) {
           divSub = `<div class="lc-div-sub">${r.your_moves} move${r.your_moves === 1 ? "" : "s"} in book</div>`;
         }
@@ -153,7 +153,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           `<span class="lc-move">${r.your_moves} move${r.your_moves === 1 ? "" : "s"}</span>`;
         divSub = `<div class="lc-div-sub">${r.outcome === "end" ? "Line played out" : "Ended in book"}</div>`;
       } else {
-        divTop = `<span class="lc-who is-none">No rep</span>`;
+        divTop = `<span class="is-muted" title="This game never reached your repertoire">—</span>`;
       }
 
       const showDrill = Boolean(r.line_id && (r.in_book || r.outcome === "you"));
@@ -390,12 +390,12 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       metaHtml = parts.join(" · ");
     }
     const drillBtn = bl.cards > 0
-      ? `<button type="button" class="btn btn-primary btn-xs" title="Open your Lichess blunder cards in Drills." data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Lichess blunder cards in Drills." data-lc-drill-blunders>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
       : "";
     const scanBtn = scanning
       ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the scan and keep results from completed games." data-lc-stop-scan>Stop scan</button>`
       : (bl.unanalyzed > 0 && bl.engine_available
-        ? `<button type="button" class="btn btn-secondary btn-xs" title="Analyse unscanned games with Stockfish to find new blunder cards." data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
+        ? `<button type="button" class="btn btn-secondary btn-xs" title="Analyze unscanned games with Stockfish to find new blunder cards." data-lc-scan-blunders>Scan ${bl.unanalyzed} unanalyzed</button>`
         : "");
 
     const headHtml = `
@@ -405,9 +405,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
             <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
             <span class="stats-sheet-title">Lichess Blunders · By Phase</span>
           </button>
-          <span class="stats-sheet-meta">${metaHtml}</span>
         </div>
-        <div class="db-lichess-actions">${drillBtn}${scanBtn}</div>
+        <div class="db-lichess-actions"><span class="stats-sheet-meta">${metaHtml}</span>${drillBtn}${scanBtn}</div>
       </div>`;
 
     let bodyHtml = "";
@@ -434,7 +433,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         ? `<div class="lc-bp-sit-wrap">
             <div class="lc-bp-sit-head">
               <span>Situation Tags</span>
-              <span class="lc-bp-sit-hint">click to filter Drills</span>
+              <span class="lc-bp-sit-hint">Click to filter Drills</span>
             </div>
             <div class="lc-bp-sit-chips">
               ${bp.situations.map((s) => {
@@ -506,11 +505,11 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
                 <tr>
                   <th>Phase / Sub-category</th>
                   <th class="num">Blunders</th>
-                  <th class="num">Started</th>
-                  <th class="num">Due</th>
-                  <th class="num">Acc</th>
-                  <th class="num">Avg S</th>
-                  <th class="num" title="Blunders made from a winning (+2.0 or better) position">Blew +2</th>
+                  <th class="num" title="Blunders reviewed at least once">Started</th>
+                  <th class="num" title="Due for review now">Due</th>
+                  <th class="num" title="Accuracy: share of all reviews passed">Acc</th>
+                  <th class="num" title="Average memory: how long until your chance of recalling one falls to 90%">Memory</th>
+                  <th class="num" title="Blunders made from a winning (+2.0 or better) position">Was winning</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
@@ -587,7 +586,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         "How many of your moves came from the repertoire before the game left it", t.avg_your_moves == null),
       card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
         "Games where you played a move that isn't in your repertoire", !t.you),
-      card("Opponents Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
+      card("They Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
         "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
       card("Lines Played Out", `${t.end || 0}`, share(t.end || 0),
         "Games that stayed in book to the end of one of your lines", !t.end),

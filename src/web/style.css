@@ -1702,7 +1702,11 @@ select:focus, input:focus {
 .queue-table.hide-book-filtered .col-book { display: none; }
 .queue-table.hide-ch-filtered .col-ch { display: none; }
 /* Exercise numbers ("3-8", "12 (13)") are short; give the freed width to Chapter */
-.queue-table:not(.is-op) .col-ref { width: 4.8rem; }
+.queue-table:not(.is-op) .col-ref { width: 3.6rem; }
+/* With a Book column as well, Chapter needs Recall's room (Memory says much the same) */
+@media (max-width: 2200px) {
+  .queue-table:not(.is-op):not(.is-games):not(.hide-book):not(.hide-book-filtered) .col-rec { display: none; }
+}
 
 .queue-table th {
   position: sticky;
@@ -1953,8 +1957,8 @@ select:focus, input:focus {
   position: absolute;
   inset: 0;
   background: var(--field);
-  border: 1px solid var(--border);
-  border-radius: 2px;
+  border: 1px solid var(--text-muted);
+  border-radius: 999px;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease;
 }
@@ -1966,7 +1970,7 @@ select:focus, input:focus {
   left: 0.13rem;
   bottom: 0.12rem;
   background: var(--text-muted);
-  border-radius: 1px;
+  border-radius: 50%;
   transition: transform 140ms ease, background 140ms ease;
 }
 .switch input:checked + .switch-slider { background: var(--accent); border-color: var(--accent); }
@@ -2672,11 +2676,11 @@ select:focus, input:focus {
   color: var(--text-muted);
   opacity: 0.8;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: hidden; /* _fitForecastLabels picks a label that fits */
   max-width: 100%;
+  letter-spacing: -0.04em;
 }
-.forecast-lbl.today { color: var(--text-strong); opacity: 1; font-weight: 700; }
+.forecast-lbl.today { color: var(--text-strong); opacity: 1; font-weight: 700; max-width: calc(100% + 0.3rem); } /* "Today" may use the gap beside it */
 .kpi-sub .sub-warn { color: var(--warn); }
 
 /* Rename pencil appears on row hover (and stays reachable by keyboard) */
@@ -2743,7 +2747,7 @@ select:focus, input:focus {
 .stats-table-breakdown .col-avgs { width: 4.6rem; }
 
 .stats-table-hardest .col-pos { width: auto; }
-.stats-table-hardest .col-laps { width: 3.1rem; }
+.stats-table-hardest .col-laps { width: 4.1rem; }
 .stats-table-hardest .col-diff { width: 3.3rem; }
 .stats-table-hardest .col-stab { width: 3.7rem; }
 .stats-table-hardest .col-due { width: 4.3rem; }
@@ -3046,12 +3050,6 @@ select:focus, input:focus {
   padding: 0.12rem 0.42rem;
   font-size: 0.71rem;
 }
-#btn-ch-started.active {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-color: var(--accent);
-  font-weight: 700;
-}
 
 .stats-group-row {
   background: rgba(255, 255, 255, 0.025);
@@ -3325,7 +3323,7 @@ select:focus, input:focus {
   cursor: pointer;
 }
 
-.checkbox-inline { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
+.checkbox-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
 
 /* On another device (over Tailscale): what acts on the PC's own desktop is hidden */
 .remote-client .local-only { display: none !important; }
@@ -3774,8 +3772,9 @@ select:focus, input:focus {
 
 .field-inline-label {
   font-size: 0.78rem;
-  color: var(--text-muted);
-  margin-right: 0.2rem;
+  font-weight: 600;
+  color: var(--text);
+  width: 8.2rem;
 }
 
 /* ==========================================================================
@@ -4593,6 +4592,17 @@ select:focus, input:focus {
   padding-top: 0.5rem;
   gap: 0.3rem;
 }
+/* Settings and Collapse read as entries of the same list: same inset, gap, size and weight */
+@media (min-width: 1181px) {
+  .sidebar:not(.is-collapsed) :is(#btn-open-settings, #btn-toggle-sidebar) {
+    justify-content: flex-start;
+    gap: 0.6rem;
+    padding: 0.36rem 0.5rem;
+    font-size: 0.82rem;
+    font-weight: 500;
+  }
+  .sidebar:not(.is-collapsed) #btn-toggle-sidebar .sidebar-chev { width: 1.05rem; }
+}
 .sidebar.is-collapsed .nav-item.active {
   background: var(--surface);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -5034,13 +5044,28 @@ select:focus, input:focus {
   padding: 0.85rem 1rem 1.25rem;
   gap: 0.85rem;
 }
-#page-databases .db-section {
+#page-databases .stats-sheet-section {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 2px;
   padding: 0.65rem 0.85rem 0.75rem;
 }
+#page-databases .stats-sheet-head { border: none; padding: 0; margin: 0; }
+#page-databases .stats-sheet-title {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+#page-databases .stats-table thead th {
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
 #page-databases .db-lichess-bar {
+  padding: 0.5rem 0.72rem;
   background: var(--field);
   border: 1px solid var(--border);
   border-radius: 2px;
@@ -5108,31 +5133,31 @@ select:focus, input:focus {
   line-height: 1.12;
   letter-spacing: -0.02em;
 }
+/* A caption too long for its card wraps to a second line instead of being cut off */
 #page-stats .kpi-sub {
   font-family: var(--mono);
   font-size: 0.66rem;
   color: var(--text-muted);
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Narrower windows: a caption wraps to a second line instead of being cut off */
-@media (max-width: 1520px) {
-  #page-stats .kpi-sub {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* Shared Docked Pane Header + Collapsible Toggle */
+#page-stats { --sheet-head-h: 1.75rem; }
+#page-stats .stats-split-workspace:has(.is-tight) { --sheet-head-h: 1.42rem; }
+#page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head { padding-block: 0; }
+#page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head :is(.scope-switcher, .btn) { padding-block: 0; }
+#page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head .scope-btn { padding-block: 0; line-height: 1.35; }
 #page-stats .stats-sheet-head {
   background: var(--sidebar);
   border-bottom: 1px solid var(--seam);
-  padding: 0.18rem 0.68rem;
-  min-height: 1.56rem;
+  padding: 0.1rem 0.72rem;
+  min-height: var(--sheet-head-h); /* the same in both columns, so their heads line up */
+  box-sizing: border-box;
   margin: 0;
   gap: 0.5rem;
   flex-shrink: 0;
@@ -5260,7 +5285,7 @@ select:focus, input:focus {
 }
 .insight-metric {
   background: var(--surface);
-  padding: 0.34rem 0.5rem;
+  padding: 0.34rem 0.72rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -5334,35 +5359,40 @@ select:focus, input:focus {
   z-index: 2;
 }
 #insights td { color: var(--text); }
+/* The bars take the slack, so a name sits next to its figures even in a wide window */
 #insights :is(th, td):first-child {
   text-align: left;
-  padding-left: 0.65rem;
+  padding-left: 0.72rem;
   white-space: normal;
+  width: 34%;
   min-width: 8.5rem;
   overflow-wrap: anywhere;
 }
+#insights :is(th, td):last-child { padding-right: 0.72rem; }
+#insights td:first-child .btn { margin-left: -0.44rem; }
 #insights tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
 #insights tbody tr:hover { background: var(--surface-hi); }
-.recall-cell {
-  white-space: nowrap;
+.recall-cell > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
 }
 .recall-val {
-  display: inline-block;
-  min-width: 5.8rem;
+  flex: none;
+  min-width: var(--recall-w, 13ch);
   text-align: right;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 .recall-meter {
-  display: inline-block;
+  flex: 1;
   height: 0.36rem;
-  width: clamp(3.6rem, 8vw, 10rem);
+  min-width: 3.6rem;
   background: var(--field);
   border: 1px solid var(--border-subtle);
-  margin-right: 0.55rem;
   border-radius: 1px;
   overflow: hidden;
-  vertical-align: middle;
 }
 .recall-meter i {
   display: block;
@@ -5515,7 +5545,6 @@ select:focus, input:focus {
   gap: 0.3rem;
 }
 #page-stats .stats-graphs-pane.is-tight .stats-sheet-head {
-  min-height: 1.4rem;
   padding-top: 0.06rem;
   padding-bottom: 0.06rem;
 }
@@ -5594,6 +5623,11 @@ select:focus, input:focus {
   align-items: stretch;
   gap: 0.55rem;
 }
+.stats-graphs-pane .diff-block {
+  flex: none;
+  padding-left: 0;
+  border-left: none;
+}
 .stats-graphs-pane .mat-bar,
 .stats-graphs-pane .diff-track,
 .stats-graphs-pane .diff-bar {
@@ -5609,7 +5643,6 @@ select:focus, input:focus {
    and the left column stay put). Each panel's header sticks to the top while you scroll through
    it, with its table's column headings under it; a collapsed panel is just its header. */
 .stats-lists-pane {
-  --sheet-head-h: 1.95rem;
   background: var(--seam);
   padding: 0;
   border: none;
@@ -5694,6 +5727,9 @@ select:focus, input:focus {
   padding: 0.27rem 0.55rem;
   border-bottom: 1px solid var(--border-subtle);
 }
+#page-stats .stats-table :is(th, td):first-child { padding-left: 0.72rem; }
+#page-stats .stats-table :is(th, td):last-child { padding-right: 0.72rem; }
+#page-stats .stats-table .stats-ch-row.in-fam td:first-child { padding-left: 1.9rem; }
 #page-stats .stats-table-lcrecent .col-link {
   width: 2.85rem;
   padding-left: 0.25rem;
@@ -5712,7 +5748,7 @@ select:focus, input:focus {
   font-family: var(--mono);
   font-size: 0.64rem;
   letter-spacing: 0.06em;
-  padding: 0.24rem 0.55rem;
+  padding: 0.24rem 0.72rem;
 }
 
 /* Lichess view: two independently scrollable docked panes side-by-side */
@@ -5922,8 +5958,10 @@ select:focus, input:focus {
 .pref-setting select { width: auto; max-width: 55%; }
 .modal-settings .field-hint { font-size: 0.76rem; line-height: 1.5; }
 .modal-settings input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem; flex-shrink: 0; }
-.book-head { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 21%); gap: 0.65rem; padding: 0.55rem 0; align-items: center; border-bottom: 1px solid var(--border-subtle); font-size: 0.78rem; overflow-wrap: anywhere; }
+.book-head { display: grid; grid-template-columns: minmax(0, 1fr) 19% 19% 27%; gap: 0.65rem; padding: 0.55rem 0; align-items: center; border-bottom: 1px solid var(--border-subtle); font-size: 0.78rem; overflow-wrap: anywhere; }
 .book-head select { min-width: 0; }
+.book-head:first-child { font-family: var(--mono); font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); }
+.modal-settings .settings-group-head .btn { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
 /* What each per-book column means, as term and description pairs */
 .book-rule-help { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.8rem; margin: 0 0 0.6rem; }
 .book-rule-help dt { font-weight: 600; color: var(--text); }
@@ -6418,7 +6456,7 @@ select:focus, input:focus {
 }
 .lc-bp-summary {
   background: var(--surface);
-  padding: 0.6rem 0.85rem;
+  padding: 0.6rem 0.72rem;
   display: flex;
   flex-direction: column;
   justify-content: center;

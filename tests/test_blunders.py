@@ -349,7 +349,7 @@ class TestBlunderPhaseAndSituation(unittest.TestCase):
         cases = [
             # Opening: development vs early queen trade
             ("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
-             "Opening", "Development / early tactics"),
+             "Opening", "Development and early tactics"),
             ("rnb3nr/ppk3pp/2p2p2/4p3/2B1P3/2B2N2/PPP2PPP/R3K2R w KQ - 1 10",
              "Opening", "Early queen trade"),
             # Developed move 12 -> Middlegame (standard)

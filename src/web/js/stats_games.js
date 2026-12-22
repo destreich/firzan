@@ -126,7 +126,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
       : `<tr><td colspan="6" class="is-muted">No games played yet.</td></tr>`;
     const recentRows = gm.recent || [];
     this._setStatsAccPill("games_recent", recentRows.length ? `${recentRows.length}` : "");
-    document.getElementById("stats-gm-recent-meta").textContent = recentRows.length ? `last ${recentRows.length}` : "";
+    document.getElementById("stats-gm-recent-meta").textContent = recentRows.length ? "Newest first" : "";
     document.getElementById("stats-gm-recent-body").innerHTML = recentRows.length
       ? recentRows.map((r) => gameRow(`
           <td class="col-name" title="${escapeHtml(r.game)}"><span class="src-name">${escapeHtml(r.game)}</span></td>

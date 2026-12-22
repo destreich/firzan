@@ -17,7 +17,8 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const percent = (n,d) => d ? Math.round((n||0)*100/d)+"%" : "—";
     const share = (n,d) => d ? `${percent(n,d)} · ${n||0}/${d}` : "—";
     const rate = m => share(m?.clean,m?.total);
-    const meter = m => `<span class="recall-meter"><i style="--pct:${m.total ? Math.round((m.clean||0)*100/m.total) : 0}%"></i></span>`;
+    const bar = m => `<span class="recall-meter"><i style="--pct:${m.total ? Math.round((m.clean||0)*100/m.total) : 0}%"></i></span>`;
+    const recallCell = m => `<td class="recall-cell"><div>${m?.total?bar(m):""}<span class="recall-val">${rate(m)}</span></div></td>`;
     const metric = (label,value,note,cls="") => `<div class="insight-metric ${cls}"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     const chev = '<svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>';
     const panel = (heading, pill, content, options = "") => `
@@ -64,9 +65,8 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       const missed = this.state.exercises.find(r=>r.db_name==="__missed_game_moves__");
       const links = (missed ? `<button class="btn btn-secondary btn-xs" title="Browse the missed moves book without starting a drill." data-missed="${escapeHtml(missed.db_label)}">Missed game moves →</button>` : "") +
         '<button class="btn btn-secondary btn-xs" title="Open the master game collection for guess-the-move practice." data-games>Browse games →</button>';
-      const score = (title, row) => metric(title,row?.count ? row.score+"%" : "—", `${row?.count||0} attempts`);
-      const pill = games.first_plays?.count ? `First ${games.first_plays.score}%` : "";
-      host.innerHTML = panel("Guess the move", pill, `<div class="insight-values">
+      const score = (title, row) => metric(title,row?.count ? Math.round(row.score)+"%" : "—", `${row?.count||0} attempts`);
+      host.innerHTML = panel("Guess the move", "", `<div class="insight-values">
         ${score("First plays",games.first_plays)}${score("Replays",games.replays)}
         ${metric("Engine-approved alternatives",games.approved||0,"Equal or better on the first try")}
         </div><small class="insight-footnote">Average attempt scores across recorded games. Each game's earliest scored attempt counts as its first play.</small>`,links);
@@ -87,13 +87,14 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       const months = this.state.settings?.lichess_months ?? 12;
       const rows = chapters.map(r=>{
         const m = training.get(key(r.db_name,r));
-        return `<tr><td>${escapeHtml(r.side+" · "+r.chapter)}</td><td class="recall-cell">${m?.total?meter(m):""}<span class="recall-val">${rate(m)}</span></td>
+        return `<tr><td>${escapeHtml(r.side+" · "+r.chapter)}</td>${recallCell(m)}
           <td>${r.games}</td><td>${r.you||0}</td><td>${r.opp||0}</td><td>${r.score==null?"—":r.score+"%"}</td></tr>`;
       });
       const pill = `${chapters.length} ch · ${days}d recall`;
       host.innerHTML = panel("Repertoire in play", pill, `<p class="insight-footnote">Clean recall over ${days} days alongside ${months?"the last "+months+" months of":"all"} imported games.
         Departures show who left the repertoire first. Only games matched to a chapter appear here.</p>
-        ${this._insightTable(["Chapter","Clean recall","Games","You left","They left","Score"],rows,"No matching chapters yet.")}`,switcher);
+        ${this._insightTable(["Chapter","Clean recall","Games","You left","They left","Score"],rows,"No matching chapters yet.",
+          chapters.map(r=>rate(training.get(key(r.db_name,r)))))}`,switcher);
       this._applyStatsCollapsed();
       return;
     }
@@ -111,19 +112,21 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     };
     // "Previous" stays hidden until there is an earlier period to compare with
     const hasPrev = (p.total || 0) > 0;
-    const rows = (scope==="all" ? ["Openings","Book exercises","Personal cards"].map(label=>({
+    const shown = (scope==="all" ? ["Openings","Book exercises","Personal cards"].map(label=>({
       label,...data.groups[label]
-    })) : sources.slice().sort((a,b)=>(b.current.total||0)-(a.current.total||0))).filter(r=>r.current?.total || r.previous?.total)
-      .map(({label,side,chapter,current:m,previous})=>`<tr>
+    })) : sources.slice().sort((a,b)=>(b.current.total||0)-(a.current.total||0))).filter(r=>r.current?.total || r.previous?.total);
+    const rows = shown.map(({label,side,chapter,current:m,previous})=>`<tr>
         <td>${sourceName(label,side,chapter)}</td>
-        <td class="recall-cell">${m.total?meter(m):""}<span class="recall-val">${rate(m)}</span></td>${hasPrev?`<td>${rate(previous)}</td>`:""}<td>${m.hint||0}</td><td>${m.miss||0}</td></tr>`);
+        ${recallCell(m)}${hasPrev?`<td>${rate(previous)}</td>`:""}<td>${m.hint||0}</td><td>${m.miss||0}</td></tr>`);
     const extra = scope==="openings" ?
       metric("From move one",rate(data.groups.full?.current),"Clean recall")+
       metric("From branch",rate(data.groups.branch?.current),"Clean recall") :
       scope==="exercises" ? metric("First move",share(c.first_clean,c.first_n),"Unassisted")+
       metric("Full solution",share(c.complete,c.lines),"Multi-move exercises") :
       metric("Assisted",c.hint||0,"Hint, correction or Hard","is-warn")+metric("Missed",c.miss||0,"Rated Again","is-bad");
-    const practice = repeat ? `<div class="insight-tip"><span class="insight-tip-label">Most repeated mistake</span>${escapeHtml(this._findRow(repeat.id).event)} ·
+    // Named as in the table above: an opening by its side, an exercise by its book
+    const mistakeName = r => [r.kind==="opening" ? r.side : r.db_label, r.event].filter(Boolean).join(" · ");
+    const practice = repeat ? `<div class="insight-tip"><span class="insight-tip-label">Most repeated mistake</span>${escapeHtml(mistakeName(this._findRow(repeat.id)))} ·
       ${repeat.count} delayed reviews with an error at move ${Math.floor(repeat.ply/2)+1}
       <button class="btn btn-secondary btn-xs" title="Retry this decision without changing its grade or due date." data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
     // The headline figures are the predicted and actual recall above; the delayed (clean) recall
@@ -133,7 +136,8 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     host.innerHTML = panel("Delayed recall", pill, `
       <div class="insight-table-pane">
         ${this._insightTable(labels,rows,
-          "No delayed reviews in either period. New cards and same-day retries are excluded.")}
+          "No delayed reviews in either period. New cards and same-day retries are excluded.",
+          shown.map(r=>rate(r.current)))}
       </div>
       ${practice}
       <details class="insight-help"><summary>Delayed recall totals · how recall is counted</summary>
@@ -149,9 +153,11 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     this._applyStatsCollapsed();
   }
 
-  _insightTable(labels, rows, empty) {
+  // recall: the Clean recall texts. The longest sets the width they all share, so the bars line up
+  _insightTable(labels, rows, empty, recall = []) {
     if (!rows.length) return `<p class="insight-empty">${empty}</p>`;
-    return `<div class="insight-scroll"><table><thead><tr>${labels.map(t=>`<th>${t}</th>`).join("")}</tr></thead>
+    const width = Math.max(0, ...recall.map(t=>t.length));
+    return `<div class="insight-scroll"><table style="--recall-w:${width}ch"><thead><tr>${labels.map(t=>`<th>${t}</th>`).join("")}</tr></thead>
       <tbody>${rows.join("")}</tbody></table></div>`;
   }
 });

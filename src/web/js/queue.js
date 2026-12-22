@@ -485,7 +485,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       : (this.state?.settings?.new_per_day ?? 15);
     const activeSummary = isOp ? this.state?.opening_summary : this.state?.summary;
     const newToday = this.state.training?.limits?.[isOp?"opening":"exercise"]?.started ?? activeSummary?.new_today ?? 0;
-    const newLeft = Math.min(newCount, Math.max(0, newCap - newToday));
+    // The same count the start button uses: the suggested limit applies when it is on
+    const newLeft = this._capOverridden()
+      ? Math.min(newCount, Math.max(0, newCap - newToday))
+      : Math.min(newCount, this._newSlotsToday());
 
     // Counts for the whole page (not the filtered list), plus how many the filters show
     const noun = isOp ? "lines" : "exercises";
@@ -509,9 +512,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const popNoteEl = document.getElementById("cap-pop-note");
     if (popNoteEl) {
       const nextDue = activeSummary?.next_due_text;
-      popNoteEl.textContent = due > 0
+      const suggested = this.state.training?.limits?.[isOp ? "opening" : "exercise"]?.recommended;
+      const lowered = this._training().adaptive && suggested < newCap ? `Suggested limit today: ${suggested} new. ` : "";
+      popNoteEl.textContent = lowered + (due > 0
         ? `${due} due now${nextDue ? ` · Next in ${nextDue}` : ""}`
-        : (nextDue ? `Nothing due now · Next in ${nextDue}` : "Nothing scheduled yet.");
+        : (nextDue ? `Nothing due now · Next in ${nextDue}` : "Nothing scheduled yet."));
     }
 
     let summaryLine;
@@ -647,7 +652,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         : "";
       const refHtml = (refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
-        : escapeHtml(ex.ref)) + subHtml + playedHtml;
+        : escapeHtml(ex.ref)) + playedHtml;
       const movesCol = isOp
         ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
         : this._exerciseTargetMoves(ex);
@@ -664,8 +669,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
-        <td class="col-ch" title="${escapeHtml(ex.event || "—")}">${escapeHtml(ex.event || "—")}</td>
-        <td class="col-ref" title="${escapeHtml([ex.ref, ex.blunder_subphase, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
+        <td class="col-ch" title="${escapeHtml([ex.event || "—", ex.blunder_subphase].filter(Boolean).join(" · "))}">${escapeHtml(ex.event || "—")}${subHtml}</td>
+        <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
         <td class="col-hist">${histHtml}</td>

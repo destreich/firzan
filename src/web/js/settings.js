@@ -191,7 +191,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const scanning = bl.state === "scanning";
     const scanBtn = bl.enabled && (scanning || (bl.unanalyzed > 0 && bl.engine_available))
       ? (scanning
-        ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analysed." data-db-lichess-stop>Stop scan</button>`
+        ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analyzed." data-db-lichess-stop>Stop scan</button>`
         : `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-scan title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
       : "";
     const drillBtn = bl.enabled && bl.cards > 0
@@ -655,7 +655,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     } else if (lc.state === "fetching") {
       hint.textContent = `Fetching your games from Lichess… ${lc.fetched || 0} so far`;
     } else {
-      const when = lc.last_fetch ? ` · last fetched ${new Date(lc.last_fetch * 1000).toLocaleString()}` : "";
+      const when = lc.last_fetch ? ` · last fetched ${formatRelativeTime(lc.last_fetch)}` : "";
       hint.textContent = `${lc.games ?? 0} games in the period, ${lc.in_book ?? 0} of them reached your repertoire${when}`;
     }
   }

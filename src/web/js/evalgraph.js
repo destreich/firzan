@@ -144,7 +144,7 @@ mixinMethods(ScidDrillsApp, class EvalGraphMethods {
       s += `<line class="eg-hover" x1="${x(eg.hoverPly).toFixed(1)}" x2="${x(eg.hoverPly).toFixed(1)}" y1="0" y2="${H}"/>`;
     }
     svg.innerHTML = s;
-    svg.setAttribute("aria-label", `Evaluation graph, ${eg.evals.length} of ${eg.total} positions analysed`);
+    svg.setAttribute("aria-label", `Evaluation graph, ${eg.evals.length} of ${eg.total} positions analyzed`);
 
     const status = document.getElementById("eval-graph-status");
     if (eg.error) status.textContent = eg.error;

@@ -19,7 +19,7 @@
 
 // Queue columns on the Games page (the exercise and opening queue share the other set)
 const GAME_QUEUE_HEAD = `<tr>
-  <th class="col-res" title="Played before">Res</th>
+  <th class="col-res"><span class="sr-only">Played</span></th>
   <th class="col-g-game">Game</th>
   <th class="col-g-year">Year</th>
   <th class="col-g-result">Result</th>

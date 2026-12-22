@@ -551,7 +551,7 @@ class ScidDrillsApp {
     });
     document.getElementById("btn-ch-started")?.addEventListener("click", () => {
       this.statsChStartedOnly = !this.statsChStartedOnly;
-      document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
+      this._syncStartedOnly();
       if (this.state?.settings) {
         this.state.settings.stats_ch_started_only = this.statsChStartedOnly;
         apiPost("/api/settings", { stats_ch_started_only: this.statsChStartedOnly }).catch(() => {});
@@ -1505,7 +1505,7 @@ class ScidDrillsApp {
     document.querySelectorAll("#stats-ch-side .scope-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.chSide === this.statsChSide);
     });
-    document.getElementById("btn-ch-started")?.classList.toggle("active", this.statsChStartedOnly);
+    this._syncStartedOnly();
     this._applySidebarCollapsed();
     this._applyStatsCollapsed?.();
     this._applyVarCollapsed();

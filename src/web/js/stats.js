@@ -368,6 +368,12 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }
   }
 
+  _syncStartedOnly() {
+    const btn = document.getElementById("btn-ch-started");
+    btn?.classList.toggle("active", this.statsChStartedOnly);
+    btn?.setAttribute("aria-pressed", String(this.statsChStartedOnly));
+  }
+
   _setStatsAccPill(key, text) {
     const el = document.getElementById(`stats-acc-pill-${key}`);
     if (!el) return;
@@ -434,15 +440,24 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const hasPass7d = pass7d !== null && pass7d !== undefined;
     // Measured pass rate well under target: the model is optimistic, or recent reviews went badly
     const passLow = hasPass7d && pass7d < targetRet - 15;
+    const prevAcc = act.prev_7d_pass_rate;
+    let accDelta = "";
+    if (hasPass7d && prevAcc !== null && prevAcc !== undefined) {
+      const diffAcc = Math.round(pass7d - prevAcc);
+      if (diffAcc !== 0) {
+        const cls = diffAcc > 0 ? "kpi-delta up" : "kpi-delta down";
+        accDelta = ` <span class="${cls}" title="Percentage points up or down on the 7 days before (${Math.round(prevAcc)}%)">${diffAcc > 0 ? "+" : "−"}${Math.abs(diffAcc)}</span>`;
+      }
+    }
     const retSub = hasPass7d
-      ? `<span class="${passLow ? "sub-warn" : ""}">actual ${Math.round(pass7d)}% (7d)</span> · target ${targetRet}%`
+      ? `<span class="${passLow ? "sub-warn" : ""}">actual ${Math.round(pass7d)}%</span>${accDelta} · target ${targetRet}%`
       : (accLife !== null && accLife !== undefined
         ? `actual ${Math.round(accLife)}% · target ${targetRet}%`
         : `target ${targetRet}% · no reviews yet`);
     const retTip = hasRet
       ? "Predicted recall: the chance FSRS gives, averaged over every studied item, that you'd solve it " +
         "if it were shown right now. Most items aren't due yet, so this is usually near or above target.\n" +
-        "Actual 7d: the share of reviews you passed in the last 7 days. Reviews happen when items are due, " +
+        "Actual: the share of reviews you passed in the last 7 days. Reviews happen when items are due, " +
         "when recall is lowest, so this runs lower than the prediction.\n" +
         `Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
       : "Complete drills to measure FSRS recall retention";
@@ -500,16 +515,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const pctChg = Math.round(((rec7d - prev7d) / prev7d) * 100);
       if (pctChg !== 0) {
         const cls = pctChg > 0 ? "kpi-delta up" : "kpi-delta down";
-        momDelta = ` · <span class="${cls}" title="${rec7d} reviews last 7d vs ${prev7d} prior 7d">${pctChg > 0 ? "+" : ""}${pctChg}%</span>`;
-      }
-    }
-    const prevAcc = act.prev_7d_pass_rate;
-    let accDelta = "";
-    if (hasPass7d && prevAcc !== null && prevAcc !== undefined) {
-      const diffAcc = Math.round(pass7d - prevAcc);
-      if (diffAcc !== 0) {
-        const cls = diffAcc > 0 ? "kpi-delta up" : "kpi-delta down";
-        accDelta = ` <span class="${cls}" title="7d pass rate vs prior 7d (${Math.round(prevAcc)}%)">(${diffAcc > 0 ? "+" : ""}${diffAcc}%)</span>`;
+        momDelta = ` <span class="${cls}" title="${rec7d} reviews in the last 7 days, ${prev7d} in the 7 before">${pctChg > 0 ? "+" : "−"}${Math.abs(pctChg)}%</span>`;
       }
     }
 
@@ -517,7 +523,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       <div class="kpi-card" title="${escapeHtml(retTip)}">
         <div class="kpi-label">Recall · predicted</div>
         <div class="kpi-value ${retCls}">${retTxt}</div>
-        <div class="kpi-sub">${retSub}${accDelta}</div>
+        <div class="kpi-sub">${retSub}</div>
       </div>
       <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
         <div class="kpi-label">Coverage</div>
@@ -733,11 +739,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       bdCol.textContent = "Chapter";
     } else if (scope === "exercises") {
       bdTitle.textContent = "Books";
-      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${s.total || 0} started`;
+      if (bdMeta) bdMeta.textContent = "Click a book to drill it";
       bdCol.textContent = "Book";
     } else {
       bdTitle.textContent = "Books & Repertoires";
-      if (bdMeta) bdMeta.textContent = `${s.tried || 0} / ${(s.ex_total || 0) + (s.op_total || 0)} started`;
+      if (bdMeta) bdMeta.textContent = "Click a source to drill it";
       bdCol.textContent = "Source";
     }
 
@@ -1062,7 +1068,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const expBtn = document.getElementById("btn-ch-expand");
     if (expBtn) {
       const allOpen = multiFams.length > 0 && multiFams.every((f) => this.statsExpandedGroups.has(f.key));
-      expBtn.textContent = allOpen ? "Collapse" : "Expand";
+      expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
       expBtn.classList.toggle("hidden", multiFams.length === 0);
     }
     if (!sideGroups.length) {
@@ -1118,7 +1124,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const accCls = dcAccClass(accNum);
         const hasStab = f.stabCnt > 0;
         const avgStabVal = hasStab ? (f.stabSum / f.stabCnt) : null;
-        const avgS = hasStab ? `${avgStabVal.toFixed(1)}d` : "·";
+        const avgS = hasStab ? formatStability(avgStabVal) : "·";
         const fStabCls = hasStab ? dcStabClass(avgStabVal) : "is-dim";
         const progHtml = bulletBarHtml(f.tried, f.mastered, f.total, "op");
         htmlParts.push(`

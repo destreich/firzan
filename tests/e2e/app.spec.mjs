@@ -1472,7 +1472,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator("#insights")).toContainText("You left");
   await expect(kpi("Score")).toHaveText("100%");
   await expect(kpi("You Left Book")).toHaveText("1");
-  await expect(kpi("Opponents Left Book")).toHaveText("1");
+  await expect(kpi("They Left Book")).toHaveText("1");
   await expect(kpi("Lines Played Out")).toHaveText("4");
   // Games by Opening: every game was as White, so only that side's heading; the Ruy Lopez chapter,
   // then the 2 games that left book before any opening
@@ -1959,12 +1959,12 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
 
   // Expand Opening sub-categories and click through to Drills filtered by phase + sub-category
   await page.click('#stats-lc-blunders-bar [data-bp-toggle="Opening"]');
-  const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development / early tactics"]');
+  const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development and early tactics"]');
   await expect(subRow).toBeVisible();
   await subRow.click();
   await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
   await expect(page.locator("#filter-chapter")).toHaveValue("Opening");
-  await expect(page.locator("#queue-search")).toHaveValue('"Development / early tactics"');
+  await expect(page.locator("#queue-search")).toHaveValue('"Development and early tactics"');
   await expect(page.locator("#queue-body tr")).toHaveCount(1);
 
   // Return to Stats -> Lichess and use the main Drill button (clears search)
@@ -1975,7 +1975,7 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect(page.locator("#queue-search")).toHaveValue("");
   await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "d1a4" && window.app.drillState === "awaiting_first");
   await expect(page.locator("#coach-breadcrumb")).toContainText("Opening");
-  await expect(page.locator("#coach-breadcrumb")).toContainText("Development / early tactics");
+  await expect(page.locator("#coach-breadcrumb")).toContainText("Development and early tactics");
   await page.click('.queue-view-btn[data-queue-view="grid"]');
   await expect(page.locator("#queue-grid .qg-tile").first()).toHaveText("1-1");
   await page.click('.queue-view-btn[data-queue-view="list"]');
@@ -2474,4 +2474,58 @@ test("audio volume: sidebar micro-slider, collapse behavior, persistence & setti
   await saveModal;
   await expect(page.locator("#sidebar-volume-row")).not.toHaveClass(/\bis-muted\b/);
   await expect(page.locator("#sidebar-volume-val")).toHaveText("64%");
+});
+
+test("stats: the recall bars share one left and right edge, whatever their figures", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => window.app.statsData);
+  const edges = await page.evaluate(() => {
+    const group = (clean, total) => ({ current: { clean, total }, previous: {} });
+    window.app.statsData.insights = {
+      30: { sources: [], mistakes: [], groups: { Openings: group(135, 273), "Book exercises": group(49, 60), "Personal cards": group(1, 2) } },
+    };
+    window.app.recallDays = 30;
+    window.app._renderInsights();
+    return [...document.querySelectorAll("#insights .recall-meter")].map((m) => {
+      const r = m.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.right)];
+    });
+  });
+  expect(edges.length).toBe(3);
+  expect(new Set(edges.map(String)).size).toBe(1);
+});
+
+test("stats: panel heads are the same height in both columns, in tall and short windows", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => window.app.statsData);
+  for (const size of [{ width: 1920, height: 1009 }, { width: 1440, height: 700 }]) {
+    await page.setViewportSize(size);
+    await expect.poll(() => page.evaluate(() => {
+      const heads = [...document.querySelectorAll(".stats-split-workspace .stats-sheet-head")].filter((e) => e.offsetParent);
+      return new Set(heads.map((e) => Math.round(e.getBoundingClientRect().height))).size;
+    })).toBe(1);
+  }
+});
+
+test("drills: the header counts new cards by the suggested limit, as the start button does", async ({ app: page }) => {
+  const seen = await page.evaluate(() => {
+    const a = window.app;
+    a.state.settings.new_per_day = 5;
+    a._training().adaptive = true;
+    for (const kind of ["exercise", "personal"]) Object.assign(a.state.training.limits[kind], { started: 4, recommended: 4 });
+    for (const row of a.state.exercises) if (row.state !== "new") row.state = "later";
+    a.state.summary.due = 0;
+    a.filtered = a._computeFilteredQueue();
+    a.renderSummary();
+    return {
+      isNew: a.state.exercises.some((r) => r.state === "new"),
+      button: document.getElementById("review-due-text").textContent,
+      header: document.getElementById("today-text").textContent,
+      note: document.getElementById("cap-pop-note").textContent,
+    };
+  });
+  expect(seen.isNew).toBe(true);
+  expect(seen.button).toBe("Nothing due");
+  expect(seen.header).not.toMatch(/[1-9]\d* new/);
+  expect(seen.note).toContain("Suggested limit today: 4 new");
 });

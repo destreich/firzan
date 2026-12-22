@@ -473,7 +473,7 @@
               <table class="queue-table" id="queue-table">
                 <thead>
                   <tr>
-                    <th class="col-res" title="Result of the last review">Res</th>
+                    <th class="col-res" title="Result of the last review">Last</th>
                     <th class="col-due">Due</th>
                     <th class="col-book" id="th-book">Book</th>
                     <th class="col-ch">Chapter</th>
@@ -633,8 +633,8 @@
                           <button class="scope-btn" data-ch-side="White" title="Filter the chapter list to White.">White</button>
                           <button class="scope-btn" data-ch-side="Black" title="Filter the chapter list to Black.">Black</button>
                         </div>
-                        <button class="btn btn-ghost btn-xs" id="btn-ch-started" title="Show only chapters with recorded attempts">Started</button>
-                        <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand</button>
+                        <div class="scope-switcher scope-sm"><button class="scope-btn" id="btn-ch-started" aria-pressed="false" title="Show only chapters with recorded attempts">Started only</button></div>
+                        <button class="btn btn-ghost btn-xs" id="btn-ch-expand" title="Expand or collapse all opening groups">Expand all</button>
                       </div>
                     </div>
                   </div>
@@ -693,7 +693,7 @@
                           <tr>
                             <th class="col-pos">Position</th>
                             <th class="num col-hist" title="Last 5 reviews (oldest to newest)">Last 5</th>
-                            <th class="num col-laps" title="Lapses: times rated Again">Laps</th>
+                            <th class="num col-laps" title="Lapses: times rated Again">Lapses</th>
                             <th class="num col-diff" title="Difficulty, 1 (easy) to 10 (hard)">Diff</th>
                             <th class="num col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                             <th class="num col-due">Due</th>
@@ -715,7 +715,7 @@
                       <span class="stats-sheet-title">Games Played</span>
                       <span class="stats-acc-pill" id="stats-acc-pill-games_played"></span>
                     </button>
-                    <span class="stats-sheet-meta" id="stats-gm-games-meta">click a game to play it again</span>
+                    <span class="stats-sheet-meta" id="stats-gm-games-meta">Click a game to play it again</span>
                   </div>
                   <div class="stats-table-wrap">
                     <table class="stats-table stats-table-games">
@@ -773,7 +773,7 @@
                   <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
                   <span class="stats-sheet-title">Games by Opening</span>
                 </button>
-                <span class="stats-sheet-meta">click an opening to see its chapters</span>
+                <span class="stats-sheet-meta">Click an opening to see its chapters</span>
               </div>
               <div class="stats-table-wrap">
                 <table class="stats-table stats-table-lichess">
@@ -801,7 +801,7 @@
                   <div class="scope-switcher lc-filter-bar" id="stats-lc-filter" role="group" aria-label="Filter recent games">
                     <button type="button" class="scope-btn active" data-lc-filter="all" title="Show recent games regardless of how book play ended.">All</button>
                     <button type="button" class="scope-btn" data-lc-filter="you" title="Show games where you left your repertoire first.">You left</button>
-                    <button type="button" class="scope-btn" data-lc-filter="opp" title="Show games where your opponent left your repertoire first.">Opp left</button>
+                    <button type="button" class="scope-btn" data-lc-filter="opp" title="Show games where your opponent left your repertoire first.">They left</button>
                     <button type="button" class="scope-btn" data-lc-filter="offbook" title="Show games outside your repertoire.">Not in book</button>
                   </div>
                 </div>
@@ -953,7 +953,7 @@
             </div>
             <div class="form-row board-theme-row">
               <div class="board-theme-select-col">
-                <label for="set-board-theme">Board colors</label>
+                <label for="set-board-theme">Board colours</label>
                 <select id="set-board-theme">
                   <option value="encroissant">Silver &amp; Slate</option>
                   <option value="winter">Ice &amp; Steel Blue</option>
@@ -969,7 +969,7 @@
                   <option value="hidden">Hidden</option>
                 </select>
               </div>
-              <div class="board-swatch-preview" id="board-swatch-preview" title="Board color preview" aria-hidden="true"></div>
+              <div class="board-swatch-preview" id="board-swatch-preview" title="Board colour preview" aria-hidden="true"></div>
             </div>
           </div>
           <div class="settings-group">
@@ -1040,19 +1040,20 @@
                 </select>
               </div>
             </div>
-<span class="field-hint">Import these games</span>            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
+            <div class="checkbox-inline" role="group" aria-label="Lichess game speeds">
+              <span class="field-inline-label">Import</span>
               <label class="checkbox-row"><input type="checkbox" data-lichess-speed="bullet"><span>Bullet</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-speed="blitz"><span>Blitz</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-speed="rapid"><span>Rapid</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-speed="classical"><span>Classical</span></label>
               <label class="checkbox-row"><input type="checkbox" id="set-lichess-rated"><span>Rated only</span></label>
             </div>
-<div class="checkbox-inline"><span>Opening priorities</span><label class="checkbox-row"><input type="checkbox" data-pref="speed-bullet">Bullet</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-blitz">Blitz</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-rapid">Rapid</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-classical">Classical</label></div><p class="field-hint">Only imported games can influence opening priorities or generate blunder cards.</p>            <label class="checkbox-row">
+<div class="checkbox-inline" role="group" aria-label="Opening priority game speeds"><span class="field-inline-label" title="Games that decide which opening lines Review order puts first">Opening priorities</span><label class="checkbox-row"><input type="checkbox" data-pref="speed-bullet">Bullet</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-blitz">Blitz</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-rapid">Rapid</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-classical">Classical</label></div><p class="field-hint">Only imported games can influence opening priorities or generate blunder cards.</p>            <label class="checkbox-row">
               <input type="checkbox" id="set-lichess-blunders">
               <span>Create blunder drill cards (Drills → Lichess blunders, skipping opening book)</span>
             </label>
             <div class="checkbox-inline" role="group" aria-label="Blunder card game speeds">
-              <span class="field-inline-label">Blunders from:</span>
+              <span class="field-inline-label">Blunder cards</span>
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="bullet"><span>Bullet</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="blitz"><span>Blitz</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="rapid"><span>Rapid</span></label>
@@ -1224,7 +1225,7 @@
 </div>
       <div class="modal-foot">
         <button class="btn btn-ghost" id="btn-cancel-settings" title="Discard pending edits and return to the app.">Cancel</button>
-        <button class="btn btn-primary" id="btn-save-settings" title="Save your changes and apply the updated preferences.">Save Settings</button>
+        <button class="btn btn-primary" id="btn-save-settings" title="Save your changes and apply the updated preferences.">Save settings</button>
       </div>
     </div>
   </div>

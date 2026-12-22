@@ -295,6 +295,13 @@ function dcLapseClass(laps) {
   return "";
 }
 
+// Compact memory length: "3.2d", "18d", "4.1mo" (as srs.format_stability on the server)
+function formatStability(days) {
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))}h`;
+  if (days < 10) return `${days.toFixed(1)}d`;
+  return days < 90 ? `${Math.round(days)}d` : `${(days / 30).toFixed(1)}mo`;
+}
+
 function dcStabClass(stabDays, mastered = false) {
   if (stabDays === null || stabDays === undefined) return "is-dim";
   if (mastered || stabDays >= 21) return "mastered";
