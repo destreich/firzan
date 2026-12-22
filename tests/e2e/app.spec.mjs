@@ -353,6 +353,72 @@ test("queue search narrows the list, Enter opens a match, Escape clears it", asy
   await expect(page.locator("#queue-count")).toHaveText("4");
 });
 
+test("memory strip: one slice per card the Book and Chapter filters pick, in both views", async ({ app: page }) => {
+  const strip = page.locator("#memory-strip");
+  const id = await currentId(page);
+  await expect(strip).toHaveAttribute("title", "Memory of the 4 exercises here, strongest first: 4 new");
+  await expect(strip).toHaveCSS("background-image", "none");
+  await solveCurrent(page);
+  await expect(strip).toHaveAttribute("title", "Memory of the 4 exercises here, strongest first: 1 learned · 3 new");
+  // The first quarter is the learned card, in its tile's colour; its Memory value in the list has it too
+  const colour = await page.evaluate((x) => memoryColor(window.app.state.exercises.find((e) => e.id === x)), id);
+  await expect(page.locator(`#queue-body tr[data-id="${id}"] .heat-chip`)).toHaveAttribute("style", `--tile: ${colour}`);
+  expect(await page.evaluate(() => stripBackground(memoryColors(window.app.state.exercises))))
+    .toBe(`linear-gradient(90deg, ${colour} 0% 25%, transparent 25% 100%)`);
+  await expect(strip).not.toHaveCSS("background-image", "none");
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await expect(strip).toBeVisible();
+
+  // Status and search leave it alone; Chapter narrows it
+  await page.selectOption("#filter-status", "new");
+  await page.fill("#queue-search", "queen");
+  await expect(strip).toHaveAttribute("title", /the 4 exercises/);
+  await page.fill("#queue-search", "");
+  await page.selectOption("#filter-status", "all");
+  const chapter = await page.evaluate((x) => window.app.state.exercises.find((e) => e.id === x).event, id);
+  await page.selectOption("#filter-chapter", chapter);
+  await expect(strip).toHaveAttribute("title", "Memory of the 1 exercise here, strongest first: 1 learned");
+  await page.selectOption("#filter-chapter", "__all__");
+
+  // A card to relearn is red, after the learned ones and before the new ones
+  expect(await page.evaluate(() => memoryColors([{ status: null }, { status: "failed", stability: 9 },
+    { status: "solved", stability: 1 }, { status: "solved", stability: 40, mastered: true }])))
+    .toEqual(["var(--mat-mastered)", "var(--hm-s1)", "var(--bad)", ""]);
+});
+
+test("a graded result shows the card's memory before and after, and follows a changed grade", async ({ app: page }) => {
+  const id = await currentId(page);
+  const text = (days) => page.evaluate((d) => formatStability(d), days);
+  await solveCurrent(page);
+  const memory = page.locator("#feedback-box .fb-memory");
+  const stability = () => page.evaluate((x) => window.app.state.exercises.find((e) => e.id === x).stability, id);
+  // A new card had no memory before, so there is no tick
+  await expect(memory.locator("b")).toHaveText(await text(await stability()));
+  await expect(memory.locator(".fb-memory-was")).toHaveCount(0);
+  const good = await stability();
+  await page.getByRole("button", { name: "1 Again" }).click();
+  await expect.poll(stability).not.toBe(good);
+  await expect(memory).toHaveCount(1);
+  await expect(memory.locator("b")).toHaveText(await text(await stability()));
+
+  // Ungraded practice leaves the schedule alone, so it shows none
+  await page.click("#btn-restart");
+  await solveCurrent(page);
+  await expect(page.locator("#feedback-box")).toContainText("Ungraded practice");
+  await expect(memory).toHaveCount(0);
+
+  // With a memory from before, the tick marks it
+  await page.evaluate(() => {
+    const app = window.app;
+    app.study.replay = false;
+    app._memoryBefore = { id: app.currentRow.id, stability: 5 };
+    app.currentRow.stability = 21;
+    app._renderMemoryChange();
+  });
+  await expect(memory).toContainText("5.0d → 21d");
+  await expect(memory.locator(".fb-memory-was")).toHaveAttribute("style", "left: 48.1%");
+});
+
 test("queue grid: tiles by chapter, open one, search, and the choice is kept per page", async ({ app: page }) => {
   const tile = (id) => page.locator(`#queue-grid .qg-tile[data-id="${id}"]`);
   await expect(page.locator("#queue-grid")).toBeHidden();
@@ -2553,6 +2619,9 @@ test("stats: the recall bars share one left and right edge, whatever their figur
   });
   expect(edges.length).toBe(3);
   expect(new Set(edges.map(String)).size).toBe(1);
+  // Each is coloured by its own score
+  const fills = await page.locator("#insights .recall-meter i").evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+  expect(new Set(fills).size).toBe(3);
 });
 
 test("stats: panel heads are the same height in both columns, in tall and short windows", async ({ app: page }) => {

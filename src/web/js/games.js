@@ -155,7 +155,8 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         <td class="col-g-year">${escapeHtml(g.year || "—")}</td>
         <td class="col-g-result">${escapeHtml(g.result === "1/2-1/2" ? "½-½" : g.result)}</td>
         <td class="col-moves">${g.moves}</td>
-        <td class="col-g-best ${played ? "" : "is-dim"}" title="${escapeHtml(bestTitle)}">${best}</td>
+        <td class="col-g-best ${played ? "" : "is-dim"}" title="${escapeHtml(bestTitle)}">${best === "·" ? best
+          : `<span class="heat-chip ${g.best_pct < 60 ? "is-weak" : ""}" style="--tile: ${gameScoreColor(g.best_pct)}">${best}</span>`}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(g.id)}" title="Show game actions, including clearing attempt history and copying the PGN.">⋯</button></td>
       </tr>`;
     }).join("");

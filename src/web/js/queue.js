@@ -5,10 +5,6 @@
 // While opening lines are due, a new one comes up after every this many reviewed that day
 const REVIEWS_PER_NEW_LINE = 5;
 
-// A learned tile's colour, by its memory in days: blue, teal, then green as it nears mastered (21 days,
-// yellow), as in the Memory bar on Stats
-const TILE_STOPS = [[1, "--hm-s1"], [5, "--hm-s2"], [21, "--hm-s3"]];
-
 mixinMethods(ScidDrillsApp, class QueueMethods {
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
@@ -634,13 +630,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     pill.title = progTip;
     const spFill = document.getElementById("session-progress-fill");
     if (spFill) {
-      spFill.style.width = `${progPct}%`;
-      spFill.classList.toggle("is-done", isGoalDone);
+      spFill.style.setProperty("--pct", progPct);
     }
     const zenFill = document.getElementById("zen-progress-fill");
     if (zenFill) {
-      zenFill.style.width = `${progPct}%`;
-      zenFill.classList.toggle("is-done", isGoalDone);
+      zenFill.style.setProperty("--pct", progPct);
     }
     const zenText = document.getElementById("zen-session-text");
     if (zenText) zenText.textContent = summaryLine;
@@ -671,8 +665,48 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (show) note.textContent = `Checking which Lichess blunders make good cards… ${bl.done || 0} / ${bl.total || 0}`;
   }
 
+  // The strip over the queue: a slice for every card the Book (or Side) and Chapter filters pick, by
+  // how well you know it. Status and search don't change it, so it always shows the whole selection.
+  // On Games it is a slice per game in the collection and era, by your best score.
+  _renderMemoryStrip() {
+    const strip = document.getElementById("memory-strip");
+    const dbVal = document.getElementById("filter-db").value || "__all__";
+    const games = this.isGamesMode();
+    const isOp = this.isOpeningMode();
+    let colors;
+    let tip;
+    if (games) {
+      const era = document.getElementById("filter-game-era").value || "__all__";
+      const list = this._sortGames((this.state?.games || []).filter((g) =>
+        (dbVal === "__all__" || g.db_label === dbVal) && (era === "__all__" || this._gameDecade(g) === era)), "collection");
+      const played = list.filter((g) => g.attempts > 0).length;
+      colors = list.map((g) => (g.attempts > 0 ? gameScoreColor(g.best_pct) : ""));
+      tip = `Best scores: ${played} of ${list.length} games played`;
+    } else {
+      const chVal = document.getElementById("filter-chapter").value;
+      const list = (isOp ? this.state?.openings || [] : this.state?.exercises || []).filter((ex) =>
+        ex.state !== "retired" && (dbVal === "__all__" || (isOp ? ex.side : ex.db_label) === dbVal) &&
+        itemInChapterFilter(ex, chVal));
+      const count = (test) => list.filter(test).length;
+      const relearn = count((ex) => ex.status === "failed");
+      const mastered = count((ex) => ex.mastered && ex.status !== "failed");
+      const fresh = count((ex) => !ex.status);
+      colors = memoryColors(list);
+      tip = `Memory of the ${list.length} ${isOp ? "line" : "exercise"}${list.length === 1 ? "" : "s"} here, strongest first: ` +
+        [[mastered, "mastered"], [list.length - mastered - relearn - fresh, "learned"], [relearn, "to relearn"], [fresh, "new"]]
+          .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(" · ");
+    }
+    strip.classList.toggle("hidden", !colors.length);
+    strip.classList.toggle("is-cells", games);
+    strip.style.setProperty("--n", colors.length || 1);
+    strip.style.backgroundImage = stripBackground(colors);
+    strip.title = tip;
+    strip.setAttribute("aria-label", tip);
+  }
+
   renderQueueTable() {
     this._renderCheckNote();
+    this._renderMemoryStrip();
     const tbody = document.getElementById("queue-body");
     document.getElementById("queue-count").textContent = String(this.filtered.length);
     const startBtn = document.getElementById("btn-start-queue");
@@ -750,7 +784,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const recCls = hasRetr ? dcRecallClass(ex.retrievability) : (att === 0 ? "is-dim" : (ex.leech ? "bad" : ""));
       const hasStab = ex.stability_text && ex.stability_text !== "—";
       const stabTxt = hasStab ? ex.stability_text : "·";
-      const stabCls = hasStab ? dcStabClass(ex.stability, ex.mastered) : "is-dim";
+      const memCol = hasStab && ex.state !== "retired" ? memoryColor(ex) : "";
+      const stabHtml = memCol
+        ? `<span class="heat-chip ${ex.stability < 1.5 && ex.status !== "failed" ? "is-weak" : ""}" style="--tile: ${memCol}">${escapeHtml(stabTxt)}</span>`
+        : escapeHtml(stabTxt);
       const histHtml = recentPipsHtml(ex.recent_ratings);
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
@@ -762,7 +799,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-moves">${movesCol}</td>
         <td class="col-hist">${histHtml}</td>
         <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts${hasRetr ? ` · ${Math.round(ex.retrievability * 100)}% predicted recall` : ""}` : "Not attempted yet"}">${recTxt}</td>
-        <td class="col-stab ${stabCls}" title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${escapeHtml(stabTxt)}</td>
+        <td class="col-stab ${hasStab ? "" : "is-dim"}" title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${stabHtml}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Show actions for this item, including progress and export options.">⋯</button></td>
       </tr>`;
     }).join("");

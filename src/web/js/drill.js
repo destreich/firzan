@@ -626,7 +626,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let html = "";
     for (let i = 0; i < maxDots; i++) {
       const cls = i < done ? "done" : (i === done && this.drillState !== "completed" ? "current" : "");
-      html += `<span class="move-dot ${cls}"></span>`;
+      const color = i < done ? ` style="background: ${progressColor(maxDots > 1 ? i / (maxDots - 1) : 1)}"` : "";
+      html += `<span class="move-dot ${cls}"${color}></span>`;
     }
     html += `<span class="move-dot-label">Move ${done}/${total}</span>`;
     dotsEl.innerHTML = html;
@@ -673,6 +674,23 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     box.innerHTML = `<span class="fb-strong">${iconHtml}<span>${escapeHtml(text)}</span></span>` +
       (noteText ? `<span class="fb-note">${escapeHtml(noteText)}</span>` : "") +
       (subText ? `<span class="fb-sub">${escapeHtml(subText)}</span>` : "");
+  }
+
+  // Under a graded result: the card's memory on the tiles' colour scale, with a tick where it was before
+  _renderMemoryChange() {
+    const box = document.getElementById("feedback-box");
+    box.querySelector(".fb-memory")?.remove();
+    const row = this.currentRow;
+    const before = this._memoryBefore;
+    if (this.isGamesMode() || this.study?.replay || !row?.stability || before?.id !== row.id) return;
+    // Half a day to 60 days, on a log scale
+    const at = (days) => Math.round(1000 * Math.min(1, Math.max(0.02, Math.log(days / 0.5) / Math.log(120)))) / 10;
+    const was = before.stability;
+    const tick = was ? `<span class="fb-memory-was" style="left: ${at(was)}%"></span>` : "";
+    box.insertAdjacentHTML("beforeend",
+      `<span class="fb-memory" title="Memory: how long until your chance of recalling it falls to 90%.${was ? " The tick is where it was before this review." : ""}">` +
+      `<span>Memory</span><span class="fb-memory-track"><span class="fb-memory-fill" style="--pct: ${at(row.stability)}%"></span>${tick}</span>` +
+      `<span>${was ? `${escapeHtml(formatStability(was))} → ` : ""}<b>${escapeHtml(formatStability(row.stability))}</b></span></span>`);
   }
 
   _updateActionButtons() {
@@ -843,6 +861,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           box.appendChild(span);
         }
       }
+      this._renderMemoryChange();
       return res;
     };
     this._pendingSave = run()
@@ -1473,6 +1492,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.freePlayStack = [];
     this.drillState = "completed";
     this.setFeedback(kind, strongText, subText, noteText);
+    this._renderMemoryChange();
     this.renderVariationTree();
     document.getElementById("btn-open-game")?.classList.toggle(
       "hidden",

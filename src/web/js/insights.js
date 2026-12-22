@@ -17,7 +17,10 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const percent = (n,d) => d ? Math.round((n||0)*100/d)+"%" : "—";
     const share = (n,d) => d ? `${percent(n,d)} · ${n||0}/${d}` : "—";
     const rate = m => share(m?.clean,m?.total);
-    const bar = m => `<span class="recall-meter"><i style="--pct:${m.total ? Math.round((m.clean||0)*100/m.total) : 0}%"></i></span>`;
+    const bar = m => {
+      const pct = m.total ? Math.round((m.clean||0)*100/m.total) : 0;
+      return `<span class="recall-meter"><i style="--pct:${pct}%;background:${scaleColor(RECALL_STOPS,pct)}"></i></span>`;
+    };
     const recallCell = m => `<td class="recall-cell"><div>${m?.total?bar(m):""}<span class="recall-val">${rate(m)}</span></div></td>`;
     const metric = (label,value,note,cls="") => `<div class="insight-metric ${cls}"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     const chev = '<svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>';

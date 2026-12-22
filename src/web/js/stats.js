@@ -42,15 +42,11 @@ function upcomingCount(item) {
   return item.day_count + (item.day_count === 1 ? " card" : " cards");
 }
 
-// Started (green) with mastered (yellow) over it, coloured as in the Memory bar
-function bulletBarHtml(tried, mastered, total) {
-  const tPct = total > 0 ? Math.min(100, Math.round((tried / total) * 100)) : 0;
-  const mPct = total > 0 ? Math.min(tPct, Math.round((mastered / total) * 100)) : 0;
-  const tip = total > 0 ? `${tried}/${total} started (${tPct}%) · ${mastered} mastered (${mPct}%)` : "";
-  return `<span class="prog-track" title="${escapeHtml(tip)}">` +
-    `<span class="prog-fill" style="width:${tPct}%"></span>` +
-    (mPct > 0 ? `<span class="prog-mast" style="width:${mPct}%"></span>` : "") +
-    `</span>`;
+// A book's or chapter's cards by memory, strongest first; the empty part is not started yet
+function memoryBarHtml(items, { tried, mastered, total }) {
+  const pct = (n) => Math.round((n / total) * 100);
+  return progBarHtml(memoryColors(items), total > 0
+    ? `${tried}/${total} started (${pct(tried)}%) · ${mastered} mastered (${pct(mastered)}%)` : "");
 }
 
 // Each retry has its own deadline. Only combine regular reviews of the same chapter.
@@ -644,6 +640,11 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         { key: "unseen", label: "Unseen", val: mat.unseen || 0, tip: "Not yet reviewed" },
       ];
       const studiedTot = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
+      // The Young part shows its cards' own memory, from almost mastered to just learned
+      const inScope = [...(scope === "openings" ? [] : this.state?.exercises || []),
+        ...(scope === "exercises" ? [] : this.state?.openings || [])];
+      const young = stripBackground(memoryColors(inScope.filter((ex) =>
+        ex.state !== "retired" && ex.status === "solved" && !ex.mastered && ex.stability >= 1)));
       const barSegs = mStages
         .filter((x) => x.val > 0)
         .map((x) => {
@@ -658,7 +659,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
             badgeCls: x.key === "mastered" ? "mastered" : x.key === "young" ? "good" : x.key === "learning" ? "due" : "",
             rows: mRows,
           });
-          return `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%" title="${x.label} (${x.tip}): ${x.val}" data-hud="${mHud}"></span>`;
+          return `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%${x.key === "young" ? `;background-image:${young}` : ""}" title="${x.label} (${x.tip}): ${x.val}" data-hud="${mHud}"></span>`;
         })
         .join("");
 
@@ -751,7 +752,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const dot = scope === "all"
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening repertoire" : "Exercise book"}"></span>`
           : "";
-        const progHtml = bulletBarHtml(b.tried, b.mastered, b.total);
+        const bookItems = (isRep ? this.state?.openings : this.state?.exercises) || [];
+        const progHtml = memoryBarHtml(bookItems.filter((e) => e.db_name === b.db_name), b);
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         const stabClsB = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
@@ -1074,6 +1076,15 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const htmlParts = [];
     const showSideHeaders = this.statsChSide === "all" && sideGroups.length > 1;
 
+    const chapterLines = new Map();
+    const chapterKey = (side, chapter) => `${side}\u0000${chapter || ""}`;
+    for (const line of this.state?.openings || []) {
+      const key = chapterKey(line.side, line.chapter);
+      if (!chapterLines.has(key)) chapterLines.set(key, []);
+      chapterLines.get(key).push(line);
+    }
+    const linesOf = (b) => chapterLines.get(chapterKey(b.side, b.chapter)) || [];
+
     const chapterRowHtml = (b, inFam) => {
       const idx = chapterLookup.length;
       chapterLookup.push(b);
@@ -1083,7 +1094,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
       const bStabCls = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
       const untouched = !(b.tried > 0 || b.due > 0);
-      const progHtml = bulletBarHtml(b.tried, b.mastered, b.total);
+      const progHtml = memoryBarHtml(linesOf(b), b);
       return `
         <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
           <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
@@ -1115,7 +1126,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const avgStabVal = hasStab ? (f.stabSum / f.stabCnt) : null;
         const avgS = hasStab ? formatStability(avgStabVal) : "·";
         const fStabCls = hasStab ? dcStabClass(avgStabVal) : "is-dim";
-        const progHtml = bulletBarHtml(f.tried, f.mastered, f.total);
+        const progHtml = memoryBarHtml(f.items.flatMap(linesOf), f);
         htmlParts.push(`
           <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
               title="${escapeHtml(`${f.fam}: ${f.items.length} chapters · click to ${open ? "collapse" : "expand"}`)}">

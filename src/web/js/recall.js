@@ -238,6 +238,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     const body = {[key]:this.currentDetail.id,solved,hinted,version:study.version,attempt_id:study.id,
       study:{...study,seconds:Math.round((Date.now()-study.started)/1000),
         personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?this._openingMoves(this.currentDetail):this.currentDetail.solver_moves}};
+    this._memoryBefore = {id: this.currentRow.id, stability: this.currentRow.stability};
     this._savingToken = token;
     this.board.lock();
     const res = await this._reliablePost(opening?"/api/opening/record":"/api/record",body);

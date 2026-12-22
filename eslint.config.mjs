@@ -12,7 +12,8 @@ const UTIL = [
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
-  "parseFamilyFilter", "scaleColor", "itemInChapterFilter", "MISTAKES_LABEL",
+  "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
+  "RECALL_STOPS", "progressColor", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcDiffClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
   "recentPipsHtml", "encodeHud", "initHoverHud",
 ];
@@ -41,7 +42,8 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
-      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", openingFamily: "readonly", apiPost: "readonly" },
+      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", openingFamily: "readonly", apiPost: "readonly",
+        memoryColor: "readonly", memoryColors: "readonly", stripBackground: "readonly", formatStability: "readonly" },
     },
   },
 ];

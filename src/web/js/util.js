@@ -186,6 +186,71 @@ function scaleColor(stops, value) {
   return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
 }
 
+// A learned card's colour, by its memory in days: blue, teal, then green as it nears mastered (21 days,
+// yellow). Its queue tile, its Memory value and its slice of a memory strip all use it.
+const TILE_STOPS = [[1, "--hm-s1"], [5, "--hm-s2"], [21, "--hm-s3"]];
+
+// "" for a card you have not started
+function memoryColor(ex) {
+  if (!ex.status) return "";
+  if (ex.status === "failed") return "var(--bad)";
+  return ex.mastered ? "var(--mat-mastered)" : scaleColor(TILE_STOPS, ex.stability);
+}
+
+// Every card's memory colour: the strongest first, then those to relearn, then the ones not started
+function memoryColors(items) {
+  const rank = (ex) => (!ex.status ? 3 : ex.status === "failed" ? 2 : ex.mastered ? 0 : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b) || (b.stability || 0) - (a.stability || 0)).map(memoryColor);
+}
+
+// A CSS background with one equal slice per colour, left to right ("" leaves a gap)
+function stripBackground(colors) {
+  if (!colors.some(Boolean)) return "none";
+  const stops = [];
+  for (let i = 0; i < colors.length; ) {
+    let j = i + 1;
+    while (j < colors.length && colors[j] === colors[i]) j++;
+    const at = (n) => `${Math.round((n / colors.length) * 1e4) / 100}%`;
+    stops.push(`${colors[i] || "transparent"} ${at(i)} ${at(j)}`);
+    i = j;
+  }
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+}
+
+// A row's progress bar: one slice per card (or game) in its colour
+function progBarHtml(colors, tip = "") {
+  return `<span class="prog-track" title="${escapeHtml(tip)}" style="background-image: ${stripBackground(colors)}"></span>`;
+}
+
+// Clean recall in percent, from blue (a quarter or less) to yellow (all of it)
+const RECALL_STOPS = [[25, "--hm-s1"], [50, "--hm-s2"], [80, "--hm-s3"], [100, "--hm-s4"]];
+
+// How far through a line a move is (0 to 1), from blue to yellow
+const PROGRESS_STOPS = [[1, "--hm-s1"], [2, "--hm-s2"], [4, "--hm-s3"], [8, "--hm-s4"]];
+const progressColor = (share) => scaleColor(PROGRESS_STOPS, 2 ** (3 * share));
+
+// Viridis score scale (blue -> teal -> green -> yellowish-green, never white) using theme --hm-s1..s4 stops.
+// Anchored around realistic guess-the-move scores (<=50% blue, 75% teal, 90% green, 100% yellow-green).
+function gameScoreColor(score) {
+  const s = Math.max(0, Math.min(100, Number(score) || 0));
+  const top = "color-mix(in oklab, var(--hm-s3) 40%, var(--hm-s4))";
+  const stops = [
+    [50, "var(--hm-s1)"],
+    [75, "var(--hm-s2)"],
+    [90, "var(--hm-s3)"],
+    [100, top],
+  ];
+  if (s <= stops[0][0]) return stops[0][1];
+  if (s >= stops[stops.length - 1][0]) return stops[stops.length - 1][1];
+  let i = 0;
+  while (s >= stops[i + 1][0]) i++;
+  const [lo, loCol] = stops[i];
+  const [hi, hiCol] = stops[i + 1];
+  const f = (s - lo) / (hi - lo);
+  if (f <= 0) return loCol;
+  return `color-mix(in oklab, ${loCol} ${Math.round((1 - f) * 1000) / 10}%, ${hiCol})`;
+}
+
 // The virtual book of your own mistakes (exercises.py)
 const MISTAKES_LABEL = "Game mistakes";
 

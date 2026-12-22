@@ -72,7 +72,7 @@
   --accent-text: #91c5ea;
   /* Card states: in text, due is blue and new turquoise; relearn is --bad and mastered yellow
      everywhere. A queue tile's fill is its memory, on the same scale as Stats: --hm-s1 to --hm-s3
-     while learned (TILE_STOPS in queue.js), then --mat-mastered. A due one has a white ring. */
+     while learned (TILE_STOPS in util.js), then --mat-mastered. A due one has a white ring. */
   --tile-ink: #0d1114;
   --due-now: #5cb3f0;
   --due-new: #4fc8b8;
@@ -867,8 +867,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   transition: background 150ms ease;
 }
 
-.move-dot.done { background: var(--good); }
-.move-dot.current { background: var(--accent); }
+.move-dot.current { background: var(--text); } /* a done one takes its colour from progressColor */
 
 .move-dot-label {
   font-family: inherit;
@@ -1225,6 +1224,25 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   border-left-color: var(--warn);
 }
 .feedback-box .fb-sub { display: block; font-size: var(--fs-md); color: var(--text-muted); margin-top: 0.14rem; }
+/* Memory after this review, from half a day to 60 days: the colours sit at 1, 5 and 21 days, as on the tiles */
+.fb-memory {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.4rem;
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+.fb-memory b { color: var(--text-strong); font-weight: 600; }
+.fb-memory-track { position: relative; flex: 0 1 19rem; height: 7px; border-radius: var(--radius-sm); background: var(--surface-hi); }
+.fb-memory-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--hm-s1) 14.5%, var(--hm-s2) 48%, var(--hm-s3) 77%, var(--hm-s4) 79%);
+  clip-path: inset(0 calc(100% - var(--pct)) 0 0);
+}
+.fb-memory-was { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-strong); }
 
 .action-row {
   display: flex;
@@ -1891,7 +1909,12 @@ input.queue-search {
   table-layout: fixed;
 }
 .db-table col.db-col-first { width: 4.5rem; }
-.db-table col.db-col-solved { width: 9.5rem; }
+.db-table col.db-col-solved { width: 14rem; }
+.db-table .prog-track { width: 7.6rem; height: 7px; }
+@media (max-width: 1000px) {
+  .db-table col.db-col-solved { width: 9.5rem; }
+  .db-table .prog-track { width: 3.4rem; }
+}
 .db-table col.db-col-count { width: 5.5rem; }
 .db-table col.db-col-synced { width: 8rem; }
 .db-table td { max-width: none; }
@@ -2084,7 +2107,7 @@ input.queue-search {
   flex-shrink: 0;
 }
 .mat-dot.mastered { background: var(--mat-mastered); }
-.mat-dot.young { background: var(--mat-young); }
+.mat-dot.young { width: 1.5rem; background: linear-gradient(90deg, var(--hm-s3), var(--hm-s2), var(--hm-s1)); }
 .mat-dot.learning { background: var(--mat-learning); }
 .mat-dot.unseen { background: var(--border); }
 
@@ -2649,26 +2672,9 @@ input.queue-search {
   width: 3.4rem;
   height: 6px;
   border-radius: var(--radius-sm);
-  background: var(--field);
-  overflow: hidden;
+  background-color: var(--field);
   vertical-align: middle;
   margin-right: 0.5rem;
-}
-.prog-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: var(--mat-young);
-  border-radius: 0;
-}
-.prog-mast {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: var(--mat-mastered);
-  border-radius: 0;
 }
 
 .forecast-lbl {
@@ -3955,14 +3961,9 @@ input.queue-search {
 }
 .session-progress-fill {
   height: 100%;
-  width: 0%;
-  background: var(--accent);
-  transition: width 220ms ease, background 220ms ease;
-}
-.session-progress-fill.is-done,
-.zen-progress-fill.is-done {
-  background: var(--good);
-  opacity: 0.72;
+  background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--hm-s4));
+  clip-path: inset(0 calc(100% - var(--pct, 0) * 1%) 0 0);
+  transition: clip-path 220ms ease;
 }
 
 .session-cap-popover {
@@ -4375,9 +4376,9 @@ input.queue-search {
 }
 .zen-progress-fill {
   height: 100%;
-  width: 0%;
-  background: var(--accent);
-  transition: width 240ms ease;
+  background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--hm-s4));
+  clip-path: inset(0 calc(100% - var(--pct, 0) * 1%) 0 0);
+  transition: clip-path 240ms ease;
 }
 /* The focus top bar is the normal docked top bar: sidebar-coloured, with a seam under it */
 .app-shell.zen-focus .zen-topbar {
@@ -4570,6 +4571,13 @@ input.queue-search {
   color: var(--text-strong);
   font-weight: 600;
 }
+/* The page you are on: its icon in the colour its cards have on Stats */
+.nav-item.active > .icon { color: var(--page, currentColor); }
+.nav-item[data-page="drills"] { --page: var(--series-ex); }
+.nav-item[data-page="openings"] { --page: var(--series-op); }
+.nav-item[data-page="games"] { --page: var(--series-game); }
+.nav-item[data-page="stats"] { --page: var(--hm-s4); }
+.nav-item[data-page="databases"] { --page: var(--hm-s3); }
 .nav-badge {
   padding: 0;
   font-size: var(--fs-sm);
@@ -4723,9 +4731,6 @@ input.queue-search {
 .session-progress-track {
   height: 2px;
   background: var(--seam);
-}
-.session-progress-fill {
-  background: var(--accent);
 }
 .topbar-icon-btn {
   width: 1.85rem;
@@ -4972,6 +4977,31 @@ input.queue-search {
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
+
+/* A slice per card, by memory (memoryColors); on Games a cell per game, by best score */
+.memory-strip {
+  flex: none;
+  height: 8px;
+  margin: 0.55rem 1.05rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-hi);
+}
+.memory-strip.is-cells {
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--n) - 1px), transparent calc(100% / var(--n) - 1px) calc(100% / var(--n)));
+}
+
+/* A value in a list on its own colour, as a queue tile is */
+.heat-chip {
+  display: inline-block;
+  min-width: 3.1rem;
+  padding: 0.06rem 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--tile);
+  color: var(--tile-ink);
+  font-weight: 500;
+  text-align: center;
+}
+.heat-chip.is-weak { color: var(--text-strong); }
 
 /* Review rating strip (1 Again / 2 Hard / 3 Good / 4 Easy) */
 #review-tools:not(:empty) {

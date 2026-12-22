@@ -30,9 +30,8 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         const total = Math.max(0, db.exercise_count || 0);
         // Started (reviewed at least once), as the Stats page counts it
         const solved = db.tried ?? db.solved ?? 0;
-        const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
         const progHtml = db.selected
-          ? `<span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
+          ? `${progBarHtml(memoryColors((this.state?.exercises || []).filter((ex) => ex.db_name === db.name)))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
           : `<span class="is-dim">·/${total}</span>`;
         const deltaHtml = (db.added_count > 0
           ? `<span class="db-delta">+${db.added_count} new</span>`
@@ -95,7 +94,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         const due = lines.filter((o) => o.state === "due").length;
         const nw = lines.filter((o) => o.state === "new").length;
         const mastered = lines.filter((o) => o.mastered).length;
-        const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
         const label = r.display_name || String(r.name || "").replace(/_/g, " ");
         const sides = [...new Set(lines.map((o) => o.side).filter(Boolean))];
         return `<tr class="db-row">
@@ -105,7 +103,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
               : ""}
           </td>
-          <td class="num"><span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
+          <td class="num">${progBarHtml(memoryColors(lines))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
           <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
           <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
           <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
@@ -227,7 +225,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const rows = cols.map((c) => {
       const total = c.game_count || 0;
       const played = c.played || 0;
-      const pct = total > 0 ? Math.min(100, Math.round((played / total) * 100)) : 0;
+      // The games you have played, by best score
+      const scores = (this.state?.games || []).filter((g) => g.db_name === c.name)
+        .map((g) => (g.attempts > 0 ? g.best_pct || 0 : -1)).sort((a, b) => b - a);
       const label = c.display_name || String(c.name || "").replace(/_/g, " ");
       const match = c.avg_best_pct === null || c.avg_best_pct === undefined ? null : Math.round(c.avg_best_pct);
       return `<tr class="db-row">
@@ -237,7 +237,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
             : ""}
         </td>
-        <td class="num"><span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
+        <td class="num">${progBarHtml(scores.map((s) => (s < 0 ? "" : gameScoreColor(s))))}<span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
         <td class="num">${total}</td>
         <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
         <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best score">${match === null ? "·" : `${match}%`}</td>
