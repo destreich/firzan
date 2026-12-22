@@ -621,6 +621,23 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
             logged = [json.loads(line) for line in f if line.strip()]
         self.assertEqual([(m["from"], m["to"], m["kind"]) for m in logged], [(old_id, new_line.id, "extended")])
 
+        # Its review history follows it, also after a restart; a later review is added to it
+        self.assertEqual(self.state.ledger.recent_ratings(new_line.id), [3])
+        self.state.record_opening_result(new_line.id, solved=False)
+        self.assertEqual(self.state.ledger.recent_ratings_map()[new_line.id], [3, 1])
+        self.assertEqual(self.state.ledger.recent_ratings(old_id), [])
+        self.state.ledger.moves = []
+        self.state.ledger.load_moves(self.state.rep_migration_log_path)
+        self.assertEqual(self.state.ledger.recent_ratings(new_line.id), [3, 1])
+
+        # Delayed recall counts a review from before the edit in the line's chapter
+        early = self.state.ledger.events[0]
+        self.assertEqual(early["id"], old_id)
+        early.update(elapsed_days=3, study={"moves": 2, "errors": [], "start": "full"})
+        recall = self.state.get_stats_payload("openings")["insights"][30]
+        self.assertEqual(recall["groups"]["Openings"]["current"]["total"], 1)
+        self.assertEqual([(s["chapter"], s["current"]["total"]) for s in recall["sources"]], [(new_line.chapter, 1)])
+
         # A further sync with no edits moves nothing
         self.assertEqual(self.state.run_sync()["migrated_opening_count"], 0)
 

@@ -2,6 +2,7 @@
 
 import copy
 import functools
+import itertools
 import json
 import os
 import shutil
@@ -27,6 +28,7 @@ class Ledger:
         self.busy = False
         self.meta = {}
         self.extra = {}
+        self.moves = []  # (time, {old id: new id}) for each sync that found edited lines
         self.log = Path(app.review_log_path)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS documents(name TEXT PRIMARY KEY, body TEXT NOT NULL)")
@@ -205,11 +207,32 @@ class Ledger:
         self.events.append(event)
         self.flush()
 
+    def load_moves(self, path):
+        """Read the log of edited lines (repertoire_migrations.jsonl), oldest first."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f if line.strip()]
+            self.moves = [
+                (ts, {m["from"]: m["to"] for m in batch})
+                for ts, batch in itertools.groupby(rows, key=lambda m: m["ts"])
+            ]
+        except (OSError, ValueError, KeyError, TypeError):
+            self.moves = []  # none yet, or unreadable: edited lines then show only their later reviews
+
+    def item_id(self, event):
+        """The id a review's item has now. Editing a line in the repertoire gives it a new id, and
+        its earlier reviews keep the old one."""
+        item_id = event.get("id")
+        for ts, moved in self.moves:
+            if event.get("ts", 0) < ts:
+                item_id = moved.get(item_id, item_id)
+        return item_id
+
     def recent_ratings_map(self, limit=5):
         """Return {item_id: [r1, ..., rk]} (oldest -> newest) of up to `limit` ratings."""
         out = {}
         for ev in self.events:
-            item_id = ev.get("id")
+            item_id = self.item_id(ev)
             rating = ev.get("rating")
             if not item_id or rating not in (1, 2, 3, 4):
                 continue
@@ -224,17 +247,7 @@ class Ledger:
 
     def recent_ratings(self, item_id, limit=5):
         """Return up to `limit` recent ratings (oldest -> newest) for one item."""
-        res = []
-        for i in range(len(self.events) - 1, -1, -1):
-            ev = self.events[i]
-            if ev.get("id") == item_id:
-                rating = ev.get("rating")
-                if rating in (1, 2, 3, 4):
-                    res.append(rating)
-                    if len(res) >= limit:
-                        break
-        res.reverse()
-        return res
+        return self.recent_ratings_map(limit).get(item_id, [])
 
     def undo(self, key):
         for i in range(len(self.events) - 1, -1, -1):

@@ -187,7 +187,8 @@ class RecoveryTests(unittest.TestCase):
 
         events = [attempt(8*day), attempt(6*day, acquisition=True), attempt(6*day-10),
                   attempt(3*day, errors=[dict(ply=2)]), attempt(day, errors=[dict(ply=2)]), attempt(300)]
-        app = NS(progress=NS(day=lambda t: t//day), ledger=NS(events=events), exercises=[item], openings=[])
+        ledger = NS(events=events, item_id=lambda e: e["id"])
+        app = NS(progress=NS(day=lambda t: t//day), ledger=ledger, exercises=[item], openings=[])
         result = stats.review_insights(app, "exercises", now)[7]
         group = result["groups"]["Game mistakes"]
         self.assertEqual(group["previous"]["total"], 1)

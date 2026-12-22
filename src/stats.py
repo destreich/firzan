@@ -134,7 +134,7 @@ def review_insights(app, scope, now):
         opening = e["kind"] == "opening"
         if scope != "all" and opening != (scope in ("openings", "lichess")):
             continue
-        item = (openings if opening else exercises).get(e["id"])
+        item = (openings if opening else exercises).get(app.ledger.item_id(e))
         # Removed sources retain their historical totals but no longer get practice links.
         if opening:
             group = "Openings"
@@ -173,7 +173,8 @@ def review_insights(app, scope, now):
             else:
                 key = (group, item.db_name, item.db_label, "", item.event)
             sources[key][previous].append(event)
-            if not previous:
+            # A review from before a line was edited may have its mistake at a move that has changed
+            if not previous and event["id"] == item.id:
                 for ply in {err.get("ply", 0) for err in study.get("errors", [])}:
                     mistakes[item.id, ply].append(event)
 

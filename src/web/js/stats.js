@@ -42,13 +42,13 @@ function upcomingCount(item) {
   return item.day_count + (item.day_count === 1 ? " card" : " cards");
 }
 
-// Stephen Few dual-layer bullet bar: tried % track with mastered % overlaid
-function bulletBarHtml(tried, mastered, total, kindCls) {
+// Started (green) with mastered (yellow) over it, coloured as in the Memory bar
+function bulletBarHtml(tried, mastered, total) {
   const tPct = total > 0 ? Math.min(100, Math.round((tried / total) * 100)) : 0;
   const mPct = total > 0 ? Math.min(tPct, Math.round((mastered / total) * 100)) : 0;
   const tip = total > 0 ? `${tried}/${total} started (${tPct}%) · ${mastered} mastered (${mPct}%)` : "";
   return `<span class="prog-track" title="${escapeHtml(tip)}">` +
-    `<span class="prog-fill ${kindCls}" style="width:${tPct}%"></span>` +
+    `<span class="prog-fill" style="width:${tPct}%"></span>` +
     (mPct > 0 ? `<span class="prog-mast" style="width:${mPct}%"></span>` : "") +
     `</span>`;
 }
@@ -751,7 +751,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const dot = scope === "all"
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening repertoire" : "Exercise book"}"></span>`
           : "";
-        const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, isRep ? "op" : "ex");
+        const progHtml = bulletBarHtml(b.tried, b.mastered, b.total);
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         const stabClsB = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
@@ -1083,7 +1083,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
       const bStabCls = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
       const untouched = !(b.tried > 0 || b.due > 0);
-      const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, "op");
+      const progHtml = bulletBarHtml(b.tried, b.mastered, b.total);
       return `
         <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
           <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
@@ -1115,7 +1115,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const avgStabVal = hasStab ? (f.stabSum / f.stabCnt) : null;
         const avgS = hasStab ? formatStability(avgStabVal) : "·";
         const fStabCls = hasStab ? dcStabClass(avgStabVal) : "is-dim";
-        const progHtml = bulletBarHtml(f.tried, f.mastered, f.total, "op");
+        const progHtml = bulletBarHtml(f.tried, f.mastered, f.total);
         htmlParts.push(`
           <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
               title="${escapeHtml(`${f.fam}: ${f.items.length} chapters · click to ${open ? "collapse" : "expand"}`)}">

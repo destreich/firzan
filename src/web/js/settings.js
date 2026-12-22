@@ -32,7 +32,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         const solved = db.tried ?? db.solved ?? 0;
         const pct = total > 0 ? Math.min(100, Math.round((solved / total) * 100)) : 0;
         const progHtml = db.selected
-          ? `<span class="prog-track"><span class="prog-fill ex" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
+          ? `<span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
           : `<span class="is-dim">·/${total}</span>`;
         const deltaHtml = (db.added_count > 0
           ? `<span class="db-delta">+${db.added_count} new</span>`
@@ -105,7 +105,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
               : ""}
           </td>
-          <td class="num"><span class="prog-track"><span class="prog-fill op" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
+          <td class="num"><span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
           <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
           <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
           <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
@@ -237,7 +237,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
             : ""}
         </td>
-        <td class="num"><span class="prog-track"><span class="prog-fill game" style="width:${pct}%"></span></span><span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
+        <td class="num"><span class="prog-track"><span class="prog-fill" style="width:${pct}%"></span></span><span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
         <td class="num">${total}</td>
         <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
         <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best score">${match === null ? "·" : `${match}%`}</td>

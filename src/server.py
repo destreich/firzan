@@ -262,6 +262,7 @@ class AppState:
             history=self.guess_history,
         )
         self.ledger = Ledger(self, base_data_dir)
+        self.ledger.load_moves(self.rep_migration_log_path)
         self.ledger.align_reviews(self.cfg.get("training", {}).get("hour", 4))
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
@@ -738,6 +739,7 @@ class AppState:
             self._last_opening_undo = None
 
         ts = round(time.time(), 3)
+        self.ledger.moves.append((ts, {m["from"]: m["to"] for m in moves}))
         try:
             common.ensure_parent_dir(self.rep_migration_log_path)
             with open(self.rep_migration_log_path, "a", encoding="utf-8") as f:
