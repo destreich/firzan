@@ -367,12 +367,12 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   const first = await currentId(page);
   await expect(tile(first)).toHaveClass(/\bactive\b/);
   await expect(tile(first)).toHaveClass(/\bis-new\b/);
-  // Each chapter shows its due and new counts; once solved, nothing is left to count
-  const firstChapter = page.locator("#queue-grid .qg-chapter", { has: page.locator(`.qg-tile[data-id="${first}"]`) });
-  await expect(firstChapter.locator(".qg-ch-counts")).toHaveText("1 new");
+  // The book's header counts what is due, new and there in all
+  const newCount = page.locator("#queue-grid .qg-book-head .qg-count.new");
+  await expect(newCount).toHaveText("4 new");
   await solveCurrent(page);
   await expect(tile(first)).toHaveClass(/\bis-later\b/);
-  await expect(firstChapter.locator(".qg-ch-counts")).toHaveCount(0);
+  await expect(newCount).toHaveText("3 new");
 
   // Clicking another tile opens it
   const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");
@@ -472,6 +472,28 @@ test("queue grid: book and chapter names filter the queue, and clicking again wi
   await page.waitForFunction(() => window.app?.state && !window.app._starting && window.app._browsing);
   await expect(page.locator("#filter-chapter")).toHaveValue("Back rank");
   await expect(tiles).toHaveCount(1);
+});
+
+test("openings grid: a tile shows its line's own move, next to the line it branches off", async ({ app: page }) => {
+  await openOpenings(page);
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  const show = (refs) => page.evaluate((list) => {
+    const base = window.app.state.openings[0];
+    window.app.filtered = list.map((ref, i) => ({ ...base, id: `line${i}`, order_index: i, ref, event: "E4 Italian - 4.c3 Nf6" }));
+    window.app._renderQueueGrid(null);
+  }, refs);
+  const tiles = page.locator("#queue-grid .qg-tile");
+  await show(["main", "7.Nc3", "7.Nc3 / 9.bxc3", "4...d6", "4...d6 / 5...Bg4", "5...Bg4 / 6...Bh5", "4...d6 / 5...Nf6"]);
+  await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4...d6", "5...Bg4", "6...Bh5", "5...Nf6"]);
+  await expect(page.locator("#queue-grid .qg-branch")).toHaveText(["7.Nc39.bxc3", "4...d65...Bg46...Bh55...Nf6"]);
+  // The chapter's code stands apart from its name
+  await expect(page.locator("#queue-grid .qg-ch-code")).toHaveText("E4");
+  await expect(page.locator("#queue-grid .qg-ch-title")).toHaveText("Italian - 4.c3 Nf6");
+
+  // The line it branches off isn't in view: say where it leaves from
+  await show(["main", "7.Nc3 / 9.bxc3"]);
+  await expect(tiles).toHaveText(["main", "7.Nc3 / 9.bxc3"]);
+  await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
 });
 
 test("openings grid: a chapter name picks its whole opening family, then just itself", async ({ app: page }) => {
@@ -1512,7 +1534,7 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator("#queue-body tr").nth(1).locator(".col-ref"))
     .toHaveAttribute("title", /Reached in 1 of your Lichess games/);
   await page.click('.queue-view-btn[data-queue-view="grid"]');
-  await expect(page.locator("#queue-grid .qg-ch-counts .qg-count.games")).toHaveText("4 games");
+  await expect(page.locator("#queue-grid .qg-ch-games")).toHaveText("4 games");
   const mainId = await page.evaluate(() => window.app.state.openings.find((r) => r.ref === "main").id);
   await expect(page.locator(`#queue-grid .qg-tile[data-id="${mainId}"]`))
     .toHaveAttribute("title", /Reached in 3 of your Lichess games/);

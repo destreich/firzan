@@ -954,9 +954,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       return;
     }
 
-    // Tiles are numbered by their place in the chapter, counted over every item (not just the
-    // ones in view) so a number stays put while you filter. Exercises keep their book number
-    // instead when every one in the chapter has a short one ("12", "4-5a").
+    // An opening line's tile shows the move that makes it different (see lineTiles below). An
+    // exercise's shows its book number when every one in the chapter has a short one ("12",
+    // "4-5a"), else its place in the chapter, counted over every item (not just the ones in view)
+    // so a number stays put while you filter.
     const all = isOp ? (this.state?.openings || []) : (this.state?.exercises || []);
     const bookOrder = (a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
     const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
@@ -1012,13 +1013,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     }
     this._gridOrdered = gridOrdered;
 
-    // Due and new counts of the items in view; a book also shows its total (a chapter's tiles do)
-    const counts = (items, withTotal = true) => {
+    // Due, new and total counts of a book's items in view (a chapter's tiles show its own)
+    const counts = (items) => {
       const due = items.filter((e) => e.state === "due").length;
       const fresh = items.filter((e) => e.state === "new").length;
       return (due ? `<span class="qg-count due">${due} due</span>` : "") +
         (fresh ? `<span class="qg-count new">${fresh} new</span>` : "") +
-        (withTotal ? `<span class="qg-count total">${items.length}</span>` : "");
+        `<span class="qg-count total">${items.length}</span>`;
     };
     // Book and chapter names are filters: click one to show only it, again to show everything
     const dbVal = document.getElementById("filter-db").value;
@@ -1040,6 +1041,43 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       for (const [key, chs] of chaptersOf) familySize.set(key, chs.size);
     }
     const seen = new Set();
+    const tileHtml = (ex, label) => {
+      const st = this._queueTileState(ex);
+      seen.add(st);
+      const cls = `qg-tile is-${st}${ex.is_new && st === "new" ? " is-added" : ""}${ex.id === activeId ? " active" : ""}`;
+      return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
+        `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
+        `data-hud="${this._queueTileHud(ex, isOp, st)}">${escapeHtml(label)}</button>`;
+    };
+    // A line's ref is its last one or two branch moves ("5.Nxe5", "4.O-O / 5.c3"). A line that
+    // branches off one before it sits right against it and shows only its own move; when that one
+    // isn't in view (filtered out, or another order), it shows both moves.
+    const lineTiles = (items) => {
+      const groups = [];
+      for (const ex of items) {
+        const parts = String(ex.ref || "").split(" / ");
+        const own = parts[parts.length - 1];
+        const last = groups[groups.length - 1];
+        if (parts.length > 1 && last?.moves.has(parts[0])) {
+          last.moves.add(own);
+          last.tiles.push(tileHtml(ex, own));
+        } else {
+          groups.push({ moves: new Set([own]), tiles: [tileHtml(ex, ex.ref)] });
+        }
+      }
+      return groups.map((g) => (g.tiles.length > 1 ? `<span class="qg-branch">${g.tiles.join("")}</span>` : g.tiles[0])).join("");
+    };
+    const exerciseTiles = (items) => items
+      .map((ex) => tileHtml(ex, useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? "")))
+      .join("");
+    // Repertoire chapters start with a code ("E8 Four Knights"): it gets its own column
+    const nameHtml = (ch) => {
+      const title = isOp ? chapterTitle(ch) : ch;
+      const code = ch.slice(0, ch.length - title.length).trim();
+      return (code ? `<span class="qg-ch-code">${escapeHtml(code)}</span> ` : "") +
+        `<span class="qg-ch-title">${escapeHtml(title)}</span>`;
+    };
+    grid.classList.toggle("has-games", chGames.size > 0);
     let html = "";
     for (const book of books.values()) {
       const bookOn = dbVal === book.filterVal && chVal === "__all__";
@@ -1049,15 +1087,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         `<span class="qg-book-name qg-filter${bookOn ? " on" : ""}" ${bookAttrs}>${escapeHtml(book.label)}</span>` +
         `<span class="qg-counts">${counts(book.items)}</span></div>`;
       for (const [ch, items] of book.chapters) {
-        const tiles = items.map((ex) => {
-          const st = this._queueTileState(ex);
-          seen.add(st);
-          const label = useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? "");
-          const cls = `qg-tile is-${st}${ex.is_new && st === "new" ? " is-added" : ""}${ex.id === activeId ? " active" : ""}`;
-          return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
-            `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
-            `data-hud="${this._queueTileHud(ex, isOp, st)}">${escapeHtml(label)}</button>`;
-        }).join("");
+        const tiles = isOp ? lineTiles(items) : exerciseTiles(items);
         // Clicking narrows one step (everything, then the family, then the chapter); clicking the
         // chapter in use widens one step back
         const famVal = isOp ? familyFilterValue(book.filterVal, familyKey(ch)) : null;
@@ -1082,14 +1112,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         }
         const chAttrs = filterAttrs(book.filterVal, target, chOn, title);
         const nGames = gamesOf(items[0].db_name, ch);
-        const chCounts = counts(items, false) + (nGames
-          ? `<span class="qg-count games" title="Reached in ${nGames} of your Lichess games">` +
-            `${nGames} game${nGames === 1 ? "" : "s"}</span>`
-          : "");
-        html += `<div class="qg-chapter"><div class="qg-ch-side">` +
-          `<div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>${escapeHtml(ch)}</div>` +
-          (chCounts ? `<div class="qg-ch-counts">${chCounts}</div>` : "") +
-          `</div><div class="qg-tiles">${tiles}</div></div>`;
+        html += `<div class="qg-chapter">` +
+          `<div class="qg-ch-name qg-filter${chOn ? " on" : ""}" ${chAttrs}>${nameHtml(ch)}</div>` +
+          `<div class="qg-tiles">${tiles}</div>` +
+          (nGames
+            ? `<div class="qg-ch-games" title="Reached in ${nGames} of your Lichess games">` +
+              `${nGames} game${nGames === 1 ? "" : "s"}</div>`
+            : "") +
+          `</div>`;
       }
       html += "</div>";
     }
