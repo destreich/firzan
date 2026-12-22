@@ -188,10 +188,6 @@ class TestGrader(unittest.TestCase):
         self.assertTrue(made[0].quit_called and made[0].closed)
         self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": 64})
         self.assertEqual(made[1].limits, [1.0, 1.0])
-        # Grader.pv scales with options.search_seconds
-        pv_deep = grader.pv("sf", START, deep)
-        self.assertEqual(pv_deep, ["e2e4"])
-        self.assertEqual(made[1].limits[-1], 1.0)
         grader.close()
         self.assertTrue(made[1].quit_called and made[1].closed)
 
@@ -199,7 +195,7 @@ class TestGrader(unittest.TestCase):
         opts = engine.Options.from_settings({"engine_think": "thorough", "engine_threads": "2", "engine_strictness": "strict"})
         expected_threads = min(2, engine.MAX_THREADS)
         self.assertEqual((opts.think, opts.threads, opts.strictness), ("thorough", expected_threads, "strict"))
-        self.assertEqual((opts.search_seconds, opts.hash_mb, opts.limits), (2.5, 128, (2.0, 6.0)))
+        self.assertEqual((opts.scan_seconds, opts.hash_mb, opts.limits), (0.5, 128, (2.0, 6.0)))
         # Move checks have their own, faster default, whatever the scan setting
         self.assertEqual((opts.check_think, opts.check_seconds), ("normal", 0.35))
         quick = engine.Options.from_settings({"engine_check_think": "quick", "engine_think": "thorough"})
@@ -312,7 +308,7 @@ class TestGameAnalyzer(unittest.TestCase):
         self._join(analyzer2)
         self.assertTrue(all(t == thorough.analysis_seconds for t in made2[0].limits))
         self.assertGreater(thorough.analysis_seconds, engine.Options(think="normal").analysis_seconds)
-        self.assertLess(thorough.analysis_seconds, thorough.search_seconds)
+        self.assertLess(thorough.analysis_seconds, engine.Options(check_think="thorough").check_seconds)
 
         # Saved: another analyzer (the app restarted) answers without an engine
         again, made_again = self._analyzer()

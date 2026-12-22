@@ -11,6 +11,7 @@ import chess.engine
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import blunders
+import engine as engine_mod
 import games as games_mod
 import lichess
 import repertoire
@@ -27,17 +28,28 @@ def _score(cp_white):
 class FakeEngine:
     """Deterministic fake UCI engine keyed by board FEN (first 4 fields)."""
 
-    def __init__(self, responses):
+    def __init__(self, responses, lines=None):
         self.responses = responses  # fen4 -> (cp_white, pv_ucis)
+        self.lines = lines or {}
+        self.checked = []
         self.closed = False
         self.limits = []
 
     def configure(self, _opts):
         pass
 
-    def analyse(self, board, limit):
-        self.limits.append(limit.time)
+    def analyse(self, board, limit, multipv=None):
         key = " ".join(board.fen().split()[:4])
+        if multipv:  # check_blunder: [(cp for the side to move, mate, pv), ...]
+            self.checked.append(key)
+            return [
+                {
+                    "score": chess.engine.PovScore(chess.engine.Mate(mate) if mate else chess.engine.Cp(cp), board.turn),
+                    "pv": [chess.Move.from_uci(u) for u in pv],
+                }
+                for cp, mate, pv in self.lines[key]
+            ]
+        self.limits.append(limit.time)
         cp, pv_ucis = self.responses.get(key, (0, [next(iter(board.legal_moves)).uci()]))
         return {
             "score": _score(cp),
@@ -85,6 +97,91 @@ class TestLichessApiBlunders(unittest.TestCase):
         self.assertGreater(bl["drop"], 20.0)
 
 
+# The Elephant Trap: 6. Nxd5?? loses a piece to 6... Nxd5! 7. Bxd8 Bb4+
+TRAP = "d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 b8d7 c4d5 e6d5 c3d5"
+TRAP_LINE = "f6d5 g5d8 f8b4 d1d2 b4d2 e1d2 e8d8 e2e4".split()
+# Legal's mate, missed: 5. h3 instead of 5. Nxe5! Bxd1 6. Bxf7+ Ke7 7. Nd5#
+LEGAL = "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 g7g6 h2h3"
+LEGAL_LINE = "f3e5 g4d1 c4f7 e8e7 c3d5".split()
+
+
+def _line(cp, pv, mate=None):
+    return {"cp": engine_mod.MATE_CP - mate if mate else cp, "mate": mate, "pv": list(pv)}
+
+
+TRAP_CHECK = {
+    "before": [_line(40, ["e2e3", "f8e7"]), _line(35, ["g1f3"])],
+    "after": [_line(420, TRAP_LINE), _line(-90, ["f8e7", "d5e7"])],
+}
+LEGAL_CHECK = {
+    "before": [_line(0, LEGAL_LINE, mate=3), _line(70, ["h2h3"])],
+    "after": [_line(-40, ["g4f3", "d1f3"]), _line(-60, ["g4e6"])],
+}
+
+
+def _game(gid="trap0001", moves=TRAP, best="e2e3", eb=None, ea=None, colour="w", speed="rapid", days=2, ply=None):
+    ucis = moves.split()
+    ply = ply or len(ucis)
+    return {
+        "id": gid, "t": NOW - days * DAY, "c": colour, "s": speed, "r": True, "res": "l",
+        "opp": "Rival", "m": moves, "analyzed": True,
+        "blunders": [{
+            "ply": ply, "played": ucis[ply - 1], "best": best, "pv": [best],
+            "eb": eb or {"cp": 40, "mate": None}, "ea": ea or {"cp": -420, "mate": None}, "drop": 38.5,
+        }],
+    }
+
+
+def _legal(gid="legal001", **kw):
+    return _game(gid, LEGAL, "f3e5", eb={"cp": None, "mate": 3}, ea={"cp": 40, "mate": None}, **kw)
+
+
+class TestLesson(unittest.TestCase):
+    """Which blunders make a card, and of what kind."""
+
+    def _lesson(self, moves, check):
+        *before, played = moves.split()
+        board = chess.Board()
+        for u in before:
+            board.push_uci(u)
+        return blunders.lesson(board, played, check)
+
+    def test_punish_when_the_move_loses_material(self):
+        # The line stops once the piece is won for good: 9... Kxd8, not the queens coming off before
+        self.assertEqual(self._lesson(TRAP, TRAP_CHECK), ("punish", TRAP_LINE[:7]))
+
+    def test_find_when_you_missed_a_win(self):
+        self.assertEqual(self._lesson(LEGAL, LEGAL_CHECK), ("find", LEGAL_LINE))
+
+    def test_no_lesson_without_one_clearly_best_move(self):
+        close = {**TRAP_CHECK, "after": [_line(420, TRAP_LINE), _line(380, ["f8e7"])]}
+        self.assertIsNone(self._lesson(TRAP, close))
+
+    def test_no_lesson_when_nothing_concrete_is_won(self):
+        # A big swing, but the line only shuffles pieces
+        quiet = {**TRAP_CHECK, "after": [_line(420, ["f8e7", "d5e7", "d8e7", "g1f3", "e8g8"]), _line(-90, ["h7h6"])]}
+        self.assertIsNone(self._lesson(TRAP, quiet))
+        # A mate too far off to find
+        far = {**LEGAL_CHECK, "before": [_line(0, LEGAL_LINE[:3], mate=9), _line(70, ["h2h3"])]}
+        self.assertIsNone(self._lesson(LEGAL, far))
+
+    def test_no_lesson_when_the_material_comes_straight_back_or_the_line_stops_too_soon(self):
+        # 7. Bxd8 takes the queen: up to there Black has lost material, whatever the engine says
+        self.assertIsNone(self._lesson(TRAP, {**TRAP_CHECK, "after": [_line(420, TRAP_LINE[:3]), _line(-90, ["f8e7"])]}))
+        self.assertIsNone(self._lesson(TRAP, {**TRAP_CHECK, "after": [_line(420, TRAP_LINE[:1]), _line(-90, ["f8e7"])]}))
+
+    def test_a_slow_win_is_no_lesson(self):
+        # Wins the knight only on move four, after quiet moves; the trap's own four are all forcing
+        slow = "h7h6 g5h4 a7a6 h4g3 a6a5 g3f4 f6d5 e2e3".split()
+        self.assertIsNone(self._lesson(TRAP, {**TRAP_CHECK, "after": [_line(420, slow), _line(-90, ["f8e7"])]}))
+        quicker = [*slow[:2], *slow[6:]]
+        self.assertEqual(self._lesson(TRAP, {**TRAP_CHECK, "after": [_line(420, quicker), _line(-90, ["f8e7"])]}),
+                         ("punish", quicker[:3]))
+
+    def test_no_lesson_after_a_move_that_ends_the_game(self):
+        self.assertIsNone(self._lesson(TRAP, {**TRAP_CHECK, "after": []}))
+
+
 class TestBlunderCardsAndStore(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -93,255 +190,180 @@ class TestBlunderCardsAndStore(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _sample_game(self, gid="rap0001", speed="rapid", moves="d4 d5 c4 e6 Nc3 Nf6 Qa4", best="g1f3", pv=None):
-        b = chess.Board()
-        ucis = []
-        for s in moves.split():
-            mv = b.parse_san(s)
-            ucis.append(mv.uci())
-            b.push(mv)
-        return {
-            "id": gid, "t": NOW - 2 * DAY, "c": "w", "s": speed, "r": True, "res": "l",
-            "opp": "Rival", "m": " ".join(ucis), "analyzed": True,
-            "blunders": [{
-                "ply": len(ucis),
-                "played": ucis[-1],
-                "best": best,
-                "pv": pv or [best],
-                "eb": {"cp": 40, "mate": None},
-                "ea": {"cp": -350, "mate": None},
-                "drop": 38.5,
-            }],
-        }
+    def _find(self, games, store=None, **kw):
+        kw = {"speeds": ["rapid", "classical"], "months": 12, "now_ms": NOW, **kw}
+        return blunders.find_blunders(games, store or self.store, **kw)
 
-    def test_builds_cards_skips_blitz_skips_repertoire_and_dismisses(self):
-        rapid = self._sample_game("rap0001", speed="rapid", pv=["g1f3", "f8e7", "e2e3"])
-        blitz = self._sample_game("blz0001", speed="blitz")
-        cards = blunders.build_blunder_cards(
-            [rapid, blitz], self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
-        )
-        self.assertEqual(len(cards), 1)
-        c = cards[0]
-        self.assertEqual(c.db_name, blunders.BLUNDER_DB)
-        self.assertEqual(c.db_label, blunders.BLUNDER_LABEL)
-        self.assertEqual(c.ref, "1-1")
-        self.assertIn("move 4", c.prompt)
+    def _cards(self, games, store=None, scheduled=(), attempts=lambda _id: 0, **kw):
+        found = self._find(games, store, **kw)
+        return blunders.build_blunder_cards(found, store or self.store, "Me", scheduled=scheduled, attempts=attempts)
+
+    def test_punish_card_shows_the_board_after_your_move(self):
+        self.store.record_check("blunder:trap0001:11", TRAP_CHECK)
+        (c,) = self._cards([_game()])
+        self.assertEqual((c.db_name, c.db_label, c.event, c.ref), ("__game_mistakes__", "Game mistakes", "Opening", "1-1"))
+        self.assertEqual((c.id, c.blunder_kind), ("blunder:trap0001:11:punish", "punish"))
+        self.assertEqual((c.side, c.last_move), ("Black", "c3d5"))
+        self.assertEqual((c.white, c.black), ("Me", "Rival"))
+        self.assertTrue(c.prompt.startswith("You played 6. Nxd5 in your rapid game vs Rival ("))
+        self.assertTrue(c.prompt.endswith("Find what it allowed."))
         self.assertTrue(c.single_move)
+        self.assertEqual([n.uci for n in c.mainline_nodes()], TRAP_LINE[:7])
+        self.assertEqual(c.root.children[0].comment, "What 6. Nxd5?? allowed (+0.4 → -4.2). e3 was better.")
+        self.assertEqual(c.lichess_url, "https://lichess.org/trap0001#11")
 
-        # Multiple games in the same month number as 1-1, 2-1, 2-2
-        rapid2 = self._sample_game(
-            "rap0002", speed="rapid", moves="d4 d5 c4 e6 Nc3 Nf6 Qa4 c6 Bg5", best="g1f3", pv=["g1f3"],
-        )
-        rapid2["t"] = NOW - 3 * DAY  # older than rap0001 -> game 2 of the month
-        rapid2["blunders"] = [
-            {"ply": 7, "played": "d1a4", "best": "g1f3", "pv": ["g1f3"],
-             "eb": {"cp": 40, "mate": None}, "ea": {"cp": -300, "mate": None}, "drop": 35.0},
-            {"ply": 9, "played": "c1g5", "best": "g1f3", "pv": ["g1f3"],
-             "eb": {"cp": 30, "mate": None}, "ea": {"cp": -280, "mate": None}, "drop": 32.0},
-        ]
-        multi = blunders.build_blunder_cards(
-            [rapid, rapid2], self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
-        )
-        self.assertEqual([x.ref for x in multi], ["1-1", "2-1", "2-2"])
-        self.assertEqual(c.blunder_uci, "d1a4")
-        self.assertEqual(c.lichess_url, "https://lichess.org/rap0001#7")
-        # Mainline holds full PV, plus blunder ?? sideline under root
-        self.assertEqual([n.uci for n in c.mainline_nodes()], ["g1f3", "f8e7", "e2e3"])
-        sidelines = [ch for ch in c.root.children if not ch.is_mainline]
-        self.assertEqual(len(sidelines), 1)
-        self.assertEqual(sidelines[0].uci, "d1a4")
-        self.assertIn(4, sidelines[0].nags)
+    def test_find_card_shows_the_board_before_your_move(self):
+        self.store.record_check("blunder:legal001:9", LEGAL_CHECK)
+        (c,) = self._cards([_legal()])
+        self.assertEqual((c.id, c.blunder_kind, c.side), ("blunder:legal001:9", "find", "White"))
+        self.assertEqual(c.last_move, "g7g6")
+        self.assertTrue(c.prompt.startswith("You missed a win on move 5 of your rapid game vs Rival ("))
+        self.assertEqual([n.uci for n in c.mainline_nodes()], LEGAL_LINE)
+        self.assertEqual(c.root.children[0].comment, "The win you missed: #3 for you.")
+        # What you played, with just the best reply, as nothing concrete was lost
+        (played,) = [n for n in c.root.children if not n.is_mainline]
+        self.assertEqual((played.uci, played.nags), ("h2h3", (4,)))
+        self.assertEqual([n.uci for n in played.children], ["g4f3"])
+        self.assertEqual(played.children[0].children, [])
 
-        # If the blunder position is inside the opening repertoire, skip it
-        rep_pgn = '[Event "W1 QGD"]\n[Site "Rep_White"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 *\n'
+    def test_only_checked_blunders_with_a_lesson_become_cards(self):
+        games = [_game(), _legal(days=3), _game("quiet001", days=4)]
+        found = self._find(games)
+        self.assertEqual([b.id for b in found], ["blunder:trap0001:11", "blunder:legal001:9", "blunder:quiet001:11"])
+        self.assertEqual(self._cards(games), [])
+        self.assertEqual(len(blunders.unchecked(found, self.store)), 3)
+        self.store.record_check("blunder:trap0001:11", TRAP_CHECK)
+        self.store.record_check("blunder:quiet001:11", {"before": TRAP_CHECK["before"], "after": []})
+        found = self._find(games)
+        self.assertEqual([b.id for b in blunders.unchecked(found, self.store)], ["blunder:legal001:9"])
+        cards = blunders.build_blunder_cards(found, self.store, "Me")
+        self.assertEqual([b.card for b in found], [cards[0], None, None])
+
+    def test_speeds_repertoire_threshold_and_dismissing(self):
+        for gid in ("trap0001", "blitz001"):
+            self.store.record_check(f"blunder:{gid}:11", TRAP_CHECK)
+        self.assertEqual(len(self._cards([_game(), _game("blitz001", speed="blitz")])), 1)
+        self.assertEqual(self._find([_game()], threshold=40), [])
+        # A position in your repertoire is left to its line
+        rep_pgn = (
+            '[Event "W1 QGD"]\n[Site "Rep_White"]\n[Result "*"]\n\n'
+            "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7 5. cxd5 exd5 6. e3 *\n"
+        )
         lines, _ = repertoire.load_repertoire_pgn_text(rep_pgn, db_name="White_Rep")
-        rep_idx = games_mod.build_repertoire_index(lines)
-        skipped = blunders.build_blunder_cards(
-            [rapid], self.store, "Me", speeds=["rapid", "classical"], months=12, rep_index=rep_idx, now_ms=NOW,
-        )
-        self.assertEqual(skipped, [])
-
-        # Dismissing persists across reloads and excludes the card permanently
-        self.assertTrue(self.store.dismiss(c.id))
+        self.assertEqual(self._find([_game()], rep_index=games_mod.build_repertoire_index(lines)), [])
+        # Removing the card lasts, and the blunder isn't checked again
+        (card,) = self._cards([_game()])
+        self.assertTrue(self.store.dismiss(blunders.card_blunder_id(card.id)))
         reloaded = blunders.BlunderStore(self.store.path)
-        self.assertTrue(reloaded.is_dismissed(c.id))
-        after_dismiss = blunders.build_blunder_cards(
-            [rapid], reloaded, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
+        self.assertEqual(self._cards([_game()], store=reloaded), [])
+        self.assertEqual(blunders.unchecked(self._find([_game()], store=reloaded), reloaded), [])
+        self.assertEqual(reloaded.check("blunder:trap0001:11"), TRAP_CHECK)
+
+    def test_one_card_per_position_numbered_by_game(self):
+        for gid in ("trap0001", "trap0002"):
+            self.store.record_check(f"blunder:{gid}:11", TRAP_CHECK)
+        self.store.record_check("blunder:legal001:9", LEGAL_CHECK)
+        games = [_game(), _game("trap0002", days=5), _legal(days=9)]
+        cards = self._cards(games)
+        self.assertEqual([(c.id, c.ref) for c in cards],
+                         [("blunder:trap0001:11:punish", "1-1"), ("blunder:legal001:9", "2-1")])
+        # The one you've studied stays
+        studied = self._cards(games, attempts=lambda card_id: int("trap0002" in card_id))
+        self.assertEqual([c.id for c in studied], ["blunder:trap0002:11:punish", "blunder:legal001:9"])
+        # Nor a second card where a book exercise has the position
+        self.assertEqual([c.ref for c in self._cards(games, scheduled={cards[0].fen4})], ["1-1"])
+
+    def test_skips_already_lost_positions(self):
+        def ids(**evals):
+            return [b.id for b in self._find([_game(**evals)])]
+
+        self.assertEqual(ids(eb={"cp": -680, "mate": None}, ea={"cp": None, "mate": -17}), [])
+        self.assertEqual(ids(eb={"cp": None, "mate": -8}, ea={"cp": None, "mate": -2}), [])
+        self.assertEqual(len(ids(eb={"cp": -250, "mate": None}, ea={"cp": -600, "mate": None})), 1)
+        # As Black the evals read the other way round
+        black = dict(moves="d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 g1f3 h7h6", best="f8e7", colour="b")
+        self.assertEqual(ids(eb={"cp": 420, "mate": None}, ea={"cp": None, "mate": 9}, **black), [])
+        self.assertEqual(len(ids(eb={"cp": 240, "mate": None}, ea={"cp": 550, "mate": None}, **black)), 1)
+
+    def test_scanner_finds_blunders_then_checks_them_and_closes_the_engine(self):
+        def fen_after(n):
+            b = chess.Board()
+            for u in TRAP.split()[:n]:
+                b.push_uci(u)
+            return " ".join(b.fen().split()[:4])
+
+        g = {k: v for k, v in _game("scan0001").items() if k not in ("analyzed", "blunders")}
+        eng = FakeEngine(
+            {fen_after(10): (40, ["e2e3", "f8e7"]), fen_after(11): (-420, TRAP_LINE)},
+            {key: [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK[part]]
+             for key, part in ((fen_after(10), "before"), (fen_after(11), "after"))},
         )
-        self.assertEqual(after_dismiss, [])
-
-    def test_skips_already_lost_positions_but_keeps_playable_worse_and_missed_mates(self):
-        # White already dead lost (-6.8 -> -#17) -> filtered out
-        dead_lost_w = self._sample_game("lostw1")
-        dead_lost_w["blunders"][0]["eb"] = {"cp": -680, "mate": None}
-        dead_lost_w["blunders"][0]["ea"] = {"cp": None, "mate": -17}
-
-        # White already facing forced mate before the move -> filtered out
-        already_mated = self._sample_game("lostw2")
-        already_mated["blunders"][0]["eb"] = {"cp": None, "mate": -8}
-        already_mated["blunders"][0]["ea"] = {"cp": None, "mate": -2}
-
-        # Black already dead lost (+4.2 for White -> +#9) -> filtered out
-        dead_lost_b = self._sample_game("lostb1", moves="d4 d5 c4 e6 Nc3 Nf6 Nf3 h6", best="f8e7")
-        dead_lost_b["c"] = "b"
-        dead_lost_b["blunders"][0]["eb"] = {"cp": 420, "mate": None}
-        dead_lost_b["blunders"][0]["ea"] = {"cp": None, "mate": 9}
-
-        # White worse but still fightable (-2.5 -> -6.0) -> kept
-        sharp_worse_w = self._sample_game("keepw1")
-        sharp_worse_w["blunders"][0]["eb"] = {"cp": -250, "mate": None}
-        sharp_worse_w["blunders"][0]["ea"] = {"cp": -600, "mate": None}
-
-        # Black worse but still fightable (+2.4 for White -> +5.5) -> kept
-        sharp_worse_b = self._sample_game("keepb1", moves="d4 d5 c4 e6 Nc3 Nf6 Nf3 h6", best="f8e7")
-        sharp_worse_b["c"] = "b"
-        sharp_worse_b["blunders"][0]["eb"] = {"cp": 240, "mate": None}
-        sharp_worse_b["blunders"][0]["ea"] = {"cp": 550, "mate": None}
-
-        # Missed forced mate for White (#4 -> +1.5) -> kept
-        missed_mate = self._sample_game("matew1")
-        missed_mate["blunders"][0]["eb"] = {"cp": None, "mate": 4}
-        missed_mate["blunders"][0]["ea"] = {"cp": 150, "mate": None}
-
-        cards = blunders.build_blunder_cards(
-            [dead_lost_w, already_mated, dead_lost_b, sharp_worse_w, sharp_worse_b, missed_mate],
-            self.store, "Me", speeds=["rapid", "classical"], months=12, now_ms=NOW,
-        )
-        kept_gids = {c.id.split(":")[1] for c in cards}
-        self.assertEqual(kept_gids, {"keepw1", "keepb1", "matew1"})
-
-    def test_local_stockfish_scanner_records_blunders_and_marks_scanned(self):
-        # 1. d4 d5 2. Qd3?? (eval drops from +30 to -380; best is c2c4)
-        b = chess.Board()
-        m1 = b.parse_san("d4")
-        b.push(m1)
-        m2 = b.parse_san("d5")
-        b.push(m2)
-        fen_before = " ".join(b.fen().split()[:4])
-        m3 = b.parse_san("Qd3")
-        b.push(m3)
-        fen_after = " ".join(b.fen().split()[:4])
-
-        g = {
-            "id": "un0001", "t": NOW - DAY, "c": "w", "s": "rapid", "r": True, "res": "l",
-            "opp": "Foe", "m": f"{m1.uci()} {m2.uci()} {m3.uci()}",
-        }
-        fake_eng = FakeEngine({
-            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": (20, ["d2d4"]),
-            fen_before: (30, ["c2c4", "e7e6"]),
-            fen_after: (-380, ["g8f6", "b1c3", "c7c5"]),
-        })
-        self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 1)
-        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: fake_eng)
-        import engine as engine_mod
+        changes = []
+        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: eng, on_change=lambda: changes.append(1))
+        self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid"], 12, now_ms=NOW)), 1)
         deep = engine_mod.Options(think="deep")
-        self.assertTrue(scanner.start([g], "fake-sf", options=deep))
+
+        def pending():
+            return blunders.unchecked(self._find([g]), self.store)
+
+        self.assertTrue(scanner.start([g], "fake-sf", options=deep, pending=pending))
         scanner._thread.join(5)
-        self.assertTrue(fake_eng.closed)
-        self.assertTrue(fake_eng.limits and all(t == deep.scan_seconds for t in fake_eng.limits))
-        self.assertTrue(self.store.is_scanned("un0001"))
-        self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid", "classical"], 12, now_ms=NOW)), 0)
-        bl = self.store.scanned_blunders("un0001")
-        self.assertEqual(len(bl), 1)
-        self.assertEqual((bl[0]["ply"], bl[0]["played"], bl[0]["best"]), (3, "d1d3", "c2c4"))
-        self.assertEqual(bl[0]["refutation"], ["g8f6", "b1c3", "c7c5"])
+        self.assertTrue(eng.closed)
+        self.assertTrue(eng.limits and all(t == deep.scan_seconds for t in eng.limits))
+        self.assertEqual(eng.checked, [fen_after(10), fen_after(11)])
+        self.assertEqual(blunders.unanalyzed_games([g], self.store, ["rapid"], 12, now_ms=NOW), [])
+        self.assertEqual([(b["ply"], b["played"], b["best"]) for b in self.store.scanned_blunders("scan0001")],
+                         [(11, "c3d5", "e2e3")])
+        self.assertEqual(self.store.check("blunder:scan0001:11"), TRAP_CHECK)
+        self.assertTrue(changes)
+        self.assertEqual(scanner.status()["state"], "idle")
+        self.assertEqual([c.blunder_kind for c in self._cards([g])], ["punish"])
+        # Nothing left to do: no engine is started
+        self.assertFalse(scanner.start([], "fake-sf", pending=pending))
 
-        # Card attaches the refutation moves under the blunder ?? sideline
-        cards = blunders.build_blunder_cards([g], self.store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
-        self.assertEqual(len(cards), 1)
-        self.assertTrue(cards[0].blunder_has_refutation)
-        bl_node = [ch for ch in cards[0].root.children if not ch.is_mainline][0]
-        chain = []
-        cur = bl_node
-        while cur.children:
-            cur = cur.children[0]
-            chain.append(cur.uci)
-        self.assertEqual(chain, ["g8f6", "b1c3", "c7c5"])
-
-    def test_server_remove_blunder_card_and_settings(self):
+    def _state(self):
         state = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync.json"),
             cache_dir=os.path.join(self.tmp.name, "cache"),
         )
-        g = self._sample_game("rap9999", speed="rapid", pv=["g1f3", "f8e7"])
+        state.cfg["engine_path"] = os.path.join(self.tmp.name, "no_engine")
         state.cfg["lichess_username"] = "Me"
+        state.cfg["lichess_months"] = 0
         state.lichess.cache.reset("Me", ["blitz", "rapid", "classical"], True)
-        state.lichess.cache.add([g])
-        with state.lock:
-            state._apply_blunder_cards()
-        self.assertEqual(len(state.exercises), 1)
-        cid = state.exercises[0].id
-        st = state.lichess_status()
-        self.assertEqual(st["blunders"]["cards"], 1)
-        self.assertEqual(st["blunders"]["unanalyzed"], 0)
-        # Disabling blunders clears them
+        state.lichess.cache.add([_game("trap9999"), _legal("legal999", days=3)])
+        return state
+
+    def test_server_cards_settings_and_removing(self):
+        state = self._state()
+        state._on_blunders_changed()
+        self.assertEqual(state.exercises, [])
+        st = state.lichess_status()["blunders"]
+        self.assertEqual((st["cards"], st["unchecked"], st["unanalyzed"], st["engine_available"]), (0, 2, 0, False))
+        # Without Stockfish nothing is started, and nothing is reported as an error
+        self.assertFalse(state.start_blunder_checks())
+        self.assertEqual(state.blunder_status()["state"], "idle")
+
+        state.blunder_store.record_check("blunder:trap9999:11", TRAP_CHECK)
+        state.blunder_store.record_check("blunder:legal999:9", LEGAL_CHECK)
+        state._on_blunders_changed()
+        ids = ["blunder:trap9999:11:punish", "blunder:legal999:9"]
+        self.assertEqual([e.id for e in state.exercises], ids)
+        self.assertEqual([e.order_index for e in state.exercises], [0, 1])
+        # Stats count every blunder by the colour you had, cards or not
+        import stats
+        phases = stats.build_stats_payload(state, "lichess")["lichess"]["blunder_phases"]
+        self.assertEqual((phases["all"]["total"], phases["White"]["cards"], phases["Black"]["total"]), (2, 2, 0))
+
         state.update_settings({"lichess_blunders_enabled": False})
-        self.assertEqual(len(state.exercises), 0)
-        # Re-enabling brings them back, then Remove permanently dismisses
+        self.assertEqual(state.exercises, [])
         state.update_settings({"lichess_blunders_enabled": True})
-        self.assertEqual(len(state.exercises), 1)
-        state.exercise_action(cid, "remove")
-        self.assertEqual(len(state.exercises), 0)
-        with state.lock:
-            state._apply_blunder_cards()
-        self.assertEqual(len(state.exercises), 0)
-
-    def test_blunder_refutation_fallback_and_on_demand_cache(self):
-        # Game continues after 4. Qa4+ with 4... Nc6 5. Nf3 Bd7 (no stored engine refutation yet)
-        g = self._sample_game(
-            "rap7777", speed="rapid",
-            moves="d4 d5 c4 e6 Nc3 Nf6 Qa4+ Nc6 Nf3 Bd7",
-            best="g1f3", pv=["g1f3", "f8e7"],
-        )
-        g["blunders"][0]["ply"] = 7
-        g["blunders"][0]["played"] = "d1a4"
-
-        cards = blunders.build_blunder_cards([g], self.store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
-        self.assertEqual(len(cards), 1)
-        self.assertFalse(cards[0].blunder_has_refutation)
-        bl_node = [ch for ch in cards[0].root.children if not ch.is_mainline][0]
-        fallback_ucis = []
-        cur = bl_node
-        while cur.children:
-            cur = cur.children[0]
-            fallback_ucis.append(cur.uci)
-        self.assertEqual(fallback_ucis, ["b8c6", "g1f3", "c8d7"])
-
-        # Server on-demand refutation upgrades the sideline, caches it in BlunderStore, and persists
-        state = server.AppState(
-            settings_path=os.path.join(self.tmp.name, "settings2.json"),
-            progress_path=os.path.join(self.tmp.name, "progress2.json"),
-            sync_state_path=os.path.join(self.tmp.name, "sync2.json"),
-            cache_dir=os.path.join(self.tmp.name, "cache2"),
-        )
-        state.cfg["lichess_username"] = "Me"
-        state.lichess.cache.reset("Me", ["blitz", "rapid", "classical"], True)
-        state.lichess.cache.add([g])
-        with state.lock:
-            state._apply_blunder_cards()
-        cid = state.exercises[0].id
-        fake_sf = os.path.join(self.tmp.name, "stockfish-fake.exe")
-        with open(fake_sf, "w", encoding="utf-8") as f:
-            f.write("")
-        state.cfg["engine_path"] = fake_sf
-        state.grader.pv = lambda *_a, **_kw: ["c8d7", "a4b3", "d5c4"]
-
-        res = state.ensure_blunder_refutation(cid)
-        self.assertTrue(res["ok"] and res["updated"])
-        self.assertEqual(state.blunder_store.refutation(cid), ["c8d7", "a4b3", "d5c4"])
-        # Rebuilding cards now picks up the cached engine refutation immediately
-        reloaded_store = blunders.BlunderStore(state.blunder_store.path)
-        cards2 = blunders.build_blunder_cards([g], reloaded_store, "Me", speeds=["rapid"], months=12, now_ms=NOW)
-        self.assertTrue(cards2[0].blunder_has_refutation)
-        bl_node2 = [ch for ch in cards2[0].root.children if not ch.is_mainline][0]
-        cached_ucis = []
-        cur = bl_node2
-        while cur.children:
-            cur = cur.children[0]
-            cached_ucis.append(cur.uci)
-        self.assertEqual(cached_ucis, ["c8d7", "a4b3", "d5c4"])
+        self.assertEqual(len(state.exercises), 2)
+        state.exercise_action(ids[0], "remove")
+        self.assertEqual([e.id for e in state.exercises], ids[1:])
+        state._on_blunders_changed()
+        self.assertEqual([e.id for e in state.exercises], ids[1:])
 
 
 class TestBlunderPhaseAndSituation(unittest.TestCase):

@@ -68,6 +68,12 @@ class MoveNode:
         return f"{self.san}{common.format_nags(self.nags)}"
 
 
+# The virtual book of your own mistakes: Lichess blunders (blunders.py) and moves missed in
+# guess-the-move (games.py). A db_name starting with "__" marks a personal card.
+MISTAKES_DB = "__game_mistakes__"
+MISTAKES_LABEL = "Game mistakes"
+
+
 @dataclass
 class Exercise:
     """A single drillable chess exercise extracted from a SCID database."""
@@ -93,15 +99,14 @@ class Exercise:
     solver_moves: int
     is_new: bool = False
     game_id: str = ""             # Set on missed-move cards from guess-the-move (games.py)
-    source_label: str = ""        # Missed-move cards: the collection the game came from
     single_move: bool = False     # True on Lichess blunder cards: move 1 completes & unlocks PV
+    blunder_kind: str = ""        # Lichess blunder cards: "find" the win you missed, or "punish" your move
     blunder_uci: str = ""         # Lichess blunder cards: the blunder played in the game
     blunder_san: str = ""         # Formatted move label, e.g. "18. Qd2"
     blunder_eval: str = ""        # Eval swing, e.g. "+0.4 → -3.8"
     blunder_phase: str = ""       # "Opening" | "Middlegame" | "Endgame"
     blunder_subphase: str = ""    # Structural sub-category, e.g. "Rook + minor", "Queenless middlegame"
     blunder_situation: str = ""   # "Equal / sharp" | "Conversion (+2+)" | "Defense" | "Missed mate" | "Allowed mate"
-    blunder_has_refutation: bool = False  # True once the blunder sideline has an engine refutation PV
     lichess_url: str = ""         # Direct link to the blunder move on Lichess
     decisive_ply: int = 0         # Ply of first solver move with decisive NAG (+- / -+) before line end
 

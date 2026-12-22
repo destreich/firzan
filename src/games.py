@@ -5,8 +5,8 @@ the annotator's side lines and comments) as exercises.MoveNode objects. Arrow an
 tags ([%cal ...], [%csl ...]) are removed from comment text.
 
 Guessing is practice, not spaced repetition: attempts are kept in their own small JSON file and
-never touch FSRS or the review log. Moves you miss do: each becomes a card in the exercise book
-"Missed game moves" (see MissedMoves), drilled and scheduled like any other exercise.
+never touch FSRS or the review log. Moves you miss do: each becomes a card in the "Game
+mistakes" book (see MissedMoves), drilled and scheduled like any other exercise.
 """
 import hashlib
 import io
@@ -164,8 +164,7 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
 GAME_FILTER_STATUSES = ("all", "unplayed", "played", "improve")
 GAME_FILTER_ORDERS = ("collection", "oldest", "newest", "shortest", "annotated", "lowest", "stale", "random")
 
-MISSED_DB = "__missed_game_moves__"
-MISSED_LABEL = "Missed game moves"
+MASTER_CHAPTER = "Master games"  # their chapter in the Game mistakes book
 
 
 def missed_card_id(game_id, ply):
@@ -233,23 +232,21 @@ class MissedMoves:
         self._save()
         return True
 
-    def build_cards(self, games_by_id, new_ids=()):
-        """The cards as exercises, in collection and move order. Cards whose game is missing or
-        no longer has that move are left out (and kept in the file, with their history)."""
+    def build_cards(self, games_by_id, new_ids=(), rep_index=None):
+        """The cards as exercises, in collection, game and move order. Cards whose game is missing
+        or no longer has that move are left out (and kept in the file, with their history), and so
+        are positions where your repertoire already has you study a move."""
         found = []
         for card_id, entry in self.data.items():
             game = games_by_id.get(entry.get("game_id"))
             if game is None:
                 continue
             card = build_missed_card(game, card_id, entry.get("ply"), is_new=card_id in new_ids)
-            if card is not None:
-                found.append(card)
-        found.sort(key=lambda c: (c.db_label.casefold(), c.event.casefold(), c.root.mainline_child.ply_from_start))
-        for i, card in enumerate(found):
-            card.order_index = i
-            card.source_label = card.db_label
-            card.db_label = MISSED_LABEL
-        return found
+            if card is None or card.fen4 in ((rep_index or {}).get(card.side) or ()):
+                continue
+            order = (game.db_label.casefold(), card.players.casefold(), game.id, int(entry["ply"]))
+            found.append((order, card))
+        return [card for _, card in sorted(found, key=lambda pair: pair[0])]
 
 
 def _copy_side_line(node, parent):
@@ -287,16 +284,13 @@ def build_missed_card(game, card_id, ply, is_new=False):
     )
     root.children = [answer] + [_copy_side_line(c, root) for c in pos.children if not c.is_mainline]
     num = board.fullmove_number
-    chapter = game.players or game.db_label
-    if game.year:
-        chapter = f"{chapter} ({game.year})"
     return ex_mod.Exercise(
         id=card_id,
-        db_name=MISSED_DB,
-        db_label=game.db_label,   # for sorting; build_cards sets the book label
+        db_name=ex_mod.MISTAKES_DB,
+        db_label=ex_mod.MISTAKES_LABEL,
         game_index=game.game_index,
         order_index=0,
-        event=chapter,
+        event=MASTER_CHAPTER,
         site=game.site,
         ref=f"move {num}{'' if side == 'White' else '…'}",
         white=game.white,

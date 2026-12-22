@@ -1616,21 +1616,6 @@ input.queue-search {
   padding: 0.32rem 1.05rem;
 }
 .qg-chapter + .qg-chapter { border-top: 1px solid var(--border-subtle); }
-/* A collection heading inside Missed game moves, above that collection's games */
-.qg-coll {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.5rem 1.05rem 0.15rem;
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-.qg-chapter + .qg-coll { border-top: 1px solid var(--border-subtle); }
-.qg-coll-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qg-coll .qg-counts { text-transform: none; letter-spacing: 0; }
 /* Long chapter names (repertoire chapters especially) wrap to a second line, then cut off */
 .qg-ch-name {
   padding-top: 0.22rem;
@@ -2881,7 +2866,8 @@ input.queue-search {
   line-height: 1.25;
   cursor: pointer;
 }
-.lc-blunder-btn:hover {
+.lc-blunder-btn.is-plain { cursor: default; }
+.lc-blunder-btn:not(.is-plain):hover {
   background: color-mix(in srgb, var(--bad) 22%, transparent);
 }
 .lc-div-top {

@@ -35,9 +35,8 @@ CACHE_SIZE = 512
 
 # Settings (Settings > Engine & Lichess > Stockfish).
 # Per preset: (search_seconds, hash_mb, scan_seconds, analysis_seconds)
-# - search_seconds: single-position calls (Lichess blunder refutation lines; move checks use the
-#   search_seconds of their own preset, engine_check_think, so a thorough scan setting doesn't
-#   make every off-book move in a drill wait)
+# - search_seconds: checking a move in a drill or a guess (always the preset engine_check_think, so
+#   a thorough scan setting doesn't make every off-book move in a drill wait)
 # - scan_seconds: per-ply time during local Lichess blunder game scans
 # - analysis_seconds: per-ply time for whole-game eval graphs
 THINK_TIMES = {
@@ -80,10 +79,6 @@ class Options:
             strictness=strictness if strictness in STRICTNESS else "normal",
             check_think=check if check in THINK_TIMES else "normal",
         )
-
-    @property
-    def search_seconds(self):
-        return THINK_TIMES[self.think][0]
 
     @property
     def check_seconds(self):
@@ -369,31 +364,6 @@ class Grader:
             "best": best_out,
         }
         return result, loss, gain
-
-    def pv(self, engine_path, fen, options=None, search_seconds=None, max_plies=5):
-        """Return the engine's top continuation (UCI moves) from `fen`, or [] if unavailable."""
-        if not engine_path:
-            return []
-        try:
-            board = chess.Board(fen)
-        except (ValueError, TypeError):
-            return []
-        if board.is_game_over():
-            return []
-        options = options or Options()
-        secs = options.search_seconds if search_seconds is None else float(search_seconds)
-        limit = chess.engine.Limit(time=secs)
-        with self._lock:
-            self._cancel_timer_locked()
-            try:
-                eng = self._get_engine_locked(engine_path, options)
-                info = eng.analyse(board, limit)
-            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
-                self._close_locked()
-                return []
-            self._arm_idle_locked()
-        return [m.uci() for m in (info.get("pv") or ())[:max_plies]]
-
 
 # ------------------------------------------------------------------ whole-game analysis
 ANALYSIS_IDLE_STOP = 15.0                         # seconds without a progress request before an analysis gives up

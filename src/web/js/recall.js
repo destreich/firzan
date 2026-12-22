@@ -12,7 +12,7 @@ mixinMethods(ScidDrillsApp, class Recall {
 
   // A sideline the book gives for your move: ?, ?! and ?? are always a miss. The book's Sidelines
   // rule decides the rest: retry (default) lets !, !!, !? and unmarked ones retry without penalty,
-  // marked lets only !, !!, !? retry, miss counts them all. Personal cards always use retry.
+  // marked lets only !, !!, !? retry, miss counts them all. Game mistakes always use retry.
   _sidelineRetries(sideline) {
     if (!sideline) return false;
     const kind = classifySideline(sideline);
@@ -101,7 +101,6 @@ mixinMethods(ScidDrillsApp, class Recall {
       }
       if (this.study.errors.length) button("Repair", () => this._repair(), "Retry the first mistake without changing the saved grade.");
     }
-    if (this.drillState==="completed" && this.currentDetail.source_id) button("Continue source", () => this._openSource(), "Practise the original line from this position without grading.");
     if (this._statsReturn) button("Back to Stats", () => {
       this._statsReturn = false;
       this._restoreModeFiltersFromSettings();

@@ -1,4 +1,4 @@
-"""Personal decision cards, daily planning and recall trends."""
+"""Daily planning, opening priorities and recall trends."""
 
 import hashlib
 import math
@@ -6,12 +6,9 @@ import statistics
 import time
 from collections import Counter, defaultdict
 
-import exercises as ex
 import lichess
 import srs
 
-OPEN = "__opening_weakness__"
-CALC = "__calculation_weakness__"
 KNOWN_DAYS = 3  # clean on this many of its latest review days in a row: you know the move
 MAX_KNOWN_MOVES = 3  # first moves a main line can skip
 DAY = 86400
@@ -53,116 +50,6 @@ def options(raw):
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:20]
-
-
-def identify(fen, opening=True):
-    return ("weak:" if opening else "calc:") + digest(lichess.position_key(fen))
-
-
-def _weakness_ref(fen, line_ref):
-    """An opening weakness card is labelled by the move it tests, like a missed game move
-    ("move 12", "move 8…"; its tile shows "12" / "8…"), then the line it comes from."""
-    parts = fen.split()
-    number = parts[5] if len(parts) > 5 else "1"
-    black = len(parts) > 1 and parts[1] == "b"
-    line = "main line" if line_ref == "main" else line_ref if line_ref.startswith("line ") else f"line {line_ref}"
-    return f"move {number}{'…' if black else ''} · {line}"
-
-
-def _in_move_order(cards):
-    """Weakness cards are found line by line; list each chapter's in the order of the moves they test."""
-
-    def move_ply(card):
-        parts = card.fen.split()
-        return int(parts[5]) * 2 + (parts[1] == "b") if len(parts) > 5 else 0
-
-    ordered = sorted(cards, key=lambda c: (c.db_name, c.event, move_ply(c)))
-    for i, card in enumerate(ordered):
-        card.order_index = i
-    return ordered
-
-
-def rebuild(app):
-    """Derive triggers from events, so undo also retracts a spurious trigger."""
-    base = [e for e in app.exercises if e.db_name not in (OPEN, CALC)]
-    extra = app.ledger.extra
-    triggers = dict(extra.get("pinned", {}))
-    history = defaultdict(list)
-    for event in app.ledger.events:
-        study = event.get("study") or {}
-        if study.get("personal"):
-            continue
-        opening = event.get("kind") == "opening"
-        seen = set()
-        for err in study.get("errors", []):
-            pos = err.get("fen", "")
-            if len(pos.split()) != 6 or pos in seen:
-                continue
-            seen.add(pos)
-            if not opening and (not err.get("ply") or err["ply"] % 2):
-                continue
-            key = identify(pos, opening)
-            ts = event["ts"]
-            kind = err["type"] == "hint"
-            records = history[key, kind]
-            if records and ts - records[-1] < 600:
-                continue
-            records.append(ts)
-            n = 3 if kind else 2
-            if len(records) >= n and ts - records[-n] <= 60 * DAY:
-                triggers.setdefault(key, dict(fen=pos, source=event["id"]))
-    wanted = {
-        lichess.position_key(row["fen"]): key for key, row in triggers.items() if key not in extra.get("dismissed", {})
-    }
-    cards = {}
-    if triggers:
-        for src in [*app.openings, *base]:
-            opening = hasattr(src, "chapter")
-            if not opening and src.db_name.startswith("__"):
-                continue
-            for child in src.mainline_nodes():
-                node = child.parent
-                pos = lichess.position_key(node.fen)
-                if pos not in wanted or (pos.split()[1] == "w") != (src.side == "White"):
-                    continue
-                key = identify(pos, opening)
-                if key not in triggers or key in extra.get("dismissed", {}):
-                    continue
-                if key in cards and triggers[key]["source"] != src.id:
-                    continue
-                root = ex.MoveNode("", "", node.fen)
-                root.children.append(
-                    ex.MoveNode(
-                        child.uci, child.san, child.fen, child.comment, child.nags, parent=root, ply_from_start=1
-                    )
-                )
-                card = ex.Exercise(
-                    id=key,
-                    db_name=OPEN if opening else CALC,
-                    db_label="Opening weaknesses" if opening else "Calculation weaknesses",
-                    game_index=src.game_index,
-                    order_index=len(cards),
-                    event=src.side + " · " + (src.chapter if opening else src.event),
-                    site="",
-                    ref=_weakness_ref(node.fen, src.ref) if opening else src.ref,
-                    white="",
-                    black="",
-                    date="",
-                    fen=node.fen,
-                    fen4=pos,
-                    side=src.side,
-                    last_move=node.uci or None,
-                    prompt="",
-                    marker_label="",
-                    root=root,
-                    mainline_plies=1,
-                    solver_moves=1,
-                    single_move=True,
-                )
-                card.source_id = src.id
-                cards[key] = card
-    app.exercises = base + _in_move_order(cards.values())
-    app.exercises_by_id = {e.id: e for e in app.exercises}
 
 
 def inbox(app):

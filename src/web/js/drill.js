@@ -137,7 +137,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this._newAttempt(detail, manual);
       this.nodeIndex = indexTree(detail.tree);
       this.startFreshDrill();
-      this._scheduleBlunderRefutation(detail, 400);
     } catch (err) {
       if (tok !== this._drillToken) return;
       // Nothing is loaded: forget the row, so clicking it again retries
@@ -145,57 +144,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.currentDetail = null;
       this._highlightQueueRow(null);
       this.showToast(`Could not load item: ${err.message}. Click it again to retry.`, "bad");
-    }
-  }
-
-  _scheduleBlunderRefutation(detail, delayMs = 400) {
-    if (!detail?.blunder_uci || detail.blunder_has_refutation || !this._engineReady()) return;
-    if (this._refutationInFlight?.has(detail.id)) return;
-    if (delayMs > 0) {
-      this._schedule(delayMs, () => this._fetchBlunderRefutation(detail));
-    } else {
-      this._fetchBlunderRefutation(detail);
-    }
-  }
-
-  async _fetchBlunderRefutation(detail) {
-    const id = detail?.id;
-    if (!id || detail.blunder_has_refutation || !this._engineReady()) return;
-    if (!this._refutationInFlight) this._refutationInFlight = new Set();
-    if (this._refutationInFlight.has(id)) return;
-    this._refutationInFlight.add(id);
-    try {
-      const res = await apiPost("/api/lichess/blunder/refutation", { exercise_id: id });
-      if (!res?.updated || !res.tree || this.currentDetail?.id !== id) return;
-      const curTree = this.currentDetail.tree;
-      const curBl = (curTree.children || []).find((c) => !c.is_mainline && c.uci === detail.blunder_uci);
-      const newBl = (res.tree.children || []).find((c) => !c.is_mainline && c.uci === detail.blunder_uci);
-      if (curBl && newBl) {
-        // Patch only the blunder sideline's children in place so root, mainline, and currentNode
-        // object references stay intact (never disrupting an in-flight Stockfish move grade).
-        curBl.children = newBl.children || [];
-      } else {
-        this.currentDetail.tree = res.tree;
-      }
-      if (res.pgn) this.currentDetail.pgn = res.pgn;
-      this.currentDetail.blunder_has_refutation = true;
-      this.nodeIndex = indexTree(this.currentDetail.tree);
-      if (this.currentNode && !this.nodeIndex.has(this.currentNode.nid)) {
-        this.currentNode = curBl || this.currentDetail.tree;
-        if (this.drillState === "completed") {
-          this.renderVariationTree();
-          this.selectVariationNode(this.currentNode, false);
-          return;
-        }
-      }
-      if (this.drillState === "completed") {
-        this.renderVariationTree();
-        this._highlightVarNode(this.currentNode, false);
-      }
-    } catch (_) {
-      // Non-critical: the blunder sideline already has its existing continuation
-    } finally {
-      this._refutationInFlight.delete(id);
     }
   }
 
@@ -265,10 +213,11 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     const targetMoves = this._exerciseTargetMoves(d);
     const mvWord = targetMoves === 1 ? "move" : "moves";
-    if (d.blunder_uci) {
+    if (d.blunder_kind) {
       this.setFeedback(
         "neutral",
-        `Find a better move for ${d.side}.`,
+        d.blunder_kind === "punish" ? `Punish ${d.blunder_san}: find the winning move for ${d.side}.`
+          : `Find the winning move for ${d.side}.`,
         this._engineReady() ? "Any move Stockfish rates as good also passes." : ""
       );
     } else if (d.game_id) {
@@ -1014,8 +963,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
           this.sound.complete();
           this._renderBoardForNode(this.currentNode, { interactive: false, animateFrom: { from, to } });
           const stoppedEarly = !this.currentDetail.single_move && Boolean(getMainlineChild(this.currentNode));
-          const endLabel = this.currentDetail.blunder_uci
-            ? "Best move found."
+          const endLabel = this.currentDetail.blunder_kind
+            ? (this.currentDetail.blunder_kind === "punish" ? `That's what ${this.currentDetail.blunder_san} allowed.` : "Best move found.")
             : stoppedEarly ? "Clear advantage reached." : "Variation complete.";
           const tailNote = stoppedEarly ? this._decisiveTailNote(this.currentNode) : "";
           const baseSub = missed ? this._missNote() : `Next review in ${dueTxt}.`;
@@ -1078,12 +1027,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         }
 
         // Lichess blunder card: if you repeat the exact blunder you played in the game, call it out
-        const isRepeatedBlunder = Boolean(this.currentDetail.blunder_uci && uci === this.currentDetail.blunder_uci);
+        const isRepeatedBlunder = this.currentDetail.blunder_kind === "find" && uci === this.currentDetail.blunder_uci;
         // Missed-move or Lichess blunder card: a move Stockfish rates as good as the best/game
         // move passes too (skip Stockfish when you repeated the known game blunder)
         const book = !this.currentDetail.personal;
         const policy = this._bookRules().alternative || "retry";
-        const engineGraded = book ? policy !== "author" : Boolean(this.currentDetail.game_id || this.currentDetail.blunder_uci);
+        const engineGraded = book ? policy !== "author" : Boolean(this.currentDetail.game_id || this.currentDetail.blunder_kind);
         let engineText = "";
         if (!isRepeatedBlunder && engineGraded && this._engineReady()) {
           const res = await this._checkCardMove(uci, san, expected);
@@ -1113,7 +1062,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         });
         let headline = this.currentDetail.game_id
           ? `✗ ${san || uci} isn't the game move.`
-          : this.currentDetail.blunder_uci
+          : this.currentDetail.blunder_kind
             ? (engineText ? `✗ ${san || uci} isn't strong enough here.` : `✗ ${san || uci} isn't the top move.`)
             : `✗ ${san || uci} isn't the book move.`;
         if (isRepeatedBlunder) {
@@ -1400,7 +1349,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   async _checkCardMove(uci, san, expected) {
     const node = this.currentNode;
     const detail = this.currentDetail;
-    const isBlunder = Boolean(detail?.blunder_uci);
+    const isBlunder = Boolean(detail?.blunder_kind);
     const token = this._drillToken;
     this._checkingMove = token;
     this._renderBoardForNode(node, {
@@ -1441,7 +1390,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const missed = this._gradedMiss();
     this.sound.complete();
     this.currentNode = expected;
-    const isBlunder = Boolean(this.currentDetail?.blunder_uci);
+    const isBlunder = Boolean(this.currentDetail?.blunder_kind);
     if (!isBlunder && !this.currentDetail.game_id) {
       this._enterCompleted(
         missed ? "warn" : "good",
@@ -1538,9 +1487,6 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this.selectVariationNode(selectNode || this.currentDetail.tree, false);
     this._updateBoardFooter();
     this._updateActionButtons();
-    if (this.currentDetail?.blunder_uci && !this.currentDetail.blunder_has_refutation) {
-      this._scheduleBlunderRefutation(this.currentDetail, 0);
-    }
   }
 
   // ------------------------------------------------------------- actions
@@ -1614,7 +1560,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this._varPeek = true;
       this._applyVarCollapsed();
     }
-    const isBlunder = Boolean(this.currentDetail.blunder_uci);
+    const isBlunder = Boolean(this.currentDetail.blunder_kind);
     const isMissedGame = Boolean(this.currentDetail.game_id);
     const moveKind = isOp ? "Repertoire move"
       : isBlunder ? "Best move"

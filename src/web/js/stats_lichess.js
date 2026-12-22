@@ -130,9 +130,12 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       if (r.speed) metaParts.push(escapeHtml(r.speed));
       if (r.t) metaParts.push(escapeHtml(shortDate(r.t)));
       const phSuffix = r.blunder_phases?.length ? ` · ${escapeHtml(r.blunder_phases.join(" / "))}` : "";
-      const blunderBtn = r.blunder_count > 0 && r.first_blunder_id
-        ? `<button type="button" class="lc-blunder-btn" data-blunder-id="${escapeHtml(r.first_blunder_id)}" ` +
-          `title="Drill blunder from this game in Drills">${r.blunder_count} blunder${r.blunder_count === 1 ? "" : "s"}${phSuffix}</button>`
+      const blunderText = `${r.blunder_count} blunder${r.blunder_count === 1 ? "" : "s"}${phSuffix}`;
+      const blunderBtn = r.blunder_card_id
+        ? `<button type="button" class="lc-blunder-btn" data-blunder-id="${escapeHtml(r.blunder_card_id)}" ` +
+          `title="Drill the card from this game in Drills">${blunderText}</button>`
+        : r.blunder_count > 0
+          ? `<span class="lc-blunder-btn is-plain" title="No clear lesson for a card here: no single best move that wins something concrete">${blunderText}</span>`
         : "";
       const metaHtml = `<div class="lc-game-meta">${metaParts.join(" · ")}${blunderBtn}</div>`;
 
@@ -370,31 +373,38 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     bar.classList.remove("hidden");
     const side = this.lcSide || "all";
     const bp = bpAll?.[side] || bpAll?.all || null;
-    const scanning = bl.state === "scanning";
+    const scanning = bl.state === "scanning" || bl.state === "checking";
     const speedTxt = (bl.speeds || ["rapid", "classical"]).join(" / ");
     let metaHtml;
-    if (scanning) {
+    if (bl.state === "checking") {
+      metaHtml = `Checking which blunders make good cards… ${bl.done || 0} / ${bl.total || 0}`;
+    } else if (scanning) {
       metaHtml = `Scanning ${bl.done || 0} / ${bl.total || 0} ${escapeHtml(speedTxt)} games… ` +
         `${bl.found || 0} new blunder${bl.found === 1 ? "" : "s"} found`;
     } else if (bl.state === "error") {
       metaHtml = `<span class="due-now">${escapeHtml(bl.error)}</span>`;
     } else {
-      const cardCnt = bp ? bp.total : (bl.cards || 0);
+      const cardCnt = bp ? bp.cards : (bl.cards || 0);
+      const total = bp ? bp.total : 0;
       const sideLabel = side === "all" ? "" : ` as ${side}`;
       const parts = [
-        `${cardCnt} drill card${cardCnt === 1 ? "" : "s"}${sideLabel} (${escapeHtml(speedTxt)}, out of book)`,
+        `${total} blunder${total === 1 ? "" : "s"}${sideLabel} (${escapeHtml(speedTxt)}, out of book)`,
+        `<span title="Blunders with one clearly best move that wins material or mates: the win you missed, or what your move allowed">${cardCnt} drill card${cardCnt === 1 ? "" : "s"}</span>`,
       ];
+      if (bl.unchecked > 0) {
+        parts.push(bl.engine_available ? `${bl.unchecked} still to check` : `${bl.unchecked} need Stockfish to become cards (Settings → Engine)`);
+      }
       if (bl.unanalyzed > 0) {
         parts.push(`${bl.unanalyzed} unanalyzed game${bl.unanalyzed === 1 ? "" : "s"}`);
       }
       metaHtml = parts.join(" · ");
     }
     // Say what the button starts: the cards due now, then today's new ones
-    const { due, fresh } = this._blundersToDrill();
+    const { due, fresh } = this._mistakesToDrill();
     const parts = [due ? `${due} due` : "", fresh ? `${fresh} new` : ""].filter(Boolean);
     const [drillText, drillTip] = parts.length
-      ? [`Drill ${parts.join(" + ")}`, "Drill the blunder cards that are due, then new ones up to today's limit."]
-      : ["Browse blunders", "Nothing to drill right now: none are due and today's new cards are done. Opens the list so you can pick one."];
+      ? [`Drill ${parts.join(" + ")}`, "Drill the Game mistakes cards that are due, then new ones up to today's limit."]
+      : ["Browse cards", "Nothing to drill right now: none are due and today's new cards are done. Opens the list so you can pick one."];
     const drillBtn = bl.cards > 0
       ? `<button type="button" class="btn btn-secondary btn-xs" title="${drillTip}" data-lc-drill-blunders>${drillText}</button>`
       : "";
@@ -427,7 +437,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         .map((p) => {
           const w = (100 * p.count / bp.total).toFixed(1);
           const cls = phCls[p.phase] || "mid";
-          return `<button type="button" class="lc-bp-seg ${cls}" style="width:${w}%" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`${p.phase}: ${p.count} blunder${p.count === 1 ? "" : "s"} (${p.pct}%) — click to drill`)}"></button>`;
+          return `<button type="button" class="lc-bp-seg ${cls}" style="width:${w}%" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`${p.phase}: ${p.count} blunder${p.count === 1 ? "" : "s"} (${p.pct}%), ${p.cards} drill card${p.cards === 1 ? "" : "s"}`)}"></button>`;
         }).join("");
 
       const legHtml = bp.phases.map((p) => {
@@ -445,12 +455,13 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
               ${bp.situations.map((s) => {
                 const cls = s.tag.startsWith("Conversion") ? "is-conv"
                   : (s.tag.includes("mate") ? "is-mate" : "");
-                return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" title="${escapeHtml(`Drill ${s.count} ${s.tag} blunder${s.count === 1 ? "" : "s"}`)}">${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
+                return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" ${s.cards ? "" : "disabled "}title="${escapeHtml(`${s.count} blunder${s.count === 1 ? "" : "s"}, ${s.cards} drill card${s.cards === 1 ? "" : "s"}`)}">${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
               }).join("")}
             </div>
           </div>`
         : "";
 
+      const cardsTip = (n, what) => (n ? `Show the ${n} ${what} card${n === 1 ? "" : "s"} in Drills` : `No ${what} cards`);
       const rowsHtml = bp.phases.map((p) => {
         const cls = phCls[p.phase] || "mid";
         const open = this._lcPhaseOpen.has(p.phase);
@@ -463,10 +474,11 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         const chevBtn = hasSubs
           ? `<button type="button" class="lc-bp-chev" data-bp-toggle="${escapeHtml(p.phase)}" aria-expanded="${open ? "true" : "false"}" title="${open ? "Collapse" : "Expand"} ${escapeHtml(p.phase)} sub-categories">${chevSvg}</button>`
           : `<span class="lc-bp-chev-pad"></span>`;
-        const phRow = `<tr class="clickable-row lc-bp-ph-row${open ? " expanded" : ""}${p.count === 0 ? " is-dim" : ""}" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`Drill ${p.count} ${p.phase.toLowerCase()} blunder${p.count === 1 ? "" : "s"}`)}">
+        const phRow = `<tr class="clickable-row lc-bp-ph-row${open ? " expanded" : ""}${p.count === 0 ? " is-dim" : ""}" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(cardsTip(p.cards, p.phase.toLowerCase()))}">
           <td>${chevBtn}<i class="lc-bp-dot ${cls}"></i><span class="lc-bp-name">${escapeHtml(p.phase)}</span></td>
           <td class="num"><span class="lc-bp-share"><span class="lc-bp-track"><span class="lc-bp-fill ${cls}" style="width:${barW}%"></span></span><span class="lc-bp-cnt">${p.count}</span><span class="lc-bp-pct">${p.pct}%</span></span></td>
-          <td class="num ${p.started ? "" : "is-dim"}">${p.started}/${p.count}</td>
+          <td class="num ${p.cards ? "" : "is-dim"}">${p.cards || "·"}</td>
+          <td class="num ${p.started ? "" : "is-dim"}">${p.cards ? `${p.started}/${p.cards}` : "·"}</td>
           <td class="num ${p.due ? "due-now" : "is-dim"}">${p.due || "·"}</td>
           <td class="num ${accCls}">${accTxt}</td>
           <td class="num ${avgCls}">${escapeHtml(avgTxt)}</td>
@@ -479,10 +491,11 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           const sAccCls = sub.acc == null ? "is-dim" : dcAccClass(sub.acc);
           const sAvgTxt = sub.avg_s_text || "·";
           const sAvgCls = sub.avg_s == null ? "is-dim" : dcStabClass(sub.avg_s, false);
-          return `<tr class="clickable-row lc-bp-sub-row" data-bp-phase="${escapeHtml(p.phase)}" data-bp-sub="${escapeHtml(sub.subphase)}" title="${escapeHtml(`Drill ${sub.count} ${sub.subphase} blunder${sub.count === 1 ? "" : "s"}`)}">
+          return `<tr class="clickable-row lc-bp-sub-row" data-bp-phase="${escapeHtml(p.phase)}" data-bp-sub="${escapeHtml(sub.subphase)}" title="${escapeHtml(cardsTip(sub.cards, sub.subphase.toLowerCase()))}">
             <td><span class="lc-bp-sub-name">${escapeHtml(sub.subphase)}</span></td>
             <td class="num"><span class="lc-bp-share"><span class="lc-bp-track"><span class="lc-bp-fill ${cls} is-sub" style="width:${sBarW}%"></span></span><span class="lc-bp-cnt">${sub.count}</span><span class="lc-bp-pct">${sub.pct}%</span></span></td>
-            <td class="num ${sub.started ? "" : "is-dim"}">${sub.started}/${sub.count}</td>
+            <td class="num ${sub.cards ? "" : "is-dim"}">${sub.cards || "·"}</td>
+            <td class="num ${sub.started ? "" : "is-dim"}">${sub.cards ? `${sub.started}/${sub.cards}` : "·"}</td>
             <td class="num ${sub.due ? "due-now" : "is-dim"}">${sub.due || "·"}</td>
             <td class="num ${sAccCls}">${sAccTxt}</td>
             <td class="num ${sAvgCls}">${escapeHtml(sAvgTxt)}</td>
@@ -511,7 +524,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
                 <tr>
                   <th>Phase / Sub-category</th>
                   <th class="num">Blunders</th>
-                  <th class="num" title="Blunders reviewed at least once">Started</th>
+                  <th class="num" title="Blunders with a clear lesson, which became drill cards">Cards</th>
+                  <th class="num" title="Cards reviewed at least once">Started</th>
                   <th class="num" title="Due for review now">Due</th>
                   <th class="num" title="Accuracy: share of all reviews passed">Acc</th>
                   <th class="num" title="Average memory: how long until your chance of recalling one falls to 90%">Memory</th>
@@ -530,7 +544,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     bar.querySelector("[data-acc-target='lc_blunders']")?.addEventListener("click", () => {
       this.toggleStatsSection("lc_blunders");
     });
-    bar.querySelector("[data-lc-drill-blunders]")?.addEventListener("click", () => this.drillLichessBlunders());
+    bar.querySelector("[data-lc-drill-blunders]")?.addEventListener("click", () => this.drillGameMistakes());
     bar.querySelector("[data-lc-scan-blunders]")?.addEventListener("click", () => this.triggerBlunderScan());
     bar.querySelector("[data-lc-stop-scan]")?.addEventListener("click", () => this.stopBlunderScan());
 
@@ -543,23 +557,28 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         this._renderLichessBlundersBar(lc, bpAll);
       });
     });
+    // A phase or sub-category opens its cards in Drills, if any of its blunders became one
+    const openCards = (phase, sub = null) => {
+      const row = bp.phases.find((p) => p.phase === phase);
+      const part = sub ? row.subs.find((s) => s.subphase === sub) : row;
+      if (part?.cards) this.drillGameMistakes(phase, sub ? `"${sub}"` : "");
+    };
     bar.querySelectorAll(".lc-bp-seg[data-bp-phase]").forEach((btn) => {
-      btn.addEventListener("click", () => this.drillLichessBlunders(btn.dataset.bpPhase));
+      btn.addEventListener("click", () => openCards(btn.dataset.bpPhase));
     });
     bar.querySelectorAll("tr.lc-bp-ph-row[data-bp-phase]").forEach((tr) => {
       tr.addEventListener("click", () => {
-        if (tr.classList.contains("is-dim")) return;
-        this.drillLichessBlunders(tr.dataset.bpPhase);
+        openCards(tr.dataset.bpPhase);
       });
     });
     bar.querySelectorAll("tr.lc-bp-sub-row[data-bp-sub]").forEach((tr) => {
       tr.addEventListener("click", () => {
-        this.drillLichessBlunders(tr.dataset.bpPhase, `"${tr.dataset.bpSub}"`);
+        openCards(tr.dataset.bpPhase, tr.dataset.bpSub);
       });
     });
     bar.querySelectorAll("[data-bp-sit]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        this.drillLichessBlunders("__all__", `"${btn.dataset.bpSit}"`);
+        this.drillGameMistakes("__all__", `"${btn.dataset.bpSit}"`);
       });
     });
   }

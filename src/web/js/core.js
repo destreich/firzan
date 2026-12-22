@@ -1324,20 +1324,17 @@ class ScidDrillsApp {
     }
   }
 
-  async drillLichessBlunders(phase = "__all__", searchQuery = "") {
+  async drillGameMistakes(phase = "__all__", searchQuery = "") {
     if (!this.state) return;
-    const haveBlunders = (this.state.exercises || []).filter((e) => e.db_label === "Lichess blunders").length;
-    const expected = this.state.lichess?.blunders?.cards ?? 0;
-    if (haveBlunders === 0 || (expected > 0 && haveBlunders !== expected)) {
-      await this._refreshLichessCounts();
-    }
+    const have = (this.state.exercises || []).filter((e) => e.blunder_kind).length;
+    if (!have || have !== (this.state.lichess?.blunders?.cards ?? have)) await this._refreshLichessCounts();
     const chVal = phase || "__all__";
-    this.state.settings.filter_db = "Lichess blunders";
+    this.state.settings.filter_db = MISTAKES_LABEL;
     this.state.settings.filter_chapter = chVal;
     this.state.settings.filter_status = "all";
     this.showPage("drills");
     this.refreshBookOptions();
-    document.getElementById("filter-db").value = "Lichess blunders";
+    document.getElementById("filter-db").value = MISTAKES_LABEL;
     this.refreshChapterOptions(chVal);
     const chSel = document.getElementById("filter-chapter");
     if ([...chSel.options].some((o) => o.value === chVal)) {
@@ -1359,10 +1356,9 @@ class ScidDrillsApp {
     this.rebuildQueueAndSelect(false);
   }
 
-  // How many Lichess blunder cards you can drill now: the due ones, then new ones within the
-  // daily limit for personal cards
-  _blundersToDrill() {
-    const rows = (this.state?.exercises || []).filter((e) => e.db_label === "Lichess blunders");
+  // How many Game mistakes cards you can drill now: the due ones, then new ones within their limit
+  _mistakesToDrill() {
+    const rows = (this.state?.exercises || []).filter((e) => e.personal);
     const due = rows.filter((e) => e.state === "due").length;
     const waiting = rows.filter((e) => e.state === "new").length;
     const fresh = this._newCapOverride.exercises === this._todayKey() ? waiting : Math.min(waiting, this._left("personal"));
@@ -1373,12 +1369,13 @@ class ScidDrillsApp {
   // is running, check on it every 2 s; when new games or blunders land, refresh counts & cards.
   _watchLichessFetch() {
     const lc = this.state?.lichess;
-    const busy = lc?.state === "fetching" || lc?.blunders?.state === "scanning";
+    const working = (st) => st?.state === "fetching" || ["scanning", "checking"].includes(st?.blunders?.state);
+    const busy = working(lc);
     if (this._lichessTimer || !lc?.enabled || !busy) return;
     let lastCards = lc.blunders?.cards ?? 0;
     const tick = async () => {
       const st = await apiGet("/api/lichess/status").catch(() => null);
-      const stillBusy = st?.state === "fetching" || st?.blunders?.state === "scanning";
+      const stillBusy = working(st);
       if (stillBusy) {
         Object.assign(this.state.lichess, st);
         const nowCards = st.blunders?.cards ?? 0;
@@ -1687,38 +1684,22 @@ class ScidDrillsApp {
       this._refreshFamilyOptions(sel, dbVal, desired, listed);
       return;
     }
-    // Exercises: chapters under their book, in source order. Missed game moves (a chapter per game)
-    // list the collections the games came from instead, each picking all of its games; a game
-    // picked on its own (from the grid) shows under its collection while it's the filter.
+    // Exercises: chapters under their book, in source order
     const books = new Map();
     for (const item of this.state?.exercises || []) {
       if (dbVal !== "__all__" && item.db_label !== dbVal) continue;
       if (!listed(item)) continue;
       const label = item.db_label || "(No book)";
-      const ch = item.event || "(No chapter)";
-      if (!books.has(label)) books.set(label, []);
-      const entries = books.get(label);
-      const key = item.source_label ? collectionFilterValue(item.source_label) : ch;
-      let entry = entries.find((e) => e.key === key);
-      if (!entry) {
-        entry = { key, coll: item.source_label || "", chapters: [] };
-        entries.push(entry);
-      }
-      if (!entry.chapters.includes(ch)) entry.chapters.push(ch);
+      if (!books.has(label)) books.set(label, new Set());
+      books.get(label).add(item.event || "(No chapter)");
     }
     const values = new Set(["__all__"]);
     let html = `<option value="__all__">All chapters</option>`;
-    for (const [label, entries] of books) {
+    for (const [label, chapters] of books) {
       html += `<optgroup label="${escapeHtml(label)}">`;
-      for (const { key, coll, chapters } of entries) {
-        values.add(key);
-        const n = chapters.length;
-        const text = coll ? `${coll} (${n} ${n === 1 ? "game" : "games"})` : key;
-        html += `<option value="${escapeHtml(key)}">${escapeHtml(text)}</option>`;
-        if (coll && chapters.includes(desired)) {
-          values.add(desired);
-          html += `<option value="${escapeHtml(desired)}">↳ ${escapeHtml(desired)}</option>`;
-        }
+      for (const ch of chapters) {
+        values.add(ch);
+        html += `<option value="${escapeHtml(ch)}">${escapeHtml(ch)}</option>`;
       }
       html += `</optgroup>`;
     }

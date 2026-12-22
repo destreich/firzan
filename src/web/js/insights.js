@@ -5,7 +5,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     const {scope, games, insights, lichess} = this.statsData;
     const days = this.recallDays || 30;
     const data = insights?.[days] || {groups:{}, sources:[], mistakes:[]};
-    const filters = scope === "exercises" ? ["All", "Book exercises", "Personal cards"] : [];
+    const filters = scope === "exercises" ? ["All", "Book exercises", "Game mistakes"] : [];
     const group = filters.length && filters.includes(this.exerciseGroup) ? this.exerciseGroup : "All";
     const choices = (items, selected, key) => items.map(v =>
       `<button class="scope-btn" data-${key}="${v}"
@@ -40,7 +40,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
       if ("missed" in d) {
         this.showPage("drills",false,true);
         document.getElementById("queue-search").value = "";
-        this.state.settings.filter_chapter = "__all__";
+        this.state.settings.filter_chapter = "Master games";
         document.getElementById("filter-status").value = "all";
         const book = document.getElementById("filter-db");
         book.value = d.missed;
@@ -62,8 +62,8 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     };
 
     if (scope === "games") {
-      const missed = this.state.exercises.find(r=>r.db_name==="__missed_game_moves__");
-      const links = (missed ? `<button class="btn btn-secondary btn-xs" title="Browse the missed moves book without starting a drill." data-missed="${escapeHtml(missed.db_label)}">Missed game moves →</button>` : "") +
+      const missed = this.state.exercises.find(r=>r.personal && r.game_id);
+      const links = (missed ? `<button class="btn btn-secondary btn-xs" title="Browse the moves you missed in master games without starting a drill." data-missed="${escapeHtml(missed.db_label)}">Missed moves →</button>` : "") +
         '<button class="btn btn-secondary btn-xs" title="Open the master game collection for guess-the-move practice." data-games>Browse games →</button>';
       const score = (title, row) => metric(title,row?.count ? Math.round(row.score)+"%" : "—", `${row?.count||0} attempts`);
       host.innerHTML = panel("Guess the move", "", `<div class="insight-values">
@@ -112,7 +112,7 @@ mixinMethods(ScidDrillsApp, class InsightMethods {
     };
     // "Previous" stays hidden until there is an earlier period to compare with
     const hasPrev = (p.total || 0) > 0;
-    const shown = (scope==="all" ? ["Openings","Book exercises","Personal cards"].map(label=>({
+    const shown = (scope==="all" ? ["Openings","Book exercises","Game mistakes"].map(label=>({
       label,...data.groups[label]
     })) : sources.slice().sort((a,b)=>(b.current.total||0)-(a.current.total||0))).filter(r=>r.current?.total || r.previous?.total);
     const rows = shown.map(({label,side,chapter,current:m,previous})=>`<tr>

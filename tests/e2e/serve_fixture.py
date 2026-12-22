@@ -38,6 +38,26 @@ LICHESS_GAMES = [
 ]
 
 
+# What Stockfish said of "blunderer"'s two blunders, as there is no engine here: the Elephant Trap
+# (what 6. Nxd5 allowed) and Legal's mate (missed with 5. h3)
+BLUNDER_CHECKS = {
+    "blunder:trap0001:11": {
+        "before": [{"cp": 40, "mate": None, "pv": ["e2e3", "f8e7"]}, {"cp": 35, "mate": None, "pv": ["g1f3"]}],
+        "after": [
+            {"cp": 420, "mate": None, "pv": "f6d5 g5d8 f8b4 d1d2 b4d2 e1d2 e8d8 e2e4".split()},
+            {"cp": -90, "mate": None, "pv": ["f8e7", "d5e7"]},
+        ],
+    },
+    "blunder:legal001:9": {
+        "before": [
+            {"cp": 99997, "mate": 3, "pv": "f3e5 g4d1 c4f7 e8e7 c3d5".split()},
+            {"cp": 70, "mate": None, "pv": ["h2h3"]},
+        ],
+        "after": [{"cp": -40, "mate": None, "pv": ["g4f3"]}, {"cp": -60, "mate": None, "pv": ["g4e6"]}],
+    },
+}
+
+
 def fake_lichess(username, params):
     """The export API for "tester" and "blunderer" (any other name: no games)."""
     uid = username.lower()
@@ -45,25 +65,29 @@ def fake_lichess(username, params):
     since = int(params.get("since", 0))
     until = int(params.get("until", now + 1))
     if uid == "blunderer":
-        # One analyzed rapid game with a clear blunder out of book (4. Qa4?? instead of 4. Nf3),
-        # plus one unanalyzed rapid game so the blunder bar shows both drillable & unanalyzed counts
+        # Two analyzed rapid games, each with a blunder that makes a drill card (see BLUNDER_CHECKS),
+        # plus one unanalyzed so the blunder bar shows both drillable & unanalyzed counts
         out = []
-        created1 = now - 2 * 86400 * 1000
-        if since <= created1 <= until:
-            out.append({
-                "id": "blund001", "rated": True, "variant": "standard", "speed": "rapid",
-                "createdAt": created1, "status": "resign", "winner": "black",
-                "players": {
-                    "white": {"user": {"name": "blunderer", "id": "blunderer"}},
-                    "black": {"user": {"name": "Tactician", "id": "tactician"}},
-                },
-                "moves": "d4 d5 c4 e6 Nc3 Nf6 Qa4",
-                "analysis": [
-                    {"eval": 20}, {"eval": 20}, {"eval": 25}, {"eval": 25},
-                    {"eval": 30}, {"eval": 30},
-                    {"eval": -340, "best": "g1f3", "variation": "Nf3 Be7 e3", "judgment": {"name": "Blunder"}},
-                ],
-            })
+        for gid, days, moves, analysis in (
+            ("trap0001", 3, "d4 d5 c4 e6 Nc3 Nf6 Bg5 Nbd7 cxd5 exd5 Nxd5", [{"eval": 30}] * 10 + [
+                {"eval": -420, "best": "e2e3", "variation": "e3 Be7", "judgment": {"name": "Blunder"}},
+            ]),
+            ("legal001", 2, "e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 h3", [{"eval": 30}] * 7 + [
+                {"mate": 3},
+                {"eval": 40, "best": "f3e5", "variation": "Nxe5 Bxd1", "judgment": {"name": "Blunder"}},
+            ]),
+        ):
+            created = now - days * 86400 * 1000
+            if since <= created <= until:
+                out.append({
+                    "id": gid, "rated": True, "variant": "standard", "speed": "rapid",
+                    "createdAt": created, "status": "resign", "winner": "black",
+                    "players": {
+                        "white": {"user": {"name": "blunderer", "id": "blunderer"}},
+                        "black": {"user": {"name": "Tactician", "id": "tactician"}},
+                    },
+                    "moves": moves, "analysis": analysis,
+                })
         created2 = now - 1 * 86400 * 1000
         if since <= created2 <= until:
             out.append({
@@ -126,6 +150,9 @@ def main():
             "sound_enabled": False,
             "auto_sync_on_startup": False,
         }, f)
+
+    with open(os.path.join(tmp, "lichess_blunders.json"), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "scanned": {}, "dismissed": [], "checks": BLUNDER_CHECKS}, f)
 
     scid_sync.export_scid_to_pgn = fake_export
     state = server.AppState(

@@ -252,13 +252,12 @@ class TestMissedMoves(unittest.TestCase):
         mm = games.MissedMoves(self.path)
         mm.add_attempt(self.opera.id, [{"ply": 29, "result": "missed"}])
         (card,) = mm.build_cards(self.by_id, new_ids=set(mm.data))
-        self.assertEqual((card.db_name, card.db_label), (games.MISSED_DB, games.MISSED_LABEL))
-        self.assertEqual(card.source_label, self.opera.db_label)
+        self.assertEqual((card.db_name, card.db_label), ("__game_mistakes__", "Game mistakes"))
         self.assertEqual(card.game_id, self.opera.id)
         self.assertEqual(card.side, "White")
         self.assertEqual(card.ref, "move 15")
-        self.assertTrue(card.event.startswith("Morphy, Paul"))
-        self.assertTrue(card.event.endswith("(1858)"))
+        self.assertEqual(card.event, "Master games")
+        self.assertTrue(card.players.startswith("Morphy, Paul"))
         self.assertIn("Find the move Morphy played", card.prompt)
         self.assertEqual(card.last_move, "e7e6")   # 14...e6, highlighted
         self.assertTrue(card.is_new)
@@ -273,6 +272,15 @@ class TestMissedMoves(unittest.TestCase):
         game_pos = games.mainline_fens(self.opera.root)
         self.assertEqual(card.fen, game_pos[28])
         self.assertIs(side_line.parent, card.root)
+
+    def test_no_card_where_your_repertoire_has_a_move(self):
+        mm = games.MissedMoves(self.path)
+        mm.add_attempt(self.opera.id, [{"ply": 29, "result": "missed"}, {"ply": 31, "result": "missed"}])
+        cards = mm.build_cards(self.by_id)
+        self.assertEqual([c.ref for c in cards], ["move 15", "move 16"])
+        index = {"White": {cards[0].fen4: {"a1a1"}}, "Black": {cards[1].fen4: {"a1a1"}}}
+        # Only your repertoire for the same side counts
+        self.assertEqual([c.ref for c in mm.build_cards(self.by_id, rep_index=index)], ["move 16"])
 
     def test_cards_without_their_game_are_hidden_but_kept(self):
         mm = games.MissedMoves(self.path)
@@ -403,14 +411,14 @@ class TestGamesApi(unittest.TestCase):
 
         # The missed move (16. Qb8+) became an exercise card in its own book
         (card,) = res["missed_cards"]
-        self.assertEqual((card["db_label"], card["ref"], card["game_id"]), ("Missed game moves", "move 16", row["id"]))
-        self.assertEqual(card["source_label"], "Master Games")
+        self.assertEqual((card["db_label"], card["ref"], card["game_id"]), ("Game mistakes", "move 16", row["id"]))
+        self.assertEqual(card["event"], "Master games")
         self.assertEqual(card["state"], "new")
         self.assertEqual(res["summary"]["new"], 1)
         st = self._get("/api/state")
         self.assertEqual([e["id"] for e in st["exercises"]], [card["id"]])
         # Not a SCID database
-        self.assertNotIn("Missed game moves", [d["display_name"] for d in st["databases"]])
+        self.assertNotIn("Game mistakes", [d["display_name"] for d in st["databases"]])
         ex = self._get(f"/api/exercise/{card['id']}")
         self.assertEqual(ex["tree"]["children"][0]["san"], "Qb8+")
         self.assertEqual(ex["tree"]["children"][0]["children"], [])

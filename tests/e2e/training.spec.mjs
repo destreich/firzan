@@ -204,14 +204,14 @@ test("Keyboard focus tooltip shows button descriptions and dismisses on Escape",
 });
 
 
-test("Stats compares matching periods and carries the personal filter into Exercises", async ({app:page})=>{
+test("Stats compares matching periods and carries the Game mistakes filter into Exercises", async ({app:page})=>{
   await page.route(/\/api\/stats\?scope=(all|exercises|openings)$/,async route=>{
     const response=await route.fetch();
     const json=await response.json();
     if (json.insights) {
       const pair={current:{total:5,clean:4,hint:1},previous:{total:10,clean:6}};
-      json.insights[7].groups={"All":pair,"Openings":pair,"Personal cards":pair};
-      json.insights[7].sources=[{group:"Personal cards",label:"Missed moves",chapter:"Example",...pair}];
+      json.insights[7].groups={"All":pair,"Openings":pair,"Game mistakes":pair};
+      json.insights[7].sources=[{group:"Game mistakes",label:"Missed moves",chapter:"Example",...pair}];
     }
     await route.fulfill({response,json});
   });
@@ -227,8 +227,8 @@ test("Stats compares matching periods and carries the personal filter into Exerc
   await expect(panel.locator("[data-group='All']")).toHaveAttribute("aria-pressed","true");
   await expect(panel).toContainText("4/5");
   await page.click('[data-stats-scope="all"]');
-  await panel.locator("[data-filter='Personal cards']").click();
-  await expect(panel.locator("[data-group='Personal cards']")).toHaveAttribute("aria-pressed","true");
+  await panel.locator("[data-filter='Game mistakes']").click();
+  await expect(panel.locator("[data-group='Game mistakes']")).toHaveAttribute("aria-pressed","true");
   await expect(panel).toContainText("Missed moves");
   await panel.locator("[data-group='Book exercises']").click();
   await expect(panel).not.toContainText("Missed moves");

@@ -153,7 +153,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     container.querySelector("[data-db-lichess-fetch]")?.addEventListener("click", () => this.triggerLichessFetch());
     container.querySelector("[data-db-lichess-scan]")?.addEventListener("click", () => this.triggerBlunderScan());
     container.querySelector("[data-db-lichess-stop]")?.addEventListener("click", () => this.stopBlunderScan());
-    container.querySelector("[data-db-lichess-drill]")?.addEventListener("click", () => this.drillLichessBlunders());
+    container.querySelector("[data-db-lichess-drill]")?.addEventListener("click", () => this.drillGameMistakes());
     container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("lichess"));
   }
 
@@ -176,11 +176,13 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       const bl = lc.blunders || {};
       let blPart = "";
       if (bl.enabled) {
-        if (bl.state === "scanning") {
+        if (bl.state === "checking") {
+          blPart = ` · checking blunders ${bl.done || 0}/${bl.total || 0}`;
+        } else if (bl.state === "scanning") {
           blPart = ` · scanning ${bl.done || 0}/${bl.total || 0} (${bl.found || 0} blunders)`;
         } else {
           const bits = [];
-          if (bl.cards) bits.push(`${bl.cards} blunder${bl.cards === 1 ? "" : "s"}`);
+          if (bl.cards) bits.push(`${bl.cards} blunder card${bl.cards === 1 ? "" : "s"}`);
           if (bl.unanalyzed) bits.push(`${bl.unanalyzed} unanalyzed`);
           if (bits.length) blPart = ` · ${bits.join(", ")}`;
         }
@@ -188,14 +190,14 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · synced ${escapeHtml(when)}</span>`;
     }
     const bl = lc.blunders || {};
-    const scanning = bl.state === "scanning";
+    const scanning = bl.state === "scanning" || bl.state === "checking";
     const scanBtn = bl.enabled && (scanning || (bl.unanalyzed > 0 && bl.engine_available))
       ? (scanning
         ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analyzed." data-db-lichess-stop>Stop scan</button>`
         : `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-scan title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
       : "";
     const drillBtn = bl.enabled && bl.cards > 0
-      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Lichess blunder cards in Drills." data-db-lichess-drill>Drill ${bl.cards} blunder${bl.cards === 1 ? "" : "s"}</button>`
+      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Game mistakes cards in Drills." data-db-lichess-drill>Game mistakes</button>`
       : "";
     return `
       <section class="stats-sheet-section db-rep-section">

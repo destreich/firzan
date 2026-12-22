@@ -945,6 +945,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     document.getElementById("filter-db").value = card.db_label;
     this.state.settings.filter_db = card.db_label;
     this.refreshChapterOptions(card.event);
+    document.getElementById("queue-search").value = `"${card.players}"`; // the chapter holds every game
     document.getElementById("filter-status").value = "all";
     document.getElementById("filter-hide-retired").checked = true;
     this._persistFilters();
@@ -993,7 +994,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     }
     const n = cards.length;
     this.showToast(
-      `${n} missed ${n === 1 ? "move" : "moves"} added to the "Missed game moves" book.`,
+      `${n} missed ${n === 1 ? "move" : "moves"} added to the "Game mistakes" book.`,
       "info",
       5000
     );

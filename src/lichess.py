@@ -152,22 +152,6 @@ def _extract_api_blunders(ucis, analysis, color):
                         "ea": ea,
                         "drop": round(drop, 1),
                     }
-                    # If the opponent missed the refutation on the next ply, Lichess includes the
-                    # exact refutation PV right in analysis[i + 1].
-                    if i + 1 < limit and isinstance(analysis[i + 1], dict):
-                        nxt = analysis[i + 1]
-                        nxt_best = str(nxt.get("best") or "").strip()
-                        nxt_var = nxt.get("variation") or ""
-                        if nxt_best or nxt_var:
-                            b_after = board.copy(stack=False)
-                            try:
-                                b_after.push_uci(uci)
-                            except ValueError:
-                                b_after = None
-                            if b_after is not None:
-                                ref_pv = _parse_variation_pv(b_after, nxt_best, nxt_var)
-                                if ref_pv:
-                                    bl_item["refutation"] = ref_pv[: MAX_PV_PLIES - 1]
                     if jname=="blunder" or drop >= 5:
                         out.append(bl_item)
         try:

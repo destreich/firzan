@@ -26,6 +26,7 @@ import chess.svg
 import blunders as blunders_mod
 import common
 import engine as engine_mod
+import exercises as ex_mod
 import games as games_mod
 import lichess as lichess_mod
 import remote as remote_mod
@@ -255,7 +256,7 @@ class AppState:
         self.games = []
         self.games_by_id = {}
         self.guess_history = games_mod.GuessHistory(self.guess_history_path)
-        # Moves missed in finished games, drilled as exercises in the "Missed game moves" book
+        # Moves missed in finished games, drilled as exercises in the "Game mistakes" book
         self.missed_moves = games_mod.MissedMoves(
             os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "missed_moves.json"),
             history=self.guess_history,
@@ -274,17 +275,16 @@ class AppState:
             common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json"),
             on_done=self._on_lichess_fetch_done,
         )
-        # Blunder drill cards from your Lichess games (server-analyzed + opt-in local Stockfish scan)
+        # Blunders in your Lichess games (server-analyzed + opt-in local Stockfish scan); the ones
+        # with a clear lesson become cards in the "Game mistakes" book
         blunders_path = (
             common.LICHESS_BLUNDERS_PATH
             if progress_path is None
             else os.path.join(base_data_dir, "lichess_blunders.json")
         )
         self.blunder_store = blunders_mod.BlunderStore(blunders_path)
-        self._blunder_new_ids = set()
-        self.blunder_scanner = blunders_mod.BlunderScanner(
-            self.blunder_store, on_game_done=self._on_blunder_game_done,
-        )
+        self.blunders = []
+        self.blunder_scanner = blunders_mod.BlunderScanner(self.blunder_store, on_change=self._on_blunders_changed)
         self._openings_gen = 0  # bumped whenever self.openings is replaced
         self._lichess_cache = (None, None)
 
@@ -399,7 +399,7 @@ class AppState:
             elif kind == "game":
                 if self.cfg.get("game_filter_db") == old:
                     self.cfg["game_filter_db"] = label
-                self._apply_missed_cards()
+                self._apply_mistake_cards()
             self.save_cfg()
 
     def selected_databases(self):
@@ -427,6 +427,7 @@ class AppState:
                 with self.lock:
                     self._startup_sync = False
                 self.bump_revision()
+                self.start_blunder_checks()
 
         threading.Thread(target=_run, name="startup-sync", daemon=True).start()
         return sync
@@ -504,14 +505,12 @@ class AppState:
                 self.games_by_id = {g.id: g for g in self.games}
                 self.game_stats = games_res["db_stats"]
                 self.exercises = res["exercises"]
-                self._apply_missed_cards()
                 self.db_stats = res["db_stats"]
                 self.openings = rep_res["lines"]
                 self.openings_by_id = {ln.id: ln for ln in self.openings}
                 self._rep_index = None
                 self._openings_gen += 1
-                self._apply_blunder_cards()
-                training.rebuild(self)
+                self._apply_mistake_cards()
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
                 try:
@@ -593,15 +592,13 @@ class AppState:
         return self.lichess.start(username, speeds, rated, months)
 
     def _on_lichess_fetch_done(self):
-        with self.lock:
-            self._apply_blunder_cards()
-        self.bump_revision()
+        self._on_blunders_changed()
+        self.start_blunder_checks()
 
-    def _on_blunder_game_done(self, _game_id, found_count):
-        if found_count > 0:
-            with self.lock:
-                self._apply_blunder_cards()
-            self.bump_revision()
+    def _on_blunders_changed(self):
+        with self.lock:
+            self._apply_mistake_cards()
+        self.bump_revision()
 
     def _get_rep_index(self):
         if self._rep_index is None:
@@ -618,12 +615,14 @@ class AppState:
                 len(blunders_mod.unanalyzed_games(games, self.blunder_store, bl_speeds, months))
                 if enabled else 0
             )
-            cards = sum(1 for e in self.exercises if e.db_name == blunders_mod.BLUNDER_DB)
+            cards = sum(1 for b in self.blunders if b.card is not None)
+            unchecked = len(blunders_mod.unchecked(self.blunders, self.blunder_store))
             eng_ok = bool(engine_mod.resolve_engine(self.cfg.get("engine_path")))
         st = self.blunder_scanner.status()
         st.update({
             "enabled": enabled,
             "cards": cards,
+            "unchecked": unchecked,
             "unanalyzed": un_count,
             "engine_available": eng_ok,
             "speeds": bl_speeds,
@@ -641,58 +640,27 @@ class AppState:
             eng_path = engine_mod.resolve_engine(self.cfg.get("engine_path"))
             opts = engine_mod.Options.from_settings(self.cfg)
             rep_idx = self._get_rep_index()
-        return self.blunder_scanner.start(todo, eng_path, options=opts, rep_index=rep_idx)
+        return self.blunder_scanner.start(
+            todo, eng_path, options=opts, rep_index=rep_idx, pending=self._unchecked_blunders,
+        )
+
+    def _unchecked_blunders(self):
+        with self.lock:
+            return blunders_mod.unchecked(self.blunders, self.blunder_store)
+
+    def start_blunder_checks(self):
+        """Have Stockfish look at the blunders it hasn't seen yet, in the background: that decides
+        which become cards. Nothing without Stockfish; Stats then says how many are waiting."""
+        with self.lock:
+            eng_path = engine_mod.resolve_engine(self.cfg.get("engine_path"))
+            opts = engine_mod.Options.from_settings(self.cfg)
+        if not eng_path:
+            return False
+        return self.blunder_scanner.start([], eng_path, options=opts, pending=self._unchecked_blunders)
 
     def stop_blunder_scan(self):
         self.blunder_scanner.stop(timeout=2)
         return self.blunder_status()
-
-    def ensure_blunder_refutation(self, ex_id):
-        """Compute and cache a short Stockfish refutation line after a Lichess blunder move."""
-        with self.lock:
-            ex = self.exercises_by_id.get(ex_id)
-            if ex is None or ex.db_name != blunders_mod.BLUNDER_DB or not ex.blunder_uci:
-                return {"ok": False, "updated": False}
-            if ex.blunder_has_refutation:
-                return {"ok": True, "updated": False}
-            blunder_node = next(
-                (c for c in ex.root.children if not c.is_mainline and c.uci == ex.blunder_uci),
-                None,
-            )
-            if blunder_node is None:
-                return {"ok": False, "updated": False}
-            blunder_fen = blunder_node.fen
-            eng_path = engine_mod.resolve_engine(self.cfg.get("engine_path"))
-            opts = engine_mod.Options.from_settings(self.cfg)
-        if not eng_path:
-            return {"ok": False, "updated": False}
-        pv = self.blunder_store.refutation(ex_id)
-        if pv is None:
-            pv = self.grader.pv(
-                eng_path, blunder_fen, options=opts,
-                max_plies=blunders_mod.REFUTATION_PLIES,
-            )
-            if not pv:
-                return {"ok": False, "updated": False}
-            self.blunder_store.record_refutation(ex_id, pv)
-        with self.lock:
-            ex = self.exercises_by_id.get(ex_id)
-            if ex is None:
-                return {"ok": False, "updated": False}
-            blunder_node = next(
-                (c for c in ex.root.children if not c.is_mainline and c.uci == ex.blunder_uci),
-                None,
-            )
-            if blunder_node is None:
-                return {"ok": False, "updated": False}
-            blunders_mod.attach_blunder_refutation(blunder_node, pv)
-            ex.blunder_has_refutation = True
-            return {
-                "ok": True,
-                "updated": True,
-                "tree": serialize_tree(ex.root),
-                "pgn": ex.to_pgn(),
-            }
 
     def lichess_status(self):
         with self.lock:
@@ -778,34 +746,28 @@ class AppState:
             pass
         return moves
 
-    def _apply_missed_cards(self):
-        """Rebuild the "Missed game moves" cards and keep them right before Lichess blunders."""
-        base = [e for e in self.exercises if e.db_name not in (games_mod.MISSED_DB, blunders_mod.BLUNDER_DB)]
-        blunder_cards = [e for e in self.exercises if e.db_name == blunders_mod.BLUNDER_DB]
-        cards = self.missed_moves.build_cards(self.games_by_id, new_ids=self._missed_new_ids)
-        self.exercises = base + cards + blunder_cards
-        self.exercises_by_id = {e.id: e for e in self.exercises}
-
-    def _apply_blunder_cards(self):
-        """Rebuild the "Lichess blunders" cards and put them after synced exercises & missed moves."""
-        base = [e for e in self.exercises if e.db_name != blunders_mod.BLUNDER_DB]
-        cards = []
-        if self.cfg.get("lichess_blunders_enabled", True):
-            username, speeds, rated, months = self._lichess_settings()
-            if username:
-                bl_speeds = lichess_mod.clean_blunder_speeds(self.cfg.get("lichess_blunder_speeds"))
-                games = self.lichess.games(username, speeds, rated)
-                cards = blunders_mod.build_blunder_cards(
-                    games, self.blunder_store, username, bl_speeds, months,
-                    rep_index=self._get_rep_index(), new_ids=self._blunder_new_ids,
-                    threshold=self.cfg["training"]["drop"],
-                )
-        # Prefer a studied card when the same position occurred in several games.
-        unique = {}
-        for card in cards:
-            if card.fen4 not in unique or self.progress.attempts(card.id)>self.progress.attempts(unique[card.fen4].id):
-                unique[card.fen4] = card
-        self.exercises = base + list(unique.values())
+    def _apply_mistake_cards(self):
+        """Rebuild the "Game mistakes" cards, after the synced exercises: a chapter per phase from
+        your Lichess blunders, then the moves missed in master games. A mistake gets a card only if
+        no line or book exercise already has you study the position."""
+        base = [e for e in self.exercises if e.db_name != ex_mod.MISTAKES_DB]
+        rep_index = self._get_rep_index()
+        missed = self.missed_moves.build_cards(self.games_by_id, new_ids=self._missed_new_ids, rep_index=rep_index)
+        self.blunders, cards = [], []
+        username, speeds, rated, months = self._lichess_settings()
+        if username and self.cfg.get("lichess_blunders_enabled", True):
+            self.blunders = blunders_mod.find_blunders(
+                self.lichess.games(username, speeds, rated), self.blunder_store,
+                lichess_mod.clean_blunder_speeds(self.cfg.get("lichess_blunder_speeds")), months,
+                rep_index=rep_index, threshold=self.cfg["training"]["drop"],
+            )
+            cards = blunders_mod.build_blunder_cards(
+                self.blunders, self.blunder_store, username,
+                scheduled={e.fen4 for e in base + missed}, attempts=self.progress.attempts,
+            )
+        for i, card in enumerate(cards + missed):
+            card.order_index = i
+        self.exercises = base + cards + missed
         self.exercises_by_id = {e.id: e for e in self.exercises}
 
     def _serialize_exercise_row(self, ex, now, recent_map=None):
@@ -848,10 +810,9 @@ class AppState:
             "mainline_plies": ex.mainline_plies,
             "is_new": ex.is_new,
             "personal": ex.db_name.startswith("__"),
-            "source_id": getattr(ex,"source_id",None),
             "game_id": ex.game_id,
-            "source_label": ex.source_label,
             "single_move": ex.single_move,
+            "blunder_kind": ex.blunder_kind,
             "blunder_uci": ex.blunder_uci,
             "blunder_san": ex.blunder_san,
             "blunder_eval": ex.blunder_eval,
@@ -1110,7 +1071,6 @@ class AppState:
             row["tree"] = serialize_tree(ex.root)
             row["pgn"] = ex.to_pgn()
             row["mainline_san"] = ex.mainline_san()
-            row["blunder_has_refutation"] = ex.blunder_has_refutation
             return row
 
     @atomic
@@ -1259,7 +1219,7 @@ class AppState:
             added = self.missed_moves.add_attempt(game_id, attempt["results"], now=attempt["ts"])
             if added:
                 self._missed_new_ids.update(added)
-                self._apply_missed_cards()
+                self._apply_mistake_cards()
                 now = time.time()
                 out["missed_cards"] = [
                     self._serialize_exercise_row(self.exercises_by_id[i], now)
@@ -1434,23 +1394,15 @@ class AppState:
             elif action == "reset":
                 self.progress.reset(ex_id)
             elif action == "remove":
-                if ex.db_name in (training.OPEN, training.CALC):
-                    self.ledger.extra.setdefault("dismissed", {})[ex.id] = True
-                    self.ledger.extra.get("pinned", {}).pop(ex.id, None)
-                    self.progress.reset(ex_id)
-                    training.rebuild(self)
-                elif ex.db_name == games_mod.MISSED_DB:
+                if ex.game_id:
                     self.missed_moves.remove(ex_id)
                     self._missed_new_ids.discard(ex_id)
-                    self.progress.reset(ex_id)
-                    self._apply_missed_cards()
-                elif ex.db_name == blunders_mod.BLUNDER_DB:
-                    self.blunder_store.dismiss(ex_id)
-                    self._blunder_new_ids.discard(ex_id)
-                    self.progress.reset(ex_id)
-                    self._apply_blunder_cards()
+                elif ex.blunder_kind:
+                    self.blunder_store.dismiss(blunders_mod.card_blunder_id(ex_id))
                 else:
-                    raise ValueError("Only missed game move or Lichess blunder cards can be removed")
+                    raise ValueError("Only Game mistakes cards can be removed")
+                self.progress.reset(ex_id)
+                self._apply_mistake_cards()
             else:
                 raise ValueError(f"Unknown action: {action}")
             return self.get_state_payload()
@@ -1717,7 +1669,7 @@ class AppState:
                 self.save_cfg()
                 raise
             if rebuild_blunders:
-                self._apply_blunder_cards()
+                self._apply_mistake_cards()
             if resync:
                 self.refresh_discovered_dbs()
             desktop_changed = any(self.cfg.get(k) != v for k, v in desktop_before.items())
@@ -1727,6 +1679,8 @@ class AppState:
             self.run_sync(force=False)
         elif refetch:
             self.start_lichess_fetch()
+        if rebuild_blunders or "engine_path" in payload:
+            self.start_blunder_checks()
         return self.get_state_payload()
 
     def apply_desktop_settings(self):
@@ -2148,11 +2102,6 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/lichess/blunders/stop":
                     app_state.stop_blunder_scan()
                     self._send_json({"lichess": app_state.lichess_status()})
-                    return
-
-                if path == "/api/lichess/blunder/refutation":
-                    ex_id = str(body.get("exercise_id") or "")
-                    self._send_json(app_state.ensure_blunder_refutation(ex_id))
                     return
 
                 if path == "/api/databases":

@@ -37,7 +37,7 @@
       </div>
 
       <nav class="nav-list">
-        <button class="nav-item active" data-page="drills" id="nav-drills" title="Browse exercises and personal cards without starting a drill.">
+        <button class="nav-item active" data-page="drills" id="nav-drills" title="Browse exercises and game mistakes without starting a drill.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="15" rx="2"/><path d="M5 7v11a3 3 0 0 0 3 3h8"/><path d="m11 10.5 2 2 3.5-3.5"/></svg>
           <span class="nav-label">Drills</span>
           <span class="nav-badge hidden" id="badge-due">0</span>
@@ -153,7 +153,7 @@
             <button type="button" class="cap-step-btn" id="btn-cap-inc" aria-label="Increase daily limit" title="Raise the daily allowance for new cards by one.">+</button>
           </label>
           <div id="limit-breakdown" class="field-hint"></div>
-          <button class="btn btn-ghost btn-xs" id="limit-settings" title="Adjust separate limits for books, openings and personal cards.">All daily limits →</button>
+          <button class="btn btn-ghost btn-xs" id="limit-settings" title="Adjust separate limits for books, openings and game mistakes.">All daily limits →</button>
           <div class="cap-pop-note" id="cap-pop-note">Applies to today's review queue.</div>
         </div>
 
@@ -509,8 +509,8 @@
           <div class="topbar-left">
             <h1 class="page-title">Study stats</h1>
             <div class="scope-switcher" role="group" aria-label="Stats scope">
-              <button class="scope-btn active" data-stats-scope="all" title="Compare delayed recall across exercises, personal cards and openings.">All</button>
-              <button class="scope-btn" data-stats-scope="exercises" title="Compare book exercises and personal cards, including first moves and full solutions.">Exercises</button>
+              <button class="scope-btn active" data-stats-scope="all" title="Compare delayed recall across exercises, game mistakes and openings.">All</button>
+              <button class="scope-btn" data-stats-scope="exercises" title="Compare book exercises and game mistakes, including first moves and full solutions.">Exercises</button>
               <button class="scope-btn" data-stats-scope="openings" title="Check recall by chapter and compare starting from move one or the branch.">Openings</button>
               <button class="scope-btn" data-stats-scope="games" title="Compare first plays and replays of master games.">Games</button>
               <button class="scope-btn" data-stats-scope="lichess" title="See where you and your opponents left your repertoire in imported games.">Lichess</button>
@@ -903,7 +903,7 @@
 </div>
 <div class="pref-setting"><div><label for="set-new-cap">Book exercises</label><small>From your imported exercise databases</small></div>                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
 </div>
-<label class="pref-setting"><span>Personal cards<small>Missed game moves, blunders and recurring mistakes</small></span><input type="number" data-pref="personal" min="0" max="200"></label>
+<label class="pref-setting"><span>Game mistakes<small>From your Lichess blunders and moves missed in guess-the-move</small></span><input type="number" data-pref="personal" min="0" max="200"></label>
 <label class="pref-setting"><span>Apply suggested limits<small>Reduce new material on heavy days. Due reviews stay available.</small></span><input type="checkbox" data-pref="adaptive" ></label>
 <div class="field-hint" id="limits-preview"></div></div>
 <div class="settings-group"><div class="settings-group-head">Daily routine</div>
@@ -1051,7 +1051,7 @@
             </div>
 <div class="checkbox-inline" role="group" aria-label="Opening priority game speeds"><span class="field-inline-label" title="Games that decide which opening lines Review order puts first">Opening priorities</span><label class="checkbox-row"><input type="checkbox" data-pref="speed-bullet">Bullet</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-blitz">Blitz</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-rapid">Rapid</label><label class="checkbox-row"><input type="checkbox" data-pref="speed-classical">Classical</label></div><p class="field-hint">Only imported games can influence opening priorities or generate blunder cards.</p>            <label class="checkbox-row">
               <input type="checkbox" id="set-lichess-blunders">
-              <span>Create blunder drill cards (Drills → Lichess blunders, skipping opening book)</span>
+              <span>Make drill cards from your blunders (Drills → Game mistakes)</span>
             </label>
             <div class="checkbox-inline" role="group" aria-label="Blunder card game speeds">
               <span class="field-inline-label">Blunder cards</span>
@@ -1060,7 +1060,7 @@
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="rapid"><span>Rapid</span></label>
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="classical"><span>Classical</span></label>
             </div>
-<label class="pref-setting"><span>Minimum win probability drop<small>Percentage points lost on a move to create a blunder card.</small></span><input type="number" data-pref="drop" min="5" max="100"></label>
+<label class="pref-setting"><span>Minimum win probability drop<small>Percentage points lost on a move to count as a blunder. Stockfish then picks the ones with a clear winning reply or a clear win you missed; only those become cards.</small></span><input type="number" data-pref="drop" min="5" max="100"></label>
             <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
           </div>
 </div>
@@ -1111,7 +1111,7 @@
                 </select>
               </div>
             </div>
-            <div class="field-hint">Move checks: how long you wait when a move isn't the expected one. Scans and graphs: blunder scans, refutation lines and game graphs, in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
+            <div class="field-hint">Move checks: how long you wait when a move isn't the expected one. Scans and graphs: blunder scans and checks, and game graphs, in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
           </div>
 </div>
 <div class="settings-panel" data-settings-panel="scid" role="tabpanel" id="prefs-scid" aria-labelledby="tab-scid"><h2>SCID &amp; sync</h2>

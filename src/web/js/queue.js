@@ -292,7 +292,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       return { row: fresh[0] };
     }
     if (allNew.length) {
-      // Book and personal cards each have a limit: report the kinds still waiting here
+      // Book exercises and Game mistakes each have a limit: report the kinds still waiting here
       const kinds = [...new Set(allNew.map((e) => this._kind(e)))]
         .map((kind) => ({ kind, started: this.state.training.limits[kind].started, cap: this._newAllowed(kind) }));
       return { capReached: true, newRemaining: allNew.length, kinds };
@@ -374,7 +374,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     } else if (pick.capReached) {
       document.getElementById("coach-title").textContent = "Daily new limit reached";
       const count = (n, kind) => {
-        const what = kind === "opening" ? "line" : kind === "personal" ? "personal card" : "exercise";
+        const what = kind === "opening" ? "line" : kind === "personal" ? "mistake card" : "exercise";
         return `${n} new ${what}${n === 1 ? "" : "s"}`;
       };
       const newToday = pick.kinds.reduce((n, k) => n + k.started, 0);
@@ -575,7 +575,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (capTxtEl) capTxtEl.textContent = "Limits";
     const personal = this.state.training?.limits?.personal;
     document.getElementById("limit-breakdown").textContent = isOp || !personal ? "" :
-      `Personal cards · ${personal.started} / ${personal.cap} new today`;
+      `Game mistakes · ${personal.started} / ${personal.cap} new today`;
     const popTodayEl = document.getElementById("cap-pop-today");
     if (popTodayEl) popTodayEl.textContent = `${newToday} / ${newCap} new today`;
     const popNoteEl = document.getElementById("cap-pop-note");
@@ -642,10 +642,10 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (zenText) zenText.textContent = summaryLine;
   }
 
-  // Does the Chapter filter cover a single chapter (a chapter, or a family or collection of one)?
+  // Does the Chapter filter cover a single chapter (a chapter, or a family of one)?
   _chapterFilterIsSingle(chVal) {
     if (!chVal || chVal === "__all__") return false;
-    if (!parseFamilyFilter(chVal) && parseCollectionFilter(chVal) === null) return true;
+    if (!parseFamilyFilter(chVal)) return true;
     const chapters = new Set();
     const all = this.isOpeningMode() ? (this.state?.openings || []) : (this.state?.exercises || []);
     for (const item of all) {
@@ -716,8 +716,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       // Sorted by Most played: each line says how many of your Lichess games reached it
       const playedHtml = isOp && byPlayed && ex.played
         ? ` <span class="ref-played">${ex.played} game${ex.played === 1 ? "" : "s"}</span>` : "";
-      const subHtml = ex.blunder_subphase
-        ? ` <span class="ref-parent">${escapeHtml(ex.blunder_subphase)}</span>`
+      const sub = this._mistakeDetail(ex);
+      const subHtml = sub
+        ? ` <span class="ref-parent">${escapeHtml(sub)}</span>`
         : "";
       const refHtml = (refMatch
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
@@ -738,7 +739,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
-        <td class="col-ch" title="${escapeHtml([ex.event || "—", ex.blunder_subphase].filter(Boolean).join(" · "))}">${escapeHtml(ex.event || "—")}${subHtml}</td>
+        <td class="col-ch" title="${escapeHtml([ex.event || "—", sub].filter(Boolean).join(" · "))}">${escapeHtml(ex.event || "—")}${subHtml}</td>
         <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
@@ -881,9 +882,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       }
       rows.push({ k: "Last 5 reviews", pips: ex.recent_ratings || [] });
     }
-    if (ex.blunder_subphase) {
-      rows.push({ k: "Category", v: `${ex.blunder_phase || ex.event} · ${ex.blunder_subphase}` });
-    }
+    const sub = this._mistakeDetail(ex);
+    if (sub) rows.push({ k: ex.game_id ? "Game" : "Category", v: sub });
     if (isOp && this.state?.lichess?.enabled && ex.played !== undefined) {
       rows.push({ k: "Lichess", v: ex.played ? `${ex.played} game${ex.played === 1 ? "" : "s"}` : "Not reached" });
     }
@@ -900,6 +900,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       footRight: "Click to drill",
       footRightCls: "due",
     });
+  }
+
+  // What a Game mistakes card's chapter doesn't say: the kind of position, or the master game
+  _mistakeDetail(ex) {
+    return ex.blunder_subphase || (ex.game_id ? ex.players : "") || "";
   }
 
   _queueTileTitle(ex, isOp) {
@@ -944,12 +949,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const chKey = (ex) => `${ex.db_name}\u0000${ex.event || ""}`;
     // A missed game move's ref is "move 16" (White) or "move 16…" (Black): its tile shows "16" / "16…".
     // A Lichess blunder's ref is "3-2": its tile shows "3-2".
-    // An opening weakness chapter is one side ("Black · E5 Italian"), so its tiles drop the "…"
-    // that marks a Black move: "6…" reads like cut-off text
     const shortRef = (ex) => {
       const m = String(ex.ref || "").replace(/^move\s+/, "").match(/^([^\s(#]{1,5})(?:\s|$)/);
-      if (!m) return null;
-      return ex.db_name === "__opening_weakness__" ? m[1].replace(/…$/, "") : m[1];
+      return m ? m[1] : null;
     };
     const ordinal = new Map();
     const counter = new Map();
@@ -1033,20 +1035,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       html += `<div class="qg-book"><div class="qg-book-head">` +
         `<span class="qg-book-name qg-filter${bookOn ? " on" : ""}" ${bookAttrs}>${escapeHtml(book.label)}</span>` +
         `<span class="qg-counts">${counts(book.items)}</span></div>`;
-      // Missed game moves come in runs of one collection: each run gets a heading that filters to it
-      let lastColl = null;
       for (const [ch, items] of book.chapters) {
-        const coll = items[0].source_label || "";
-        const collVal = coll ? collectionFilterValue(coll) : null;
-        if (coll && coll !== lastColl) {
-          const collOn = chVal === collVal;
-          const collItems = book.items.filter((e) => e.source_label === coll);
-          const collAttrs = filterAttrs(book.filterVal, collOn ? "__all__" : collVal, collOn,
-            collOn ? `${coll}: click to show the whole book again` : `Show only the games from ${coll}`);
-          html += `<div class="qg-coll"><span class="qg-coll-name qg-filter${collOn ? " on" : ""}" ${collAttrs}>` +
-            `${escapeHtml(coll)}</span><span class="qg-counts">${counts(collItems)}</span></div>`;
-        }
-        lastColl = coll;
         const tiles = items.map((ex) => {
           const st = this._queueTileState(ex);
           seen.add(st);
@@ -1068,9 +1057,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         let chOn = false;
         if (chVal === ch) {
           chOn = true;
-          target = fam ? famVal : (collVal || "__all__");
-          title = fam ? `${ch}: click to show all of ${fam} again`
-            : collVal ? `${ch}: click to show all the games from ${coll} again` : back;
+          target = fam ? famVal : "__all__";
+          title = fam ? `${ch}: click to show all of ${fam} again` : back;
         } else if (famVal && chVal === famVal) {
           chOn = true;
           target = fam ? ch : "__all__";
@@ -1191,19 +1179,18 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       ? `/api/game/${encodeURIComponent(ex.id)}`
       : isOp ? `/api/opening/${encodeURIComponent(ex.id)}` : `/api/exercise/${encodeURIComponent(ex.id)}`;
     const isMissedCard = !isGame && !isOp && Boolean(ex.game_id);
-    const isBlunderCard = !isGame && !isOp && Boolean(ex.blunder_uci);
+    const isBlunderCard = !isGame && !isOp && Boolean(ex.blunder_kind);
     const hasGameHistory = isGame && (ex.attempts || 0) > 0;
     menu.innerHTML = (isGame ? (hasGameHistory ? `
       <button class="ctx-item" data-act="clear_history" title="Delete saved attempts for this game.">Clear attempt history</button>
       <div class="ctx-sep"></div>` : "") : `
       <button class="ctx-item" title="${isRetired ? "Return this card to active study." : "Exclude this card from active study while keeping its history."}" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
       <button class="ctx-item" data-act="reset" title="Clear this card’s review progress so it starts as new.">Reset SRS progress</button>` +
-      (ex.source_id ? '<button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Dismiss weakness</button>' : "") +
       (isMissedCard ? `
       <button class="ctx-item" data-act="open_game" title="Open the source game in Games.">Open full game</button>
-      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Remove missed-move card</button>` : "") +
+      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this card from Game mistakes.">Remove card</button>` : "") +
       (isBlunderCard ? `
-      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this personal card from Drills.">Remove blunder card</button>` : "") + `
+      <button class="ctx-item ctx-danger" data-act="remove" title="Remove this card from Game mistakes.">Remove card</button>` : "") + `
       <div class="ctx-sep"></div>`) + `
       ${isBlunderCard && ex.lichess_url
         ? `<button class="ctx-item" data-act="open_lichess_game" title="View the original game on Lichess.">Open game on Lichess</button>`
@@ -1268,11 +1255,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
             );
             if (!ok) return;
           } else if (act === "remove") {
-            const msg = ex.source_id ? "Permanently dismiss this decision card?" : isBlunderCard
-              ? `Remove ${ex.players || ex.event} (${ex.ref}) from Lichess blunders?\n\n` +
-                "The card and its SRS history will be deleted, and future syncs won't re-add it."
-              : `Remove ${ex.event} (${ex.ref}) from Missed game moves?\n\n` +
-                "The card and its SRS history will be deleted. This can't be undone.";
+            const msg = `Remove ${ex.players || ex.event} (${ex.ref}) from Game mistakes?\n\n` +
+              "The card and its SRS history will be deleted" +
+              (isBlunderCard ? ", and future syncs won't re-add it." : ". This can't be undone.");
             const ok = window.confirm(msg);
             if (!ok) return;
           }

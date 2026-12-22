@@ -92,6 +92,9 @@ def load(path=None):
                     data[k] = raw[k]
     except (OSError, ValueError):
         pass
+    # Books that became "Game mistakes"
+    if data["filter_db"] in ("Lichess blunders", "Missed game moves"):
+        data["filter_db"] = "Game mistakes"
     return data
 
 

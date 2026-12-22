@@ -62,11 +62,6 @@ mixinMethods(ScidDrillsApp, class Today {
     this._practiceUngraded = false;
   }
 
-  _openSource() {
-    const id = this.currentDetail.source_id;
-    this._practicePosition(id, this.currentDetail.fen);
-  }
-
   _practicePosition(id, position) {
     const row = this._findRow(id);
     if (!row) return;

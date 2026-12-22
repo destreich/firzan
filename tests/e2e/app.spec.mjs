@@ -577,57 +577,6 @@ test("exercises: with Hide retired ticked, a chapter that is all retired leaves 
   await expect(options).toHaveText(["Back rank", "Sicilian development", "Queen and king"]);
 });
 
-test("exercises: missed game moves can be filtered to one collection", async ({ app: page }) => {
-  // Make the fixture's book look like missed moves from two collections, two games each
-  const perCollection = await page.evaluate(() => {
-    const app = window.app;
-    const classics = new Set(["Back rank", "Sicilian development"]);
-    for (const ex of app.state.exercises) {
-      ex.db_label = "Missed game moves";
-      ex.source_label = classics.has(ex.event) ? "Classics" : "Moderns";
-    }
-    app.state.settings.filter_db = "__all__";
-    app.state.settings.filter_chapter = "__all__";
-    app.refreshBookOptions();
-    app.rebuildQueueAndSelect();
-    const n = (c) => app.state.exercises.filter((e) => e.source_label === c).length;
-    return { Classics: n("Classics"), Moderns: n("Moderns") };
-  });
-  const chapterSel = page.locator("#filter-chapter");
-  // Like a book's chapters, the collections are listed, each with its number of games, not the games
-  await expect(chapterSel.locator("optgroup")).toHaveCount(1);
-  await expect(chapterSel.locator('optgroup[label="Missed game moves"] option'))
-    .toHaveText(["Classics (2 games)", "Moderns (2 games)"]);
-
-  // The dropdown's collection entry filters the queue
-  await chapterSel.selectOption("collection::Moderns");
-  await expect(page.locator("#queue-body tr")).toHaveCount(perCollection.Moderns);
-  await expect(page.locator("#queue-table")).not.toHaveClass(/hide-ch-filtered/);
-
-  // The grid has a heading per collection, and it filters too
-  await chapterSel.selectOption("__all__");
-  await page.click('.queue-view-btn[data-queue-view="grid"]');
-  const coll = (name) => page.locator("#queue-grid .qg-coll-name", { hasText: name });
-  const chapter = (name) => page.locator("#queue-grid .qg-ch-name", { hasText: name });
-  const tiles = page.locator("#queue-grid .qg-tile");
-  await expect(page.locator("#queue-grid .qg-coll-name")).toHaveText(["Classics", "Moderns"]);
-  await coll("Classics").click();
-  await expect(chapterSel).toHaveValue("collection::Classics");
-  await expect(tiles).toHaveCount(perCollection.Classics);
-  await expect(coll("Classics")).toHaveAttribute("aria-pressed", "true");
-  // A game narrows to itself, and clicking it again goes back to its collection
-  await chapter("Back rank").click();
-  await expect(chapterSel).toHaveValue("Back rank");
-  await expect(chapterSel.locator("option:checked")).toHaveText("↳ Back rank");
-  await chapter("Back rank").click();
-  await expect(chapterSel).toHaveValue("collection::Classics");
-  await expect(chapterSel.locator("option[value='Back rank']")).toHaveCount(0);
-  // The collection in use, clicked again, shows everything
-  await coll("Classics").click();
-  await expect(chapterSel).toHaveValue("__all__");
-  await expect(tiles).toHaveCount(perCollection.Classics + perCollection.Moderns);
-});
-
 test("review due: one button shows every due card, whatever the filters, and starts the first", async ({ app: page }) => {
   await page.click("#nav-drills");
   await expect(page.locator("#page-drills.browsing .board-column")).toBeVisible();
@@ -1140,21 +1089,19 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await openGames(page);
   await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
   await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
-  await page.click('[data-game-side="White"]');
+  await page.click('[data-game-side="Black"]');
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => window.app.drillState === "guessing" && window.app.board.interactive);
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "f3");
   await page.keyboard.press("s");
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "e5");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game.live.san === "g4");
   await page.keyboard.press("s");
-  // Black's reply, 2...Qh4#, ends the game
-  await page.keyboard.press("Space");
   await page.waitForFunction(() => window.app.drillState === "completed");
-  await expect(page.locator("#toast-stack")).toContainText('2 missed moves added to the "Missed game moves" book.');
+  await expect(page.locator("#toast-stack")).toContainText('2 missed moves added to the "Game mistakes" book.');
 
   // The engine's verdicts are faked: as good as the game move, then only decent
   const verdicts = ["equal", "decent"];
-  const sans = { d2d4: "d4", d2d3: "d3" };
+  const sans = { d7d5: "d5", d7d6: "d6" };
   await page.route("**/api/game/grade", (route) => {
     const body = route.request().postDataJSON();
     const game = { uci: body.game_move, san: "game", cp: 20, mate: null };
@@ -1175,37 +1122,36 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await page.click('[data-stats-scope="games"]');
   await page.click("#insights [data-missed]");
   await expect(page.locator("#page-drills.browsing .board-column")).toBeVisible();
-  await expect(page.locator("#filter-db")).toHaveValue("Missed game moves");
+  await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
   await page.evaluate(() => { window.app.state.engine = { path: "stockfish-fake" }; });
   await expect(page.locator("#queue-body tr")).toHaveCount(2);
-  // The chapter dropdown lists the collection the game came from, not the game
-  await expect(page.locator("#filter-chapter optgroup")).toHaveCount(1);
-  await expect(page.locator('#filter-chapter optgroup[label="Missed game moves"] option'))
-    .toHaveText(["Master Games (1 game)"]);
+  // They share one chapter; each row names its game
+  await expect(page.locator("#filter-chapter")).toHaveValue("Master games");
+  await expect(page.locator("#queue-body tr").first()).toContainText("Patzer");
 
   // Move 1: a move Stockfish rates as good as the game move passes, and the game move is shown
   await page.locator("#queue-body tr", { hasText: "move 1" }).click();
-  await page.waitForFunction(() => window.app.currentDetail?.game_id && window.app.currentDetail.ref === "move 1" &&
+  await page.waitForFunction(() => window.app.currentDetail?.game_id && window.app.currentDetail.ref === "move 1…" &&
     window.app.drillState === "awaiting_first");
-  await expect(page.locator("#feedback-box")).toContainText("Find the game move for White.");
-  await expect(page.locator("#pre-prompt")).toHaveText("You missed this move in guess-the-move. Find the move Patzer played.");
-  await clickMove(page, "d2d4");
+  await expect(page.locator("#feedback-box")).toContainText("Find the game move for Black.");
+  await expect(page.locator("#pre-prompt")).toHaveText("You missed this move in guess-the-move. Find the move Victor played.");
+  await clickMove(page, "d7d5");
   await page.waitForFunction(() => window.app.drillState === "completed");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bgood\b/);
-  await expect(page.locator("#feedback-box")).toContainText("d4 is as good as the game move, 1. f3.");
+  await expect(page.locator("#feedback-box")).toContainText("d5 is as good as the game move, 1... e5.");
   await expect(page.locator("#queue-body tr", { hasText: "move 1" })).not.toContainText("new");
 
   // Move 2: only decent, so a miss with the engine's view; then the game move
   await page.locator("#queue-body tr", { hasText: "move 2" }).click();
-  await page.waitForFunction(() => window.app.currentDetail?.ref === "move 2" && window.app.drillState === "awaiting_first");
-  await clickMove(page, "d2d3");
+  await page.waitForFunction(() => window.app.currentDetail?.ref === "move 2…" && window.app.drillState === "awaiting_first");
+  await clickMove(page, "d7d6");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
-  await expect(page.locator("#feedback-box")).toContainText("d3 isn't the game move.");
+  await expect(page.locator("#feedback-box")).toContainText("d6 isn't the game move.");
   // Only your move's evaluation: the game move is still to be found
-  await expect(page.locator("#feedback-box")).toHaveText(/d3 isn't the game move\.\s*Engine, for you: d3 \+0\.1\.$/);
+  await expect(page.locator("#feedback-box")).toHaveText(/d6 isn't the game move\.\s*Engine, for you: d6 [+−-]0\.1\.$/);
   await expect(page.locator("#feedback-box")).not.toContainText("the game move game");
   await page.waitForFunction(() => window.app.board.interactive);
-  await clickMove(page, "g2g4");
+  await clickMove(page, "d8h4");
   await page.waitForFunction(() => window.app.drillState === "completed");
   await expect(page.locator("#feedback-box")).toHaveClass(/\bwarn\b/);
   expect(verdicts).toEqual([]);
@@ -1942,7 +1888,7 @@ test("review order: new items stay in grid order and Next continues from the til
   expect(await page.evaluate(() => window.app._neighbour(1)?.id)).toBe(visualIds[1]);
 });
 
-test("lichess blunders: analyzed rapid game creates a drill card, calls out repeated blunder, and links to Lichess", async ({ app: page }) => {
+test("game mistakes: a missed win and a punished blunder from Lichess games become drill cards", async ({ app: page }) => {
   await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="lichess"]');
   await expect(page.locator("#set-lichess-blunders")).toBeChecked();
@@ -1954,9 +1900,9 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
 
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
-  await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 drill card", { timeout: 10_000 });
+  await expect(page.locator("#stats-lc-blunders-bar")).toContainText("2 blunders (rapid / classical, out of book) · 2 drill cards", { timeout: 10_000 });
   await expect(page.locator("#stats-lc-blunders-bar")).toContainText("1 unanalyzed game");
-  await expect(page.locator('#stats-lc-blunders-bar .lc-bp-ph-row[data-bp-phase="Opening"]')).toContainText("1");
+  await expect(page.locator('#stats-lc-blunders-bar .lc-bp-ph-row[data-bp-phase="Opening"]')).toContainText("0/2");
   await expect(page.locator('#stats-lc-blunders-bar .lc-sit-chip[data-bp-sit="Equal / sharp"]')).toContainText("1");
 
   // Collapsing the Blunders by Phase pane persists on the server (doesn't reopen on state sync/reload)
@@ -1975,16 +1921,16 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development and early tactics"]');
   await expect(subRow).toBeVisible();
   await subRow.click();
-  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
   await expect(page.locator("#filter-chapter")).toHaveValue("Opening");
   await expect(page.locator("#queue-search")).toHaveValue('"Development and early tactics"');
-  await expect(page.locator("#queue-body tr")).toHaveCount(1);
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
 
   // Return to Stats -> Lichess and use the main Drill button (clears search)
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
   const drillBlunders = page.locator("[data-lc-drill-blunders]");
-  await expect(drillBlunders).toHaveText("Drill 1 new");
+  await expect(drillBlunders).toHaveText("Drill 2 new");
   // With today's new cards done it offers the list, not the "limit reached" screen
   // (set on the server, as a refresh during the scan would undo a change made only on the page)
   const personalCap = (n) => page.evaluate(async (cap) => {
@@ -1995,27 +1941,30 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   }, n);
   const cap = await page.evaluate(() => window.app.state.settings.training.personal);
   await personalCap(0);
-  await expect(drillBlunders).toHaveText("Browse blunders");
+  await expect(drillBlunders).toHaveText("Browse cards");
   await drillBlunders.click();
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
-  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
-  await expect(page.locator("#queue-body tr")).toHaveCount(1);
+  await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
+  await expect(page.locator("#queue-body tr")).toHaveCount(2);
   await page.click("#nav-stats");
   await page.click('.scope-btn[data-stats-scope="lichess"]');
   await personalCap(cap);
-  await expect(drillBlunders).toHaveText("Drill 1 new");
+  await expect(drillBlunders).toHaveText("Drill 2 new");
   await drillBlunders.click();
-  await expect(page.locator("#filter-db")).toHaveValue("Lichess blunders");
+  await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
   await expect(page.locator("#queue-search")).toHaveValue("");
-  await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "d1a4" && window.app.drillState === "awaiting_first");
+  await page.waitForFunction(() => window.app.currentDetail?.blunder_uci === "h2h3" && window.app.drillState === "awaiting_first");
   await expect(page.locator("#coach-breadcrumb")).toContainText("Opening");
   await expect(page.locator("#coach-breadcrumb")).toContainText("Development and early tactics");
   await page.click('.queue-view-btn[data-queue-view="grid"]');
   await expect(page.locator("#queue-grid .qg-tile").first()).toHaveText("1-1");
+  await expect(page.locator("#queue-grid .qg-ch-name")).toHaveText("Opening");
+  await expect(page.locator("#pre-prompt")).toContainText("You missed a win on move 5 of your rapid game vs Tactician");
+  await expect(page.locator("#feedback-box")).toContainText("Find the winning move for White.");
   await page.click('.queue-view-btn[data-queue-view="list"]');
 
   // Repeating the blunder played in the game calls it out specifically
-  await clickMove(page, "d1a4");
+  await clickMove(page, "h2h3");
   await expect(page.locator("#feedback-box")).toContainText("That's the blunder you played in the game");
 
   // An alternative move checked by Stockfish never says "game move" (neither while checking nor when passing)
@@ -2033,8 +1982,8 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
           verdict: "miss",
           loss: 120,
           move: { uci: "a2a3", san: "a3", cp: -40, mate: null },
-          game: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
-          best: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+          game: { uci: "f3e5", san: "Nxe5", cp: 80, mate: null },
+          best: { uci: "f3e5", san: "Nxe5", cp: 80, mate: null },
         },
       });
     } else {
@@ -2043,48 +1992,30 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
           available: true,
           verdict: "equal",
           loss: 5,
-          move: { uci: "c1g5", san: "Bg5", cp: 75, mate: null },
-          game: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
-          best: { uci: "g1f3", san: "Nf3", cp: 80, mate: null },
+          move: { uci: "d2d3", san: "d3", cp: 75, mate: null },
+          game: { uci: "f3e5", san: "Nxe5", cp: 80, mate: null },
+          best: { uci: "f3e5", san: "Nxe5", cp: 80, mate: null },
         },
       });
     }
-  });
-  await page.route("**/api/lichess/blunder/refutation", async (route) => {
-    // Return a freshly cloned tree with a refutation reply under Qa4+?? to verify that an
-    // overlapping refutation response never disrupts an in-flight /api/game/grade check.
-    const tree = await page.evaluate(() => {
-      const clone = JSON.parse(JSON.stringify(window.app.currentDetail.tree, (k, v) => (k === "_parent" ? undefined : v)));
-      const bl = clone.children.find((c) => !c.is_mainline && c.uci === "d1a4");
-      bl.children = [{
-        nid: 99, uci: "c8d7", san: "Bd7", fen: bl.fen, comment: "", nags: [], nag_text: "",
-        move_label: "4... Bd7", ply: 2, is_mainline: false, turn: "w", fullmove: 5,
-        check_sq: null, children: [], legal: {},
-      }];
-      return clone;
-    });
-    await route.fulfill({ json: { ok: true, updated: true, tree } });
   });
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "a2a3");
   await expect(page.locator("#feedback-box")).toContainText("Checking a3 with Stockfish");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
-  // Let the refutation update land *while* /api/game/grade is still in flight
-  await page.evaluate(() => window.app._fetchBlunderRefutation(window.app.currentDetail));
-  await page.waitForFunction(() => window.app.currentDetail?.blunder_has_refutation === true);
   releaseGrade();
   await expect(page.locator("#feedback-box")).toContainText("a3 isn't strong enough here.");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
 
   // A strong alternative passes and refers to "the top move", not "the game move"
   await page.waitForFunction(() => window.app.board.interactive);
-  await clickMove(page, "c1g5");
+  await clickMove(page, "d2d3");
   await page.waitForFunction(() => window.app.drillState === "completed");
-  await expect(page.locator("#feedback-box")).toContainText("Bg5 is as good as the top move, 4. Nf3!");
-  await expect(page.locator("#feedback-box")).toContainText("the top move Nf3");
+  await expect(page.locator("#feedback-box")).toContainText("d3 is as good as the top move, 5. Nxe5!");
+  await expect(page.locator("#feedback-box")).toContainText("the top move Nxe5");
   await expect(page.locator("#feedback-box")).not.toContainText("game move");
-  await expect(page.locator("#var-tree")).toContainText("Qa4+??");
-  await expect(page.locator("#var-tree")).toContainText("Bd7");
+  await expect(page.locator("#var-tree")).toContainText("h3??");
+  await expect(page.locator("#var-tree")).toContainText("Nd5#");
   await expect(page.locator("#btn-open-lichess-game")).toBeVisible();
   await expect(page.locator("#btn-open-lichess")).toBeHidden();
 
@@ -2093,7 +2024,7 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await page.waitForFunction(() => window.app.drillState === "awaiting_first");
   await page.click("#btn-answer");
   await page.waitForFunction(() => window.app.drillState === "completed");
-  await expect(page.locator("#feedback-box")).toContainText("Best move: 4. Nf3!");
+  await expect(page.locator("#feedback-box")).toContainText("Best move: 5. Nxe5!");
   await expect(page.locator("#feedback-box")).not.toContainText("Book move");
 
   const opened = [];
@@ -2102,7 +2033,7 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
     await route.fulfill({ json: { ok: true } });
   });
   await page.click("#btn-open-lichess-game");
-  expect(opened).toEqual(["https://lichess.org/blund001#7"]);
+  expect(opened).toEqual(["https://lichess.org/legal001#9"]);
 
   // Context menu has only the game Lichess link (not a duplicate "Analyze on Lichess"),
   // and removing the blunder card permanently dismisses it
@@ -2112,8 +2043,22 @@ test("lichess blunders: analyzed rapid game creates a drill card, calls out repe
   await expect(page.locator('#context-menu [data-act="open_lichess"]')).toHaveCount(0);
   await page.locator('#context-menu [data-act="remove"]').click();
   await expect.poll(() => page.evaluate(() =>
-    window.app.state.exercises.filter((e) => e.db_name === "__lichess_blunders__").length
-  )).toBe(0);
+    window.app.state.exercises.filter((e) => e.db_name === "__game_mistakes__").map((e) => e.id)
+  )).toEqual(["blunder:trap0001:11:punish"]);
+
+  // The other card shows the board after your move, from the other side: what did it allow?
+  await page.evaluate(() => { window.app.state.engine = { path: "" }; });
+  await page.locator("#queue-body tr").first().click();
+  await page.waitForFunction(() => window.app.currentDetail?.blunder_kind === "punish" && window.app.drillState === "awaiting_first");
+  await expect(page.locator("#side-label")).toHaveText("Black to move");
+  await expect(page.locator("#pre-prompt")).toContainText("You played 6. Nxd5 in your rapid game vs Tactician");
+  await expect(page.locator("#feedback-box")).toContainText("Punish 6. Nxd5: find the winning move for Black.");
+  await clickMove(page, "f6d5");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("That's what 6. Nxd5 allowed.");
+  // The line stops once the piece is won
+  await expect(page.locator("#var-tree")).toContainText("Kxd8");
+  await expect(page.locator("#var-tree")).not.toContainText("e4");
 });
 
 test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), and calm grid legend", async ({ app: page }) => {
@@ -2516,7 +2461,7 @@ test("stats: the recall bars share one left and right edge, whatever their figur
   const edges = await page.evaluate(() => {
     const group = (clean, total) => ({ current: { clean, total }, previous: {} });
     window.app.statsData.insights = {
-      30: { sources: [], mistakes: [], groups: { Openings: group(135, 273), "Book exercises": group(49, 60), "Personal cards": group(1, 2) } },
+      30: { sources: [], mistakes: [], groups: { Openings: group(135, 273), "Book exercises": group(49, 60), "Game mistakes": group(1, 2) } },
     };
     window.app.recallDays = 30;
     window.app._renderInsights();
@@ -2625,15 +2570,15 @@ test("a state reload keeps the filters on screen, and a finished review goes on 
   await expect(page.locator("#filter-status")).toHaveValue("all");
 });
 
-test("the daily limit message counts book and personal cards", async ({ app: page }) => {
+test("the daily limit message counts book exercises and mistake cards", async ({ app: page }) => {
   const text = (kinds) => page.evaluate((k) => {
     window.app.showQueueDonePanel({ capReached: true, newRemaining: 9, kinds: k });
     return document.getElementById("feedback-box").innerText;
   }, kinds);
   const kinds = (ex, personal) => [{ kind: "exercise", started: ex, cap: 4 }, { kind: "personal", started: personal, cap: 2 }];
-  expect(await text(kinds(4, 2))).toContain("You've started 4 new exercises and 2 new personal cards today: that's your daily limit.");
+  expect(await text(kinds(4, 2))).toContain("You've started 4 new exercises and 2 new mistake cards today: that's your daily limit.");
   expect(await text(kinds(5, 2))).toContain("over your daily limit of 6");
-  expect(await text([{ kind: "personal", started: 1, cap: 1 }])).toContain("You've started 1 new personal card today");
+  expect(await text([{ kind: "personal", started: 1, cap: 1 }])).toContain("You've started 1 new mistake card today");
 });
 
 test("the done panel points to reviews due on the other page, and starts them", async ({ app: page }) => {

@@ -151,41 +151,6 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(app.progress.data["retry"], retry)
             self.assertEqual(app.ledger.events, [])
 
-    def test_weakness_threshold_dedup_and_undo(self):
-        from types import SimpleNamespace
-
-        import repertoire
-        import training
-
-        lines = repertoire.load_repertoire_pgn_file(str(Path(__file__).parent / "e2e/fixtures/White_Repertoire.pgn"))[0]
-        app = SimpleNamespace(ledger=SimpleNamespace(events=[], extra={}), exercises=[], openings=lines)
-        for i in range(3):
-            line = lines[i % 2]
-            event = dict(
-                id=line.id,
-                kind="opening",
-                ts=[10000, 10100, 20000][i],
-                study=dict(errors=[dict(type="miss", fen=line.fen)]),
-            )
-            app.ledger.events.append(event)
-            training.rebuild(app)
-            self.assertEqual(len(app.exercises), int(i == 2))
-        self.assertEqual(app.exercises[0].root.mainline_child.san, "e4")
-        # Labelled by the move it tests, then the line it comes from
-        self.assertRegex(app.exercises[0].ref, r"^move 1 · (main line|line .+)$")
-        app.ledger.events.pop()
-        training.rebuild(app)
-        self.assertFalse(app.exercises)
-        for event in app.ledger.events:
-            event["study"]["errors"][0]["type"] = "hint"
-        for ts in [20000, 30000]:
-            app.ledger.events.append(dict(event, ts=ts))
-        training.rebuild(app)
-        self.assertEqual(len(app.exercises), 1)
-        app.ledger.extra["dismissed"] = {app.exercises[0].id: True}
-        training.rebuild(app)
-        self.assertFalse(app.exercises)
-
     def test_rankings_use_full_difficulty_then_lapses_then_low_stability(self):
         from types import SimpleNamespace
 
@@ -224,42 +189,13 @@ class RecoveryTests(unittest.TestCase):
                   attempt(3*day, errors=[dict(ply=2)]), attempt(day, errors=[dict(ply=2)]), attempt(300)]
         app = NS(progress=NS(day=lambda t: t//day), ledger=NS(events=events), exercises=[item], openings=[])
         result = stats.review_insights(app, "exercises", now)[7]
-        group = result["groups"]["Personal cards"]
+        group = result["groups"]["Game mistakes"]
         self.assertEqual(group["previous"]["total"], 1)
         self.assertEqual(group["current"]["total"], 3)
         self.assertEqual(group["current"]["first_clean"], 3)
         self.assertEqual(group["current"]["complete"], 1)
         self.assertEqual(result["mistakes"][0]["count"], 2)
         self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])
-
-    def test_dismiss_weakness_clears_progress_and_pinned(self):
-        import repertoire
-        import server
-        import training
-
-        with tempfile.TemporaryDirectory() as folder:
-            app = server.AppState(
-                settings_path=folder + "/settings.json",
-                progress_path=folder + "/progress.json",
-                sync_state_path=folder + "/state.json",
-                cache_dir=folder + "/cache",
-            )
-            lines = repertoire.load_repertoire_pgn_file(
-                str(Path(__file__).parent / "e2e/fixtures/White_Repertoire.pgn")
-            )[0]
-            app.openings = lines
-            app.openings_by_id = {ln.id: ln for ln in lines}
-            line = lines[0]
-            key = training.identify(line.fen)
-            app.ledger.extra["pinned"] = {key: {"fen": line.fen, "source": line.id}}
-            training.rebuild(app)
-            self.assertIn(key, app.exercises_by_id)
-            app.record_result(key, True)
-            self.assertIn(key, app.progress.data)
-            app.exercise_action(key, "remove")
-            self.assertNotIn(key, app.exercises_by_id)
-            self.assertNotIn(key, app.progress.data)
-            self.assertNotIn(key, app.ledger.extra.get("pinned", {}))
 
 
 class BookRuleTests(unittest.TestCase):
@@ -279,22 +215,3 @@ class BookRuleTests(unittest.TestCase):
         self.assertEqual(books["e"]["alternative"], "retry_first")
         self.assertTrue(training.options({})["stop_decisive"])
         self.assertFalse(training.options({"stop_decisive": False})["stop_decisive"])
-
-    def test_weakness_ref_names_the_move_then_the_line(self):
-        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        black12 = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 4 12"
-        self.assertEqual(training._weakness_ref(start, "main"), "move 1 · main line")
-        self.assertEqual(training._weakness_ref(black12, "4.0-O"), "move 12… · line 4.0-O")
-        self.assertEqual(training._weakness_ref(start, "line 2"), "move 1 · line 2")
-
-    def test_weakness_cards_sort_by_move_within_a_chapter(self):
-        from types import SimpleNamespace as NS
-
-        def card(event, move, side):
-            return NS(db_name=training.OPEN, event=event, order_index=0, fen=f"8/8/8/8/8/8/8/8 {side} - - 0 {move}")
-
-        found = [card("Black · E5", 6, "b"), card("Black · E5", 5, "b"), card("White · E1", 10, "w"), card("White · E1", 9, "w")]
-        ordered = training._in_move_order(found)
-        self.assertEqual([(c.event, c.fen.split()[-1]) for c in ordered],
-                         [("Black · E5", "5"), ("Black · E5", "6"), ("White · E1", "9"), ("White · E1", "10")])
-        self.assertEqual([c.order_index for c in ordered], [0, 1, 2, 3])
