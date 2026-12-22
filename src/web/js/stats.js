@@ -298,7 +298,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       anki.style.setProperty("--hm-month-gap", `${monthGap}px`);
       anki.classList.toggle("is-compact", cell <= 10);
       const title = document.getElementById("stats-activity-title");
-      if (title) title.textContent = `Activity · ${n} ${n === 1 ? "Month" : "Months"}`;
+      if (title) title.textContent = `Activity · ${n} ${n === 1 ? "month" : "months"}`;
     };
 
     // Shrink the squares until the left column needs no scrolling (it only scrolls in the
@@ -541,7 +541,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="kpi-sub">${workSub}</div>
       </div>
       <div class="kpi-card" id="kpi-next-due" title="${escapeHtml(nextTip)}">
-        <div class="kpi-label">Next Due</div>
+        <div class="kpi-label">Next due</div>
         ${nextHtml}
       </div>
       <div class="kpi-card" title="${escapeHtml(momTip)}">
@@ -734,7 +734,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     if (bdControls) bdControls.classList.toggle("hidden", scope !== "openings");
 
     if (scope === "openings") {
-      bdTitle.textContent = "Progress by Chapter";
+      bdTitle.textContent = "Progress by chapter";
       if (bdMeta) bdMeta.textContent = "";
       bdCol.textContent = "Chapter";
     } else if (scope === "exercises") {
@@ -742,7 +742,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       if (bdMeta) bdMeta.textContent = "Click a book to drill it";
       bdCol.textContent = "Book";
     } else {
-      bdTitle.textContent = "Books & Repertoires";
+      bdTitle.textContent = "Books & repertoires";
       if (bdMeta) bdMeta.textContent = "Click a source to drill it";
       bdCol.textContent = "Source";
     }
@@ -760,7 +760,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const accCls = dcAccClass(b.accuracy);
         const isRep = b.kind === "repertoire";
         const dot = scope === "all"
-          ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening Repertoire" : "Exercise Book"}"></span>`
+          ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening repertoire" : "Exercise book"}"></span>`
           : "";
         const progHtml = bulletBarHtml(b.tried, b.mastered, b.total, isRep ? "op" : "ex");
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;

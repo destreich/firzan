@@ -60,7 +60,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       exSectionHtml = `
         <section class="stats-sheet-section">
           <div class="stats-sheet-head">
-            <span class="stats-sheet-title">Exercise Databases</span>
+            <span class="stats-sheet-title">Exercise databases</span>
             <span class="stats-sheet-meta">${selectedDbs.length} of ${dbs.length} active · ${totalEx} exercises</span>
           </div>
           <div class="stats-table-wrap db-table-wrap">
@@ -74,7 +74,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                   <th class="num">Due</th>
                   <th class="num">New</th>
                   <th class="num">Mast</th>
-                  <th class="num">Last Synced</th>
+                  <th class="num">Last synced</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
@@ -116,7 +116,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       repSectionHtml = `
         <section class="stats-sheet-section db-rep-section">
           <div class="stats-sheet-head">
-            <span class="stats-sheet-title">Opening Repertoires</span>
+            <span class="stats-sheet-title">Opening repertoires</span>
             <span class="stats-sheet-meta">${reps.length} synced · ${totalLines} lines · ${escapeHtml(cfg.repertoire_dir || "")}</span>
           </div>
           <div class="stats-table-wrap db-table-wrap">
@@ -130,7 +130,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                   <th class="num">Due</th>
                   <th class="num">New</th>
                   <th class="num">Mast</th>
-                  <th class="num">Last Synced</th>
+                  <th class="num">Last synced</th>
                 </tr>
               </thead>
               <tbody>${repRows}</tbody>
@@ -200,7 +200,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     return `
       <section class="stats-sheet-section db-rep-section">
         <div class="stats-sheet-head">
-          <span class="stats-sheet-title">Your Lichess Games</span>
+          <span class="stats-sheet-title">Your Lichess games</span>
           <span class="stats-sheet-meta">public export · read-only</span>
         </div>
         <div class="db-lichess-bar">
@@ -245,7 +245,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     return `
       <section class="stats-sheet-section db-rep-section">
         <div class="stats-sheet-head">
-          <span class="stats-sheet-title">Master Games</span>
+          <span class="stats-sheet-title">Master games</span>
           <span class="stats-sheet-meta">${cols.length} synced · ${totalGames} games · ${escapeHtml(cfg.games_dir || "")}</span>
         </div>
         <div class="stats-table-wrap db-table-wrap">
@@ -259,7 +259,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
                 <th class="num">Games</th>
                 <th class="num" title="Games with comments on their moves">Notes</th>
                 <th class="num" title="Average best score: points per move (the game move or one as good: 1, a decent alternative or the second try: ½)">Score</th>
-                <th class="num">Last Synced</th>
+                <th class="num">Last synced</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>

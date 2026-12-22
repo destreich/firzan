@@ -51,17 +51,17 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
         <div class="kpi-sub">game move first try ${pct(gm.match_pct)}</div>
       </div>
       <div class="kpi-card" title="Average score of your last 10 attempts, next to the 10 before them">
-        <div class="kpi-label">Recent Form</div>
+        <div class="kpi-label">Recent form</div>
         <div class="kpi-value ${dim(recent)}">${pct(recent)}</div>
         <div class="kpi-sub">${escapeHtml(formSub)}</div>
       </div>
       <div class="kpi-card" title="Your best score in a single attempt">
-        <div class="kpi-label">Best Attempt</div>
+        <div class="kpi-label">Best attempt</div>
         <div class="kpi-value ${dim(gm.best_pct)}">${pct(gm.best_pct)}</div>
         <div class="kpi-sub">${gm.moves_guessed || 0} moves guessed in all</div>
       </div>
       <div class="kpi-card" title="Games you've played at least once, of the games synced">
-        <div class="kpi-label">Games Played</div>
+        <div class="kpi-label">Games played</div>
         <div class="kpi-value ${gm.games_played ? "" : "is-dim"}">${gm.games_played || 0} <span class="kpi-unit">of ${gm.games_total || 0}</span></div>
         <div class="kpi-sub">${attempts} ${attempts === 1 ? "attempt" : "attempts"}</div>
       </div>

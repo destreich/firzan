@@ -1,5 +1,5 @@
 /**
- * SCID Drills: Stats page — Your Lichess Games view.
+ * SCID Drills: Stats page — Your Lichess games view.
  */
 
 mixinMethods(ScidDrillsApp, class StatsLichessMethods {
@@ -332,7 +332,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       }
       const none = tot.no_chapter;
       if (none?.games) {
-        html += `<tr class="clickable-row lc-none-row" data-lc-offbook="${s}" title="Games that left your repertoire before reaching any opening — click to filter Recent Games to Not in book">
+        html += `<tr class="clickable-row lc-none-row" data-lc-offbook="${s}" title="Games that left your repertoire before reaching any opening — click to filter Recent games to Not in book">
           <td>Left book before any opening</td>${figures(none)}</tr>`;
       }
     }
@@ -409,7 +409,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         <div class="lc-bp-head-left">
           <button type="button" class="stats-acc-toggle" data-acc-target="lc_blunders" aria-expanded="true" title="Expand or collapse Lichess Blunders by Phase. Your choice is remembered.">
             <svg class="icon icon-xs stats-acc-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" stroke-width="2.2"/></svg>
-            <span class="stats-sheet-title">Lichess Blunders · By Phase</span>
+            <span class="stats-sheet-title">Lichess blunders · by phase</span>
           </button>
         </div>
         <div class="db-lichess-actions"><span class="stats-sheet-meta">${metaHtml}</span>${drillBtn}${scanBtn}</div>
@@ -438,7 +438,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       const sitHtml = (bp.situations || []).length
         ? `<div class="lc-bp-sit-wrap">
             <div class="lc-bp-sit-head">
-              <span>Situation Tags</span>
+              <span>Situation tags</span>
               <span class="lc-bp-sit-hint">Click to filter Drills</span>
             </div>
             <div class="lc-bp-sit-chips">
@@ -497,7 +497,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           <div class="lc-bp-summary">
             <div>
               <div class="lc-bp-bar-label">
-                <span>Phase Distribution</span>
+                <span>Phase distribution</span>
                 <span class="lc-bp-total">${bp.total} total</span>
               </div>
               <div class="lc-bp-stacked">${segsHtml}</div>
@@ -601,11 +601,11 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         `${t.games || 0} games in the period; ${covered} of them started in your repertoire`),
       card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
         "Your score in these games (a draw counts half)", t.score == null),
-      bookCard("studied", "Book Moves, Studied", "positions from lines you had already studied when you played"),
-      bookCard("new", "Book Moves, Not Studied", "positions from lines you hadn't studied yet when you played"),
-      card("You Left Book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
+      bookCard("studied", "Book moves, studied", "positions from lines you had already studied when you played"),
+      bookCard("new", "Book moves, not studied", "positions from lines you hadn't studied yet when you played"),
+      card("You left book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
         "Games where you played a move that isn't in your repertoire", !t.you),
-      card("They Left Book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
+      card("They left book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
         "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
     ].join("");
   }

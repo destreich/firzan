@@ -765,7 +765,7 @@ class ScidDrillsApp {
       ? "Show the game move (S)"
       : "Reveal the solution. An unanswered graded position counts as missed (S).";
     document.getElementById("btn-restart").title = games ? "Restart the game (R)" : "Return to the start. Restarting keeps hints already used (R).";
-    document.querySelector("#variation-card .var-title").textContent = games ? "Moves & Annotations" : "Solution & Variations";
+    document.querySelector("#variation-card .var-title").textContent = games ? "Moves & annotations" : "Solution & variations";
     const scHint = document.getElementById("shortcuts-hint");
     if (scHint) {
       scHint.innerHTML = games
@@ -774,16 +774,16 @@ class ScidDrillsApp {
     }
     if (games) {
       document.getElementById("queue-search").placeholder = "Search games";
-      document.getElementById("drills-page-title").textContent = "Master Games";
+      document.getElementById("drills-page-title").textContent = "Master games";
       document.getElementById("filter-db-label").textContent = "Collection";
       document.getElementById("queue-title").textContent = "Games";
       this.refreshBookOptions();
       return;
     }
     document.getElementById("queue-search").placeholder = isOp ? "Search lines" : "Search exercises";
-    document.getElementById("drills-page-title").textContent = isOp ? "Opening Repertoire" : "Exercise Drills";
+    document.getElementById("drills-page-title").textContent = isOp ? "Opening repertoire" : "Exercise drills";
     document.getElementById("filter-db-label").textContent = isOp ? "Side" : "Book";
-    document.getElementById("queue-title").textContent = isOp ? "Repertoire Lines" : "Exercise Queue";
+    document.getElementById("queue-title").textContent = isOp ? "Repertoire lines" : "Exercise queue";
     document.getElementById("th-book").textContent = isOp ? "Repertoire" : "Book";
     document.getElementById("th-ref").textContent = isOp ? "Line" : "#";
     const capLbl = document.getElementById("cap-control-label");

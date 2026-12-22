@@ -1471,9 +1471,9 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await expect(page.locator("#insights")).toContainText("Ruy Lopez");
   await expect(page.locator("#insights")).toContainText("You left");
   await expect(kpi("Score")).toHaveText("100%");
-  await expect(kpi("You Left Book")).toHaveText("1");
-  await expect(kpi("They Left Book")).toHaveText("1");
-  await expect(kpi("Book Moves, Not Studied")).toHaveText(/^\d+%$/);
+  await expect(kpi("You left book")).toHaveText("1");
+  await expect(kpi("They left book")).toHaveText("1");
+  await expect(kpi("Book moves, not studied")).toHaveText(/^\d+%$/);
   await page.evaluate(() => {
     const row = (ok, n) => ({ ok, n, late_ok: 1, late_n: 2 });
     window.app.statsData.lichess.analysis.book_moves.all = {
@@ -1749,7 +1749,7 @@ test("games: switching tabs mid-game pauses and resumes, and live scoresheet sta
 
 test("databases: rename a master game collection and see Lichess section", async ({ app: page }) => {
   await page.click("#nav-databases");
-  await expect(page.locator("#db-cards-grid")).toContainText("Your Lichess Games");
+  await expect(page.locator("#db-cards-grid")).toContainText("Your Lichess games");
   const row = page.locator(".db-row", { hasText: "Master Games" }).first();
   await row.hover();
   await row.locator(".db-rename-btn").click();
