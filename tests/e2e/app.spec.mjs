@@ -561,14 +561,18 @@ test("queue grid: book and chapter names filter the queue, and clicking again wi
   await expect(tiles).toHaveCount(1);
 });
 
-test("openings grid: a tile shows its line's own move, next to the line it branches off", async ({ app: page }) => {
+test("openings grid: a tile shows its line's own move, the same in any order", async ({ app: page }) => {
   await openOpenings(page);
   await page.click('.queue-view-btn[data-queue-view="grid"]');
-  const show = (refs) => page.evaluate((list) => {
+  // all: the chapter's lines; view: the ones shown, in the order given when sorted by hardest
+  const show = (all, view = all, order = "review") => page.evaluate(([refs, shown, sort]) => {
     const base = window.app.state.openings[0];
-    window.app.filtered = list.map((ref, i) => ({ ...base, id: `line${i}`, order_index: i, ref, event: "E4 Italian - 4.c3 Nf6" }));
+    const lines = refs.map((ref, i) => ({ ...base, id: `line${i}`, order_index: i, ref, event: "E4 Italian - 4.c3 Nf6" }));
+    window.app.state.openings = lines;
+    window.app.filtered = shown.map((ref) => lines.find((l) => l.ref === ref));
+    document.getElementById("filter-order").value = sort;
     window.app._renderQueueGrid(null);
-  }, refs);
+  }, [all, view, order]);
   const tiles = page.locator("#queue-grid .qg-tile");
   await show(["main", "7.Nc3", "7.Nc3 / 9.bxc3", "4...d6", "4...d6 / 5...Bg4", "5...Bg4 / 6...Bh5", "4...d6 / 5...Nf6"]);
   await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4...d6", "5...Bg4", "6...Bh5", "5...Nf6"]);
@@ -577,9 +581,13 @@ test("openings grid: a tile shows its line's own move, next to the line it branc
   await expect(page.locator("#queue-grid .qg-ch-code")).toHaveText("E4");
   await expect(page.locator("#queue-grid .qg-ch-title")).toHaveText("Italian - 4.c3 Nf6");
 
-  // The line it branches off isn't in view: say where it leaves from
-  await show(["main", "7.Nc3 / 9.bxc3"]);
-  await expect(tiles).toHaveText(["main", "7.Nc3 / 9.bxc3"]);
+  // Two lines ending in the same move: the longer one also says where it leaves from. Another order,
+  // or the line it branches off not being in view, changes no tile's text
+  const lines = ["main", "5...b5", "5...b5 / 6...Bb7", "5...b5 / 7...O-O", "7...O-O"];
+  await show(lines);
+  await expect(tiles).toHaveText(["main", "5...b5", "6...Bb7", "5...b5 / 7...O-O", "7...O-O"]);
+  await show(lines, ["5...b5 / 7...O-O", "7...O-O", "5...b5 / 6...Bb7", "main"], "hardest");
+  await expect(tiles).toHaveText(["5...b5 / 7...O-O", "7...O-O", "6...Bb7", "main"]);
   await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
 });
 

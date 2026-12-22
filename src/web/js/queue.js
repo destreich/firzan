@@ -1140,20 +1140,26 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
         `data-hud="${encodeHud(this._cardHudFigures(ex, isOp, st))}">${escapeHtml(label)}</button>`;
     };
-    // A line's ref is its last one or two branch moves ("5.Nxe5", "4.O-O / 5.c3"). A line that
-    // branches off one before it sits right against it and shows only its own move; when that one
-    // isn't in view (filtered out, or another order), it shows both moves.
+    // A line's ref is its last one or two branch moves ("5.Nxe5", "4.O-O / 5.c3"). Its tile shows only
+    // the last, or both when another line of the chapter ends in the same move. That counts every line,
+    // not just those in view, so a tile reads the same in any order and with any filter.
+    const ownMove = (ex) => String(ex.ref || "").split(" / ").pop();
+    const moveKey = (ex) => `${chKey(ex)}\u0000${ownMove(ex)}`;
+    const sameMove = new Map();
+    if (isOp) for (const ex of all) sameMove.set(moveKey(ex), (sameMove.get(moveKey(ex)) || 0) + 1);
+    const lineLabel = (ex) => (sameMove.get(moveKey(ex)) > 1 ? ex.ref : ownMove(ex));
+    // A line that branches off one before it sits right against it
     const lineTiles = (items) => {
       const groups = [];
       for (const ex of items) {
         const parts = String(ex.ref || "").split(" / ");
-        const own = parts[parts.length - 1];
+        const own = ownMove(ex);
         const last = groups[groups.length - 1];
         if (parts.length > 1 && last?.moves.has(parts[0])) {
           last.moves.add(own);
-          last.tiles.push(tileHtml(ex, own));
+          last.tiles.push(tileHtml(ex, lineLabel(ex)));
         } else {
-          groups.push({ moves: new Set([own]), tiles: [tileHtml(ex, ex.ref)] });
+          groups.push({ moves: new Set([own]), tiles: [tileHtml(ex, lineLabel(ex))] });
         }
       }
       return groups.map((g) => (g.tiles.length > 1 ? `<span class="qg-branch">${g.tiles.join("")}</span>` : g.tiles[0])).join("");
