@@ -12,6 +12,8 @@ import srs
 
 OPEN = "__opening_weakness__"
 CALC = "__calculation_weakness__"
+KNOWN_DAYS = 3  # clean on this many of its latest review days in a row: you know the move
+MAX_KNOWN_MOVES = 3  # first moves a main line can skip
 DAY = 86400
 
 
@@ -231,6 +233,66 @@ def inbox(app):
     return [dict(r, decision=decisions.get(r["id"], "")) for r in app.priority_rows], app.priority_exposure
 
 
+def _line_positions(app):
+    """Line id -> [(ply, (side, position))] for each of your moves in it, in order."""
+    if getattr(app, "line_positions_gen", None) != app._openings_gen:
+        app.line_positions = {
+            ln.id: [
+                (node.parent.ply_from_start, (ln.side, lichess.position_key(node.parent.fen)))
+                for node in ln.mainline_nodes()
+                if (node.parent.fen.split()[1] == "w") == (ln.side == "White")
+            ]
+            for ln in app.openings
+        }
+        app.line_positions_gen = app._openings_gen
+    return app.line_positions
+
+
+def known_starts(app):
+    """Line id -> (ply to start from, moves skipped) for the main lines whose first moves you know.
+
+    A move counts as known when it was right, without a hint, on each of the last KNOWN_DAYS days
+    it came up, in any line that shares the position. One miss (a full review still starts at move
+    1) and the line starts there again. Only lines that begin at move 1 anyway are shortened: a
+    sideline already starts at the move it is about. New lines are left whole, to learn the way in.
+    """
+    events = app.ledger.events
+    last = events[-1] if events else {}
+    key = (app._openings_gen, len(events), last.get("ts"), last.get("rating"))
+    if getattr(app, "known_starts_key", None) == key:
+        return app.known_starts
+    positions = _line_positions(app)
+    clean = defaultdict(dict)  # position -> {study day: every try right}
+    for e in events:
+        study, plies = e.get("study"), positions.get(e.get("id"))
+        if e.get("kind") != "opening" or not study or not plies:
+            continue
+        missed = {err.get("ply", 0) for err in study.get("errors", [])}
+        start = study.get("start_ply")
+        if start is None:  # older reviews
+            start = plies[0][0] if study.get("start") == "full" else app.openings_by_id[e["id"]].branch_ply
+        # A failed review is saved at the miss, so it says nothing about the moves after it
+        end = max(missed) if missed and e["rating"] == srs.AGAIN else plies[-1][0]
+        day = app.progress.day(e["ts"])
+        for ply, position in plies:
+            if start <= ply <= end:
+                days = clean[position]
+                days[day] = days.get(day, True) and ply not in missed
+    known = {p for p, days in clean.items() if len(days) >= KNOWN_DAYS and all(list(days.values())[-KNOWN_DAYS:])}
+    starts = {}
+    for ln in app.openings:
+        plies = positions[ln.id]
+        if ln.branch_ply != plies[0][0] or not app.rep_progress.attempts(ln.id):
+            continue
+        skip = 0
+        while skip < min(MAX_KNOWN_MOVES, len(plies) - 1) and plies[skip][1] in known:
+            skip += 1
+        if skip:
+            starts[ln.id] = (plies[skip][0], skip)
+    app.known_starts, app.known_starts_key = starts, key
+    return starts
+
+
 def new_line_order(app):
     """IDs of the new opening lines your Lichess games reach, most useful first.
 
@@ -250,17 +312,7 @@ def new_line_order(app):
     if getattr(app, "new_order_key", None) == key:
         return app.new_order
 
-    if getattr(app, "line_positions_gen", None) != app._openings_gen:
-        app.line_positions = {
-            ln.id: {
-                (ln.side, lichess.position_key(node.parent.fen))
-                for node in ln.mainline_nodes()
-                if (node.parent.fen.split()[1] == "w") == (ln.side == "White")
-            }
-            for ln in app.openings
-        }
-        app.line_positions_gen = app._openings_gen
-    positions = app.line_positions
+    positions = {line_id: {p for _, p in plies} for line_id, plies in _line_positions(app).items()}
     fresh = {ln.id for ln in new}
     taught = set().union(*(positions[ln.id] for ln in app.openings if ln.id not in fresh))
     left = sorted(new, key=lambda ln: (ln.db_name, ln.order_index))

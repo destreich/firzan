@@ -335,3 +335,27 @@ for (const view of ["list","grid"]) {
     await expect(page.locator("#review-tools button", { hasText: "Back to Stats" })).toHaveCount(0);
   });
 }
+
+test("Main lines start after the first moves you know, and a full review plays them all",async({app:page})=>{
+  await page.click("#nav-openings");
+  const open=full=>page.evaluate(async full=>{
+    const a=window.app, row=a.state.openings.find(r=>r.ref==="main");
+    const detail=await (await fetch("/api/opening/"+encodeURIComponent(row.id))).json();
+    Object.assign(detail,{state:"due",start_ply:4,known_moves:2});
+    a.currentRow=row; a.currentDetail=detail;
+    a.study={full,errors:[],hints:0,slips:0,id:"t",started:Date.now()};
+    a._startFreshOpeningDrill(detail);
+    return {ply:a.currentNode.ply,moves:a._openingMoves(detail),all:detail.player_moves_full,
+      text:document.getElementById("feedback-box").innerText,footer:document.getElementById("move-label")?.textContent};
+  },full);
+  const short=await open(false);
+  expect(short.ply).toBe(4);
+  expect(short.moves).toBe(short.all-2);
+  expect(short.text).toContain(`You know the first 2 moves, so this starts at move 3. ${short.moves} moves to play.`);
+  // A first slip here isn't at the line's branch move, so it still gets another try
+  expect(await page.evaluate(()=>window.app._openingSlipForgiven())).toBe(true);
+  const whole=await open(true);
+  expect(whole.ply).toBe(0);
+  expect(whole.moves).toBe(whole.all);
+  expect(whole.text).not.toContain("You know");
+});

@@ -59,7 +59,7 @@ mixinMethods(ScidDrillsApp, class Recall {
       chips.append(c);
     };
     if (this.study?.full && this.currentDetail.kind === "opening") {
-      chip("Full line", "A full review: this one starts at move 1 instead of the branch point, so you rehearse the whole line. " +
+      chip("Full line", "A full review: this one starts at move 1 instead of the branch point (or past the first moves you know), so you rehearse the whole line. " +
         "Set how often under Settings → Practice & grading → Full reviews.", "is-full");
     }
     if (this.study?.replay) {
@@ -226,6 +226,7 @@ mixinMethods(ScidDrillsApp, class Recall {
       return {due_text:"practice"};
     }
     if (opening) {
+      study.start_ply = this.openingStartPly;
       study.start = this.openingStartPly <= (this.currentDetail.side==="Black"?1:0) ? "full" : "branch";
     } else {
       // Record the first decision independently from the eventual continuation grade.
@@ -237,7 +238,7 @@ mixinMethods(ScidDrillsApp, class Recall {
     const hinted = this.drillHinted;
     const body = {[key]:this.currentDetail.id,solved,hinted,version:study.version,attempt_id:study.id,
       study:{...study,seconds:Math.round((Date.now()-study.started)/1000),
-        personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?(this.openingStartPly===this.currentDetail.branch_ply?this.currentDetail.player_moves_branch:this.currentDetail.player_moves_full):this.currentDetail.solver_moves}};
+        personal:this.currentDetail.personal, grade:this._bookRules().grade, moves:opening?this._openingMoves(this.currentDetail):this.currentDetail.solver_moves}};
     this._savingToken = token;
     this.board.lock();
     const res = await this._reliablePost(opening?"/api/opening/record":"/api/record",body);

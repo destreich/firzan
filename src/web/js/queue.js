@@ -702,7 +702,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         ? `${escapeHtml(refMatch[1])} <span class="ref-parent">${escapeHtml(refMatch[2])}</span>`
         : escapeHtml(ex.ref)) + playedHtml;
       const movesCol = isOp
-        ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+        ? this._openingMoves(ex, false)
         : this._exerciseTargetMoves(ex);
       const att = ex.attempts || 0;
       const sol = ex.solved_count || 0;
@@ -839,7 +839,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     };
     const [badge, badgeCls] = badgeMap[st] || ["", ""];
     const moves = isOp
-      ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+      ? this._openingMoves(ex, false)
       : this._exerciseTargetMoves(ex);
     const dueVal = ex.state === "due" ? "now"
       : ex.state === "new" ? "not started"
@@ -887,7 +887,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       : ex.state === "new" ? (ex.is_new ? "New (just added)" : "New")
         : ex.state === "retired" ? "Retired" : `Due in ${ex.due_text}`;
     const moves = isOp
-      ? (this._openingStartMode() === "branch" ? ex.player_moves_branch : ex.player_moves_full)
+      ? this._openingMoves(ex, false)
       : this._exerciseTargetMoves(ex);
     const parts = [
       `${due} · ${moves} move${moves === 1 ? "" : "s"}`,

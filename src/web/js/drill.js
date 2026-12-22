@@ -312,6 +312,13 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     return rem > 0 ? `${rem} more illustrative move${rem === 1 ? "" : "s"} unlocked below.` : "";
   }
 
+  // Your moves in a review of this line: from its start (past the first moves you know), or all of
+  // them in a full review and with From move 1
+  _openingMoves(d, full = this.study?.full) {
+    if (full || this._openingStartMode() === "start") return d.player_moves_full;
+    return d.player_moves_branch - (d.known_moves || 0);
+  }
+
   _startFreshOpeningDrill(d) {
     this._setCoachComplete(false);
     this.drillState = "playing_opening";
@@ -329,8 +336,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     document.getElementById("variation-card").classList.add("hidden");
 
-    const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
-    let startPly = fromBranch ? (d.branch_ply || 0) : (d.side === "Black" ? 1 : 0);
+    const fromStart = this.study?.full || this._openingStartMode() === "start";
+    let startPly = fromStart ? (d.side === "Black" ? 1 : 0) : (d.start_ply ?? d.branch_ply ?? 0);
     if (this.study?.practicePly != null) startPly=this.study.practicePly;
     const startNode = getNodeAtPly(d.tree, startPly);
     if (!startNode || !getMainlineChild(startNode)) {
@@ -370,8 +377,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       return;
     }
 
-    const totalMoves = fromBranch ? d.player_moves_branch : d.player_moves_full;
+    const totalMoves = this._openingMoves(d);
     const mvWord = totalMoves === 1 ? "move" : "moves";
+    const skipped = !fromStart && startPly === d.start_ply ? d.known_moves : 0;
     if (startPly > 0 && this.currentNode.uci) {
       const animateFrom = { from: this.currentNode.uci.slice(0, 2), to: this.currentNode.uci.slice(2, 4) };
       this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom, clearDrawings: true });
@@ -379,7 +387,8 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       this.setFeedback(
         "neutral",
         `Opponent played ${this.currentNode.move_label}.`,
-        `${totalMoves} ${mvWord} to play.`,
+        (skipped ? `You know the first ${skipped === 1 ? "move" : `${skipped} moves`}, so this starts at move ${skipped + 1}. ` : "") +
+          `${totalMoves} ${mvWord} to play.`,
         oppNote
       );
     } else {
@@ -652,8 +661,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let total;
     let done;
     if (isOp) {
-      const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
-      total = fromBranch ? d.player_moves_branch : d.player_moves_full;
+      total = this._openingMoves(d);
       const relPly = Math.max(0, (this.currentNode ? this.currentNode.ply : 0) - this.openingStartPly);
       done = Math.min(total, Math.floor((relPly + 1) / 2));
     } else {
@@ -1360,8 +1368,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     this._renderBoardForNode(this.currentNode, { interactive: true, animateFrom: { from, to } });
     this._updateBoardFooter();
     if (isOp) {
-      const fromBranch = !this.study?.full && this._openingStartMode() !== "start";
-      const total = fromBranch ? this.currentDetail.player_moves_branch : this.currentDetail.player_moves_full;
+      const total = this._openingMoves(this.currentDetail);
       const relPly = Math.max(0, this.currentNode.ply - this.openingStartPly);
       const nextNum = Math.floor(relPly / 2) + 1;
       const oppNote = (opp.comment || "").trim();

@@ -890,6 +890,7 @@ class AppState:
                 else self.ledger.recent_ratings(ln.id, 5)
             )
         )
+        start_ply, known_moves = training.known_starts(self).get(ln.id, (ln.branch_ply, 0))
         return {
             "id": ln.id,
             "kind": "opening",
@@ -907,6 +908,9 @@ class AppState:
             "branch_ply": ln.branch_ply,
             "player_moves_full": ln.player_moves_full,
             "player_moves_branch": ln.player_moves_branch,
+            # Where a review starts: the branch point, or for a main line the first move you don't know yet
+            "start_ply": start_ply,
+            "known_moves": known_moves,
             "mainline_plies": ln.mainline_plies,
             "is_new": ln.is_new,
             "state": st,

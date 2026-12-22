@@ -1025,6 +1025,10 @@ NEW_LINES_PGN = """[Event "A1 Ruy Lopez"]
 """
 
 
+def patch_events(app, events):
+    return mock.patch.object(app.ledger, "events", events)
+
+
 class TestNewLineOrder(unittest.TestCase):
     """New opening lines come in the order your Lichess games need them."""
 
@@ -1088,6 +1092,45 @@ class TestNewLineOrder(unittest.TestCase):
         self.app.record_opening_result(new.id, solved=True)
         self.assertEqual((limits()["reviewed"], limits()["started"]), (1, 1))
 
+    def _start(self, days, line="main", chapter="A1"):
+        """(start ply, moves skipped) of a line after reviews: (days ago, chapter, ref, start, missed plies, rating)."""
+        find = lambda c, r: next(ln for ln in self.app.openings if ln.chapter.startswith(c) and ln.ref == r)  # noqa: E731
+        events = [{"kind": "opening", "id": find(c, r).id, "ts": time.time() - ago * 86400, "rating": rating,
+                   "study": {"start": start, "errors": [{"ply": p} for p in missed]}}
+                  for ago, c, r, start, missed, rating in days]
+        ln = find(chapter, line)
+        with patch_events(self.app, events):
+            row = self.app.get_opening_detail(ln.id)
+        return row["start_ply"], row["known_moves"]
+
+    def test_main_lines_start_after_the_first_moves_you_know(self):
+        for ln in self.app.openings:
+            self.app.rep_progress.record(ln.id, now=time.time() - 9 * 86400)
+        clean = [(d, "A1", "main", "full", [], 3) for d in (3, 2, 1)]
+        self.assertEqual(self._start([]), (0, 0))
+        self.assertEqual(self._start(clean[:2]), (0, 0))  # two days aren't enough
+        self.assertEqual(self._start([clean[0], clean[1], clean[1]]), (0, 0))  # nor is one day counted twice
+        self.assertEqual(self._start(clean), (6, 3))  # three moves at most
+        # 1.e4 and 2.Nf3 (after 1...e5) are shared with the Petroff; after 1...c5 only 1.e4 is
+        self.assertEqual(self._start(clean, chapter="B1"), (4, 2))
+        self.assertEqual(self._start(clean, chapter="C1"), (2, 1))
+        # A sideline still starts at its own branch
+        berlin = next(ln for ln in self.app.openings if ln.ref == "3...Nf6")
+        self.assertEqual(self._start(clean, line="3...Nf6"), (berlin.branch_ply, 0))
+
+    def test_a_miss_brings_the_first_moves_back(self):
+        for ln in self.app.openings:
+            self.app.rep_progress.record(ln.id, now=time.time() - 9 * 86400)
+        clean = [(d, "A1", "main", "full", [], 3) for d in (5, 4, 3)]
+        self.assertEqual(self._start([*clean, (1, "A1", "main", "full", [2], 2)]), (2, 1))  # 2.Nf3 missed
+        # Reviews that started later say nothing about the skipped moves, and a failed one
+        # nothing about the moves after the miss
+        self.assertEqual(self._start([*clean, (1, "A1", "3...Nf6", "branch", [6], 1)]), (6, 3))
+        self.assertEqual(self._start([(d, "A1", "main", "full", [2], 1) for d in (3, 2, 1)]), (2, 1))
+        # Not started yet: the whole line
+        self.app.rep_progress.data.clear()
+        self.assertEqual(self._start(clean), (0, 0))
+
     def _suggested(self, *ratings):
         """Today's suggested new lines (of 8) after these delayed reviews of long lines yesterday."""
         self.app.cfg["opening_new_per_day"] = 8
@@ -1095,7 +1138,7 @@ class TestNewLineOrder(unittest.TestCase):
         events = [{"kind": "opening", "id": str(i), "ts": time.time() - 86400 - i, "rating": r, "elapsed_days": 3,
                    "study": {"moves": 9, "errors": [{"expected": "Nf3", "ply": 9}] if r < 3 else []}}
                   for i, r in enumerate(ratings)]
-        with mock.patch.object(self.app.ledger, "events", events):
+        with patch_events(self.app, events):
             return self.app.get_state_payload()["training"]["limits"]["opening"]["recommended"]
 
     def test_the_suggested_limit_counts_hard_as_a_pass(self):

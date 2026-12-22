@@ -720,7 +720,7 @@ class ScidDrillsApp {
     if (span) span.textContent = fromBranch ? "From branch" : "From move 1";
     btn.classList.toggle("manual", !fromBranch);
     btn.title = fromBranch
-      ? "Starts at each line's branch point. Click for move 1."
+      ? "Starts at each line's branch point; main lines skip the first moves you know. Click for move 1."
       : "Starts every line at move 1. Click for the branch point.";
   }
 
