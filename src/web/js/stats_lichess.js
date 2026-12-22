@@ -247,6 +247,21 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     });
   }
 
+  // Won, drawn and lost, with a bar of their shares
+  _resultsHud(title, { games, score, w, d, l }) {
+    const share = (n) => (games ? (100 * n) / games : 0);
+    const row = (k, n, dot) => ({ k, v: `${n} · ${Math.round(share(n))}%`, dot });
+    return {
+      title,
+      badge: score == null ? "No games" : `${score}%`,
+      bar: games ? [
+        { pct: share(w), color: "var(--good)" }, { pct: share(d), color: "var(--text-muted)" }, { pct: share(l), color: "var(--bad)" },
+      ] : [],
+      rows: [row("Won", w, "var(--good)"), row("Drawn", d, "var(--text-muted)"), row("Lost", l, "var(--bad)")],
+      footLeft: `${games} game${games === 1 ? "" : "s"}`,
+    };
+  }
+
   // Games by Opening: your chapters grouped by opening family (a click opens the family's chapters),
   // under "As White" and "As Black" headings when both sides are shown. A family also counts the
   // games that reached it but left book before any one of its chapters ("Before a chapter"); the
@@ -257,10 +272,10 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     if (!this._lcFamOpen) this._lcFamOpen = new Set();
     const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
     const isLeak = (r) => r.games >= 3 && r.score != null && r.score < 40;
-    const figures = (r) => `
+    const figures = (r, name) => `
         <td class="num ${isLeak(r) ? "val-strong" : ""}">${r.games}</td>
         <td class="num ${r.avg_your_moves == null ? "is-dim" : "is-muted"}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
-        <td class="num ${dcScoreClass(r.score, r.games)}" title="${r.w} won · ${r.d} drawn · ${r.l} lost">${r.score == null ? "·" : `${r.score}%`}</td>
+        <td class="num ${dcScoreClass(r.score, r.games)}" ${hudAttrs(this._resultsHud(name, r), `${r.w} won · ${r.d} drawn · ${r.l} lost`)}>${r.score == null ? "·" : `${r.score}%`}</td>
         <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
     const chapters = [];
     const families = [];
@@ -302,7 +317,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         const leakCls = isLeak(c) ? " is-leak" : "";
         return `<tr class="clickable-row ${cls}${leakCls}" data-lc-ch="${chapters.length - 1}" ` +
           `title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
-          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c)}</tr>`;
+          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c, c.chapter)}</tr>`;
       };
       for (const f of [...fams.values()].sort((a, b) => b.games - a.games || b.last - a.last)) {
         if (f.list.length === 1 && !f.pre) {
@@ -320,7 +335,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}${isLeak(row) ? " is-leak" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
           `title="${escapeHtml(`${f.key}: ${reached} · click to ${open ? "fold" : "show"} them`)}">
           <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
-          ${figures(row)}</tr>`;
+          ${figures(row, f.key)}</tr>`;
         if (open) {
           for (const c of [...f.list].sort((a, b) => b.games - a.games || b.last - a.last)) {
             html += chapterRow(c, "stats-ch-row in-fam");
@@ -329,14 +344,14 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
             families.push({ side: s, key: f.key });
             html += `<tr class="clickable-row stats-ch-row in-fam lc-pre-row" data-lc-pre="${families.length - 1}" ` +
               `title="${escapeHtml(`Games that reached the ${f.key} but left book before any one of its chapters\nClick to show its lines`)}">
-              <td>Before a chapter</td>${figures(f.pre)}</tr>`;
+              <td>Before a chapter</td>${figures(f.pre, `${f.key} · before a chapter`)}</tr>`;
           }
         }
       }
       const none = tot.no_chapter;
       if (none?.games) {
         html += `<tr class="clickable-row lc-none-row" data-lc-offbook="${s}" title="Games that left your repertoire before reaching any opening — click to filter Recent games to Not in book">
-          <td>Left book before any opening</td>${figures(none)}</tr>`;
+          <td>Left book before any opening</td>${figures(none, "Left book before any opening")}</tr>`;
       }
     }
     body.innerHTML = html || `<tr><td colspan="5" class="stats-empty">No games ${side === "all"
@@ -437,7 +452,14 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         .map((p) => {
           const w = (100 * p.count / bp.total).toFixed(1);
           const cls = phCls[p.phase] || "mid";
-          return `<button type="button" class="lc-bp-seg ${cls}" style="width:${w}%" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`${p.phase}: ${p.count} blunder${p.count === 1 ? "" : "s"} (${p.pct}%), ${p.cards} drill card${p.cards === 1 ? "" : "s"}`)}"></button>`;
+          const hud = encodeHud({
+            title: p.phase,
+            badge: `${p.count} blunder${p.count === 1 ? "" : "s"}`,
+            rows: [{ k: "Share of all", v: `${p.pct}%` }, { k: "Drill cards", v: `${p.cards}` }, { k: "Due now", v: `${p.due || 0}`, cls: p.due ? "due" : "is-dim" }],
+            footRight: p.cards ? "Click to see the cards" : "",
+            footRightCls: "due",
+          });
+          return `<button type="button" class="lc-bp-seg ${cls}" data-hud="${hud}" style="width:${w}%" data-bp-phase="${escapeHtml(p.phase)}" title="${escapeHtml(`${p.phase}: ${p.count} blunder${p.count === 1 ? "" : "s"} (${p.pct}%), ${p.cards} drill card${p.cards === 1 ? "" : "s"}`)}"></button>`;
         }).join("");
 
       const legHtml = bp.phases.map((p) => {
@@ -455,7 +477,12 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
               ${bp.situations.map((s) => {
                 const cls = s.tag.startsWith("Conversion") ? "is-conv"
                   : (s.tag.includes("mate") ? "is-mate" : "");
-                return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" ${s.cards ? "" : "disabled "}title="${escapeHtml(`${s.count} blunder${s.count === 1 ? "" : "s"}, ${s.cards} drill card${s.cards === 1 ? "" : "s"}`)}">${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
+                return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" ${s.cards ? "" : "disabled "}${hudAttrs({
+                  title: s.tag,
+                  rows: [{ k: "Blunders", v: `${s.count}` }, { k: "Drill cards", v: `${s.cards}` }],
+                  footRight: s.cards ? "Click to see the cards" : "",
+                  footRightCls: "due",
+                }, `${s.count} blunder${s.count === 1 ? "" : "s"}, ${s.cards} drill card${s.cards === 1 ? "" : "s"}`)}>${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
               }).join("")}
             </div>
           </div>`
@@ -590,7 +617,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const covered = t.covered || 0;
     const pct = (n) => (covered ? `${Math.round((100 * n) / covered)}%` : "");
     const share = (n) => (covered ? `${pct(n)} of games` : "");
-    const card = (label, value, sub, tip, dim = false) => `<div class="kpi-card" title="${escapeHtml(tip)}">
+    const card = (label, value, sub, tip, dim = false, hud = {}) => `<div class="kpi-card" ${
+      hudAttrs({ title: label, badge: value, note: tip, ...hud }, tip)}>
         <div class="kpi-label">${label}</div>
         <div class="kpi-value ${dim ? "is-dim" : ""}">${value}</div>
         <div class="kpi-sub">${escapeHtml(sub)}</div>
@@ -610,22 +638,33 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         `Last 30 days: ${count(now)}${now.late_n ? ` (from move 4 on, ${now.late_ok} of ${now.late_n})` : ""}`,
         `30 days before: ${count(before)}${before.late_n ? ` (from move 4 on, ${before.late_ok} of ${before.late_n})` : ""}`,
       ].join("\n");
-      return card(label, rate(now.ok, now.n), `last 30 days${before.n ? ` · was ${rate(before.ok, before.n)}` : ""}`, tip, !now.n);
+      return card(label, rate(now.ok, now.n), `last 30 days${before.n ? ` · was ${rate(before.ok, before.n)}` : ""}`, tip, !now.n, {
+        rows: [["Last 30 days", now], ["30 days before", before]].flatMap(([k, r]) => [
+          { k, v: r.n ? `${r.ok} of ${r.n} · ${rate(r.ok, r.n)}` : "—" },
+          ...(r.late_n ? [{ k: "from move 4 on", v: `${r.late_ok} of ${r.late_n}`, cls: "is-dim" }] : []),
+        ]),
+        note: `How often you played the book move, in ${where}.`,
+      });
     };
+    const leftBook = (n, top) => ({
+      rows: covered ? [{ k: "Share of games", v: pct(n || 0) }, ...(n && top ? [{ k: "Most often", v: top.move }] : [])] : [],
+    });
     const gamesSub = side === "all"
       ? `${an.totals?.White?.games || 0} as White · ${an.totals?.Black?.games || 0} as Black`
       : `${all.games ? Math.round((100 * (t.games || 0)) / all.games) : 0}% of your games`;
     document.getElementById("stats-kpi-grid").innerHTML = [
       card("Games", `${t.games || 0}`, gamesSub,
-        `${t.games || 0} games in the period; ${covered} of them started in your repertoire`),
+        `${t.games || 0} games in the period; ${covered} of them started in your repertoire`, false,
+        { rows: [{ k: "Started in your repertoire", v: `${covered}` }], note: "" }),
       card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
-        "Your score in these games (a draw counts half)", t.score == null),
+        "Your score in these games (a draw counts half)", t.score == null,
+        { ...this._resultsHud("Score", { games: t.games || 0, score: t.score, w: t.w || 0, d: t.d || 0, l: t.l || 0 }), note: "A draw counts half." }),
       bookCard("studied", "Book moves, studied", "positions from lines you had already studied when you played"),
       bookCard("new", "Book moves, not studied", "positions from lines you hadn't studied yet when you played"),
       card("You left book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
-        "Games where you played a move that isn't in your repertoire", !t.you),
+        "Games where you played a move that isn't in your repertoire", !t.you, leftBook(t.you, topYou)),
       card("They left book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),
-        "Games where your opponent played a move your repertoire doesn't cover", !t.opp),
+        "Games where your opponent played a move your repertoire doesn't cover", !t.opp, leftBook(t.opp, topOpp)),
     ].join("");
   }
 });

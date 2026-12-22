@@ -867,7 +867,8 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   transition: background 150ms ease;
 }
 
-.move-dot.current { background: var(--text); } /* a done one takes its colour from progressColor */
+.move-dot.done { background: var(--good); }
+.move-dot.current { background: var(--accent); }
 
 .move-dot-label {
   font-family: inherit;
@@ -1224,7 +1225,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   border-left-color: var(--warn);
 }
 .feedback-box .fb-sub { display: block; font-size: var(--fs-md); color: var(--text-muted); margin-top: 0.14rem; }
-/* Memory after this review, from half a day to 60 days: the colours sit at 1, 5 and 21 days, as on the tiles */
+/* Memory after this review, from half a day to 60 days, in the colour of the card's tile */
 .fb-memory {
   display: flex;
   align-items: center;
@@ -1237,10 +1238,8 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
 .fb-memory-track { position: relative; flex: 0 1 19rem; height: 7px; border-radius: var(--radius-sm); background: var(--surface-hi); }
 .fb-memory-fill {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 0;
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--hm-s1) 14.5%, var(--hm-s2) 48%, var(--hm-s3) 77%, var(--hm-s4) 79%);
-  clip-path: inset(0 calc(100% - var(--pct)) 0 0);
 }
 .fb-memory-was { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-strong); }
 
@@ -3961,9 +3960,14 @@ input.queue-search {
 }
 .session-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--hm-s4));
-  clip-path: inset(0 calc(100% - var(--pct, 0) * 1%) 0 0);
-  transition: clip-path 220ms ease;
+  width: 0%;
+  background: var(--accent);
+  transition: width 220ms ease, background 220ms ease;
+}
+.session-progress-fill.is-done,
+.zen-progress-fill.is-done {
+  background: var(--good);
+  opacity: 0.72;
 }
 
 .session-cap-popover {
@@ -4376,9 +4380,9 @@ input.queue-search {
 }
 .zen-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--hm-s4));
-  clip-path: inset(0 calc(100% - var(--pct, 0) * 1%) 0 0);
-  transition: clip-path 240ms ease;
+  width: 0%;
+  background: var(--accent);
+  transition: width 240ms ease;
 }
 /* The focus top bar is the normal docked top bar: sidebar-coloured, with a seam under it */
 .app-shell.zen-focus .zen-topbar {
@@ -6161,7 +6165,7 @@ input.queue-search {
   color: var(--text-strong);
 }
 
-/* 0ms Floating Telemetry Hover Readout (#hover-hud) */
+/* Hover popup (#hover-hud) */
 .hover-hud {
   position: fixed;
   z-index: 10050;
@@ -6272,6 +6276,20 @@ input.queue-search {
 .hud-v.series-ex { color: var(--series-ex); font-weight: 600; }
 .hud-v.series-op { color: var(--series-op); font-weight: 600; }
 .hud-v.is-dim { color: var(--text-muted); }
+.hud-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.4rem;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.hud-note {
+  max-width: 17rem;
+  text-wrap: pretty;
+  margin-top: 0.24rem;
+  color: var(--text-muted);
+}
 .hud-foot {
   border-top: 1px solid var(--border-subtle);
   margin-top: 0.28rem;

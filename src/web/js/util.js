@@ -218,16 +218,12 @@ function stripBackground(colors) {
 }
 
 // A row's progress bar: one slice per card (or game) in its colour
-function progBarHtml(colors, tip = "") {
-  return `<span class="prog-track" title="${escapeHtml(tip)}" style="background-image: ${stripBackground(colors)}"></span>`;
+function progBarHtml(colors) {
+  return `<span class="prog-track" style="background-image: ${stripBackground(colors)}"></span>`;
 }
 
 // Clean recall in percent, from blue (a quarter or less) to yellow (all of it)
 const RECALL_STOPS = [[25, "--hm-s1"], [50, "--hm-s2"], [80, "--hm-s3"], [100, "--hm-s4"]];
-
-// How far through a line a move is (0 to 1), from blue to yellow
-const PROGRESS_STOPS = [[1, "--hm-s1"], [2, "--hm-s2"], [4, "--hm-s3"], [8, "--hm-s4"]];
-const progressColor = (share) => scaleColor(PROGRESS_STOPS, 2 ** (3 * share));
 
 // Viridis score scale (blue -> teal -> green -> yellowish-green, never white) using theme --hm-s1..s4 stops.
 // Anchored around realistic guess-the-move scores (<=50% blue, 75% teal, 90% green, 100% yellow-green).
@@ -399,27 +395,76 @@ function recentPipsHtml(ratings, { withTitle = true } = {}) {
   return `<span class="pips" aria-label="${escapeHtml(label)}"${attr}>${pips}</span>`;
 }
 
-// ------------------------------------------------------------- 0ms Custom Floating Hover HUD
+// ------------------------------------------------------------- Hover popup
+// An element with data-hud shows its figures in the popup in place of its title. Chart marks and grid
+// tiles open it at once. data-hud-wait holds it back a moment, for anything the pointer often crosses
+// on its way elsewhere. "@name" in place of the figures asks a provider for them when it opens.
+const HUD_WAIT_MS = 350;
+
 function encodeHud(payload) {
-  return escapeHtml(JSON.stringify(payload));
+  return escapeHtml(typeof payload === "string" ? payload : JSON.stringify(payload));
 }
 
-function initHoverHud() {
+// The attributes of an element whose popup waits, and the title it replaces
+function hudAttrs(payload, title) {
+  return `title="${escapeHtml(title)}" data-hud="${encodeHud(payload)}" data-hud-wait`;
+}
+
+// The same, on an element already on the page (its title may be put away while the popup is open)
+function setHud(el, payload, title) {
+  el.dataset.hud = typeof payload === "string" ? payload : JSON.stringify(payload);
+  el.dataset.hudWait = "";
+  if ("_savedTitle" in el.dataset) el.dataset._savedTitle = title;
+  else el.title = title;
+}
+
+// How well you know a group of cards, as the popup of a memory strip or a progress bar
+function memoryHud(title, items, noun, note = "") {
+  const total = items.length;
+  const count = (test) => items.filter(test).length;
+  const relearn = count((ex) => ex.status === "failed");
+  const mastered = count((ex) => ex.mastered && ex.status !== "failed");
+  const fresh = count((ex) => !ex.status);
+  const share = (n) => (100 * n < total ? "<1" : Math.round((100 * n) / total));
+  return {
+    title,
+    badge: `${total} ${noun}${total === 1 ? "" : "s"}`,
+    rows: [
+      ["Mastered", mastered, "var(--mat-mastered)"],
+      ["Learned", total - mastered - relearn - fresh, "linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3))"],
+      ["To relearn", relearn, "var(--bad)"],
+      ["New", fresh, "var(--seam)"],
+    ].filter(([, n]) => n).map(([k, n, dot]) => ({ k, v: `${n} · ${share(n)}%`, dot })),
+    note,
+  };
+}
+
+// providers: { name: (element) => figures }, for elements whose data-hud is "@name"
+function initHoverHud(providers = {}) {
   const hud = document.getElementById("hover-hud");
   if (!hud || hud.dataset.bound) return;
   hud.dataset.bound = "1";
   let activeEl = null;
+  let shown = false;
+  let shownRaw = "";
+  let timer = 0;
+  let waitedUntil = 0; // when a popup that had waited was last open: the next one then opens at once
+  let pointer = [0, 0];
 
   const restoreTitle = (el) => {
     if (el && el.dataset && "_savedTitle" in el.dataset) {
-      el.setAttribute("title", el.dataset._savedTitle);
+      if (el.dataset._savedTitle) el.setAttribute("title", el.dataset._savedTitle);
+      else el.removeAttribute("title");
       delete el.dataset._savedTitle;
     }
   };
 
   const hide = () => {
+    clearTimeout(timer);
+    waitedUntil = shown && activeEl?.hasAttribute("data-hud-wait") ? performance.now() : 0;
     if (activeEl) restoreTitle(activeEl);
     activeEl = null;
+    shown = false;
     hud.classList.add("hidden");
     hud.setAttribute("aria-hidden", "true");
   };
@@ -438,10 +483,11 @@ function initHoverHud() {
     hud.style.top = `${Math.round(top)}px`;
   };
 
-  const renderHud = (raw) => {
+  const renderHud = (el) => {
+    const raw = el.dataset.hud;
     let data;
     try {
-      data = JSON.parse(raw);
+      data = raw.startsWith("@") ? providers[raw.slice(1)]?.(el) : JSON.parse(raw);
     } catch (_) {
       return false;
     }
@@ -456,45 +502,53 @@ function initHoverHud() {
       const val = Array.isArray(r.pips)
         ? recentPipsHtml(r.pips, { withTitle: false })
         : `<span class="hud-v${r.cls ? ` ${escapeHtml(r.cls)}` : ""}">${escapeHtml(r.v)}</span>`;
-      return `<div class="hud-row"><span class="hud-k">${escapeHtml(r.k)}</span>${val}</div>`;
+      const dot = r.dot ? `<i class="hud-dot" style="background:${r.dot}"></i>` : "";
+      return `<div class="hud-row"><span class="hud-k">${dot}${escapeHtml(r.k)}</span>${val}</div>`;
     }).join("");
+    const noteHtml = data.note ? `<div class="hud-note">${escapeHtml(data.note)}</div>` : "";
     const footHtml = (data.footLeft || data.footRight)
       ? `<div class="hud-foot"><span>${escapeHtml(data.footLeft || "")}</span>` +
         `<span${data.footRightCls ? ` class="${escapeHtml(data.footRightCls)}"` : ""}>${escapeHtml(data.footRight || "")}</span></div>`
       : "";
-    hud.innerHTML = `<div class="hud-top"><span class="hud-title">${escapeHtml(data.title)}</span>${badgeHtml}</div>${barHtml}${rowsHtml}${footHtml}`;
+    hud.innerHTML = `<div class="hud-top"><span class="hud-title">${escapeHtml(data.title)}</span>${badgeHtml}</div>${barHtml}${rowsHtml}${noteHtml}${footHtml}`;
+    shownRaw = raw;
     return true;
+  };
+
+  const show = () => {
+    if (!document.contains(activeEl) || !renderHud(activeEl)) {
+      hide();
+      return;
+    }
+    shown = true;
+    hud.classList.remove("hidden");
+    hud.setAttribute("aria-hidden", "false");
+    position(...pointer);
   };
 
   document.addEventListener("pointerover", (e) => {
     const el = e.target.closest?.("[data-hud]");
-    if (!el) {
-      if (activeEl) hide();
-      return;
-    }
+    pointer = [e.clientX, e.clientY];
     if (el === activeEl) return;
-    if (activeEl) restoreTitle(activeEl);
+    if (activeEl) hide();
+    if (!el) return;
     activeEl = el;
-    if (el.hasAttribute("title")) {
-      el.dataset._savedTitle = el.getAttribute("title");
-      el.removeAttribute("title");
-    }
-    if (!renderHud(el.dataset.hud)) {
-      hide();
-      return;
-    }
-    hud.classList.remove("hidden");
-    hud.setAttribute("aria-hidden", "false");
-    position(e.clientX, e.clientY);
+    // An empty title rather than none, or the browser would show a parent's
+    el.dataset._savedTitle = el.getAttribute("title") || "";
+    el.setAttribute("title", "");
+    if (el.hasAttribute("data-hud-wait") && performance.now() - waitedUntil > 250) timer = setTimeout(show, HUD_WAIT_MS);
+    else show();
   });
 
   document.addEventListener("pointermove", (e) => {
-    if (!activeEl) return;
+    pointer = [e.clientX, e.clientY];
+    if (!shown) return;
     if (!document.contains(activeEl)) {
       hide();
       return;
     }
-    position(e.clientX, e.clientY);
+    if (activeEl.dataset.hud !== shownRaw) show();
+    else position(...pointer);
   });
 
   document.addEventListener("pointerout", (e) => {
@@ -503,10 +557,12 @@ function initHoverHud() {
     if (to !== activeEl) hide();
   });
 
-  document.addEventListener("pointerdown", hide, true);
-  document.addEventListener("scroll", hide, true);
-  window.addEventListener("blur", hide);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hide();
-  });
+  const dismiss = () => {
+    hide();
+    waitedUntil = 0;
+  };
+  document.addEventListener("pointerdown", dismiss, true);
+  document.addEventListener("scroll", dismiss, true);
+  window.addEventListener("blur", dismiss);
+  document.addEventListener("keydown", dismiss, true);
 }

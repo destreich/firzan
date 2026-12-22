@@ -626,8 +626,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     let html = "";
     for (let i = 0; i < maxDots; i++) {
       const cls = i < done ? "done" : (i === done && this.drillState !== "completed" ? "current" : "");
-      const color = i < done ? ` style="background: ${progressColor(maxDots > 1 ? i / (maxDots - 1) : 1)}"` : "";
-      html += `<span class="move-dot ${cls}"${color}></span>`;
+      html += `<span class="move-dot ${cls}"></span>`;
     }
     html += `<span class="move-dot-label">Move ${done}/${total}</span>`;
     dotsEl.innerHTML = html;
@@ -642,10 +641,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const dTxt = row.difficulty?.toFixed(1) ?? "—";
     if (row.stability === null || row.stability === undefined) {
       srsEl.innerHTML = `${pipHtml(0)}<span>New</span>`;
-      srsEl.title = "New: finish it once to start its review schedule";
+      setHud(srsEl, "@card", "New: finish it once to start its review schedule");
     } else if (row.status === "failed") {
       srsEl.innerHTML = `${pipHtml(1, "bad")}<span>Relearning · Difficulty ${dTxt} · ${escapeHtml(duePart)}</span>`;
-      srsEl.title = `Missed last time, so it comes back soon. Memory: ${row.stability_text} · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`;
+      setHud(srsEl, "@card", `Missed last time, so it comes back soon. Memory: ${row.stability_text} · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`);
     } else {
       const stab = Number(row.stability) || 0;
       const lvl = stab >= 21 ? 4 : stab >= 7 ? 3 : stab >= 1 ? 2 : 1;
@@ -655,7 +654,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         : "—";
       const tail = this.drillState === "completed" ? "" : ` · ${escapeHtml(duePart)}`;
       srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>Memory ${escapeHtml(row.stability_text)} · Difficulty ${dTxt}${tail}</span>`;
-      srsEl.title = `Memory ${row.stability_text}: how long until your chance of recalling it falls to 90%.\nDifficulty ${row.difficulty ?? "—"} of 10 · Recall now: ${rPct} · Lapses: ${row.lapses}`;
+      setHud(srsEl, "@card", `Memory ${row.stability_text}: how long until your chance of recalling it falls to 90%.\nDifficulty ${row.difficulty ?? "—"} of 10 · Recall now: ${rPct} · Lapses: ${row.lapses}`);
     }
   }
 
@@ -687,9 +686,21 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const at = (days) => Math.round(1000 * Math.min(1, Math.max(0.02, Math.log(days / 0.5) / Math.log(120)))) / 10;
     const was = before.stability;
     const tick = was ? `<span class="fb-memory-was" style="left: ${at(was)}%"></span>` : "";
+    const times = was ? row.stability / was : 0;
+    const hud = {
+      title: "Memory after this review",
+      badge: was ? `${times.toFixed(1)}×` : "First review",
+      badgeCls: !was ? "" : times >= 1 ? "good" : "bad",
+      rows: [
+        ...(was ? [{ k: "Before", v: formatStability(was) }] : []),
+        { k: "Now", v: formatStability(row.stability), cls: dcStabClass(row.stability, row.mastered) },
+        { k: "Next review", v: row.state === "due" ? "now" : `in ${row.due_text}` },
+      ],
+      note: `How long until your chance of recalling it falls to 90%.${was ? " The tick is where it was before." : ""}`,
+    };
     box.insertAdjacentHTML("beforeend",
-      `<span class="fb-memory" title="Memory: how long until your chance of recalling it falls to 90%.${was ? " The tick is where it was before this review." : ""}">` +
-      `<span>Memory</span><span class="fb-memory-track"><span class="fb-memory-fill" style="--pct: ${at(row.stability)}%"></span>${tick}</span>` +
+      `<span class="fb-memory" ${hudAttrs(hud, `Memory: how long until your chance of recalling it falls to 90%.${was ? " The tick is where it was before this review." : ""}`)}>` +
+      `<span>Memory</span><span class="fb-memory-track"><span class="fb-memory-fill" style="width: ${at(row.stability)}%; background: ${memoryColor(row)}"></span>${tick}</span>` +
       `<span>${was ? `${escapeHtml(formatStability(was))} → ` : ""}<b>${escapeHtml(formatStability(row.stability))}</b></span></span>`);
   }
 

@@ -30,8 +30,10 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
         const total = Math.max(0, db.exercise_count || 0);
         // Started (reviewed at least once), as the Stats page counts it
         const solved = db.tried ?? db.solved ?? 0;
+        const cards = (this.state?.exercises || []).filter((ex) => ex.db_name === db.name);
+        const progHud = db.selected && cards.length ? hudAttrs(memoryHud(db.display_name || db.name, cards, "exercise"), `${solved}/${total} started`) : "";
         const progHtml = db.selected
-          ? `${progBarHtml(memoryColors((this.state?.exercises || []).filter((ex) => ex.db_name === db.name)))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
+          ? `${progBarHtml(memoryColors(cards))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
           : `<span class="is-dim">·/${total}</span>`;
         const deltaHtml = (db.added_count > 0
           ? `<span class="db-delta">+${db.added_count} new</span>`
@@ -48,7 +50,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           <td title="${escapeHtml(this._dbNameTitle(db))}">
             <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
           </td>
-          <td class="num">${progHtml}</td>
+          <td class="num" ${progHud}>${progHtml}</td>
           <td class="num ${db.selected && db.due > 0 ? "due-now" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
           <td class="num ${db.selected && db.new > 0 ? "due-new" : "is-dim"}">${db.selected && db.new > 0 ? db.new : "·"}</td>
           <td class="num ${db.selected && db.mastered > 0 ? "mastered" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
@@ -103,7 +105,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
               ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
               : ""}
           </td>
-          <td class="num">${progBarHtml(memoryColors(lines))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
+          <td class="num" ${lines.length ? hudAttrs(memoryHud(label, lines, "line"), `${solved}/${total} started`) : ""}>${progBarHtml(memoryColors(lines))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
           <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
           <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
           <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
@@ -237,7 +239,15 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
             ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
             : ""}
         </td>
-        <td class="num">${progBarHtml(scores.map((s) => (s < 0 ? "" : gameScoreColor(s))))}<span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
+        <td class="num" ${hudAttrs({
+          title: label,
+          badge: `${total} game${total === 1 ? "" : "s"}`,
+          rows: [
+            { k: "Played", v: `${played}` },
+            ...(match === null ? [] : [{ k: "Average best score", v: `${match}%` }]),
+          ],
+          note: "One slice for each game, coloured by your best score.",
+        }, `${played}/${total} played`)}>${progBarHtml(scores.map((s) => (s < 0 ? "" : gameScoreColor(s))))}<span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
         <td class="num">${total}</td>
         <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
         <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best score">${match === null ? "·" : `${match}%`}</td>

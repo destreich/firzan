@@ -203,7 +203,10 @@ class ScidDrillsApp {
   // ------------------------------------------------------------- DOM bindings
   _bindControls() {
     // Sidebar navigation
-    initHoverHud();
+    initHoverHud({
+      card: (el) => this._cardHud(el),
+      game: (el) => this._gameHud((this.state?.games || []).find((g) => g.id === el.closest("[data-id]")?.dataset.id)),
+    });
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;

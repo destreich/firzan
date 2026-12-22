@@ -2540,6 +2540,51 @@ test("telemetry polish: 5-review HIST pips in queue & Stats, and 0ms floating ho
   await expect(hud).toBeHidden();
 });
 
+test("popups that wait: a passing pointer opens none, resting does, and the plain title comes back", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 }); // wide enough for the list's Memory column
+  const hud = page.locator("#hover-hud");
+  const strip = page.locator("#memory-strip");
+  const title = await strip.getAttribute("title");
+  await strip.hover();
+  await expect(hud).toBeHidden(); // not at once
+  await expect(strip).toHaveAttribute("title", ""); // and no plain tooltip beside it
+  await expect(hud).toBeVisible();
+  await expect(hud).toContainText("All exercises");
+  await expect(hud).toContainText("4 exercises");
+  await expect(hud).toContainText("New");
+
+  // A filter changed while it is open: the next move shows the new figures, and the title is the new one
+  await page.selectOption("#filter-db", { index: 1 });
+  const book = await page.locator("#filter-db").inputValue();
+  await strip.hover();
+  await expect(hud).toContainText(book);
+  await page.mouse.move(5, 5);
+  await expect(hud).toBeHidden();
+  await expect(strip).toHaveAttribute("title", /^Memory of the/);
+  await page.selectOption("#filter-db", "__all__");
+  await expect(strip).toHaveAttribute("title", title);
+
+  // Crossing it without stopping opens nothing
+  await strip.hover();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(450);
+  await expect(hud).toBeHidden();
+
+  // A list row's Recall and Memory cells show the card, as its grid tile does; any key puts it away
+  await page.click('.queue-view-btn[data-queue-view="list"]');
+  await page.locator("#queue-body .col-stab").first().hover();
+  await expect(hud).toContainText("Click to drill");
+  await page.keyboard.press("Shift");
+  await expect(hud).toBeHidden();
+
+  // Stats: headline cards wait too
+  await page.click("#nav-stats");
+  await page.waitForFunction(() => Boolean(window.app?.statsData));
+  await page.locator("#stats-kpi-grid .kpi-card").nth(1).hover();
+  await expect(hud).toContainText("Coverage");
+  await expect(hud).toContainText("Mastered");
+});
+
 test("audio volume: sidebar micro-slider, collapse behavior, persistence & settings sync", async ({ app: page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const sidebar = page.locator("aside.sidebar");

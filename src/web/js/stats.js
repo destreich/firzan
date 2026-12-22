@@ -38,15 +38,21 @@ function upNextDayHeading(item) {
   });
 }
 
+function forecastDate(d) {
+  const pretty = new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return d.day_offset === 0 ? `Today · ${pretty}` : d.day_offset === 1 ? `Tomorrow · ${pretty}` : pretty;
+}
+
 function upcomingCount(item) {
   return item.day_count + (item.day_count === 1 ? " card" : " cards");
 }
 
 // A book's or chapter's cards by memory, strongest first; the empty part is not started yet
-function memoryBarHtml(items, { tried, mastered, total }) {
+function startedCellHtml(name, items, noun, { tried, mastered, total }, numCls) {
   const pct = (n) => Math.round((n / total) * 100);
-  return progBarHtml(memoryColors(items), total > 0
-    ? `${tried}/${total} started (${pct(tried)}%) · ${mastered} mastered (${pct(mastered)}%)` : "");
+  const tip = total > 0 ? `${tried}/${total} started (${pct(tried)}%) · ${mastered} mastered (${pct(mastered)}%)` : "";
+  return `<td class="num" ${hudAttrs(memoryHud(name, items, noun), tip)}><span class="done-cell">${progBarHtml(memoryColors(items))}` +
+    `<span class="done-nums ${tried > 0 ? numCls : "is-dim"}">${tried}/${total}</span></span></td>`;
 }
 
 // Each retry has its own deadline. Only combine regular reviews of the same chapter.
@@ -431,7 +437,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const diffAcc = Math.round(pass7d - prevAcc);
       if (diffAcc !== 0) {
         const cls = diffAcc > 0 ? "kpi-delta up" : "kpi-delta down";
-        accDelta = ` <span class="${cls}" title="Percentage points up or down on the 7 days before (${Math.round(prevAcc)}%)">${diffAcc > 0 ? "+" : "−"}${Math.abs(diffAcc)}</span>`;
+        accDelta = ` <span class="${cls}">${diffAcc > 0 ? "+" : "−"}${Math.abs(diffAcc)}</span>`;
       }
     }
     const retSub = hasPass7d
@@ -447,6 +453,21 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         `Lifetime pass rate: ${accLife != null ? Math.round(accLife) + "%" : "—"} (${st.total_passed || 0}/${st.total_attempts || 0})`
       : "Complete drills to measure FSRS recall retention";
 
+    const pctTxt = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+    const retHud = {
+      title: "Recall",
+      badge: hasRet ? `${retTxt} predicted` : "No reviews yet",
+      rows: hasRet ? [
+        { k: "Passed, last 7 days", v: pctTxt(pass7d), cls: passLow ? "warn" : "" },
+        { k: "Passed, 7 days before", v: pctTxt(prevAcc) },
+        { k: "Passed, all time", v: accLife != null ? `${pctTxt(accLife)} (${st.total_passed || 0}/${st.total_attempts || 0})` : "—" },
+        { k: "Target", v: `${targetRet}%` },
+      ] : [],
+      note: hasRet
+        ? "Predicted is the average chance that you'd solve a card if it were shown now. Reviews come when that chance is lowest, so the share you pass runs lower."
+        : "Complete drills to measure it.",
+    };
+
     // 2. Coverage (Started / Total + Mastered 21d+)
     const totalCnt = s.total || 0;
     const triedCnt = s.tried || 0;
@@ -455,6 +476,17 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const covTxt = totalCnt > 0 ? `${Math.round(covPct)}%` : "—";
     const covSub = `${triedCnt}/${totalCnt} · ${masteredCnt} mastered`;
 
+    const covHud = {
+      title: "Coverage",
+      badge: `${covTxt} started`,
+      rows: [
+        { k: "Started", v: `${triedCnt} of ${totalCnt}` },
+        { k: "Mastered", v: `${masteredCnt}`, cls: masteredCnt ? "mastered" : "is-dim" },
+        { k: "New", v: `${s.new || 0}` },
+      ],
+      note: "Mastered: memory of 21 days or more.",
+    };
+
     // 3. Avg Stability (Mean + Median + Avg Difficulty)
     const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
     const medStabTxt = st.median_stability_text && st.median_stability_text !== "—" ? st.median_stability_text : "—";
@@ -462,6 +494,16 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       ? `difficulty ${st.avg_difficulty.toFixed(1)}`
       : "no reviews yet";
     const stabSub = hasStab ? `median ${medStabTxt} · ${diffPart}` : diffPart;
+
+    const stabHud = {
+      title: "Memory",
+      rows: hasStab ? [
+        { k: "Average", v: st.avg_stability_text },
+        { k: "Median", v: medStabTxt },
+        { k: "Average difficulty", v: st.avg_difficulty != null ? `${st.avg_difficulty.toFixed(1)} of 10` : "—" },
+      ] : [],
+      note: "How long until your chance of recalling a card falls to 90%, over every card you have studied.",
+    };
 
     // 4. Workload (Due Now + Next 7d + Leeches)
     const dueCnt = s.due || 0;
@@ -473,6 +515,19 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const workSub = laterToday > 0
       ? `+${laterToday} later today · ${next7d} next 7d`
       : `${next7d} next 7d · ${leechHtml}`;
+
+    const workHud = {
+      title: "Workload",
+      badge: `${dueCnt} due now`,
+      badgeCls: dueCnt > 0 ? "due" : "",
+      rows: [
+        { k: "Later today", v: `${laterToday}` },
+        { k: "Next 7 days", v: `${next7d}` },
+        { k: "Leeches", v: `${leechCnt}`, cls: leechCnt ? "bad" : "is-dim" },
+        { k: "Lapses, all time", v: `${st.total_lapses || 0}` },
+      ],
+      note: "Today's bar in the forecast counts due now and later today.",
+    };
 
     // 5. Next due: the soonest card that isn't due yet
     const upcoming = st.upcoming || [];
@@ -491,6 +546,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       nextTip = "Upcoming reviews on the next scheduled study day.";
     }
 
+    const nextHud = {
+      title: "Next due",
+      rows: (st.forecast || []).filter((d) => d.day_offset > 0 && d.count > 0).slice(0, 4)
+        .map((d) => ({ k: forecastDate(d), v: `${d.count} card${d.count === 1 ? "" : "s"}` })),
+      note: nextUp && !nextUp.retry ? "" : nextTip,
+    };
+
     // 6. Momentum (Streak + Today + 7d Avg Pace)
     const momTip = `${act.studied_today ? "Reviewed today — streak active" : "Complete a drill today to extend your streak"} · Best streak: ${bestStreak}d · ${activeDays} active day${activeDays === 1 ? "" : "s"}`;
     const prev7d = act.prev_7d_reviews || 0;
@@ -500,36 +562,50 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const pctChg = Math.round(((rec7d - prev7d) / prev7d) * 100);
       if (pctChg !== 0) {
         const cls = pctChg > 0 ? "kpi-delta up" : "kpi-delta down";
-        momDelta = ` <span class="${cls}" title="${rec7d} reviews in the last 7 days, ${prev7d} in the 7 before">${pctChg > 0 ? "+" : "−"}${Math.abs(pctChg)}%</span>`;
+        momDelta = ` <span class="${cls}">${pctChg > 0 ? "+" : "−"}${Math.abs(pctChg)}%</span>`;
       }
     }
 
+    const momHud = {
+      title: "Momentum",
+      badge: act.studied_today ? "Reviewed today" : "Not yet today",
+      badgeCls: act.studied_today ? "good" : "",
+      rows: [
+        { k: "Streak", v: `${curStreak}d` },
+        { k: "Best streak", v: `${bestStreak}d` },
+        { k: "Reviews, last 7 days", v: `${rec7d}` },
+        { k: "Reviews, 7 days before", v: `${prev7d}` },
+        { k: "Active days", v: `${activeDays}` },
+      ],
+      note: act.studied_today ? "" : "Complete a drill today to extend your streak.",
+    };
+
     document.getElementById("stats-kpi-grid").innerHTML = `
-      <div class="kpi-card" title="${escapeHtml(retTip)}">
+      <div class="kpi-card" ${hudAttrs(retHud, retTip)}>
         <div class="kpi-label">Recall · predicted</div>
         <div class="kpi-value ${retCls}">${retTxt}</div>
         <div class="kpi-sub">${retSub}</div>
       </div>
-      <div class="kpi-card" title="${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new">
+      <div class="kpi-card" ${hudAttrs(covHud, `${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new`)}>
         <div class="kpi-label">Coverage</div>
         <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
         <div class="kpi-sub">${escapeHtml(covSub)}</div>
       </div>
-      <div class="kpi-card" title="Average memory across studied items: how long until your chance of recalling one falls to 90%">
+      <div class="kpi-card" ${hudAttrs(stabHud, "Average memory across studied items: how long until your chance of recalling one falls to 90%")}>
         <div class="kpi-label">Memory · average</div>
         <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
         <div class="kpi-sub">${escapeHtml(stabSub)}</div>
       </div>
-      <div class="kpi-card" title="${dueCnt} due now · ${laterToday} more come due later today (the forecast's Today bar counts both) · ${next7d} scheduled in the next 7 days · ${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · ${st.total_lapses || 0} total lapses">
+      <div class="kpi-card" ${hudAttrs(workHud, `${dueCnt} due now · ${laterToday} more come due later today (the forecast's Today bar counts both) · ${next7d} scheduled in the next 7 days · ${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"} · ${st.total_lapses || 0} total lapses`)}>
         <div class="kpi-label">Workload</div>
         <div class="kpi-value ${dueCnt > 0 ? "" : "is-dim"}">${dueCnt} <span class="kpi-unit">due now</span></div>
         <div class="kpi-sub">${workSub}</div>
       </div>
-      <div class="kpi-card" id="kpi-next-due" title="${escapeHtml(nextTip)}">
+      <div class="kpi-card" id="kpi-next-due" ${hudAttrs(nextHud, nextTip)}>
         <div class="kpi-label">Next due</div>
         ${nextHtml}
       </div>
-      <div class="kpi-card" title="${escapeHtml(momTip)}">
+      <div class="kpi-card" ${hudAttrs(momHud, momTip)}>
         <div class="kpi-label">Momentum</div>
         <div class="kpi-value ${curStreak > 0 ? "" : "is-dim"}">${curStreak}d</div>
         <div class="kpi-sub">${todayCnt} today · 7d avg ${avg7dTxt}${momDelta}</div>
@@ -547,12 +623,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     const maxCnt = Math.max(1, ...forecast.map((d) => d.count || 0));
     const load7d = forecast.slice(0, 7).reduce((a, d) => a + (d.count || 0), 0);
-    const fmtFcDate = (d) => {
-      const pretty = new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-      if (d.day_offset === 0) return `Today · ${pretty}`;
-      if (d.day_offset === 1) return `Tomorrow · ${pretty}`;
-      return pretty;
-    };
     const chartEl = document.getElementById("stats-forecast-chart");
     chartEl.style.setProperty("--fc-days", String(forecast.length || 21));
     chartEl.innerHTML = forecast.map((d) => {
@@ -603,7 +673,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         : "";
       const isPeak = cnt > 0 && cnt === maxCnt;
       const fcHud = encodeHud({
-        title: fmtFcDate(d),
+        title: forecastDate(d),
         badge: `${cnt} due`,
         badgeCls: cnt > 0 ? "due" : "",
         bar: fcBar,
@@ -645,21 +715,23 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         ...(scope === "exercises" ? [] : this.state?.openings || [])];
       const young = stripBackground(memoryColors(inScope.filter((ex) =>
         ex.state !== "retired" && ex.status === "solved" && !ex.mastered && ex.stability >= 1)));
-      const barSegs = mStages
-        .filter((x) => x.val > 0)
-        .map((x) => {
+      const stageHud = Object.fromEntries(mStages.map((x) => {
           const shareAll = Math.round((100 * x.val) / mTot);
           const mRows = [{ k: "Range", v: x.tip }];
           if (x.key !== "unseen" && studiedTot > 0) {
             mRows.push({ k: "Share of studied", v: `${Math.round((100 * x.val) / studiedTot)}% (${x.val}/${studiedTot})` });
           }
-          const mHud = encodeHud({
-            title: `${x.label} Cards`,
+          return [x.key, encodeHud({
+            title: `${x.label} cards`,
             badge: `${x.val} · ${shareAll}%`,
             badgeCls: x.key === "mastered" ? "mastered" : x.key === "young" ? "good" : x.key === "learning" ? "due" : "",
             rows: mRows,
-          });
-          return `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%${x.key === "young" ? `;background-image:${young}` : ""}" title="${x.label} (${x.tip}): ${x.val}" data-hud="${mHud}"></span>`;
+          })];
+        }));
+      const barSegs = mStages
+        .filter((x) => x.val > 0)
+        .map((x) => {
+          return `<span class="mat-seg ${x.key}" style="width:${pctOf(x.val).toFixed(2)}%${x.key === "young" ? `;background-image:${young}` : ""}" title="${x.label} (${x.tip}): ${x.val}" data-hud="${stageHud[x.key]}"></span>`;
         })
         .join("");
 
@@ -676,7 +748,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const barEl = b.val > 0 ? `<div class="diff-bar ${b.key}" style="width:${wPct}%"></div>` : "";
         const jump = b.clickable && b.val > 0;
         const dHud = encodeHud({
-          title: `${b.label} Band`,
+          title: `${b.label} cards`,
           badge: `${b.val} · ${Math.round((100 * b.val) / dTot)}%`,
           badgeCls: b.key === "leech" && b.val > 0 ? "bad" : "",
           rows: [{ k: "Criteria", v: b.range }],
@@ -695,7 +767,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <div class="mat-block">
           <div class="mat-bar">${barSegs || '<span class="mat-seg unseen" style="width:100%"></span>'}</div>
           <div class="mat-legend">
-            ${mStages.map((x) => `<span class="mat-item" title="${x.tip}">
+            ${mStages.map((x) => `<span class="mat-item" title="${x.tip}" data-hud="${stageHud[x.key]}">
               <span class="mat-dot ${x.key}"></span>
               <span class="mat-name">${x.label}</span>
               <span class="mat-num ${x.val > 0 ? "" : "is-dim"}">${x.val}</span>
@@ -753,13 +825,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening repertoire" : "Exercise book"}"></span>`
           : "";
         const bookItems = (isRep ? this.state?.openings : this.state?.exercises) || [];
-        const progHtml = memoryBarHtml(bookItems.filter((e) => e.db_name === b.db_name), b);
+        const startedHtml = startedCellHtml(b.db_label, bookItems.filter((e) => e.db_name === b.db_name),
+          isRep ? "line" : "exercise", b, "val-strong");
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         const stabClsB = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
         return `<tr class="clickable-row ${b.tried === 0 ? "is-untouched" : ""}" data-bd-idx="${idx}">
           <td title="${escapeHtml(b.db_label)}"><span class="src-cell">${dot}<span class="src-name">${escapeHtml(b.db_label)}</span>${hoverCta}</span></td>
-          <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${b.tried > 0 ? "val-strong" : "is-dim"}">${b.tried}/${b.total}</span></span></td>
+          ${startedHtml}
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${accCls}">${acc}</td>
@@ -844,13 +917,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const hasStab = item.stability_text && item.stability_text !== "—";
       const stabTxt = hasStab ? item.stability_text : "·";
       const stabCls = hasStab ? dcStabClass(item.stability, item.mastered) : "is-dim";
-      const histHtml = recentPipsHtml(item.recent_ratings);
-      return `<tr class="clickable-row" data-hard-idx="${idx}">
+      const histHtml = recentPipsHtml(item.recent_ratings, { withTitle: false });
+      const card = `data-hud="@card" data-hud-wait`;
+      return `<tr class="clickable-row" data-hard-idx="${idx}" data-card-id="${escapeHtml(item.id)}">
         <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
-        <td class="num col-hist">${histHtml}</td>
-        <td class="num ${lapCls}">${laps > 0 ? laps : "·"}</td>
-        <td class="num ${diffCls}" title="Difficulty · ${hasDiff ? item.difficulty : "—"}">${dTxt}</td>
-        <td class="num ${stabCls}">${escapeHtml(stabTxt)}</td>
+        <td class="num col-hist" ${card}>${histHtml}</td>
+        <td class="num ${lapCls}" ${card}>${laps > 0 ? laps : "·"}</td>
+        <td class="num ${diffCls}" ${card}>${dTxt}</td>
+        <td class="num ${stabCls}" ${card}>${escapeHtml(stabTxt)}</td>
         <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
       </tr>`;
     }).join("");
@@ -1094,11 +1168,10 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
       const bStabCls = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
       const untouched = !(b.tried > 0 || b.due > 0);
-      const progHtml = memoryBarHtml(linesOf(b), b);
       return `
         <tr class="clickable-row stats-ch-row ${inFam ? "in-fam" : ""} ${untouched ? "is-untouched" : ""}" data-ch-idx="${idx}">
           <td title="${escapeHtml(b.db_label + " / " + b.chapter)}">${escapeHtml(b.chapter)}</td>
-          <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${b.tried > 0 ? "" : "is-dim"}">${b.tried}/${b.total}</span></span></td>
+          ${startedCellHtml(b.chapter, linesOf(b), "line", b, "")}
           <td class="num ${b.mastered > 0 ? "mastered" : "is-dim"}">${b.mastered > 0 ? b.mastered : "·"}</td>
           <td class="num ${b.due > 0 ? "due-now" : "is-dim"}">${b.due > 0 ? b.due : "·"}</td>
           <td class="num ${bAccCls}">${bAcc}</td>
@@ -1126,14 +1199,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         const avgStabVal = hasStab ? (f.stabSum / f.stabCnt) : null;
         const avgS = hasStab ? formatStability(avgStabVal) : "·";
         const fStabCls = hasStab ? dcStabClass(avgStabVal) : "is-dim";
-        const progHtml = memoryBarHtml(f.items.flatMap(linesOf), f);
         htmlParts.push(`
           <tr class="stats-group-row stats-fam-row ${open ? "expanded" : ""}" data-grp-key="${escapeHtml(f.key)}"
               title="${escapeHtml(`${f.fam}: ${f.items.length} chapters · click to ${open ? "collapse" : "expand"}`)}">
             <td>
               <span class="grp-chev">${chevSvg}</span><span class="src-name">${escapeHtml(f.fam)}</span><span class="grp-count">${f.items.length} ch</span><button type="button" class="stats-fam-drill" data-fam-idx="${famIdx}" title="Filter Openings queue to all ${f.items.length} ${escapeHtml(f.fam)} chapters">Drill</button>
             </td>
-            <td class="num"><span class="done-cell">${progHtml}<span class="done-nums ${f.tried > 0 ? "val-strong" : "is-dim"}">${f.tried}/${f.total}</span></span></td>
+            ${startedCellHtml(f.fam, f.items.flatMap(linesOf), "line", f, "val-strong")}
             <td class="num ${f.mastered > 0 ? "mastered" : "is-dim"}">${f.mastered > 0 ? f.mastered : "·"}</td>
             <td class="num ${f.due > 0 ? "due-now" : "is-dim"}">${f.due > 0 ? f.due : "·"}</td>
             <td class="num ${accCls}">${acc}</td>

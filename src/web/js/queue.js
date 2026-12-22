@@ -627,14 +627,30 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       : goalTotal > 0
         ? `Today's progress: ${doneToday} / ${goalTotal} solved (${progPct}%) · ${remaining} left`
         : "Nothing due today";
-    pill.title = progTip;
+    const nextUp = activeSummary?.next_due_text;
+    setHud(pill, {
+      title: "Today",
+      badge: goalTotal > 0 ? `${progPct}%` : "Nothing due",
+      badgeCls: isGoalDone ? "good" : "",
+      bar: goalTotal > 0 ? [{ pct: progPct, color: isGoalDone ? "var(--good)" : "var(--accent)" }] : [],
+      rows: [
+        { k: "Reviewed today", v: `${doneToday}` },
+        { k: "Due now", v: `${activeSummary?.due ?? due}`, cls: (activeSummary?.due ?? due) ? "due" : "is-dim" },
+        ...(waiting ? [{ k: waiting === 1 ? "Retry soon" : "Retries soon", v: `${waiting}`, cls: "bad" }] : []),
+        { k: "New still to start", v: `${slots}`, cls: slots ? "" : "is-dim" },
+      ],
+      footLeft: `${newToday} of ${newCap} new started`,
+      footRight: nextUp ? `Next in ${nextUp}` : "",
+    }, progTip);
     const spFill = document.getElementById("session-progress-fill");
     if (spFill) {
-      spFill.style.setProperty("--pct", progPct);
+      spFill.style.width = `${progPct}%`;
+      spFill.classList.toggle("is-done", isGoalDone);
     }
     const zenFill = document.getElementById("zen-progress-fill");
     if (zenFill) {
-      zenFill.style.setProperty("--pct", progPct);
+      zenFill.style.width = `${progPct}%`;
+      zenFill.classList.toggle("is-done", isGoalDone);
     }
     const zenText = document.getElementById("zen-session-text");
     if (zenText) zenText.textContent = summaryLine;
@@ -675,6 +691,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const isOp = this.isOpeningMode();
     let colors;
     let tip;
+    let hud;
     if (games) {
       const era = document.getElementById("filter-game-era").value || "__all__";
       const list = this._sortGames((this.state?.games || []).filter((g) =>
@@ -682,6 +699,20 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const played = list.filter((g) => g.attempts > 0).length;
       colors = list.map((g) => (g.attempts > 0 ? gameScoreColor(g.best_pct) : ""));
       tip = `Best scores: ${played} of ${list.length} games played`;
+      const best = list.filter((g) => g.attempts > 0).map((g) => g.best_pct || 0);
+      hud = {
+        title: [dbVal === "__all__" ? "All collections" : dbVal, era === "__all__" ? "" : era === "unknown" ? "Unknown year" : `${era}s`]
+          .filter(Boolean).join(" · "),
+        badge: `${list.length} game${list.length === 1 ? "" : "s"}`,
+        rows: [
+          { k: "Played", v: `${played}`, cls: played ? "" : "is-dim" },
+          ...(played ? [
+            { k: "Average best score", v: `${Math.round(best.reduce((a, b) => a + b, 0) / played)}%` },
+            { k: "Highest score", v: `${Math.round(Math.max(...best))}%` },
+          ] : []),
+        ],
+        note: "One cell for each game, coloured by your best score.",
+      };
     } else {
       const chVal = document.getElementById("filter-chapter").value;
       const list = (isOp ? this.state?.openings || [] : this.state?.exercises || []).filter((ex) =>
@@ -695,12 +726,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       tip = `Memory of the ${list.length} ${isOp ? "line" : "exercise"}${list.length === 1 ? "" : "s"} here, strongest first: ` +
         [[mastered, "mastered"], [list.length - mastered - relearn - fresh, "learned"], [relearn, "to relearn"], [fresh, "new"]]
           .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(" · ");
+      const picked = [dbVal, chVal].map((v, i) => (!v || v === "__all__" ? ""
+        : i === 0 ? (isOp ? `As ${v}` : v) : parseFamilyFilter(v)?.key || v)).filter(Boolean).join(" · ");
+      hud = memoryHud(picked || (isOp ? "All openings" : "All exercises"), list, isOp ? "line" : "exercise",
+        "One slice for each card, strongest first.");
     }
     strip.classList.toggle("hidden", !colors.length);
     strip.classList.toggle("is-cells", games);
     strip.style.setProperty("--n", colors.length || 1);
     strip.style.backgroundImage = stripBackground(colors);
-    strip.title = tip;
+    setHud(strip, hud, tip);
     strip.setAttribute("aria-label", tip);
   }
 
@@ -788,7 +823,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const stabHtml = memCol
         ? `<span class="heat-chip ${ex.stability < 1.5 && ex.status !== "failed" ? "is-weak" : ""}" style="--tile: ${memCol}">${escapeHtml(stabTxt)}</span>`
         : escapeHtml(stabTxt);
-      const histHtml = recentPipsHtml(ex.recent_ratings);
+      const histHtml = recentPipsHtml(ex.recent_ratings, { withTitle: false });
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
         <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
@@ -797,9 +832,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         <td class="col-ref" title="${escapeHtml([ex.ref, isOp ? this._lichessLineText(ex) : ""].filter(Boolean).join("\n"))}">${refHtml}</td>
         <td class="col-side">${ex.side[0]}</td>
         <td class="col-moves">${movesCol}</td>
-        <td class="col-hist">${histHtml}</td>
-        <td class="col-rec ${recCls}" title="${att > 0 ? `${sol} passed / ${att} attempts${hasRetr ? ` · ${Math.round(ex.retrievability * 100)}% predicted recall` : ""}` : "Not attempted yet"}">${recTxt}</td>
-        <td class="col-stab ${hasStab ? "" : "is-dim"}" title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${stabHtml}</td>
+        <td class="col-hist" data-hud="@card" data-hud-wait>${histHtml}</td>
+        <td class="col-rec ${recCls}" data-hud="@card" data-hud-wait title="${att > 0 ? `${sol} passed / ${att} attempts${hasRetr ? ` · ${Math.round(ex.retrievability * 100)}% predicted recall` : ""}` : "Not attempted yet"}">${recTxt}</td>
+        <td class="col-stab ${hasStab ? "" : "is-dim"}" data-hud="@card" data-hud-wait title="${hasStab ? `Memory ${ex.stability_text}: until your chance of recalling it falls to 90%` : "Not reviewed yet"}">${stabHtml}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(ex.id)}" title="Show actions for this item, including progress and export options.">⋯</button></td>
       </tr>`;
     }).join("");
@@ -904,7 +939,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     return out;
   }
 
-  _queueTileHud(ex, isOp, st) {
+  // The card's popup outside the grid: on a list row, a Trouble cards row, or the open card's pill
+  _cardHud(el) {
+    const id = el.closest("[data-card-id]")?.dataset.cardId || el.closest("[data-id]")?.dataset.id;
+    const ex = id ? this._findRow(id) : this.currentRow;
+    if (!ex) return null;
+    const hud = this._cardHudFigures(ex, ex.kind === "opening", this._queueTileState(ex));
+    return id ? hud : { ...hud, footRight: "", note: "Memory is how long until your chance of recalling it falls to 90%." };
+  }
+
+  _cardHudFigures(ex, isOp, st) {
     const badgeMap = {
       failed: ["Relearn", "bad"],
       due: ["Due", "due"],
@@ -945,7 +989,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const footLeft = att > 0
       ? `${moves} move${moves === 1 ? "" : "s"} · ${laps} lapse${laps === 1 ? "" : "s"}`
       : `${moves} move${moves === 1 ? "" : "s"} · Not attempted`;
-    return encodeHud({
+    return {
       title: `${ex.event || "(No chapter)"} · ${ex.ref}`,
       badge,
       badgeCls,
@@ -953,7 +997,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       footLeft,
       footRight: "Click to drill",
       footRightCls: "due",
-    });
+    };
   }
 
   // What a Game mistakes card's chapter doesn't say: the kind of position, or the master game
@@ -1094,7 +1138,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       return `<button type="button" class="${cls}" data-id="${escapeHtml(ex.id)}" ` +
         (known ? `style="--tile: ${known}" ` : "") +
         `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
-        `data-hud="${this._queueTileHud(ex, isOp, st)}">${escapeHtml(label)}</button>`;
+        `data-hud="${encodeHud(this._cardHudFigures(ex, isOp, st))}">${escapeHtml(label)}</button>`;
     };
     // A line's ref is its last one or two branch moves ("5.Nxe5", "4.O-O / 5.c3"). A line that
     // branches off one before it sits right against it and shows only its own move; when that one

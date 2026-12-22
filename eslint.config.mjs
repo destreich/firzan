@@ -13,9 +13,9 @@ const UTIL = [
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
   "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
-  "RECALL_STOPS", "progressColor", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
+  "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcDiffClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
-  "recentPipsHtml", "encodeHud", "initHoverHud",
+  "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
 ];
 
 export default [

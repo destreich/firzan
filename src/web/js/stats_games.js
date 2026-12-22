@@ -22,13 +22,15 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     }
     const streak = act.current_streak || 0;
     const week = act.recent_7d_reviews || 0;
+    const scoreTip = "Points per move over every attempt: the game move or one as good (or better) is 1, a decent alternative or the second try ½";
+    const kpi = (title, rows, tip) => hudAttrs({ title, rows, note: tip }, tip);
     document.getElementById("stats-kpi-grid").innerHTML = `
-      <div class="kpi-card" title="Points per move over every attempt: the game move or one as good (or better) is 1, a decent alternative or the second try ½">
+      <div class="kpi-card" ${kpi("Score", [{ k: "Average", v: pct(gm.score_pct) }, { k: "Game move first try", v: pct(gm.match_pct) }], scoreTip)}>
         <div class="kpi-label">Score</div>
         <div class="kpi-value ${dim(gm.score_pct)}">${pct(gm.score_pct)}</div>
         <div class="kpi-sub">game move first try ${pct(gm.match_pct)}</div>
       </div>
-      <div class="kpi-card" title="Average score of your last 10 attempts, next to the 10 before them">
+      <div class="kpi-card" ${kpi("Recent form", [{ k: "Last 10", v: pct(recent) }, { k: "10 before", v: pct(earlier) }], "Average score of your last 10 attempts, next to the 10 before them")}>
         <div class="kpi-label">Recent form</div>
         <div class="kpi-value ${dim(recent)}">${pct(recent)}</div>
         <div class="kpi-sub">${escapeHtml(formSub)}</div>
@@ -60,9 +62,20 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     const bars = timeline.map((a) => {
       const h = Math.max(1.5, a.score_pct || 0);
       const col = gameScoreColor(a.score_pct);
+      const hud = encodeHud({
+        title: a.game,
+        badge: `${Math.round(a.score_pct)}%`,
+        bar: [{ pct: a.score_pct, color: col }],
+        rows: [
+          { k: "Played as", v: a.side },
+          { k: "Game move first try", v: `${Math.round(a.match_pct)}%` },
+          { k: "Moves guessed", v: `${a.guessed}` },
+        ],
+        footLeft: formatTimestamp(a.ts),
+      });
       const tip = `${formatTimestamp(a.ts)} · ${a.game} as ${a.side}: score ${Math.round(a.score_pct)}%, ` +
         `game move first try ${Math.round(a.match_pct)}% (${a.guessed} ${a.guessed === 1 ? "move" : "moves"})`;
-      return `<div class="gm-col" title="${escapeHtml(tip)}"><div class="gm-bar" style="height:${h}%;background:${col}"></div></div>`;
+      return `<div class="gm-col" title="${escapeHtml(tip)}" data-hud="${hud}"><div class="gm-bar" style="height:${h}%;background:${col}"></div></div>`;
     }).join("");
     // A fixed 0-100% scale with reference lines at 50% and 100%
     const ticks = [50, 100];
@@ -81,7 +94,15 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
       const tip = has
         ? `${LABELS[p.phase]}: score ${Math.round(p.score_pct)}%, game move first try ${Math.round(p.match_pct)}% over ${p.moves} ${p.moves === 1 ? "move" : "moves"}`
         : `${LABELS[p.phase]}: no moves guessed yet`;
-      return `<div class="diff-row" title="${escapeHtml(tip)}">
+      const hud = encodeHud({
+        title: LABELS[p.phase],
+        badge: has ? `${Math.round(p.score_pct)}%` : "No moves yet",
+        rows: has ? [
+          { k: "Game move first try", v: `${Math.round(p.match_pct)}%` },
+          { k: "Moves guessed", v: `${p.moves} of ${phaseMoves}` },
+        ] : [],
+      });
+      return `<div class="diff-row" title="${escapeHtml(tip)}" data-hud="${hud}">
         <span class="diff-lbl">${LABELS[p.phase]}</span>
         <div class="diff-track">${has ? `<div class="diff-bar ${p.phase}" style="width:${Math.max(2, p.score_pct)}%"></div>` : ""}</div>
         <span class="diff-val ${has ? "" : "is-dim"}">${has ? `${Math.round(p.score_pct)}%` : "·"}</span>

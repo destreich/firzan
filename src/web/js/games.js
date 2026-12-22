@@ -138,6 +138,25 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     pick(document.getElementById("filter-game-order"), cfg.game_filter_order || "collection", "collection");
   }
 
+  _gameHud(g) {
+    if (!g) return null;
+    const played = (g.attempts || 0) > 0;
+    const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+    return {
+      title: g.players || g.event || `Game ${g.game_index}`,
+      badge: played ? pct(g.best_pct) : "Not played",
+      bar: played ? [{ pct: g.best_pct, color: gameScoreColor(g.best_pct) }] : [],
+      rows: played ? [
+        { k: "Best score as", v: g.best_side || "—" },
+        { k: "Game move first try", v: pct(g.best_match_pct) },
+        { k: "Attempts", v: `${g.attempts}` },
+      ] : [],
+      footLeft: `${g.moves} moves`,
+      footRight: "Click to open",
+      footRightCls: "due",
+    };
+  }
+
   _gameQueueRowsHtml(activeId) {
     return this.filtered.map((g) => {
       const played = (g.attempts || 0) > 0;
@@ -155,7 +174,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
         <td class="col-g-year">${escapeHtml(g.year || "—")}</td>
         <td class="col-g-result">${escapeHtml(g.result === "1/2-1/2" ? "½-½" : g.result)}</td>
         <td class="col-moves">${g.moves}</td>
-        <td class="col-g-best ${played ? "" : "is-dim"}" title="${escapeHtml(bestTitle)}">${best === "·" ? best
+        <td class="col-g-best ${played ? "" : "is-dim"}" data-hud="@game" data-hud-wait title="${escapeHtml(bestTitle)}">${best === "·" ? best
           : `<span class="heat-chip ${g.best_pct < 60 ? "is-weak" : ""}" style="--tile: ${gameScoreColor(g.best_pct)}">${best}</span>`}</td>
         <td class="col-menu"><button class="row-menu-btn" data-menu-id="${escapeHtml(g.id)}" title="Show game actions, including clearing attempt history and copying the PGN.">⋯</button></td>
       </tr>`;
