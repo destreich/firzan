@@ -46,6 +46,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (statusVal === "due_new" && ex.state !== "due" && ex.state !== "new") return false;
     if (statusVal === "due" && ex.state !== "due") return false;
     if (statusVal === "new" && ex.state !== "new") return false;
+    if (statusVal === "started" && !ex.status) return false;
     if (statusVal === "added" && !ex.is_new) return false;
     if (statusVal === "failed" && ex.status !== "failed") return false;
     if (statusVal === "leeches" && !ex.leech) return false;
@@ -75,13 +76,14 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       this._seededShuffle(list, this._randomSeed);
     } else {
       // Review: due (just failed first, then lines your Lichess games went wrong on, then lowest
-      // predicted recall) -> new -> later -> retired
-      const rank = { due: 0, new: 1, later: 2, retired: 3 };
-      // New lines: the ones your Lichess games reach first (training.new_line_order), then book order
-      const place = new Map((isOp ? this.state?.training?.new_order || [] : []).map((id, i) => [id, i]));
+      // predicted recall) -> new ones you can still start today -> later -> other new ones -> retired
+      const rank = { due: 0, new: 3, later: 2, retired: 4 };
+      const byNew = this._newRowOrder(isOp);
+      const today = this._newRowsForToday(list, byNew);
+      const rankOf = (row) => (today.has(row.id) ? 1 : rank[row.state] ?? 9);
       list.sort((a, b) => {
-        const ra = rank[a.state] ?? 9;
-        const rb = rank[b.state] ?? 9;
+        const ra = rankOf(a);
+        const rb = rankOf(b);
         if (ra !== rb) return ra - rb;
         if (a.state === "due") {
           const fa = a.status === "failed" ? 0 : 1;
@@ -96,23 +98,43 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         if (a.state === "later") {
           return (a.due || 0) - (b.due || 0);
         }
-        if (a.state === "new") {
-          const pa = place.get(a.id) ?? Infinity;
-          const pb = place.get(b.id) ?? Infinity;
-          if (pa !== pb) return pa - pb;
-        }
-        return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+        return byNew(a, b);
       });
     }
     return list;
+  }
+
+  // The order new rows come up in: lines your Lichess games reach first (training.new_line_order),
+  // then book order
+  _newRowOrder(isOp) {
+    const place = new Map((isOp ? this.state?.training?.new_order || [] : []).map((id, i) => [id, i]));
+    return (a, b) => {
+      const pa = place.get(a.id) ?? Infinity;
+      const pb = place.get(b.id) ?? Infinity;
+      if (pa !== pb) return pa - pb;
+      return a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+    };
+  }
+
+  // Ids of the new rows in `list` you can still start today: the first few of each kind, up to
+  // what is left of its daily limit (all of them once you've lifted the limit)
+  _newRowsForToday(list, byNew) {
+    const fresh = list.filter((e) => e.state === "new");
+    if (this._capOverridden()) return new Set(fresh.map((e) => e.id));
+    const left = {};
+    return new Set(fresh.sort(byNew).filter((e) => {
+      const kind = this._kind(e);
+      left[kind] ??= this._left(kind);
+      return left[kind]-- > 0;
+    }).map((e) => e.id));
   }
 
   // The Order dropdown's tooltip says what the chosen order does
   _syncOrderHint(isOp, order, status) {
     const hints = {
       review: isOp
-        ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines are mixed in, up to your daily limit, starting with the ones your Lichess games reach most."
-        : "Due items first: ones you just failed, then the ones you're most likely to have forgotten. New items follow, up to your daily limit.",
+        ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines are mixed in, up to your daily limit, starting with the ones your Lichess games reach most. In the list, lines you've started come next, soonest review first, then the rest of the new ones."
+        : "Due items first: ones you just failed, then the ones you're most likely to have forgotten. New items follow, up to your daily limit. In the list, ones you've started come next, soonest review first, then the rest of the new ones.",
       book: "In book and chapter order.",
       hardest: status === "leeches" ? "Most lapses first, then highest difficulty." : "Highest difficulty first, then most lapses.",
       played: "Lines reached most often in your Lichess games first.",
@@ -168,6 +190,11 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
   // Typing narrows the list but leaves the item on the board alone; click a row (or press Enter)
   // to open one
   onQueueSearch() {
+    this._relistQueue();
+  }
+
+  // Works the list out again, leaving the item on the board alone
+  _relistQueue() {
     this.filtered = this._computeFilteredQueue();
     this.renderSummary();
     this.renderQueueTable();
@@ -266,7 +293,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (this.isGamesMode()) return false;
     const order = document.getElementById("filter-order").value;
     const status = document.getElementById("filter-status").value;
-    return order === "review" && ["all", "due_new", "due", "new", "added"].includes(status) &&
+    return order === "review" && ["all", "due_new", "due", "new", "started", "added"].includes(status) &&
       this._searchTerms().length === 0;
   }
 
@@ -277,7 +304,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (mixed) return { row: mixed };
     const due = pool.find((e) => e.state === "due");
     if (due) return { row: due };
-    const allNew=pool.filter(e=>e.state==="new");
+    // In their own order: the list puts today's new rows above the others
+    const allNew=pool.filter(e=>e.state==="new").sort(this._newRowOrder(this.isOpeningMode()));
     const info = this._newCapInfo();
     const fresh=allNew.filter(e=>info.overridden || this._left(this._kind(e))>0);
     if (fresh.length) {
@@ -349,8 +377,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   showQueueDonePanel(pick) {
     this.showEmptyState();
-    // The Due filter (Review due sets it) ran out: say so, rather than "all done for today"
-    const dueOnly = !pick.dueNow && document.getElementById("filter-status").value === "due";
+    // The Due filter (Review due sets it) or Started, which leaves new ones out, ran out: say so,
+    // rather than "all done for today"
+    const dueOnly = !pick.dueNow && ["due", "started"].includes(document.getElementById("filter-status").value);
     this._queuePanel = pick.dueNow ? "due" : (dueOnly ? "due_done" : (pick.capReached ? "cap" : "done"));
     this._updateReviewDueButton();
     const isOp = this.isOpeningMode();

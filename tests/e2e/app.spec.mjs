@@ -1941,6 +1941,52 @@ test("another window: an item drilled there moves this window on, unless you've 
   await other.close();
 });
 
+test("review order lists started items above the new ones past today's limit, and Started hides new ones", async ({ app: page }) => {
+  // The fixture: 4 exercises in book order, 2 new a day
+  const ids = await page.evaluate(() => {
+    const byBook = (a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index;
+    return [...window.app.state.exercises].sort(byBook).map((e) => e.id);
+  });
+  const listed = () => page.locator("#queue-body tr[data-id]").evaluateAll((rows) => rows.map((r) => r.dataset.id));
+  const learn = async () => {
+    const id = await currentId(page);
+    await solveCurrent(page);
+    await page.click("#btn-next");
+    return id;
+  };
+  expect(await listed()).toEqual(ids);
+  expect(await learn()).toBe(ids[0]);
+  await waitForNewDrill(page, ids[0]);
+
+  // One more new one is allowed today, then the started one, then the new ones for another day
+  expect(await listed()).toEqual([ids[1], ids[0], ids[2], ids[3]]);
+  expect(await learn()).toBe(ids[1]);
+  await expect(page.locator("#coach-title")).toHaveText("Daily new limit reached");
+  const due = await page.evaluate((two) => two.map((id) => window.app.state.exercises.find((e) => e.id === id))
+    .sort((a, b) => a.due - b.due).map((e) => e.id), ids.slice(0, 2));
+  expect(await listed()).toEqual([...due, ids[2], ids[3]]);
+
+  // Started leaves the new ones out, and says what's left rather than "all done for today"
+  await page.selectOption("#filter-status", "started");
+  expect(await listed()).toEqual(due);
+  await expect(page.locator("#coach-title")).toHaveText("All due reviews done");
+  await page.click("#btn-show-all-statuses");
+  await expect(page.locator("#filter-status")).toHaveValue("all");
+
+  // Raising the limit moves the newly allowed one back up, and starts it
+  await page.click("#btn-session-cap");
+  await page.fill("#input-new-cap", "3");
+  await page.locator("#input-new-cap").dispatchEvent("change");
+  await expect.poll(listed).toEqual([ids[2], ...due, ids[3]]);
+  await expect.poll(() => currentId(page)).toBe(ids[2]);
+
+  // With an item on the board, a new limit reorders the list and leaves the board alone
+  await page.fill("#input-new-cap", "2");
+  await page.locator("#input-new-cap").dispatchEvent("change");
+  await expect.poll(listed).toEqual([...due, ids[2], ids[3]]);
+  expect(await currentId(page)).toBe(ids[2]);
+});
+
 test("review order: new items stay in grid order and Next continues from the tile you finished", async ({ app: page }) => {
   // Raise daily new limit via the session pill popover so all 4 exercises can be drilled in sequence
   await page.click("#btn-session-cap");

@@ -405,8 +405,9 @@ class ScidDrillsApp {
       try {
         const st = await apiPost("/api/settings", { [key]: val });
         this.applyServerState(st);
-        this.renderSummary();
+        // The limit decides which new rows the list puts near the top
         if (this._queuePanel) this.rebuildQueueAndSelect(false);
+        else this._relistQueue();
       } catch (err) {
         capInput.value = saved;
         this.showToast(`Could not save the daily limit: ${err.message}`, "bad");
