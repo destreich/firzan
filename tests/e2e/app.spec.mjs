@@ -2868,3 +2868,29 @@ test("the done panel points to reviews due on the other page, and starts them", 
   await expect(btn).toBeHidden();
   await expect(page.locator("#feedback-box")).not.toContainText("still due");
 });
+
+test("sources: import a reference database, update it when it changes, and remove it", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  const section = page.locator("#refdb-section");
+  await expect(section).toContainText("Nothing imported yet");
+  // The first import also builds the importer, so the progress shows for a moment
+  await section.locator("[data-refdb-add]").click();
+  await expect(section.locator(".refdb-import")).toContainText("Importing Sample Games");
+  await expect(page.locator("#badge-dbs")).toHaveText(/%$/);
+  const row = section.locator("tbody tr");
+  await expect(row).toHaveCount(1, { timeout: 20_000 });
+  await expect(row).toContainText("Sample Games");
+  await expect(row.locator("td").nth(1)).toHaveText("60");
+  await expect(page.locator("#toast-stack")).toContainText("60 games imported");
+  await expect(page.locator("#badge-dbs")).not.toHaveText(/%/);
+
+  // Update goes through the same steps, and leaves one database
+  await row.locator("[data-refdb-update]").click();
+  await expect(section.locator(".refdb-import")).toContainText("Updating Sample Games");
+  await expect(section.locator(".refdb-import")).toHaveCount(0, { timeout: 20_000 });
+  await expect(row).toHaveCount(1);
+
+  page.once("dialog", (d) => d.accept());
+  await row.locator("[data-refdb-remove]").click();
+  await expect(section).toContainText("Nothing imported yet");
+});

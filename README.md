@@ -26,6 +26,13 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Databases can be renamed** on the Sources page: hover a row and click the pencil. Only the name shown in the app changes; progress is unaffected, and an empty name restores the file's name.
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Sources page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
 
+### Reference databases (Sources page)
+- **Add database…** imports a big SCID 5 game collection, such as Lumbra's Gigabase, into the app's own indexed files in `data/databases/`. The original is only read, and the app doesn't need it afterwards.
+- **Progress** shows the stage, time so far, time left and a Cancel button; the Sources entry in the sidebar shows the percentage. 13 million games take about 2 minutes and 4 GB. An import carries on while you use the app, and stops if you quit.
+- **Update** imports a newer version. The old copy stays in use until the new one is complete, so cancelling changes nothing. **Remove** deletes only the app's copy.
+- **Left out:** games by chess engines, deleted games, and games from a custom starting position. Hover the game count to see how many.
+- Imports can be watched and cancelled from another device, but only started on the PC. The importer (`src/importer.cs`) is built into `data/bin/` with Windows' C# compiler the first time.
+
 ### Exercise drills (Drills page)
 - **Two exercise formats:**
   - FEN-setup exercises that start directly at the puzzle position.
@@ -204,4 +211,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `refdb.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

@@ -140,8 +140,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       `;
     }
 
-    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml() + this._lichessDbSectionHtml();
+    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml() + this._refDbSectionHtml() + this._lichessDbSectionHtml();
 
+    document.getElementById("refdb-section").addEventListener("click", (e) => this._onRefDbClick(e));
     container.querySelectorAll("[data-db-toggle]").forEach((cb) => {
       cb.addEventListener("change", () => {
         this.updateDatabases({ action: "toggle", name: cb.dataset.dbToggle });

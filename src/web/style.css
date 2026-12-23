@@ -2687,6 +2687,27 @@ input.queue-search {
 .forecast-lbl.today { color: var(--text-strong); opacity: 1; font-weight: 600; max-width: calc(100% + 0.3rem); } /* "Today" may use the gap beside it */
 .kpi-sub .sub-warn { color: var(--warn); }
 
+/* Reference databases: the table, and an import on its way */
+.refdb-add { margin-left: auto; }
+.db-table col.refdb-col-num { width: 8.5rem; }
+.db-table col.refdb-col-actions { width: 13rem; }
+.refdb-actions { text-align: right; white-space: nowrap; }
+.refdb-import {
+  background: var(--field);
+  border-radius: var(--radius);
+  padding: 0.65rem 0.8rem 0.5rem;
+  margin: 0.5rem 0;
+  font-size: var(--fs-md);
+}
+.refdb-import-head,
+.refdb-import-foot { display: flex; align-items: center; gap: 1.2rem; }
+.refdb-import-head strong { color: var(--text-strong); font-weight: 600; }
+.refdb-pct { margin-left: auto; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.refdb-import-foot { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.refdb-import-foot .btn { margin-left: auto; }
+.refdb-bar { height: 8px; margin: 0.45rem 0 0.35rem; background: var(--surface-hi); border-radius: var(--radius-sm); overflow: hidden; }
+.refdb-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.9s linear; }
+
 /* Rename pencil appears on row hover (and stays reachable by keyboard) */
 .db-rename-btn {
   display: inline-flex;

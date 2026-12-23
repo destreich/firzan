@@ -29,6 +29,7 @@ import engine as engine_mod
 import exercises as ex_mod
 import games as games_mod
 import lichess as lichess_mod
+import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
 import scid_sync
@@ -271,6 +272,9 @@ class AppState:
             os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "game_analysis.json")
         )
         self._rep_index = None  # repertoire moves by position, built when first needed
+        # Big game collections, copied into the app's own indexed files
+        self.refdb = refdb_mod.Library(
+            os.path.join(base_data_dir, "databases"), os.path.join(base_data_dir, "bin"))
         # Your Lichess games (fetched in the background with each sync) and how they meet your lines
         self.lichess = lichess_mod.Fetcher(
             common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json"),
@@ -1721,6 +1725,9 @@ class AppState:
             return self.dialog_provider.pick_si5_file(initial)
         return _tk_pick_si5_file(initial)
 
+    def refdb_payload(self):
+        return {"databases": self.refdb.databases(), "import": self.refdb.status()}
+
     def open_pgn_cache(self):
         os.makedirs(self.cache_dir, exist_ok=True)
         if sys.platform == "win32":
@@ -1764,7 +1771,10 @@ def _tk_pick_si5_file(initial=None):
 
 # Settings only this PC changes, and routes that act on this PC's desktop
 LOCAL_ONLY_SETTINGS = ("remote_access", "remote_port", "run_in_background", "start_with_windows")
-LOCAL_ONLY_ROUTES = {"/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show"}
+LOCAL_ONLY_ROUTES = {
+    "/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
+    "/api/refdb/import", "/api/refdb/remove",
+}
 
 # Requests that change what other open windows show: each one bumps AppState.revision
 CHANGING_ROUTES = {
@@ -1885,6 +1895,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/lichess/status":
                     self._send_json(app_state.lichess_status())
                     return
+                if path == "/api/refdb":
+                    self._send_json(app_state.refdb_payload())
+                    return
+
                 if path == "/api/stats":
                     qs = parse_qs(parsed.query)
                     scope = (qs.get("scope") or ["all"])[0]
@@ -2111,6 +2125,20 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_json({"lichess": app_state.lichess_status()})
                     return
 
+                if path in ("/api/refdb/import", "/api/refdb/cancel", "/api/refdb/remove"):
+                    try:
+                        if path.endswith("import"):
+                            app_state.refdb.start(body.get("source"), body.get("replace"))
+                        elif path.endswith("cancel"):
+                            app_state.refdb.cancel()
+                        else:
+                            app_state.refdb.remove(body.get("id"))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    self._send_json(app_state.refdb_payload())
+                    return
+
                 if path == "/api/databases":
                     res = app_state.update_databases(body)
                     self._send_json(res)
@@ -2205,3 +2233,4 @@ class DrillsServer:
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
         self.app_state.lichess.stop(timeout=2)
+        self.app_state.refdb.close()

@@ -21,7 +21,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
+sys.path.insert(0, os.path.join(HERE, ".."))
 
+import scid5_sample  # noqa: E402
 import scid_sync  # noqa: E402
 import server  # noqa: E402
 
@@ -119,6 +121,16 @@ def fake_export(si5_path, out_pgn_path, scid_dir=None, timeout=None):
     shutil.copyfile(os.path.join(FIXTURES, f"{stem}.pgn"), out_pgn_path)
 
 
+class FilePicker:
+    """Stands in for Windows' file dialog: always picks the sample reference database."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def pick_si5_file(self, initial=None):
+        return self.path + ".si5"
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     tmp = tempfile.mkdtemp(prefix="scid-drills-e2e-")
@@ -133,6 +145,10 @@ def main():
     open(os.path.join(ex_dir, "Endgames.si5"), "wb").close()
     open(os.path.join(rep_dir, "White_Repertoire.si5"), "wb").close()
     open(os.path.join(games_dir, "Master_Games.si5"), "wb").close()
+
+    # A small database to import as a reference database
+    sample = os.path.join(tmp, "Sample_Games")
+    scid5_sample.write(sample, scid5_sample.random_games(60))
 
     settings_path = os.path.join(tmp, "settings.json")
     with open(settings_path, "w", encoding="utf-8") as f:
@@ -160,6 +176,7 @@ def main():
         progress_path=os.path.join(tmp, "progress.json"),
         sync_state_path=os.path.join(tmp, "sync_state.json"),
         cache_dir=os.path.join(tmp, "pgn_cache"),
+        dialog_provider=FilePicker(sample),
     )
     state.lichess._stream = fake_lichess
     summary = state.run_sync()

@@ -1,0 +1,439 @@
+"""Reference databases: big game collections (Lumbra's Gigabase) copied once into the app's own indexed
+files, then looked up straight from disk.
+
+The importer (importer.cs) is compiled on first use with the C# compiler Windows comes with, and runs
+only during an import. A database is a folder in data/databases:
+
+  meta.json    what was imported, when, and how many games and positions
+  games.bin    40 bytes a game: first move (u64), players, event, site (u32 each), date (u32: year << 9 |
+               month << 5 | day), ratings (u16 x 2), half-moves (u16), result (u8: 1 White, 2 Black, 3 draw),
+               a spare byte, round (u32)
+  moves.bin    2 bytes a move: from | to << 6 | promotion piece << 12, as python-chess numbers them
+  players.bin, events.bin, sites.bin, rounds.bin
+               a count, then each name's start (u32, one more than the count), then the names in UTF-8
+  keys.bin     the Polyglot key of every position MIN_GAMES games reached, sorted
+  offsets.bin  where each one's record starts in tree.bin (one more than the keys)
+  tree.bin     the records: games, moves, then for each move its code (0: the game ended here), its
+               (cell, games) pairs and an average rating per rated band and era; from TOP_FROM games on,
+               the top-rated games since ever, 2010 and 2020; last, every game that got here, as gaps
+
+A cell is (band * 17 + period) * 3 + result: see GameTable.CellOf in importer.cs.
+"""
+import hashlib
+import json
+import mmap
+import os
+import re
+import shutil
+import struct
+import subprocess
+import threading
+import time
+
+import chess
+import chess.polyglot
+
+import common
+
+FORMAT = 1                 # bump when the files change: older databases then ask to be imported again
+MIN_GAMES = 3              # importer.cs: Program.MinGames
+TOP_FROM = 5000            # importer.cs: Program.TopFrom
+MEMORY_MB = 640            # what the importer sorts at a time; more makes fewer passes
+READ_SHARE = 0.05          # of an import's time goes into reading; the rest builds the index
+DATABASES_DIR = os.path.join(common.DATA_DIR, "databases")
+BIN_DIR = os.path.join(common.DATA_DIR, "bin")
+IMPORTER_SOURCE = os.path.join(common.SRC_DIR, "importer.cs")
+COMPILERS = [rf"C:\Windows\Microsoft.NET\{fw}\v4.0.30319\csc.exe" for fw in ("Framework64", "Framework")]
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+IMPORTING, OLD = ".importing", ".old"   # endings of folders an interrupted import leaves behind
+
+_U64 = struct.Struct("<Q")
+_GAME = struct.Struct("<QIIIIIHHHBBI")
+
+
+def importer_exe(bin_dir=BIN_DIR):
+    """The compiled importer, built now if it's missing or its source has changed."""
+    with open(IMPORTER_SOURCE, "rb") as f:
+        version = hashlib.sha1(f.read()).hexdigest()[:12]
+    exe = os.path.join(bin_dir, f"importer-{version}.exe")
+    if os.path.isfile(exe):
+        return exe
+    compiler = next((c for c in COMPILERS if os.path.isfile(c)), None)
+    if compiler is None:
+        raise RuntimeError("Windows' C# compiler (.NET Framework 4) wasn't found, and importing needs it")
+    os.makedirs(bin_dir, exist_ok=True)
+    building = f"{exe}.{os.getpid()}.tmp"
+    done = subprocess.run(
+        [compiler, "/nologo", "/unsafe", "/optimize+", "/platform:x64", f"/out:{building}", IMPORTER_SOURCE],
+        capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW, timeout=120, check=False)
+    if done.returncode or not os.path.isfile(building):
+        raise RuntimeError(f"The importer couldn't be built: {(done.stdout or done.stderr).strip()[:300]}")
+    os.replace(building, exe)
+    for name in os.listdir(bin_dir):
+        if name.startswith("importer-") and name != os.path.basename(exe):
+            try:
+                os.remove(os.path.join(bin_dir, name))
+            except OSError:
+                pass   # still running for another window
+    return exe
+
+
+def source_stamp(path):
+    """Size and time of a database's files, to notice a newer version; None if it's gone."""
+    base = os.path.splitext(path)[0]
+    try:
+        stats = [os.stat(base + ext) for ext in (".si5", ".sg5", ".sn5")]
+    except OSError:
+        return None
+    return {"size": sum(s.st_size for s in stats), "mtime": max(s.st_mtime for s in stats)}
+
+
+def _varint(buf, at):
+    value = shift = 0
+    while True:
+        b = buf[at]
+        at += 1
+        value |= (b & 127) << shift
+        if b < 128:
+            return value, at
+        shift += 7
+
+
+def move_uci(code):
+    """A stored move as UCI, e.g. 'e7e8q'."""
+    move = chess.Move(code & 63, code >> 6 & 63, (code >> 12) or None)
+    return move.uci()
+
+
+class Reader:
+    """One imported database, open for lookups. The files are mapped, not loaded."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self._maps = []
+        try:
+            with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+                self.meta = json.load(f)
+            self._games, self._moves, self._keys, self._offsets, self._tree = (
+                self._map(n) for n in ("games.bin", "moves.bin", "keys.bin", "offsets.bin", "tree.bin"))
+            self._names = {k: self._map(f"{k}.bin") for k in ("players", "events", "sites", "rounds")}
+        except Exception:
+            self.close()
+            raise
+        self.game_count = len(self._games) // _GAME.size
+        self.position_count = len(self._keys) // 8
+
+    def _map(self, name):
+        path = os.path.join(self.folder, name)
+        if not os.path.getsize(path):
+            return b""
+        with open(path, "rb") as f:
+            m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        self._maps.append(m)
+        return m
+
+    def close(self):
+        maps, self._maps = self._maps, []
+        for m in maps:
+            m.close()
+
+    def _find(self, key):
+        """The position's place in the index, or None."""
+        lo, hi, read = 0, self.position_count, _U64.unpack_from
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if read(self._keys, mid * 8)[0] < key:
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo if lo < self.position_count and read(self._keys, lo * 8)[0] == key else None
+
+    def position(self, board):
+        """How the games went on from a position: {"games", "moves": [{"move", "cells", "ratings"}],
+        "top": game numbers for each era or None, "list": (start, end)}. None below MIN_GAMES games."""
+        i = self._find(chess.polyglot.zobrist_hash(board))
+        if i is None:
+            return None
+        at, end = struct.unpack_from("<QQ", self._offsets, i * 8)
+        buf = self._tree
+        games, at = _varint(buf, at)
+        count, at = _varint(buf, at)
+        moves = []
+        for _ in range(count):
+            code = buf[at] | buf[at + 1] << 8
+            used, at = _varint(buf, at + 2)
+            cells, groups = {}, []
+            for _ in range(used):
+                cell = buf[at]
+                cells[cell], at = _varint(buf, at + 1)
+                if cell >= 51:
+                    period = cell // 3 % 17
+                    group = cell // 51 * 3 + (2 if period >= 15 else 1 if period >= 13 else 0)
+                    if not groups or groups[-1] != group:
+                        groups.append(group)
+            ratings = dict(zip(groups, struct.unpack_from(f"<{len(groups)}H", buf, at), strict=True))
+            at += 2 * len(groups)
+            moves.append({"move": move_uci(code) if code else None, "cells": cells, "ratings": ratings})
+        top = None
+        if games >= TOP_FROM:
+            top = []
+            for _ in range(3):
+                n, at = _varint(buf, at)
+                top.append(list(struct.unpack_from(f"<{n}I", buf, at)))
+                at += 4 * n
+        return {"games": games, "moves": moves, "top": top, "list": (at, end)}
+
+    def game_ids(self, position):
+        """The numbers of every game that reached a position (as `position` returned it), in order."""
+        at, end = position["list"]
+        buf, game = self._tree[at:end], 0
+        value = shift = 0
+        for b in buf:
+            value |= (b & 127) << shift
+            if b < 128:
+                game += value
+                yield game
+                value = shift = 0
+            else:
+                shift += 7
+
+    def _name(self, kind, number):
+        buf = self._names[kind]
+        if number == 0xFFFFFFFF or not buf or number >= struct.unpack_from("<I", buf)[0]:
+            return ""
+        count = struct.unpack_from("<I", buf)[0]
+        start, end = struct.unpack_from("<II", buf, 4 + 4 * number)
+        base = 4 + 4 * (count + 1)
+        return buf[base + start:base + end].decode("utf-8", "replace")
+
+    def game(self, number, moves=True):
+        """One game's details, with its moves as UCI."""
+        if not 0 <= number < self.game_count:
+            raise IndexError("No such game")
+        first, white, black, event, site, date, we, be, plies, result, _, rnd = _GAME.unpack_from(
+            self._games, number * _GAME.size)
+        out = {
+            "id": number, "white": self._name("players", white), "black": self._name("players", black),
+            "white_elo": we, "black_elo": be, "event": self._name("events", event), "site": self._name("sites", site),
+            "round": self._name("rounds", rnd), "year": date >> 9, "month": date >> 5 & 15, "day": date & 31,
+            "result": ("*", "1-0", "0-1", "1/2-1/2")[result], "plies": plies,
+        }
+        if moves:
+            out["moves"] = [move_uci(c) for c in struct.unpack_from(f"<{plies}H", self._moves, first * 2)]
+        return out
+
+
+class Library:
+    """The databases in data/databases, and the one import that may be running."""
+
+    def __init__(self, root=DATABASES_DIR, bin_dir=BIN_DIR, threads=None):
+        self.root = root
+        self.bin_dir = bin_dir
+        # Half the machine, and the importer runs at low priority: the app and the computer stay usable
+        self.threads = threads or max(1, (os.cpu_count() or 2) // 2)
+        self._lock = threading.RLock()
+        self._readers = {}
+        self._job = None
+        self._clean_up()
+
+    # ------------------------------------------------------------------ the databases
+
+    def _clean_up(self):
+        """Remove what an import that was cut short left behind."""
+        if not os.path.isdir(self.root):
+            return
+        for name in os.listdir(self.root):
+            path = os.path.join(self.root, name)
+            if (name.endswith(OLD) and not os.path.isdir(path[:-len(OLD)])
+                    and os.path.isfile(os.path.join(path, "meta.json"))):
+                os.replace(path, path[:-len(OLD)])   # stopped between the two renames: put it back
+            elif name.endswith((IMPORTING, OLD)):
+                shutil.rmtree(path, ignore_errors=True)
+
+    def databases(self):
+        out = []
+        with self._lock:
+            names = sorted(os.listdir(self.root)) if os.path.isdir(self.root) else []
+            for name in names:
+                if name.endswith((IMPORTING, OLD)):
+                    continue
+                try:
+                    with open(os.path.join(self.root, name, "meta.json"), encoding="utf-8") as f:
+                        meta = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                stamp = source_stamp(meta.get("source", ""))
+                out.append({
+                    **meta, "id": name, "outdated": meta.get("format") != FORMAT,
+                    "source_found": stamp is not None,
+                    "source_changed": stamp is not None and stamp != meta.get("source_stamp"),
+                })
+        return sorted(out, key=lambda d: d["name"].lower())
+
+    def _folder(self, db_id):
+        """A database's folder; the id must be one of ours, never a path."""
+        if not isinstance(db_id, str) or db_id not in {d["id"] for d in self.databases()}:
+            raise ValueError("That database isn't there any more")
+        return os.path.join(self.root, db_id)
+
+    def reader(self, db_id):
+        with self._lock:
+            if db_id not in self._readers:
+                self._readers[db_id] = Reader(self._folder(db_id))
+            return self._readers[db_id]
+
+    def _release(self, db_id):
+        reader = self._readers.pop(db_id, None)
+        if reader is not None:
+            reader.close()
+
+    def remove(self, db_id):
+        with self._lock:
+            if self._job and self._job["state"] == "running" and self._job["replace"] == db_id:
+                raise ValueError("This database is being updated. Cancel that first.")
+            folder = self._folder(db_id)
+            self._release(db_id)
+            os.replace(folder, folder + OLD)
+            # meta.json goes first, so a leftover is never put back
+            os.remove(os.path.join(folder + OLD, "meta.json"))
+        shutil.rmtree(folder + OLD, ignore_errors=True)
+
+    # ------------------------------------------------------------------ importing
+
+    def start(self, source, replace=None):
+        """Import a SCID 5 database in the background; `replace`: the database it's a new version of,
+        which stays in use until the new one is complete."""
+        source = os.path.abspath(source or "")
+        if not source.lower().endswith(".si5"):
+            raise ValueError("Choose a SCID 5 database (.si5)")
+        stamp = source_stamp(source)
+        if stamp is None:
+            raise ValueError("The .si5, .sg5 and .sn5 files must be in the same folder")
+        with self._lock:
+            if self._job and self._job["state"] == "running":
+                raise ValueError("Another import is running")
+            if replace is not None:
+                self._folder(replace)
+            os.makedirs(self.root, exist_ok=True)
+            needed = stamp["size"] + 500_000_000
+            if stamp["size"] > 50_000_000 and shutil.disk_usage(self.root).free < needed:
+                raise ValueError(f"Not enough free disk space: this import needs about {needed / 1e9:.0f} GB")
+            name = os.path.splitext(os.path.basename(source))[0]
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "database"
+            db_id, n = replace or slug, 2
+            while replace is None and os.path.exists(os.path.join(self.root, db_id)):
+                db_id, n = f"{slug}-{n}", n + 1
+            job = self._job = {
+                "state": "running", "id": db_id, "replace": replace, "name": name.replace("_", " "), "source": source,
+                "stamp": stamp, "stage": "prepare", "done": 0, "total": 0, "started": time.time(),
+                "index_started": None, "finished": None, "error": None, "process": None, "cancel": False,
+            }
+            job["thread"] = threading.Thread(target=self._run, args=(job,), daemon=True)
+            job["thread"].start()
+        return self.status()
+
+    def _run(self, job):
+        folder = os.path.join(self.root, job["id"])
+        building = folder + IMPORTING
+        try:
+            exe = importer_exe(self.bin_dir)
+            shutil.rmtree(building, ignore_errors=True)
+            os.makedirs(building)
+            keys = os.path.join(building, "polyglot.bin")
+            with open(keys, "wb") as f:
+                f.write(struct.pack("<781Q", *chess.polyglot.POLYGLOT_RANDOM_ARRAY))
+            result = self._run_importer(job, [exe, job["source"], building, keys, str(self.threads), str(MEMORY_MB)])
+            os.remove(keys)
+            if source_stamp(job["source"]) != job["stamp"]:
+                raise RuntimeError("The database changed while it was being read. Try again when it's done copying.")
+            size = sum(e.stat().st_size for e in os.scandir(building))
+            common.atomic_write_json(os.path.join(building, "meta.json"), {
+                "format": FORMAT, "name": job["name"], "source": job["source"], "source_stamp": job["stamp"],
+                "imported": time.time(), "size": size, "games": result["games"], "plies": result["plies"],
+                "positions": result["positions"], "skipped": result["skipped"],
+                "seconds": round(time.time() - job["started"], 1),
+            })
+            with self._lock:
+                if job["cancel"]:
+                    raise InterruptedError
+                self._release(job["id"])
+                if os.path.isdir(folder):
+                    os.replace(folder, folder + OLD)
+                os.replace(building, folder)
+                job.update(state="done", finished=time.time(), result=result)
+            shutil.rmtree(folder + OLD, ignore_errors=True)
+        except Exception as exc:
+            shutil.rmtree(building, ignore_errors=True)
+            with self._lock:
+                stopped = job["cancel"]
+                job.update(state="cancelled" if stopped else "failed", finished=time.time(),
+                           error=None if stopped else str(exc))
+
+    def _run_importer(self, job, command):
+        with self._lock:
+            if job["cancel"]:
+                raise InterruptedError
+            process = job["process"] = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                creationflags=NO_WINDOW)
+        last = {}
+        with process:
+            for line in process.stdout:
+                try:
+                    last = json.loads(line)
+                except ValueError:
+                    continue
+                if "stage" in last:
+                    with self._lock:
+                        if last["stage"] == "index" and job["index_started"] is None:
+                            job["index_started"] = time.time()
+                        job.update(stage=last["stage"], done=last["done"], total=last["total"])
+        if process.returncode or not last.get("done") or "games" not in last:
+            raise RuntimeError(last.get("error") or f"The importer stopped unexpectedly (code {process.returncode})")
+        return last
+
+    def status(self):
+        """The running or last import, for the page: how far, how long so far, and how much longer."""
+        with self._lock:
+            job = self._job
+            if job is None:
+                return None
+            now = job["finished"] or time.time()
+            part = job["done"] / job["total"] if job["total"] else 0.0
+            done = {"read": READ_SHARE * part, "index": READ_SHARE + (1 - READ_SHARE) * part}.get(job["stage"], 0.0)
+            left = None
+            if job["state"] == "running" and job["index_started"] and part > 0.03:
+                left = (now - job["index_started"]) * (1 - part) / part
+            return {
+                "state": job["state"], "id": job["id"], "replace": job["replace"], "name": job["name"],
+                "stage": job["stage"], "done": job["done"], "total": job["total"],
+                "fraction": 1.0 if job["state"] == "done" else round(done, 4),
+                "elapsed": round(now - job["started"], 1), "remaining": None if left is None else round(left, 1),
+                "error": job["error"],
+            }
+
+    def cancel(self, wait=0.0):
+        """Stop the running import and delete what it wrote; the databases stay as they were."""
+        with self._lock:
+            job = self._job
+            if not job or job["state"] != "running":
+                return False
+            job["cancel"] = True
+            if job["process"] is not None:
+                job["process"].kill()
+        if wait:
+            job["thread"].join(wait)
+        return True
+
+    def dismiss(self):
+        """Forget a finished import, so the page stops showing it."""
+        with self._lock:
+            if self._job and self._job["state"] != "running":
+                self._job = None
+
+    def close(self):
+        """For shutting down: no importer left running, no files held open."""
+        self.cancel(wait=5.0)
+        with self._lock:
+            for db_id in list(self._readers):
+                self._release(db_id)

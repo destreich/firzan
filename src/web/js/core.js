@@ -185,6 +185,7 @@ class ScidDrillsApp {
         this.applyServerState(initial);
       }
       this.showPage("drills", false, true);
+      this.loadRefDbs();  // an import may be running: its progress shows on Sources
 
       document.querySelector(".app-shell").inert = false;
       launch.remove();
@@ -883,6 +884,7 @@ class ScidDrillsApp {
     } else if (page === "databases") {
       this.toggleZenMode(false);
       this.renderDatabases();
+      this.loadRefDbs();
     } else if (page === "stats") {
       this.toggleZenMode(false);
       this.loadStats();
@@ -1597,6 +1599,8 @@ class ScidDrillsApp {
     } else {
       dbBadge.classList.add("hidden");
     }
+    this._sourcesBadge = { text: dbBadge.textContent, title: dbBadge.title, hidden: dbBadge.classList.contains("hidden") };
+    this._renderImportBadge();
 
     this._syncModeChrome();
     this._keepShownFilters(shown);
