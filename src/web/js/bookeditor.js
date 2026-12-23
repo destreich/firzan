@@ -198,6 +198,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     if (this.gv.book !== open.book) return;
     this._bkListed(res);
     this.gv.dirty = open.book;
+    this._bkRowsSoon();
     if (open.book.kind === "repertoire") {
       this.xp.seen.clear();
       this.xp.trees.clear();
@@ -205,6 +206,16 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
       if (n) this.showToast(`${n === 1 ? "A line you had" : `${n} lines you had`} started went with that. Ctrl+Z brings ${n === 1 ? "it" : "them"} back, memory and all.`, "info", 7000);
     }
     this._bkList();
+  }
+
+  // The cards' figures for the popups here, brought up to date once you pause. The other pages still get
+  // everything when you go to them (_bkRefreshState).
+  _bkRowsSoon() {
+    clearTimeout(this.gv.rows);
+    this.gv.rows = setTimeout(async () => {
+      const fresh = await apiGet("/api/state").catch(() => null); // without it the popups say less
+      if (fresh && this.activePage === "book") Object.assign(this.state, { exercises: fresh.exercises, openings: fresh.openings });
+    }, 250);
   }
 
   // Before going to drill what was changed here. False when you went to another page meanwhile.
@@ -326,7 +337,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     if (!card) return null;
     const row = this._findRow(card.id);
     if (row) return { ...this._cardHudFigures(row, row.kind === "opening", this._queueTileState(row)), footRight: "" };
-    // Just added, or in a book that is switched off
+    // In a book that is switched off, or added a moment ago
     return { title: card.ref, badge: card.status ? "" : "New", badgeCls: "new", rows: card.status ? [{ k: "Memory", v: card.stability_text }] : [], note: card.status ? "" : "Not started yet" };
   }
 
@@ -496,6 +507,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
       return null;
     }
     this.gv.dirty = book;
+    this._bkRowsSoon();
     if (book !== this.gv.book || this.gv.page !== "book") return res;
     this._gvStatus("Saved");
     if (res.left_scid) this.showToast(`${book.display_name} is now edited here, so SCID no longer updates it.`, "info", 6000);

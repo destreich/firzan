@@ -91,6 +91,24 @@ test("editor: a new exercise from a position, and where one in a game starts", a
   await expect(page.locator("#bk-list .is-open")).not.toHaveClass(/is-bare/);
   await expect(page.locator("#bk-foot")).toContainText("Not started yet");
 
+  // Its popup says as much as any other's, also when it comes back after a look at another page
+  const hud = page.locator("#hover-hud");
+  const popup = () => expect.poll(async () => {
+    await page.mouse.move(5, 5);
+    await page.locator("#bk-list .is-open").hover();
+    return hud.innerText();
+  }).toContain("not started");
+  await popup();
+  await page.click('[data-bk="delete"]');
+  await expect(page.locator("#bk-list [data-index]")).toHaveCount(4);
+  await page.click("#nav-stats");
+  await expect.poll(() => page.evaluate(() => window.app.state.exercises.length)).toBe(4);
+  await page.evaluate(() => window.app.showPage("book"));
+  await expect(page.locator("#gv-undo")).toBeEnabled();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#bk-list [data-index]")).toHaveCount(5);
+  await popup();
+
   // Deleted, and back again
   await page.click('[data-bk="delete"]');
   await expect(page.locator("#bk-list [data-index]")).toHaveCount(4);
