@@ -24,7 +24,8 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Your books are ordinary PGN files** in `data/library/`, one folder for each kind. **Add to library…** makes a book from a PGN file; the ⋯ menu renames it, adds games to it, shows its file, or deletes it. A deleted book can be brought back from the bottom of the page, with its review history.
 - **History:** before the first change of each day, the app keeps the book as it was (the last 30 versions). Going back to one keeps the current version too.
 - **Drill switch:** a book or repertoire that is off stays in the library, out of your drills.
-- **My games** also count in the Explorer's column of your games, next to your Lichess games. A game that is in both counts once.
+- **My games** (Online and OTB) also count in the Explorer's column of your games, next to your Lichess games. A game that is in both counts once.
+- **Master games and my games** open on the Games page.
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Library marks the book with a ⚠ count. Hover it to see which games to fix.
 
 ### Books from SCID
@@ -70,6 +71,16 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **New lines are walked through first.** The first time a line comes up, each of your moves is shown with an arrow: play it, press `Space` to have it played with the opponent's reply, or step backward and forward with `←` / `→` / `Home` / `End` (or scroll over the board). **Restart** replays the walkthrough from the start. Nothing is graded until you click **Drill it** (or press `Space` at the end), which starts the graded run from memory. You can turn this off in Settings.
 - **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
 - **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
+
+### Games (Games page)
+- **Your master games and your own games (Online and OTB)** in one place, with everything on screen: the board, the engine, the list of games, the moves with their notes, and the Explorer. Drag the lines between the panes to resize them; double-click one to put it back.
+- **The list sorts and filters by any field.** Click a column's name to sort (a third click goes back to the book's order) and type under it to filter: `1800+` or `1500-1800` for numbers, `2026-08`, `2010-2019` or `<1950` for dates, any part of a text. **Columns** chooses the fields to show, from every field your PGN files have. The search box looks through all of them. `↑` and `↓` in the list go through the games.
+- **Details** shows everything the PGN says about a game. Change it, add fields or remove them.
+- **Edit the moves:** play a move on the board to add it. Where the game has another move, it becomes a side line; **Make main move** and **Move up** change the order, and **Delete from…** removes a move and what follows. Under the moves are the note and the marks (`!`, `?!`, `±` and so on) of the move on the board. Everything is saved at once in the book's PGN file, `Ctrl` `Z` and `Ctrl` `Y` undo and redo, and the book's **History** in the Library has the version from before the day's first change.
+- **A book you edit here stops following SCID**, so a sync can't undo your changes. A game keeps its guessing history and cards when you edit it: the app writes a `TrainerId` tag in its PGN. A Game mistakes card is hidden while its move isn't in the game.
+- **Analyze game** has Stockfish go through the main line: an evaluation next to each move, a graph, and each side's blunders, mistakes and inaccuracies by Lichess's thresholds (hover one for the better move). The results are kept by position, so they're there next time and only new moves need analyzing after an edit. **Analyze deeper** thinks longer about every move.
+- **Engine** (`L`) thinks about the position on the board, as on the Explorer page. Its best line is kept too. Click a move in a line to add the line to the game.
+- **The Explorer pane** follows the board: the reference database's moves as a table or a tree, with your repertoire and your own results. It shares its filters with the Explorer page. Click a move to play it; **Open page** goes to the Explorer page and back.
 
 ### Guess the Move
 - **Annotated master games** come from the library's Master games. Your own games (My games) can be played through as well: choose them under **Collection**.
@@ -185,6 +196,7 @@ Other local files and exports include
 - `missed_moves.json`: the game moves that became **Game mistakes** cards (their progress is in `drill_progress.json`). A card whose game leaves your collections is hidden, with its history kept.
 - `library/`: your books, with their earlier versions and the deleted ones.
 - `pgn_cache/`, `repertoire_cache/` and `games_cache/`: SCID exports from before the library. No longer used once it has them.
+- `evaluations.sqlite3`: what Stockfish found about the positions of your games. The app can work it out again if it's deleted.
 - `lichess_games.json`: your fetched Lichess games (moves and server-analyzed blunders).
 - `lichess_blunders.json`: locally Stockfish-scanned Lichess blunders, Stockfish's check of each blunder and permanently removed blunder card IDs.
 - `instance.json`: while the app runs, where a second launch finds it.
@@ -201,7 +213,10 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 | `Space` / `Enter` | Opponent reply (manual mode) / next item. While learning a new line: play your move, then start the drill. Games: start guessing |
 | `Esc` | Games: back to the game position after looking at earlier moves |
 | `F` | Flip board |
-| `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears) |
+| `L` | Engine on or off (Explorer and Games) |
+| `Ctrl` `Z` / `Ctrl` `Y` | Games page: undo and redo |
+| `Delete` | Games page: delete the move on the board and what follows |
+| `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears). Games page: search the games |
 | `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation, or through a new opening line while learning it |
 | `↑` / `↓` | Switch sidelines |
 | Right-click / right-drag | Circles and arrows (`Shift` red, `Alt` blue, `Ctrl` amber) |
@@ -233,4 +248,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `refdb.js`, `dbexplorer.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

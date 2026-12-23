@@ -15,7 +15,7 @@ const UTIL = [
   "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
   "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
-  "BOOK_KINDS", "many", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
+  "BOOK_KINDS", "many", "moveListHtml", "evalGraphDraw", "evalGraphPlyAt", "EnginePanel", "gvDate", "gvResult", "gvPasses", "gvTagName", "XP_BANDS", "XP_ERAS", "xpResults", "xpSum", "xpCount", "xpBar", "xpBarHud", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
 ];
 
 export default [
@@ -42,7 +42,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
-      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", getNodeAtPly: "readonly", openingFamily: "readonly", apiPost: "readonly",
+      globals: { ...globals.node, ...globals.browser, getMainlineChild: "readonly", getNodeAtPly: "readonly", openingFamily: "readonly", apiPost: "readonly", gvPasses: "readonly", gvTagName: "readonly",
         memoryColor: "readonly", memoryColors: "readonly", stripBackground: "readonly", formatStability: "readonly" },
     },
   },

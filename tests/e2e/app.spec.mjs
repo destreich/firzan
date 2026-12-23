@@ -3153,13 +3153,13 @@ test("explorer: the live engine follows the board and stops with the page", asyn
   await page.waitForFunction(() => window.app.xp.data);
 
   // There is no Stockfish here
-  await page.click(".xp-engine .switch");
+  await page.click("#xp-engine .switch");
   await expect(page.locator("#xp-engine-info")).toContainText("Stockfish wasn't found.");
-  await page.click("[data-engine-settings]");
+  await page.click("#xp-engine [data-engine-settings]");
   await expect(page.locator("#set-engine-path")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#settings-modal")).toBeHidden();
-  await page.click(".xp-engine .switch");
+  await page.click("#xp-engine .switch");
   await expect(page.locator("#xp-evalbar")).toBeHidden();
 
   // One that answers what we tell it to
@@ -3174,7 +3174,7 @@ test("explorer: the live engine follows the board and stops with the page", asyn
   answer = { available: true, name: "Stockfish 99", done: false, depth: 21, lines: [{ cp: 34, mate: null, pv: e4 }, { cp: null, mate: -3, pv: [{ uci: "a2a3", san: "a3" }] }] };
   await page.keyboard.press("l"); // also with the switch focused
   await expect(page.locator("#xp-engine-info")).toHaveText("+0.3Stockfish 99 · depth 21");
-  await expect(page.locator(".xp-pv").nth(1)).toContainText("#−3");
+  await expect(page.locator("#xp-engine .xp-pv").nth(1)).toContainText("#−3");
   await expect(page.locator("#xp-evalbar")).toBeVisible();
   await expect.poll(() => asked.filter((a) => a === "ask w").length).toBeGreaterThan(1);
   expect(asked[0]).toBe("start w");
@@ -3194,7 +3194,7 @@ test("explorer: the live engine follows the board and stops with the page", asyn
   await expect(page.locator("#xp-engine-info")).toContainText("In use in another window");
   expect(asked.at(-1)).toBe("start b");
   answer = { available: true, name: "Stockfish 99", done: true, depth: 9, lines: [{ cp: -20, mate: null, pv: [{ uci: "b8c6", san: "Nc6" }] }] };
-  await page.click("[data-engine-take]");
+  await page.click("#xp-engine [data-engine-take]");
   await expect(page.locator("#xp-engine-info")).toContainText("−0.2");
 
   // Leaving the page stops it, coming back starts it again, and switching it off clears it
@@ -3202,9 +3202,9 @@ test("explorer: the live engine follows the board and stops with the page", asyn
   await expect.poll(() => asked.at(-1)).toBe("stop");
   await page.click("#nav-explorer");
   await expect.poll(() => asked.at(-1)).toBe("start b");
-  await page.click(".xp-engine .switch");
+  await page.click("#xp-engine .switch");
   await expect.poll(() => asked.at(-1)).toBe("stop");
-  await expect(page.locator(".xp-pv")).toHaveCount(0);
+  await expect(page.locator("#xp-engine .xp-pv")).toHaveCount(0);
   await expect(page.locator("#xp-engine-info")).toHaveText("");
 });
 
@@ -3282,4 +3282,300 @@ test("explorer: popularity only shows where there are enough games to compare", 
   });
   // 45 games, but no more than 5 in any period; two periods; three periods (one rating band: by year only)
   expect(shown).toEqual([[0, 0], [0, 0], [1, 1]]);
+});
+
+// ------------------------------------------------------------- the Games page
+const gameMoves = (page) => page.evaluate(() => window.app.gv.open.game.mainline_plies);
+const shownMove = (page) => page.evaluate(() => window.app.gv.open.node.san);
+
+test("games: play through, add moves, notes and marks, undo, and find it all again", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator(".gv-game")).toHaveCount(2);
+  await expect(page.locator("#gv-title")).toContainText("Morphy, Paul – Duke Karl and Count Isouard");
+  await expect(page.locator(".gv-intro")).toContainText("Test fixture");
+  await expect(page.locator("#gv-note")).toHaveValue(/Test fixture/);
+
+  // Through the game; a move played on the board that's in the game only goes on
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#gv-note")).toHaveValue("King's pawn.");
+  expect(await page.evaluate(() => window.app.gvBoard.arrows)).toMatchObject([{ from: "g1", to: "f3" }]);
+  await page.evaluate(() => window.app.gvBoard.onMove("e7e5", "e5"));
+  expect(await shownMove(page)).toBe("e5");
+  await expect(page.locator("#gv-undo")).toBeDisabled();
+
+  // A new one starts a side line, and can become the main one
+  await page.evaluate(() => window.app.gvBoard.onMove("f1c4", "Bc4"));
+  await expect(page.locator("#gv-saved")).toHaveText("Saved");
+  await expect(page.locator("#gv-moves .sl-row").first()).toContainText("2.Bc4");
+  await expect(page.locator(".toast").last()).toContainText("side line");
+  await page.click('#gv-marks [data-mark="1"]');
+  await page.click('#gv-marks [data-mark="14"]');
+  await expect(page.locator("#gv-moves .mv-btn.active")).toHaveText("2.Bc4 ! ⩲");
+  await page.click('#gv-marks [data-mark="5"]');
+  await expect(page.locator("#gv-moves .mv-btn.active")).toHaveText("2.Bc4 !? ⩲");
+  await page.click("[data-tool=up]");
+  await expect.poll(() => gameMoves(page)).toBe(3);
+
+  // A note is saved while you write, and typing on doesn't lose the place
+  await page.locator("#gv-note").pressSequentially("The bishop's");
+  await expect(page.locator("#gv-moves .mv-crow", { hasText: "The bishop's" })).toBeVisible();
+  await page.locator("#gv-note").pressSequentially(" game");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#gv-moves .mv-crow", { hasText: "The bishop's game" })).toBeVisible();
+  await expect(page.locator("#gv-note")).toHaveValue("The bishop's game");
+
+  // Undo step by step, and forward again
+  await expect(page.locator("#gv-saved")).toHaveText("Saved");
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#gv-moves")).not.toContainText("The bishop");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => gameMoves(page)).toBe(33);
+  await page.keyboard.press("Control+y");
+  await expect.poll(() => gameMoves(page)).toBe(3);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => gameMoves(page)).toBe(33);
+  await expect(page.locator("#gv-moves")).not.toContainText("Bc4 !?");
+
+  // The other game, then everything as it was left, also after a reload
+  await page.locator("#gv-note").fill("Kept when I go on");
+  await page.locator(".gv-game").nth(1).click();
+  await expect(page.locator("#gv-title")).toContainText("Patzer");
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && !window.app._starting);
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-title")).toContainText("Patzer");
+  await page.locator("#gv-find").fill("morphy 1858");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#gv-title")).toContainText("Morphy");
+  await expect(page.locator("#gv-moves .mv-crow", { hasText: "Kept when I go on" })).toBeVisible();
+});
+
+test("games: from the Library, and on to Guess the Move", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await page.locator('tr[data-book="Master_Games"] .lib-name').click();
+  await expect(page.locator("#page-viewer")).toBeVisible();
+  await expect(page.locator("#gv-book")).toHaveValue("game/Master_Games");
+  await page.locator(".gv-game").nth(1).click();
+  await expect(page.locator("#gv-title")).toContainText("Patzer");
+  await page.click("#gv-guess");
+  await expect.poll(() => page.evaluate(() => [window.app.trainerMode, window.app.currentRow?.players])).toEqual(["games", "Patzer – Victor"]);
+});
+
+test("games: a game changed in another window isn't overwritten", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-title")).toContainText("Morphy");
+  await page.keyboard.press("ArrowRight");
+  await page.evaluate(async () => {
+    const { id, base } = window.app.gv.open;
+    await apiPost("/api/games/edit", { id, base, op: { type: "note", path: [0], text: "From the laptop" } });
+  });
+  await page.click('#gv-marks [data-mark="3"]');
+  await expect(page.locator(".toast").last()).toContainText("changed somewhere else");
+  await expect(page.locator("#gv-note")).toHaveValue("From the laptop");
+  await page.click('#gv-marks [data-mark="3"]');
+  await expect(page.locator("#gv-moves .mv-btn.active")).toHaveText("e4 !!");
+});
+
+test("games: sort and filter by any field, and choose which fields show", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  const rows = page.locator("#gv-rows .gv-game");
+  const first = () => rows.first().getAttribute("data-game");
+  await expect(rows).toHaveCount(2);
+  const morphy = await first();
+  await expect(rows.first()).toContainText("Philidor Defense");
+  // Low to high, the other way, and back to the book's order
+  await page.click("[data-sort=white]");
+  await expect(page.locator('#gv-heads th[aria-sort="ascending"]')).toHaveText("White");
+  expect(await first()).toBe(morphy);
+  await page.click("[data-sort=white]");
+  expect(await first()).not.toBe(morphy);
+  await page.click("[data-sort=white]");
+  await expect(page.locator("#gv-heads th[aria-sort]")).toHaveCount(0);
+  await page.click("[data-sort=date]"); // the latest first
+  expect(await first()).not.toBe(morphy);
+
+  await page.locator("[data-filter=date]").pressSequentially("1850-1900");
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator("#gv-meta")).toHaveText("1 of 2 games");
+  await expect(page.locator("[data-filter=date]")).toBeFocused();
+  await page.locator("[data-filter=result]").selectOption("0-1");
+  await expect(page.locator(".gv-none")).toHaveText("No games match.");
+  await page.click("#gv-clear");
+  await expect(rows).toHaveCount(2);
+  await page.locator("[data-filter=moves]").fill(">10");
+  await expect(rows).toHaveCount(1);
+  await page.click("#gv-clear");
+
+  // Another field as a column, kept for next time; taking it away takes its filter away
+  await page.click("#gv-columns");
+  await page.locator("#gv-columns-pop input[value=annotator]").check();
+  await page.keyboard.press("Escape");
+  await page.locator("[data-filter=annotator]").fill("fixture");
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && !window.app._starting);
+  await page.click("#nav-viewer");
+  await page.locator("[data-filter=annotator]").fill("fixture");
+  await page.click("#gv-columns");
+  await page.locator("#gv-columns-pop input[value=annotator]").uncheck();
+  await expect(rows).toHaveCount(2);
+
+  // Up and down in the list go through the games
+  await page.locator("#gv-title").click();
+  await rows.first().click();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toHaveClass(/is-open/);
+});
+
+test("games: what is typed in a filter", async ({ app: page }) => {
+  const passes = (kind, value, typed, side = "White") => page.evaluate(([k, v, t, s]) => gvPasses(k, v, t, { side: s }), [kind, value, typed, side]);
+  for (const [kind, value, typed, expected] of [
+    ["number", "1800", "1800", true], ["number", "1801", "1800", false], ["number", "1801", "1800+", true], ["number", "", "<1800", false],
+    ["number", "1500", "1500-1800", true], ["number", "1900", "1500-1800", false], ["number", "1800", ">=1800", true], ["number", "9.2", "9.2", true],
+    ["date", "2026-08-03", "2026-08", true], ["date", "2026-08-03", "2026.8", false], ["date", "2015", "2010-2019", true], ["date", "2020-01-01", "2010-2019", false],
+    ["date", "1949-05", "<1950", true], ["date", "2019-05", ">2019", false], ["date", "2020-01", ">2019", true], ["date", "", "<1950", false], ["date", "2021", "2020+", true],
+    ["text", "Löwenthal, Johann", "johann low", true], ["text", undefined, "x", false], ["result", "1-0", "won", true], ["result", "0-1", "lost", true], ["result", "1/2-1/2", "lost", false],
+  ]) expect(await passes(kind, value, typed), `${kind} ${value} ${typed}`).toBe(expected);
+  expect(await passes("result", "1-0", "won", "")).toBe(false);
+  expect(await page.evaluate(() => ["TimeControl", "UTCDate", "ChapterURL", "ECO"].map((t) => gvTagName(t)))).toEqual(["Time control", "UTC date", "Chapter URL", "ECO"]);
+});
+
+test("games: see, change, add and remove a game's details", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await page.click("[data-details]");
+  const dlg = page.locator("dialog.lib-dialog");
+  await expect(dlg.locator("[data-tag=White]")).toHaveValue("Morphy, Paul");
+  await expect(dlg.locator("[data-tag=Date]")).toHaveValue("1858");
+  await dlg.locator("[data-tag=Date]").fill("some day");
+  await dlg.locator("button[type=submit]").click();
+  await expect(dlg.locator(".lib-error")).toContainText("some day isn't a date");
+  await dlg.locator("[data-tag=Date]").fill("1858-11-02");
+  await dlg.locator("[data-tag=WhiteElo]").fill("2690");
+  await dlg.locator("[data-new]").fill("Venue");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("The opera");
+  await dlg.locator("button[type=submit]").click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator("#gv-title")).toContainText("Morphy, Paul 2690");
+  await expect(page.locator("#gv-title")).toContainText("1858-11-02");
+  await expect(page.locator("#gv-rows .gv-game").first()).toContainText("2690");
+
+  // The new field can be searched and shown
+  await page.locator("#gv-find").fill("opera");
+  await expect(page.locator("#gv-rows .gv-game")).toHaveCount(1);
+  await page.click("#gv-columns");
+  await page.locator("#gv-columns-pop input[value=Venue]").check();
+  await expect(page.locator("#gv-rows .gv-game")).toContainText("The opera");
+  await page.keyboard.press("Escape");
+
+  await page.click("[data-details]");
+  await dlg.locator(".gv-tag", { hasText: "Venue" }).locator("[data-remove]").click();
+  await dlg.locator("button[type=submit]").click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator("#gv-rows")).toContainText("No games match.");
+  await page.click("#gv-undo");
+  await expect(page.locator("#gv-rows .gv-game")).toContainText("The opera");
+});
+
+test("games: the Explorer pane follows the board, and its moves can be played", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-tree-body")).toContainText("No database yet");
+  await page.click("#nav-databases");
+  await importReference(page);
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  await page.click("#nav-viewer");
+  const body = page.locator("#gv-tree-body");
+  await expect(body.locator("tr[data-uci=e2e4]")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(body.locator("h3")).toContainText("King's Pawn");
+  // Hovering shows the move on the board; one of the game's own is only gone to
+  await body.locator("tr[data-uci=e7e5]").hover();
+  expect(await page.evaluate(() => window.app.gvBoard.arrows.at(-1))).toMatchObject({ from: "e7", to: "e5" });
+  await body.locator("tr[data-uci=e7e5]").click();
+  expect(await shownMove(page)).toBe("e5");
+  await expect(page.locator("#gv-undo")).toBeDisabled();
+  // The tree, and the same choice on the Explorer page
+  await page.keyboard.press("Home");
+  await page.click('#gv-tree [data-xp-view="tree"]');
+  await expect(body.locator(".xp-card").first()).toBeVisible();
+  await page.locator("#gv-band").selectOption("4");
+  await expect.poll(() => page.evaluate(() => [window.app.xp.view, window.app.xp.band])).toEqual(["tree", 4]);
+  await page.locator("#gv-band").selectOption("0");
+  await page.keyboard.press("ArrowRight");
+  await page.click("#gv-explore");
+  await expect(page.locator("#xp-return")).toHaveText("Back to the game");
+  await expect(page.locator("#xp-right .xp-opening")).toContainText("King's Pawn");
+  expect(await page.evaluate(() => [window.app.xp.line.slice(0, 3).map((m) => m.san), window.app.xp.at])).toEqual([["e4", "e5", "Nf3"], 1]);
+  await page.click("#xp-return");
+  await expect(page.locator("#gv-title")).toContainText("Morphy");
+  expect(await shownMove(page)).toBe("e4");
+  // Its colours follow the side at the bottom
+  await page.click("#gv-flip");
+  expect(await page.evaluate(() => window.app.gvXp.xp.side)).toBe("black");
+  expect(await page.evaluate(() => window.app.xp.side)).toBe("white");
+});
+
+test("games: the lines between the panes move, and stay where you put them", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-title")).toContainText("Morphy");
+  const height = () => page.locator(".gv-list").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const before = await height();
+  const line = await page.locator("[data-split=list]").boundingBox();
+  await page.mouse.move(line.x + 200, line.y + 1);
+  await page.mouse.down();
+  await page.mouse.move(line.x + 200, line.y + 81, { steps: 4 });
+  await page.mouse.up();
+  expect(Math.abs((await height()) - before - 80)).toBeLessThan(4);
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && !window.app._starting);
+  await page.click("#nav-viewer");
+  expect(Math.abs((await height()) - before - 80)).toBeLessThan(4);
+  await page.locator("[data-split=list]").dblclick();
+  expect(Math.abs((await height()) - before)).toBeLessThan(2);
+});
+
+test("games: the engine's look at a game is kept, and its lines can be added", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await page.locator(".gv-game").nth(1).click();
+  await page.click("#gv-analyze");
+  await expect(page.locator("#gv-analysis-info")).toContainText("No engine found");
+
+  // An engine that likes 2. e4 and sees the mate
+  const asked = [];
+  const line = (...moves) => moves.map(([uci, san]) => ({ uci, san }));
+  const all = [
+    { cp: 30, mate: null, depth: 20, pv: line(["e2e4", "e4"]) }, { cp: -60, mate: null, depth: 20, pv: line(["e7e5", "e5"]) },
+    { cp: -60, mate: null, depth: 20, pv: line(["e2e4", "e4"], ["d7d5", "d5"]) }, { cp: null, mate: -1, depth: 20, pv: line(["d8h4", "Qh4#"]) },
+    { cp: -10000, mate: null, over: "0-1" },
+  ];
+  let count = 2;
+  await page.route("**/api/game/analysis**", (route) => {
+    asked.push(route.request().url().endsWith("stop") ? "stop" : route.request().postDataJSON());
+    return route.fulfill({ json: { available: true, done: count === 5, total: 5, count, evals: all.map((ev, i) => (i < count ? ev : null)) } });
+  });
+  await page.click("#gv-analyze");
+  await expect(page.locator("#gv-analysis-info")).toContainText("Analyzing… 2/5");
+  await expect(page.locator("#gv-analyze")).toHaveText("Stop");
+  count = 5;
+  await expect(page.locator("#gv-analyze")).toHaveText("Analyze deeper");
+  expect(asked[0]).toMatchObject({ lines: true, deep: false, start: true });
+  await expect(page.locator("#gv-analysis-info")).toHaveText("White 1 blunder, 1 inaccuracyBlack no slips");
+  await expect(page.locator("#gv-moves .mv-eval.is-blunder")).toHaveText("#−1");
+  await expect(page.locator("#gv-graph .eg-mark.missed")).toHaveCount(1);
+
+  // The kept evaluation shows without the engine; clicking its line puts it in the game
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#gv-engine-info")).toHaveText("−0.6Saved · depth 20");
+  await expect(page.locator("#gv-evalbar")).toBeVisible();
+  await page.click('#gv-engine [data-pv="0 1"]');
+  await expect(page.locator("#gv-moves .sl-row")).toHaveText("2.e4d5");
+  expect(await shownMove(page)).toBe("d5");
+
+  // Leaving stops an analysis under way
+  count = 3;
+  await page.click("#gv-analyze");
+  await expect(page.locator("#gv-analyze")).toHaveText("Stop");
+  await page.click("#nav-stats");
+  await expect.poll(() => asked.at(-1)).toBe("stop");
 });

@@ -257,6 +257,66 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertEqual(len(games_mod.played_records(mine, known=[{"id": "abcdefgh", "m": "x"}])), 2)
         self.assertEqual(len(games_mod.played_records(mine, known=[{"id": "other", "m": "d2d4 d7d5"}])), 2)
 
+    def test_editing_a_game_keeps_its_history_and_its_missed_moves(self):
+        self.scid["White_Rep"] = '[Event "d4"]\n\n1. d4 d5 *\n'  # a move in the repertoire needs no card
+        self.app.run_sync()
+        g = next(g for g in self.app.games if not g.mine and g.mainline_plies == 3)
+        misses = [{"ply": 1, "result": "first"}, {"ply": 3, "result": "missed"}]
+        self.app.record_game_attempt(g.id, "White", 0, misses)
+        card, = [e.id for e in self.app.exercises if e.game_id == g.id]
+        view = self.app.game_view(g.id)
+
+        def edit(op, base=None):
+            nonlocal view
+            view = self.app.edit_game(g.id, base or view["base"], op)
+            return view
+
+        first = view["text"]
+        res = edit({"type": "note", "path": [0], "text": "King's pawn"})
+        self.assertTrue(res["left_scid"])
+        self.assertEqual((res["game"]["id"], res["game"]["comment_count"], res["game"]["attempts"]), (g.id, 1, 1))
+        self.assertFalse(edit({"type": "note", "path": [0], "text": ""})["left_scid"])
+        self.assertTrue(self.app.get_game_detail(g.id)["last_attempt"])
+
+        # Another third move: the card about the old one waits, and so does the review of that attempt
+        edit({"type": "play", "path": [0, 0], "moves": ["f1c4"]})
+        self.assertIn(card, self.app.exercises_by_id)
+        self.assertTrue(edit({"type": "up", "path": [0, 0, 1]})["cards"])
+        self.assertNotIn(card, self.app.exercises_by_id)
+        self.assertIsNone(self.app.get_game_detail(g.id)["last_attempt"])
+
+        # A sync and a restart later it's the same game, and nothing came back from SCID
+        self.touch("collections", "Classics", "22")
+        self.app = self.start()
+        self.app.run_sync(force=True)
+        self.assertEqual(self.app.games_by_id[g.id].root.mainline_child.mainline_child.mainline_child.san, "Bc4")
+        self.assertEqual(self.app.guess_history.summary(g.id)["attempts"], 1)
+        edit({"type": "text", "text": first, "path": []}, base=self.app.game_view(g.id)["base"])
+        self.assertIn(card, self.app.exercises_by_id)
+        self.assertEqual(len(self.app.library.versions("game", "Classics")), 1)
+        self.assertEqual(self.app.edit_game(g.id, "old", {"type": "delete", "path": [0]}), {"moved": True})
+
+    def test_a_games_details(self):
+        self.app.run_sync()
+        g = next(g for g in self.app.games if g.mine and g.my_side == "Black")
+        row = next(r for r in self.app.get_state_payload()["games"] if r["id"] == g.id)
+        self.assertEqual((row["side"], row["eco"], row["opening"], row["tags"]), ("Black", "D00", "Queen's Pawn Game", {}))
+        view = self.app.game_view(g.id)
+        tags = [t for t in view["tags"] if t[0] not in ("White", "Black")]
+        res = self.app.edit_game(g.id, view["base"], {"type": "tags", "tags": [
+            *tags, ["White", "Just Me"], ["Black", "Bob"], ["WhiteElo", "1500"], ["Opening", "My own name"]]})
+        row = res["game"]
+        self.assertEqual((row["id"], row["side"], row["opening"], row["tags"]),
+                         (g.id, "White", "My own name", {"WhiteElo": "1500"}))
+        self.assertNotIn("TrainerId", dict(res["tags"]))
+        with self.assertRaisesRegex(ValueError, "isn't a date"):
+            self.app.edit_game(g.id, res["base"], {"type": "tags", "tags": [["Date", "x"]]})
+
+    def test_my_games_open_from_my_side(self):
+        self.app.run_sync()
+        sides = [self.app.game_view(g.id)["side"] for g in self.app.games if g.mine]
+        self.assertEqual(sides, ["White", "Black", "White"])
+
 
 if __name__ == "__main__":
     unittest.main()

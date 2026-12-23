@@ -2,6 +2,102 @@
  * SCID Drills: Variation & Comments Explorer, free play, copying FEN/PGN and opening positions on Lichess.
  */
 
+// A game's moves as HTML: the main line as a two-column score, with notes and side lines breaking in
+// as full-width rows. `visible(node)`: whether a move shows yet; `button(node, isMain)`: extra
+// {cls, attrs, tail} for its button; `full`: whole notes, not just their start.
+function moveListHtml(root, { visible = () => true, button = () => ({}), full = false } = {}) {
+  let hasNotes = Boolean(root.comment);
+
+  const numFor = (node, force) => {
+    const p = node._parent;
+    if (p.turn === "w") return `${p.fullmove}.`;
+    return force ? `${p.fullmove}…` : "";
+  };
+  // Main-line comment rows: the whole comment on one line, cut by CSS where the row ends
+  const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+  // Notes inside side lines wrap with the moves, so they stay short
+  const firstLine = (text) => {
+    const line = text.split("\n")[0].trim();
+    if (line.length > 90) return `${line.slice(0, 88).trimEnd()}…`;
+    return line.length < text.trim().length ? `${line} …` : line;
+  };
+
+  const moveBtn = (node, isMain, num = "") => {
+    const nag = node.nag_text ? ` ${node.nag_text}` : "";
+    const badge = window.resolveNagBadge(node.nags);
+    const { cls = "", attrs = "", tail = "" } = button(node, isMain);
+    return `<span class="mv-btn ${isMain ? "main" : "side"}${badge?.isQuality ? ` ${badge.cls}` : ""}${cls}" data-nid="${node.nid}"${attrs}>` +
+      `${num ? `<span class="mv-num">${num}</span>` : ""}${escapeHtml(node.san + nag)}${tail}</span>`;
+  };
+
+  // A side line: its moves in a row, indented under the move it branches from, with its own
+  // side lines indented again underneath the move they branch from
+  const sideLine = (start) => {
+    const note = (n) => {
+      if (!n.comment) return "";
+      hasNotes = true;
+      return `<span class="mv-comment" data-nid="${n.nid}" title="${escapeHtml(n.comment)}">${escapeHtml(full ? n.comment : firstLine(n.comment))}</span>`;
+    };
+    let html = (start.before ? `<span class="mv-comment">${escapeHtml(start.before)}</span>` : "") + moveBtn(start, false, numFor(start, true)) + note(start);
+    let force = Boolean(start.comment);
+    for (let cur = start; cur.children?.length;) {
+      const next = cur.children[0];
+      if (!visible(next)) break;
+      html += moveBtn(next, false, numFor(next, force)) + note(next);
+      force = Boolean(next.comment);
+      const alts = cur.children.slice(1).filter(visible);
+      if (alts.length) {
+        html += alts.map(sideLine).join("");
+        force = true;
+      }
+      cur = next;
+    }
+    return `<div class="sl-row"><div class="sl-body">${html}</div></div>`;
+  };
+
+  // The main line as a score; `rowOpen` means a White move is waiting for Black's. Each row
+  // ends with a filler cell, so the move columns keep their width on a wide panel.
+  const cells = [];
+  let rowOpen = false;
+  const FILL = `<span class="mv-fill"></span>`;
+  const closeRow = (dots) => {
+    if (rowOpen) cells.push(`<span class="mv-empty">${dots ? "…" : ""}</span>`, FILL);
+    rowOpen = false;
+  };
+  for (let cur = root; ;) {
+    let next = getMainlineChild(cur);
+    if (next && !visible(next)) next = null;
+    const alts = getSidelines(cur).filter(visible);
+    if (!next) {
+      closeRow(alts.length > 0);
+      cells.push(...alts.map(sideLine));
+      break;
+    }
+    if (cur.turn === "w") {
+      closeRow(true);
+      cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, moveBtn(next, true));
+      rowOpen = true;
+    } else {
+      if (!rowOpen) cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, `<span class="mv-empty">…</span>`);
+      cells.push(moveBtn(next, true), FILL);
+      rowOpen = false;
+    }
+    if (next.comment || alts.length) {
+      closeRow(true);
+      if (next.comment) {
+        hasNotes = true;
+        cells.push(`<div class="mv-crow" data-nid="${next.nid}" title="${escapeHtml(next.comment)}">` +
+          `${escapeHtml(full ? next.comment : oneLine(next.comment))}</div>`);
+      }
+      cells.push(...alts.map(sideLine));
+    }
+    cur = next;
+  }
+  closeRow(false);
+
+  return { html: cells.length ? `<div class="mv-grid">${cells.join("")}</div>` : "", hasNotes };
+}
+
 mixinMethods(ScidDrillsApp, class ExplorerMethods {
   // ------------------------------------------------------------- folding the card
   // The title (or V) folds the card to its header for the current item, so the queue below gets
@@ -73,106 +169,21 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
       decent: "Another move, a decent alternative",
       missed: "Missed",
     };
-    let hasNotes = Boolean(root.comment);
-
-    const numFor = (node, force) => {
-      const p = node._parent;
-      if (p.turn === "w") return `${p.fullmove}.`;
-      return force ? `${p.fullmove}…` : "";
-    };
-    // Main-line comment rows: the whole comment on one line, cut by CSS where the row ends
-    const oneLine = (text) => text.replace(/\s+/g, " ").trim();
-    // Notes inside side lines wrap with the moves, so they stay short
-    const firstLine = (text) => {
-      const line = text.split("\n")[0].trim();
-      if (line.length > 90) return `${line.slice(0, 88).trimEnd()}…`;
-      return line.length < text.trim().length ? `${line} …` : line;
-    };
-
-    const moveBtn = (node, isMain, num = "") => {
-      const nag = node.nag_text ? ` ${node.nag_text}` : "";
-      const badge = window.resolveNagBadge(node.nags);
-      const qCls = (badge && badge.isQuality) ? ` ${badge.cls}` : "";
-      const mark = this._varMark(node);
-      const markCls = mark ? ` mark-${mark}` : "";
-      const markTitle = mark ? (this._varMarkTitle(node) || MARK_TITLES[mark]) : "";
-      const markHtml = mark ? `<span class="mv-mark" title="${escapeHtml(markTitle)}">${MARK_GLYPHS[mark]}</span>` : "";
-      const numHtml = num ? `<span class="mv-num">${num}</span>` : "";
-      // Games: a side-line move you guessed
-      const tried = this._varTried(node);
-      const triedAttr = tried ? ` title="You played this; the annotator looked at it too"` : "";
-      return `<span class="mv-btn ${isMain ? "main" : "side"}${qCls}${markCls}${tried ? " is-tried" : ""}" ` +
-        `data-nid="${node.nid}"${triedAttr}>` +
-        `${numHtml}${escapeHtml(node.san + nag)}${markHtml}</span>`;
-    };
-
-    // A side line: its moves in a row, indented under the move it branches from, with its own
-    // side lines indented again underneath the move they branch from
-    const sideLine = (start) => {
-      const note = (n) => {
-        if (!n.comment) return "";
-        hasNotes = true;
-        return `<span class="mv-comment" data-nid="${n.nid}" title="${escapeHtml(n.comment)}">${escapeHtml(firstLine(n.comment))}</span>`;
-      };
-      let html = moveBtn(start, false, numFor(start, true)) + note(start);
-      let force = Boolean(start.comment);
-      for (let cur = start; cur.children?.length;) {
-        const next = cur.children[0];
-        if (!visible(next)) break;
-        html += moveBtn(next, false, numFor(next, force)) + note(next);
-        force = Boolean(next.comment);
-        const alts = cur.children.slice(1).filter(visible);
-        if (alts.length) {
-          html += alts.map(sideLine).join("");
-          force = true;
-        }
-        cur = next;
-      }
-      return `<div class="sl-row"><div class="sl-body">${html}</div></div>`;
-    };
-
-    // The main line as a score; `rowOpen` means a White move is waiting for Black's. Each row
-    // ends with a filler cell, so the move columns keep their width on a wide panel.
-    const cells = [];
-    let rowOpen = false;
-    const FILL = `<span class="mv-fill"></span>`;
-    const closeRow = (dots) => {
-      if (rowOpen) cells.push(`<span class="mv-empty">${dots ? "…" : ""}</span>`, FILL);
-      rowOpen = false;
-    };
-    for (let cur = root; ;) {
-      let next = getMainlineChild(cur);
-      if (next && !visible(next)) next = null;
-      const alts = getSidelines(cur).filter(visible);
-      if (!next) {
-        closeRow(alts.length > 0);
-        cells.push(...alts.map(sideLine));
-        break;
-      }
-      if (cur.turn === "w") {
-        closeRow(true);
-        cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, moveBtn(next, true));
-        rowOpen = true;
-      } else {
-        if (!rowOpen) cells.push(`<span class="mv-gnum">${cur.fullmove}</span>`, `<span class="mv-empty">…</span>`);
-        cells.push(moveBtn(next, true), FILL);
-        rowOpen = false;
-      }
-      if (next.comment || alts.length) {
-        closeRow(true);
-        if (next.comment) {
-          hasNotes = true;
-          cells.push(`<div class="mv-crow" data-nid="${next.nid}" title="${escapeHtml(next.comment)}">` +
-            `${escapeHtml(oneLine(next.comment))}</div>`);
-        }
-        cells.push(...alts.map(sideLine));
-      }
-      cur = next;
-    }
-    closeRow(false);
-
+    const { html, hasNotes } = moveListHtml(root, {
+      visible,
+      button: (node) => {
+        const mark = this._varMark(node);
+        // Games: a side-line move you guessed
+        const tried = this._varTried(node);
+        return {
+          cls: `${mark ? ` mark-${mark}` : ""}${tried ? " is-tried" : ""}`,
+          attrs: tried ? ` title="You played this; the annotator looked at it too"` : "",
+          tail: mark ? `<span class="mv-mark" title="${escapeHtml(this._varMarkTitle(node) || MARK_TITLES[mark])}">${MARK_GLYPHS[mark]}</span>` : "",
+        };
+      },
+    });
     this._varHasNotes = hasNotes;
-    container.innerHTML = cells.length ? `<div class="mv-grid">${cells.join("")}</div>` : "";
+    container.innerHTML = html;
   }
 
   // One click handler for the whole list (it is redrawn often): moves and comment rows select

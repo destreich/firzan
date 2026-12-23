@@ -28,6 +28,7 @@ import common
 import engine as engine_mod
 import exercises as ex_mod
 import explore as explore_mod
+import gameedit
 import games as games_mod
 import library as library_mod
 import lichess as lichess_mod
@@ -284,10 +285,10 @@ class AppState:
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
         # The evaluation graph after guess the move: every position of a game, in the background
-        self.live = engine_mod.LiveEngine()
-        self.analyzer = engine_mod.GameAnalyzer(
-            os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "game_analysis.json")
-        )
+        self.evals = engine_mod.EvalStore(os.path.join(base_data_dir, "evaluations.sqlite3"))
+        self.old_analysis_path = os.path.join(base_data_dir, "game_analysis.json")
+        self.live = engine_mod.LiveEngine(evals=self.evals)
+        self.analyzer = engine_mod.GameAnalyzer(self.evals)
         self._rep_index = None  # repertoire moves by position, built when first needed
         # Big game collections, copied into the app's own indexed files
         self.refdb = refdb_mod.Library(
@@ -531,12 +532,15 @@ class AppState:
             )
             for g in mine_res["games"]:
                 g.mine = True
+            games_mod.mark_my_sides(mine_res["games"], str(self.cfg.get("lichess_username") or ""))
 
             with self.lock:
                 self.games = games_res["games"] + mine_res["games"]
                 self.mine_stats = mine_res["db_stats"]
                 self._games_gen += 1
                 self.games_by_id = {g.id: g for g in self.games}
+                self.evals.adopt(self.old_analysis_path, lambda i: self.games_by_id.get(i) and games_mod.mainline_fens(
+                    self.games_by_id[i].root))
                 self.game_stats = games_res["db_stats"]
                 self.exercises = res["exercises"]
                 self.db_stats = res["db_stats"]
@@ -990,10 +994,14 @@ class AppState:
             "players": g.players,
             "event": g.event,
             "site": g.site,
+            "round": g.tags.get("Round", "").strip("?- "),
             "date": g.date,
             "year": g.year,
             "result": g.result,
-            "eco": g.eco,
+            "eco": g.eco or (g.opening[0] if g.opening else ""),
+            "opening": g.tags.get("Opening") or (g.opening[1] if g.opening else ""),
+            "side": g.my_side,
+            "tags": {k: v for k, v in g.tags.items() if k not in GAME_ROW_TAGS and v.strip("?.- ")},
             "annotator": g.annotator,
             "intro_comment": g.intro_comment,
             "mainline_plies": g.mainline_plies,
@@ -1289,7 +1297,10 @@ class AppState:
             row["tree"] = serialize_tree(g.root)
             row["pgn"] = g.pgn
             # For "Review last attempt": its moves' results, to show again with the evaluation graph
-            row["last_attempt"] = self.guess_history.last(game_id)
+            last = self.guess_history.last(game_id)
+            line = last and last.get("line")
+            same = line == games_mod.line_key(g.root) if line else not g.line_changed
+            row["last_attempt"] = last if same else None
             if self._rep_index is None:
                 self._rep_index = games_mod.build_repertoire_index(self.openings)
             row["repertoire_exit"] = {
@@ -1305,6 +1316,7 @@ class AppState:
             if g is None:
                 return None
             attempt = self.guess_history.record(game_id, side, start_ply, results)
+            attempt["line"] = games_mod.line_key(g.root)
             out = {
                 "attempt": attempt,
                 "game": self._serialize_game_row(g),
@@ -1338,7 +1350,7 @@ class AppState:
             options = engine_mod.Options.from_settings(self.cfg)
         return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options)
 
-    def game_analysis(self, game_id):
+    def game_analysis(self, game_id, **how):
         """Progress of the engine's look at every position of a game (started if need be), for the
         graph after guess the move; None for an unknown game."""
         with self.lock:
@@ -1347,7 +1359,7 @@ class AppState:
                 return None
             fens = games_mod.mainline_fens(g.root)
             options = engine_mod.Options.from_settings(self.cfg)
-        return self.analyzer.request(game_id, fens, self.engine_path(), options)
+        return self.analyzer.request(game_id, fens, self.engine_path(), options, **how)
 
     def live_engine(self, client, fen, start=False):
         """The Explorer's engine: start thinking about `fen`, or see how far it got."""
@@ -1357,6 +1369,77 @@ class AppState:
 
     def stop_game_analysis(self, game_id=None):
         return self.analyzer.stop(game_id or None)
+
+    # ------------------------------------------------------------- the Games page
+    def _game_view(self, g, raw):
+        game = gameedit.read(raw)
+        tree = gameedit.tree(game)
+        fens, stack = [], [tree]
+        while stack:
+            node = stack.pop()
+            fens.append(node["fen"])
+            stack.extend(node["children"])
+        h = game.headers
+        return {
+            "game": self._serialize_game_row(g), "tree": tree, "text": raw, "base": gameedit.stamp(raw),
+            "ratings": [h.get("WhiteElo") or "", h.get("BlackElo") or ""], "side": g.my_side,
+            "tags": [[k, v] for k, v in h.items() if k != games_mod.ID_TAG],
+            "evals": self.evals.get(fens),
+        }
+
+    def game_view(self, game_id):
+        """A game with all its moves and notes and what the engine found about them, as its file has it now."""
+        with self.lock:
+            g = self.games_by_id.get(game_id)
+            if g is None:
+                return None
+            text = self.library.read(self._game_kind(g), g.db_name)
+            places = gameedit.spans(text)
+            if g.game_index > len(places):
+                return None
+            start, end = places[g.game_index - 1]
+            return self._game_view(g, text[start:end])
+
+    @staticmethod
+    def _game_kind(g):
+        return "mine" if g.mine else "game"
+
+    @atomic
+    def _mark_missed_moves(self, g):
+        self.missed_moves.mark(g)
+        return {}
+
+    def edit_game(self, game_id, base, op):
+        """Change a game on the Games page and save its book. {"moved"}: it isn't the version the page has."""
+        with self.lock:
+            if self.syncing:
+                return {"busy": True}
+            g = self.games_by_id.get(game_id)
+            if g is None:
+                return {"moved": True}
+            kind = self._game_kind(g)
+            text = self.library.read(kind, g.db_name)
+            try:
+                new, raw, path = gameedit.edit_text(text, g.game_index, base, g.id, op)
+            except LookupError:
+                return {"moved": True}
+            if self.missed_moves.unmarked(g.id):
+                self._mark_missed_moves(g)
+            left_scid = self.library.change(kind, g.db_name, new)
+
+            changed = games_mod.parse_master_game(gameedit.read(raw), g.db_name, g.game_index)
+            changed.db_label, changed.mine = g.db_label, g.mine
+            self.games[self.games.index(g)] = self.games_by_id[g.id] = changed
+            if g.mine:
+                games_mod.mark_my_sides([x for x in self.games if x.mine], str(self.cfg.get("lichess_username") or ""))
+                self._games_gen += 1
+            stats = (self.mine_stats if g.mine else self.game_stats).get(g.db_name)
+            if stats:
+                stats["comment_count"] += changed.comment_count - g.comment_count
+            cards = any(e.get("game_id") == g.id for e in self.missed_moves.data.values())
+            if cards:
+                self._apply_mistake_cards()
+            return {**self._game_view(changed, raw), "path": path, "left_scid": left_scid, "cards": cards}
 
     @atomic
     def record_opening_result(self, line_id, solved, hinted=False):
@@ -1530,6 +1613,7 @@ class AppState:
             raise ValueError("There is no such kind of book")
         text = text.lstrip("\ufeff").replace("\r\n", "\n")
         if action in ("add", "append"):
+            text = games_mod.without_ids(text)
             library_mod.check(kind, text, self.cfg.get("marker_pattern"))
         with self.lock:
             if self.syncing:
@@ -1960,6 +2044,10 @@ def explorer_options(raw):
     return out
 
 
+# Tags a game's row in the list has under other names, or that are only for reading its file
+GAME_ROW_TAGS = {"Event", "Site", "Date", "Round", "White", "Black", "Result", "ECO", "Opening", "Annotator",
+                 "SetUp", "FEN", "PlyCount", games_mod.ID_TAG}
+
 LOCAL_ONLY_ROUTES = {
     "/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
     "/api/refdb/import", "/api/refdb/remove", "/api/refdb/rename",
@@ -1970,7 +2058,7 @@ CHANGING_ROUTES = {
     "/api/sync", "/api/record", "/api/record/undo", "/api/record/easy", "/api/exercise/action",
     "/api/opening/record", "/api/opening/record/undo", "/api/opening/record/easy", "/api/opening/action",
     "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
-    "/api/library",
+    "/api/library", "/api/games/edit",
 }
 
 
@@ -2129,6 +2217,14 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                         self._send_json({"error": "Exercise not found"}, HTTPStatus.NOT_FOUND)
                     else:
                         self._send_json(detail)
+                    return
+
+                if path.startswith("/api/games/view/"):
+                    res = app_state.game_view(unquote(path[len("/api/games/view/"):]))
+                    if res is None:
+                        self._send_json({"error": "That game isn't in the library any more"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        self._send_json(res)
                     return
 
                 if path.startswith("/api/game/"):
@@ -2294,8 +2390,17 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                         self._send_json(res)
                     return
 
+                if path == "/api/games/edit":
+                    try:
+                        res = app_state.edit_game(body.get("id"), body.get("base"), body.get("op") or {})
+                    except (ValueError, OSError) as exc:
+                        res = {"error": str(exc)}
+                    self._send_json(res)
+                    return
+
                 if path == "/api/game/analysis":
-                    res = app_state.game_analysis(body.get("game_id"))
+                    res = app_state.game_analysis(
+                        body.get("game_id"), **{k: body.get(k) is True for k in ("lines", "deep", "start")})
                     if res is None:
                         self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
                     else:

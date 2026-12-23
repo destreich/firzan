@@ -46,8 +46,8 @@ TITLES = {
     "yusupov_boost": "Yusupov: Boost Your Chess",
     "yususpov_build_up": "Yusupov: Build Up Your Chess",
     "master_games": "Master games",
-    "otb_games": "Over the board",
-    "online_games": "Online, with notes",
+    "otb_games": "OTB",
+    "online_games": "Online",
 }
 
 
@@ -210,7 +210,8 @@ class Library:
                     "local": True,
                     "follow": book["follow"],
                 })
-            return out
+            # In one order, whether a book still follows SCID or not
+            return sorted(out, key=lambda b: b["name"].casefold())
 
     # ------------------------------------------------------------------ copies from SCID
     def adopt(self, db, old_copy):
@@ -323,6 +324,26 @@ class Library:
             os.replace(target + ".tmp", target)
             book.update(follow=False, edited=time.time())
             self._save()
+
+    def read(self, kind, name):
+        """A book's text. Bytes that aren't UTF-8 come back as they were when it's written again."""
+        with open(self.path(kind, name), encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+
+    def change(self, kind, name, text):
+        """Put a changed text in a book's place. SCID no longer changes it; returns whether it did."""
+        if len(text) > MAX_BOOK_CHARS:
+            raise ValueError("The book is full")
+        with self._lock:
+            book, target = self._need(kind, name), self.path(kind, name)
+            self._keep_version(kind, name)
+            with open(target + ".tmp", "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
+                f.write(text)
+            os.replace(target + ".tmp", target)
+            followed = book["follow"] and bool(book["origin"])
+            book.update(follow=False, edited=time.time())
+            self._save()
+            return followed
 
     def follow(self, kind, name, on):
         """Whether syncs copy the book from SCID again when it changes there."""

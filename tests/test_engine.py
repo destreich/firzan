@@ -1,10 +1,12 @@
 """Tests for engine.py: finding Stockfish, grading guesses, and closing the engine process."""
+import json
 import os
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import chess
 import chess.engine
@@ -268,7 +270,7 @@ class TestGameAnalyzer(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.store = os.path.join(self.tmp.name, "game_analysis.json")
+        self.store = os.path.join(self.tmp.name, "evaluations.sqlite3")
         self.fens = _scholars_mate_fens()
 
     def _analyzer(self, gate=None, idle_stop=engine.ANALYSIS_IDLE_STOP):
@@ -278,7 +280,8 @@ class TestGameAnalyzer(unittest.TestCase):
             made.append(GatedEngine(gate))
             return made[-1]
 
-        return engine.GameAnalyzer(self.store, open_engine=open_engine, idle_stop=idle_stop), made
+        evals = engine.EvalStore(self.store)
+        return engine.GameAnalyzer(evals, open_engine=open_engine, idle_stop=idle_stop), made
 
     def _join(self, analyzer):
         analyzer._job["thread"].join(5)
@@ -302,6 +305,7 @@ class TestGameAnalyzer(unittest.TestCase):
         self.assertTrue(made[0].closed)
 
         # Whole-game eval graphs scale proportionally with thinking time (while staying well below single-move grading)
+        self.store += "2"
         analyzer2, made2 = self._analyzer()
         thorough = engine.Options(think="thorough")
         analyzer2.request("g_thorough", self.fens, "sf", thorough)
@@ -311,6 +315,7 @@ class TestGameAnalyzer(unittest.TestCase):
         self.assertLess(thorough.analysis_seconds, engine.Options(check_think="thorough").check_seconds)
 
         # Saved: another analyzer (the app restarted) answers without an engine
+        self.store = self.store[:-1]
         again, made_again = self._analyzer()
         res = again.request("g1", self.fens, None)
         self.assertTrue(res["done"])
@@ -323,14 +328,14 @@ class TestGameAnalyzer(unittest.TestCase):
         res = analyzer.request("g1", self.fens, "sf")
         self.assertFalse(res["done"])
         gate.release(2)
-        while len(analyzer.request("g1", self.fens, "sf")["evals"]) < 2:
+        while analyzer.request("g1", self.fens, "sf")["count"] < 3:  # two, and the mate on the board
             time.sleep(0.01)
         self.assertTrue(analyzer.stop("g2") is False)  # another game's: nothing to stop
         self.assertTrue(analyzer.stop("g1"))
         gate.release(1)  # the search under way finishes, then it stops
         self._join(analyzer)
         self.assertTrue(made[0].closed)
-        kept = len(analyzer._job["evals"])
+        kept = 7 - len(analyzer._job["todo"])
         self.assertIn(kept, (2, 3))
 
         # Asked again, it carries on from there in a new process
@@ -351,7 +356,7 @@ class TestGameAnalyzer(unittest.TestCase):
         gate.release(1)
         self._join(analyzer)
         self.assertTrue(made[0].closed)
-        self.assertFalse(analyzer._job["done"])
+        self.assertTrue(analyzer._job["todo"])
 
         # A request for another game stops the one running
         analyzer, made = self._analyzer(gate)
@@ -362,7 +367,7 @@ class TestGameAnalyzer(unittest.TestCase):
         first["thread"].join(5)
         self._join(analyzer)
         self.assertTrue(all(e.closed for e in made))
-        self.assertFalse(first["done"])
+        self.assertTrue(first["todo"])
         self.assertTrue(analyzer.request("g2", self.fens, "sf")["done"])
 
     def test_no_engine_or_a_broken_one(self):
@@ -375,7 +380,7 @@ class TestGameAnalyzer(unittest.TestCase):
             opened.append(path)
             raise OSError("no such file")
 
-        analyzer = engine.GameAnalyzer(self.store, open_engine=broken)
+        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=broken)
         analyzer.request("g1", self.fens, "sf")
         self._join(analyzer)
         res = analyzer.request("g1", self.fens, "sf")
@@ -383,6 +388,74 @@ class TestGameAnalyzer(unittest.TestCase):
         self.assertIn("no such file", res["error"])
         analyzer.request("g1", self.fens, "sf")
         self.assertEqual(len(opened), 1)  # not retried on every request
+        analyzer.request("g1", self.fens, "sf", start=True)
+        self._join(analyzer)
+        self.assertEqual(len(opened), 2)  # but when you press Analyze again
+
+    def test_known_positions_are_not_searched_again(self):
+        analyzer, made = self._analyzer()
+        analyzer.request("g1", self.fens, "sf", lines=True)
+        self._join(analyzer)
+        # A game changed after three moves: only what's new is searched
+        board = chess.Board(self.fens[3])
+        changed = [*self.fens[:4]]
+        for uci in ("g8f6", "d2d3"):
+            board.push_uci(uci)
+            changed.append(board.fen())
+        analyzer.request("g1", changed, "sf", lines=True)
+        self._join(analyzer)
+        self.assertEqual(made[1].searches, 2)
+        # Deeper: every position again, for longer; and then it's done
+        analyzer.request("g1", changed, "sf", lines=True, deep=True)
+        self._join(analyzer)
+        self.assertEqual(made[2].searches, 6)
+        self.assertAlmostEqual(made[2].limits[0], engine.DEEPER * engine.Options().analysis_seconds)
+        self.assertTrue(analyzer.request("g1", changed, None, lines=True, deep=True)["done"])
+
+
+class TestEvalStore(unittest.TestCase):
+    A, B = chess.STARTING_FEN, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "e.sqlite3")
+
+    def test_the_deeper_one_stays(self):
+        store = engine.EvalStore(self.path)
+        key = engine.eval_key(self.A)
+        store.put(self.A, {"cp": 10, "mate": None})
+        store.put(self.A, {"cp": 20, "mate": None, "pv": [], "depth": 20, "seconds": 1})
+        store.put(self.A, {"cp": 30, "mate": None, "pv": [], "depth": 15, "seconds": 5})
+        store.put(self.A, {"cp": 40, "mate": None})
+        again = engine.EvalStore(self.path)
+        self.assertEqual(again.get([self.A, self.B]),
+                         {key: {"cp": 20, "mate": None, "pv": [], "depth": 20, "seconds": 5}})
+        # The move counters don't matter
+        self.assertIn(key, again.get([self.A.replace(" 0 1", " 6 9")]))
+
+    def test_a_file_that_cannot_be_used(self):
+        with open(self.path, "wb") as f:
+            f.write(b"not a database" * 100)
+        store = engine.EvalStore(self.path)
+        with mock.patch("common.log_event") as log:
+            store.put(self.A, {"cp": 10, "mate": None})
+            self.assertEqual(len(store.get([self.A])), 1)
+        log.assert_called_once()
+
+    def test_what_was_saved_by_game_is_taken_over(self):
+        old = os.path.join(self.tmp.name, "game_analysis.json")
+        evals = [{"cp": 10, "mate": None}, {"cp": -20, "mate": None}]
+        with open(old, "w", encoding="utf-8") as f:
+            json.dump({"here": {"evals": evals}, "gone": {"evals": evals}, "changed": {"evals": evals[:1]}}, f)
+        store = engine.EvalStore(self.path)
+        store.adopt(old, lambda g: None if g == "gone" else [self.A, self.B])
+        self.assertEqual(store.get([self.A, self.B]), dict(zip(map(engine.eval_key, (self.A, self.B)), evals, strict=True)))
+        with open(old, encoding="utf-8") as f:
+            self.assertEqual(list(json.load(f)), ["gone"])
+        store.adopt(old, lambda g: [self.A, self.B])
+        self.assertFalse(os.path.exists(old))
+        store.adopt(old, lambda g: None)
 
 
 @unittest.skipUnless(engine.DETECTED_ENGINE, "Stockfish is not installed")
@@ -415,18 +488,19 @@ class TestRealEngine(unittest.TestCase):
             return engines[-1]
 
         with tempfile.TemporaryDirectory() as tmp:
-            analyzer = engine.GameAnalyzer(os.path.join(tmp, "a.json"), open_engine=open_engine)
+            analyzer = engine.GameAnalyzer(engine.EvalStore(os.path.join(tmp, "a.sqlite3")), open_engine=open_engine)
             quick = engine.Options(think="quick")
             fens = _scholars_mate_fens()
             analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
             analyzer._job["thread"].join(30)
             res = analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
             self.assertTrue(res["done"])
-            self.assertEqual(res["evals"][6], {"cp": None, "mate": 1})  # Qxf7# is next
+            self.assertEqual((res["evals"][6]["mate"], res["evals"][6]["pv"][0]["san"]), (1, "Qxf7#"))
             self.assertEqual(res["evals"][7]["over"], "1-0")
 
             # Stopped part way (as when the app closes): the process is gone too
-            analyzer.request("stopped", fens, engine.DETECTED_ENGINE, engine.Options(think="thorough"))
+            analyzer.request("stopped", fens, engine.DETECTED_ENGINE, engine.Options(think="thorough"),
+                             deep=True)
             time.sleep(0.5)
             self.assertTrue(analyzer.stop(wait=10))
             self.assertFalse(analyzer.running())

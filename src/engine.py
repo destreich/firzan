@@ -14,10 +14,12 @@ import json
 import math
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 import time
 from collections import OrderedDict
+from contextlib import closing
 from dataclasses import dataclass
 
 import chess
@@ -368,6 +370,8 @@ class Grader:
 # ------------------------------------------------------------------ whole-game analysis
 ANALYSIS_IDLE_STOP = 15.0                         # seconds without a progress request before an analysis gives up
 ANALYSIS_MAX_SECONDS = THINK_TIMES["thorough"][3] # per-ply ceiling across presets for whole-game eval graphs
+DEEPER = 6             # how many times as long "Analyze deeper" thinks about each position
+SAVED_PV_PLIES = 10    # moves of the best line kept with an evaluation
 ANALYSIS_ERRORS = (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError)
 
 
@@ -384,65 +388,169 @@ def position_eval(board, info=None):
     return {"cp": white.score(), "mate": white.mate()}
 
 
+def ended(board):
+    return board.is_checkmate() or board.is_stalemate() or board.is_insufficient_material()
+
+
+def eval_key(fen):
+    """A position without the move counters: what its evaluation is saved under."""
+    return " ".join(fen.split()[:4])
+
+
+class EvalStore:
+    """What the engine found about positions, kept between sessions: {"cp", "mate", "depth",
+    "seconds", "pv": [{"uci", "san"}, ...]}. By position rather than by game, so changing a game loses
+    nothing, and the same position in another game is already known."""
+
+    def __init__(self, path=None):
+        self._path = path
+        self._memory = None if path else {}
+        self._lock = threading.Lock()
+
+    def _connect(self):
+        common.ensure_parent_dir(self._path)
+        db = sqlite3.connect(self._path)
+        try:
+            db.execute("CREATE TABLE IF NOT EXISTS evals(pos TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID")
+        except sqlite3.Error:
+            db.close()
+            raise
+        return db
+
+    def _give_up(self, exc):
+        """The file can't be used: keep what is found for this session only."""
+        common.log_event(f"Saved evaluations can't be used: {exc!r}")
+        self._memory = {}
+
+    def _read(self, keys):
+        if self._memory is None:
+            try:
+                with closing(self._connect()) as db:
+                    out = {}
+                    for i in range(0, len(keys), 500):
+                        part = keys[i:i + 500]
+                        marks = ",".join("?" * len(part))
+                        for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
+                            out[pos] = json.loads(body)
+                    return out
+            except (sqlite3.Error, OSError, ValueError) as exc:
+                self._give_up(exc)
+        return {k: self._memory[k] for k in keys if k in self._memory}
+
+    def get(self, fens):
+        """{position: evaluation} for those of `fens` that are known."""
+        with self._lock:
+            return self._read(sorted({eval_key(f) for f in fens}))
+
+    def put(self, fen, ev):
+        """Keep an evaluation, unless a deeper one is there already."""
+        self.put_all([(fen, ev)])
+
+    def put_all(self, found):
+        with self._lock:
+            known = self._read(sorted({eval_key(f) for f, _ in found}))
+            new = {}
+            for fen, ev in found:
+                key = eval_key(fen)
+                old = new.get(key) or known.get(key)
+                if old and "pv" in old and ("pv" not in ev or old.get("depth", 0) > ev.get("depth", 0)):
+                    ev = {**old, "seconds": max(old.get("seconds", 0), ev.get("seconds", 0))}
+                new[key] = ev
+            if self._memory is None:
+                try:
+                    with closing(self._connect()) as db, db:
+                        db.executemany("INSERT OR REPLACE INTO evals VALUES (?,?)",
+                                       ((k, json.dumps(v, separators=(",", ":"))) for k, v in new.items()))
+                    return
+                except (sqlite3.Error, OSError) as exc:
+                    self._give_up(exc)
+            self._memory.update(new)
+
+    def adopt(self, old_path, fens_of):
+        """Take over the evaluations the app used to save by game. `fens_of(game_id)`: the game's
+        positions, or None if it isn't there (its evaluations then wait in the file)."""
+        try:
+            with open(old_path, encoding="utf-8") as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            return
+        left, found = {}, []
+        for game_id, saved in old.items() if isinstance(old, dict) else ():
+            fens, evals = fens_of(game_id), saved.get("evals") if isinstance(saved, dict) else None
+            if fens is None:
+                left[game_id] = saved
+            elif isinstance(evals, list) and len(evals) == len(fens):
+                found += [(f, {"cp": ev.get("cp"), "mate": ev.get("mate")})
+                          for f, ev in zip(fens, evals, strict=True) if not ev.get("over")]
+        if found:
+            self.put_all(found)
+        if left:
+            common.atomic_write_json(old_path, left)
+        else:
+            os.remove(old_path)
+
+
+def san_line(board, moves):
+    """The engine's moves with their names."""
+    board, out = board.copy(stack=False), []
+    for move in moves:
+        out.append({"uci": move.uci(), "san": board.san(move)})
+        board.push(move)
+    return out
+
+
 class GameAnalyzer:
     """Evaluates every main-line position of a game in the background, for the graph shown after
     guess the move.
 
     One analysis runs at a time, in one engine process that is closed when it finishes, fails or
     is stopped. Asking about another game stops the running one, and so does stop() or the page
-    no longer asking for progress (`idle_stop` seconds: the tab was closed). A stopped analysis
-    keeps what it found, and carries on from there if it's asked for again. Finished ones are
-    saved, so a game is analysed once.
+    no longer asking for progress (`idle_stop` seconds: the tab was closed). Every position is saved
+    as it's found, so an analysis carries on from where it was, and a game is analysed once.
     """
 
-    def __init__(self, store_path=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP):
+    def __init__(self, evals=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP):
         self._open = open_engine
         self._idle_stop = idle_stop
-        self._store_path = store_path
+        self.evals = evals or EvalStore()
         self._lock = threading.Lock()
         self._job = None
-        self._partial = {}    # game_id -> evaluations of an analysis that was stopped part way
-        self._store = None    # game_id -> {"evals": [...]}, read from store_path when first needed
 
-    def _saved(self):
-        if self._store is None:
-            self._store = {}
-            if self._store_path:
-                try:
-                    with open(self._store_path, encoding="utf-8") as f:
-                        raw = json.load(f)
-                    if isinstance(raw, dict):
-                        self._store = {k: v for k, v in raw.items()
-                                       if isinstance(v, dict) and isinstance(v.get("evals"), list)}
-                except (OSError, ValueError):
-                    pass
-        return self._store
+    def request(self, game_id, fens, engine_path, options=None, lines=False, deep=False, start=False):
+        """Progress of `game_id`'s analysis, starting (or resuming) it if it isn't running: {"available",
+        "done", "total", "count", "evals" (by ply, from White's side; None where not known yet), "error"?}.
 
-    def request(self, game_id, fens, engine_path, options=None):
-        """Progress of `game_id`'s analysis, starting (or resuming) it if it isn't running:
-        {"available", "done", "total", "evals" (by ply, from White's side), "error"?}."""
+        `lines`: with the best line for each position, which older evaluations don't have. `deep`:
+        think DEEPER times as long. `start`: try again after an engine that failed."""
         options = options or Options()
-        total = len(fens)
+        seconds = options.analysis_seconds * (DEEPER if deep else 1)
+        wanted = (game_id, tuple(fens), lines, seconds)
         with self._lock:
-            saved = self._saved().get(game_id)
-            if saved and len(saved["evals"]) == total:
-                return {"available": True, "done": True, "total": total, "evals": saved["evals"]}
             job = self._job
-            same = bool(job and job["game_id"] == game_id and job["total"] == total)
             # Still running, or failed (asking again doesn't retry a broken engine)
-            if same and (job["error"] or not job["stop"].is_set()):
+            if job and job["wanted"] == wanted and (not job["stop"].is_set() or (job["error"] and not start)):
                 job["last_request"] = time.monotonic()
                 return self._progress(job)
-            if not engine_path:
-                return {"available": False, "done": False, "total": total, "evals": [],
-                        "error": "No engine found"}
+            known = self.evals.get(fens)
+            evals, todo = [], []
+            for ply, fen in enumerate(fens):
+                board, ev = chess.Board(fen), known.get(eval_key(fen))
+                if ended(board):
+                    ev = position_eval(board)
+                elif not ev or (lines and "pv" not in ev) or (deep and ev.get("seconds", 0) < seconds):
+                    todo.append(ply)
+                evals.append(ev)
+            if todo and not engine_path:
+                return {"available": False, "done": False, "total": len(fens), "count": len(fens) - len(todo),
+                        "evals": evals, "error": "No engine found"}
             if job:
                 job["stop"].set()
-            known = job["evals"] if same else self._partial.pop(game_id, [])
             job = {
-                "game_id": game_id, "total": total, "evals": list(known[:total]), "error": None,
-                "done": False, "stop": threading.Event(), "last_request": time.monotonic(),
+                "game_id": game_id, "wanted": wanted, "evals": evals, "todo": todo, "error": None,
+                "seconds": seconds, "stop": threading.Event(), "last_request": time.monotonic(),
             }
+            if not todo:
+                return self._progress(job)
             job["thread"] = threading.Thread(
                 target=self._run, args=(job, list(fens), engine_path, options), daemon=True,
                 name=f"analysis-{game_id[:8]}",
@@ -468,7 +576,9 @@ class GameAnalyzer:
             return bool(self._job and self._job["thread"].is_alive())
 
     def _progress(self, job):
-        out = {"available": True, "done": job["done"], "total": job["total"], "evals": list(job["evals"])}
+        total = len(job["evals"])
+        out = {"available": True, "done": not job["todo"], "total": total, "count": total - len(job["todo"]),
+               "evals": list(job["evals"])}
         if job["error"]:
             out.update(available=False, error=job["error"])
         return out
@@ -481,20 +591,18 @@ class GameAnalyzer:
                 eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
             except chess.engine.EngineError:
                 pass
-            limit = chess.engine.Limit(time=options.analysis_seconds)
-            for fen in fens[len(job["evals"]):]:
+            limit = chess.engine.Limit(time=job["seconds"])
+            for ply in list(job["todo"]):
                 if job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop:
                     return
-                board = chess.Board(fen)
-                info = None if board.is_game_over() else eng.analyse(board, limit)
-                ev = position_eval(board, info)
+                board = chess.Board(fens[ply])
+                info = eng.analyse(board, limit)
+                ev = {**position_eval(board, info), "depth": info.get("depth", 0), "seconds": job["seconds"],
+                      "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
+                self.evals.put(fens[ply], ev)
                 with self._lock:
-                    job["evals"].append(ev)
-            with self._lock:
-                job["done"] = True
-                self._saved()[job["game_id"]] = {"evals": job["evals"]}
-                if self._store_path:
-                    common.atomic_write_json(self._store_path, self._store)
+                    job["evals"][ply] = ev
+                    job["todo"].remove(ply)
         except (*ANALYSIS_ERRORS, ValueError) as exc:
             with self._lock:
                 job["error"] = f"The engine failed: {exc}"
@@ -505,11 +613,8 @@ class GameAnalyzer:
                 except ANALYSIS_ERRORS:
                     pass
                 eng.close()
-            with self._lock:
-                job["stop"].set()
-                # Only the latest stopped analysis is kept, to resume
-                if not job["done"] and not job["error"] and job["evals"]:
-                    self._partial = {job["game_id"]: job["evals"]}
+            job["stop"].set()
+
 
 # ------------------------------------------------------------------ live analysis (Explorer page)
 LIVE_SECONDS = 60.0      # how long one position is thought about
@@ -517,6 +622,7 @@ LIVE_IDLE_STOP = 10.0    # seconds without the page asking before the engine clo
 LIVE_LINES = 3
 LIVE_PV_PLIES = 12       # moves of each line sent to the page
 LIVE_HASH_MB = 64
+LIVE_SAVED_DEPTH = 12    # a shallower look isn't worth keeping between sessions
 LIVE_KEPT = 200          # positions whose result is remembered
 LIVE_TICK = 0.1          # how often the running search is looked at
 
@@ -531,10 +637,11 @@ class LiveEngine:
     so coming back to a position shows what was found.
     """
 
-    def __init__(self, open_engine=_open_engine, seconds=LIVE_SECONDS, idle_stop=LIVE_IDLE_STOP):
+    def __init__(self, open_engine=_open_engine, seconds=LIVE_SECONDS, idle_stop=LIVE_IDLE_STOP, evals=None):
         self._open = open_engine
         self._seconds = seconds
         self._idle_stop = idle_stop
+        self._evals = evals             # where the best line found is kept for the Games page
         self._cond = threading.Condition()
         self._thread = None
         self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
@@ -557,7 +664,7 @@ class LiveEngine:
             return {"available": False, "error": "Stockfish wasn't found"}
         fen, options = board.fen(), options or Options()
         name = self._names.get(path, "Stockfish")
-        if board.is_checkmate() or board.is_stalemate() or board.is_insufficient_material():
+        if ended(board):
             self.stop(client)
             return {"available": True, "name": name, "done": True, "depth": 0, "lines": [], **position_eval(board)}
         with self._cond:
@@ -652,7 +759,8 @@ class LiveEngine:
 
     def _think(self, eng, want):
         board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
-        until = time.monotonic() + self._seconds
+        began = time.monotonic()
+        until = began + self._seconds
         with eng.analysis(board, multipv=LIVE_LINES) as analysis:
             while True:
                 with self._cond:
@@ -670,6 +778,10 @@ class LiveEngine:
                     with self._cond:
                         if done and self._want is want:
                             self._want = None
+                        found = self._found.get(key)
+                    if self._evals and found and found["lines"] and found["depth"] >= LIVE_SAVED_DEPTH:
+                        self._evals.put(want["fen"], {**found["lines"][0], "depth": found["depth"],
+                                                      "seconds": round(time.monotonic() - began, 2)})
                     return
 
     def _keep(self, key, board, infos, done):
@@ -687,8 +799,5 @@ class LiveEngine:
 
     @staticmethod
     def _line(board, info):
-        white, board, pv = info["score"].white(), board.copy(stack=False), []
-        for move in info["pv"][:LIVE_PV_PLIES]:
-            pv.append({"uci": move.uci(), "san": board.san(move)})
-            board.push(move)
-        return {"cp": white.score(), "mate": white.mate(), "pv": pv}
+        white = info["score"].white()
+        return {"cp": white.score(), "mate": white.mate(), "pv": san_line(board, info["pv"][:LIVE_PV_PLIES])}

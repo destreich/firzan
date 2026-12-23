@@ -8,6 +8,7 @@ Guessing is practice, not spaced repetition: attempts are kept in their own smal
 never touch FSRS or the review log. Moves you miss do: each becomes a card in the "Game
 mistakes" book (see MissedMoves), drilled and scheduled like any other exercise.
 """
+import functools
 import hashlib
 import io
 import json
@@ -15,23 +16,27 @@ import os
 import re
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import chess
 import chess.pgn
+import chess.polyglot
 
 import common
 import exercises as ex_mod
 import links
+import opening_names
+
+NAMED_PLIES = 36   # no opening in the list has more
 
 # Lichess/ChessBase-style embedded commands such as [%cal Gf3e5] or [%csl Rd7]
-_COMMAND_RE = re.compile(r"\[%[^\]]*\]")
+COMMAND_RE = re.compile(r"\[%[^\]]*\]")
 _LICHESS_GAME_RE = re.compile(r"lichess\.org/([A-Za-z0-9]{8})")
 
 
 def clean_comment(text):
     """Comment text without embedded [%...] commands, with SCID's soft line-wraps unwrapped."""
-    return ex_mod._unwrap_comment(_COMMAND_RE.sub("", text or ""))
+    return ex_mod._unwrap_comment(COMMAND_RE.sub("", text or ""))
 
 
 @dataclass
@@ -54,8 +59,10 @@ class MasterGame:
     comment_count: int            # main-line moves with a text comment
     sideline_count: int           # side lines branching anywhere in the tree
     pgn: str
+    line_changed: bool = False    # no longer the moves its id was made from
     mine: bool = False            # one of your own games ("My games" in the library)
     my_side: str = ""             # "White" or "Black" in those, when your name is known
+    tags: dict = field(default_factory=dict)  # every PGN tag it has
 
     @property
     def players(self):
@@ -67,6 +74,16 @@ class MasterGame:
     def year(self):
         m = re.match(r"(\d{4})", self.date or "")
         return m.group(1) if m else ""
+
+    @functools.cached_property
+    def opening(self):
+        """(ECO code, name) of the last named position of the main line, or None."""
+        board, keys, node = chess.Board(self.root.fen), [], self.root.mainline_child
+        while node is not None and len(keys) < NAMED_PLIES:
+            board.push_uci(node.uci)
+            keys.append(chess.polyglot.zobrist_hash(board))
+            node = node.mainline_child
+        return opening_names.latest(keys)
 
 
 def _build_tree(game):
@@ -111,6 +128,25 @@ def _build_tree(game):
     return root, counts["sidelines"]
 
 
+# A game changed in the app carries its id in this tag, since its moves no longer give it
+ID_TAG = "TrainerId"
+_ID_RE = re.compile(r"game:[0-9a-f]{16}(~\d+)?")
+
+
+def without_ids(text):
+    """PGN to add to a book: a copy of a game is another game, with an id of its own."""
+    return re.sub(rf'(?m)^\[{ID_TAG} "[^"]*"\][ \t]*\r?\n', "", text)
+
+
+def line_key(root):
+    """Short key of a game's main line, to tell whether it's still the one that was played."""
+    ucis, cur = [], root.mainline_child
+    while cur is not None:
+        ucis.append(cur.uci)
+        cur = cur.mainline_child
+    return hashlib.sha1(" ".join(ucis).encode()).hexdigest()[:12]
+
+
 def make_game_id(db_name, white, black, date, mainline_ucis):
     """Stable id from the game's content, so history survives reordering the collection."""
     key = "|".join([db_name, white, black, date, " ".join(mainline_ucis)])
@@ -133,6 +169,10 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
     black = ex_mod._clean_header(h.get("Black"))
     date = ex_mod._clean_date(h.get("Date"))
     game_id = make_game_id(db_name, white, black, date, [n.uci for n in mainline])
+    own_id = h.get(ID_TAG) or ""
+    unchanged = own_id.split("~")[0] in ("", game_id)
+    if _ID_RE.fullmatch(own_id):
+        game_id = own_id
     if seen_ids is not None:
         # Two identical games in one collection still need distinct ids
         n = seen_ids.get(game_id, 0) + 1
@@ -144,6 +184,7 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
     exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
     return MasterGame(
         id=game_id,
+        line_changed=not unchanged,
         db_name=db_name,
         db_label=common.pretty_db_name(db_name),
         game_index=game_index,
@@ -161,6 +202,7 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
         comment_count=sum(1 for n in mainline if n.comment),
         sideline_count=sideline_count,
         pgn=game.accept(exporter),
+        tags=dict(h.items()),
     )
 
 
@@ -229,6 +271,22 @@ class MissedMoves:
             self._save()
         return added
 
+    def unmarked(self, game_id):
+        """Cards of a game that don't say yet which move they are about, only its number."""
+        return [e for e in self.data.values() if e.get("game_id") == game_id and not e.get("move")]
+
+    def mark(self, game):
+        """Write down which moves a game's cards are about, before its moves change."""
+        nodes, cur = {}, game.root.mainline_child
+        while cur is not None:
+            nodes[cur.ply_from_start] = cur
+            cur = cur.mainline_child
+        for entry in self.unmarked(game.id):
+            node = nodes.get(entry.get("ply"))
+            if node is not None:
+                entry["move"] = missed_move(node)
+        self._save()
+
     def remove(self, card_id):
         """Remove one missed-move card permanently; returns True if it existed."""
         if card_id not in self.data:
@@ -246,7 +304,8 @@ class MissedMoves:
             game = games_by_id.get(entry.get("game_id"))
             if game is None:
                 continue
-            card = build_missed_card(game, card_id, entry.get("ply"), is_new=card_id in new_ids)
+            card = build_missed_card(game, card_id, entry.get("ply"), is_new=card_id in new_ids,
+                                     move=entry.get("move"))
             if card is None or card.fen4 in ((rep_index or {}).get(card.side) or ()):
                 continue
             order = (game.db_label.casefold(), card.players.casefold(), game.id, int(entry["ply"]))
@@ -263,7 +322,12 @@ def _copy_side_line(node, parent):
     return copy
 
 
-def build_missed_card(game, card_id, ply, is_new=False):
+def missed_move(node):
+    """A move and the position it was played in: what a missed-move card is about."""
+    return f"{ex_mod.fen4_key(node.parent.fen)} {node.uci}"
+
+
+def build_missed_card(game, card_id, ply, is_new=False, move=""):
     """One exercise for the game move at `ply`: the position before it, the game move as the only
     main-line move (with its comment) and the annotator's side lines from that position."""
     node = game.root
@@ -276,6 +340,8 @@ def build_missed_card(game, card_id, ply, is_new=False):
     if node is None or node.ply_from_start != ply or node.parent is None:
         return None
     pos = node.parent
+    if move and move != missed_move(node):
+        return None
     board = chess.Board(pos.fen)
     side = "White" if board.turn == chess.WHITE else "Black"
     # Surname only: SCID stores "Morphy, Paul"

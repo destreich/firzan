@@ -52,6 +52,10 @@
           <span class="nav-label">Guess the Move</span>
           <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
+        <button class="nav-item" data-page="viewer" id="nav-viewer" title="Your master games and your own: play through them, analyze and edit them">
+          <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="11" height="16" rx="1.5"/><path d="M3 9.3h11M3 14.6h11M8.5 4v16"/><path d="M18 5v14M21.5 7.5v9"/></svg>
+          <span class="nav-label">Games</span>
+        </button>
         <button class="nav-item" data-page="explorer" id="nav-explorer" title="Explore a game database: what's played in a position, and how it scores">
           <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 12c5 0 5-7 10-7M7 12c5 0 5 7 10 7"/></svg>
           <span class="nav-label">Explorer</span>
@@ -898,6 +902,91 @@
         </div>
       </section>
 
+      <!-- GAMES PAGE -->
+      <section class="page" id="page-viewer">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="page-title">Games</h1>
+            <span class="gv-saved" id="gv-saved" role="status"></span>
+          </div>
+          <div class="topbar-right">
+            <button type="button" class="btn btn-ghost btn-sm" id="gv-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="gv-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="gv-guess" title="Play through this game in Guess the Move, guessing one side's moves">Guess the moves</button>
+          </div>
+        </header>
+        <div class="gv-grid" id="gv-grid">
+          <div class="gv-left">
+            <div class="xp-board-wrap">
+              <div class="board-frame">
+                <div class="outer-ranks" id="gv-outer-ranks" aria-hidden="true"></div>
+                <div class="chess-board" id="gv-board" aria-label="Chess board"></div>
+                <div class="outer-corner" aria-hidden="true"></div>
+                <div class="outer-files" id="gv-outer-files" aria-hidden="true"></div>
+              </div>
+              <div class="xp-evalbar hidden" id="gv-evalbar"><i></i></div>
+            </div>
+            <div class="xp-under">
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-start" title="Start (Home)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-back" title="Back (←)" aria-label="Back"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-fwd" title="Forward (→)" aria-label="Forward"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
+              <button type="button" class="btn btn-ghost btn-xs" id="gv-flip" title="Turn the board (F)">Flip</button>
+            </div>
+            <div class="xp-engine" id="gv-engine">
+              <div class="xp-engine-head">
+                <label class="switch" title="Let Stockfish think about the position on the board (L)"><input type="checkbox" id="gv-engine-on" aria-label="Engine"><span class="switch-slider"></span></label>
+                <b>Engine</b><span id="gv-engine-info" class="xp-engine-info"></span>
+              </div>
+              <div id="gv-engine-lines" class="xp-engine-lines" title="Click a move to add the line up to it to the game"></div>
+            </div>
+            <div class="gv-analysis">
+              <div class="gv-head"><h2>Analysis</h2><span id="gv-analysis-info"></span><span id="gv-readout"></span>
+                <button type="button" class="btn btn-secondary btn-xs" id="gv-analyze"></button></div>
+              <svg class="eval-graph-svg hidden" id="gv-graph" role="img" aria-label="Evaluation graph" height="84"></svg>
+            </div>
+          </div>
+          <div class="gv-split" data-split="left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>
+          <div class="gv-side">
+            <div class="gv-list">
+              <div class="gv-list-head">
+                <select id="gv-book" aria-label="Which games"></select>
+                <input type="search" id="gv-find" placeholder="Find in any field" aria-label="Find games" autocomplete="off" title="A player, event, place, year, opening or anything else the games have (/)">
+                <span class="gv-count" id="gv-meta" role="status"></span>
+                <button type="button" class="btn btn-ghost btn-xs hidden" id="gv-clear">Clear filters</button>
+                <div class="gv-columns"><button type="button" class="btn btn-ghost btn-xs" id="gv-columns" aria-haspopup="true" aria-expanded="false" title="Choose the fields to show, sort and filter by">Columns</button>
+                  <div class="gv-columns-pop hidden" id="gv-columns-pop"></div></div>
+              </div>
+              <div class="gv-games" id="gv-games">
+                <table class="gv-table"><thead id="gv-heads"></thead><tbody id="gv-rows"></tbody></table>
+              </div>
+            </div>
+            <div class="gv-split is-row" data-split="list" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the games list" title="Drag to resize. Double-click to reset."></div>
+            <div class="gv-lower">
+              <div class="gv-text">
+                <div class="gv-title" id="gv-title"></div>
+                <div class="gv-head"><h2>Moves</h2><span id="gv-tools"></span></div>
+                <div class="gv-moves" id="gv-moves" tabindex="-1"></div>
+                <div class="gv-note">
+                  <div class="gv-note-head"><b id="gv-note-label"></b><div id="gv-marks"></div></div>
+                  <textarea id="gv-note" aria-labelledby="gv-note-label" spellcheck="true"></textarea>
+                </div>
+              </div>
+              <div class="gv-split" data-split="moves" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the moves" title="Drag to resize. Double-click to reset."></div>
+              <div class="gv-tree" id="gv-tree">
+                <div class="gv-head"><h2>Explorer</h2><div class="scope-switcher" id="gv-tree-view" role="group" aria-label="Show the moves as"></div>
+                  <button type="button" class="btn btn-ghost btn-xs" id="gv-explore" title="This position on the Explorer page, with popularity over the years and the top games">Open page</button></div>
+                <div class="gv-tree-filters">
+                  <label>Rating <select id="gv-band" title="Only games where the players' ratings average at least this. The Explorer page uses the same filters."></select></label>
+                  <label>Years <select id="gv-era" title="Only games from these years. The Explorer page uses the same filters."></select></label>
+                </div>
+                <div class="gv-tree-body" id="gv-tree-body"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- DATABASES PAGE -->
       <section class="page" id="page-databases">
         <header class="topbar">
@@ -1296,6 +1385,8 @@
   <script src="/static/js/refdb.js"></script>
   <script src="/static/js/dbexplorer.js"></script>
   <script src="/static/js/xpengine.js"></script>
+  <script src="/static/js/viewer.js"></script>
+  <script src="/static/js/gamelist.js"></script>
   <div id="save-status"></div>
   <script src="/static/js/recall.js"></script>
   <script src="/static/js/today.js"></script>

@@ -29,8 +29,58 @@ function evalText(ev) {
   if (!ev) return "…";
   if (ev.over) return ev.over === "1/2-1/2" ? "½–½" : ev.over.replace("-", "–");
   if (ev.mate !== null && ev.mate !== undefined) return `#${ev.mate < 0 ? "−" : ""}${Math.abs(ev.mate)}`;
-  const cp = ev.cp || 0;
-  return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
+  const pawns = Math.round((ev.cp || 0) / 10) / 10;
+  return `${pawns > 0 ? "+" : pawns < 0 ? "−" : ""}${Math.abs(pawns).toFixed(1)}`;
+}
+
+// Draw the graph into `svg`. `evals` by ply (null: not known); `marks`: ply -> "missed" (a circle) or
+// "decent" (a square); `cur`, `hover`: the plies with a line on them, or null.
+function evalGraphDraw(svg, { evals, total, marks, cur, hover }) {
+  const W = Math.max(120, Math.round(svg.getBoundingClientRect().width || 300));
+  const H = EVAL_GRAPH_HEIGHT;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("height", String(H));
+  const last = Math.max(1, total - 1);
+  const pad = 4;
+  const x = (ply) => pad + (ply / last) * (W - 2 * pad);
+  const y = (wc) => H / 2 - (wc / EVAL_GRAPH_YMAX) * (H / 2);
+  const pts = [];
+  evals.forEach((ev, ply) => {
+    const wc = evalWinningChances(ev);
+    if (wc !== null) pts.push([x(ply), y(wc), ply]);
+  });
+  let s = `<rect class="eg-bg" x="0" y="0" width="${W}" height="${H}" rx="3"/>`;
+  if (pts.length) {
+    const line = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+    const lastX = pts[pts.length - 1][0];
+    s += `<polygon class="eg-area" points="${pts[0][0].toFixed(1)},${H} ${line} ${lastX.toFixed(1)},${H}"/>`;
+    s += `<polyline class="eg-line" points="${line}"/>`;
+  }
+  s += `<line class="eg-zero" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>`;
+  for (const [ply, kind] of marks) {
+    const wc = evalWinningChances(evals[ply]);
+    if (wc === null) continue;
+    const cx = x(ply);
+    const cy = Math.max(6, Math.min(H - 6, y(wc)));
+    s += kind === "missed"
+      ? `<circle class="eg-mark missed" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5"/>`
+      : `<rect class="eg-mark decent" x="${(cx - 4).toFixed(1)}" y="${(cy - 4).toFixed(1)}" width="8" height="8" rx="1.5"/>`;
+  }
+  if (cur !== null) {
+    s += `<line class="eg-cursor" x1="${x(cur).toFixed(1)}" x2="${x(cur).toFixed(1)}" y1="0" y2="${H}"/>`;
+  }
+  if (hover !== null && hover !== cur) {
+    s += `<line class="eg-hover" x1="${x(hover).toFixed(1)}" x2="${x(hover).toFixed(1)}" y1="0" y2="${H}"/>`;
+  }
+  svg.innerHTML = s;
+}
+
+// The ply under the pointer
+function evalGraphPlyAt(svg, total, e) {
+  const r = svg.getBoundingClientRect();
+  const last = Math.max(1, total - 1);
+  const frac = (e.clientX - r.left - 4) / Math.max(1, r.width - 8);
+  return Math.max(0, Math.min(last, Math.round(frac * last)));
 }
 
 mixinMethods(ScidDrillsApp, class EvalGraphMethods {
@@ -106,49 +156,14 @@ mixinMethods(ScidDrillsApp, class EvalGraphMethods {
     const eg = this._evalGraph;
     const svg = document.getElementById("eval-graph-svg");
     if (!eg || !svg) return;
-    const W = Math.max(120, Math.round(svg.getBoundingClientRect().width || 300));
-    const H = EVAL_GRAPH_HEIGHT;
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    svg.setAttribute("height", String(H));
-    const last = Math.max(1, eg.total - 1);
-    const pad = 4;
-    const x = (ply) => pad + (ply / last) * (W - 2 * pad);
-    const y = (wc) => H / 2 - (wc / EVAL_GRAPH_YMAX) * (H / 2);
-    const pts = [];
-    eg.evals.forEach((ev, ply) => {
-      const wc = evalWinningChances(ev);
-      if (wc !== null) pts.push([x(ply), y(wc), ply]);
-    });
-    let s = `<rect class="eg-bg" x="0" y="0" width="${W}" height="${H}" rx="3"/>`;
-    if (pts.length) {
-      const line = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
-      const lastX = pts[pts.length - 1][0];
-      s += `<polygon class="eg-area" points="${pts[0][0].toFixed(1)},${H} ${line} ${lastX.toFixed(1)},${H}"/>`;
-      s += `<polyline class="eg-line" points="${line}"/>`;
-    }
-    s += `<line class="eg-zero" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>`;
-    for (const [ply, kind] of eg.marks) {
-      const wc = evalWinningChances(eg.evals[ply]);
-      if (wc === null) continue;
-      const cx = x(ply);
-      const cy = Math.max(6, Math.min(H - 6, y(wc)));
-      s += kind === "missed"
-        ? `<circle class="eg-mark missed" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5"/>`
-        : `<rect class="eg-mark decent" x="${(cx - 4).toFixed(1)}" y="${(cy - 4).toFixed(1)}" width="8" height="8" rx="1.5"/>`;
-    }
     const cur = this._evalGraphCurrentPly();
-    if (cur !== null) {
-      s += `<line class="eg-cursor" x1="${x(cur).toFixed(1)}" x2="${x(cur).toFixed(1)}" y1="0" y2="${H}"/>`;
-    }
-    if (eg.hoverPly !== null && eg.hoverPly !== cur) {
-      s += `<line class="eg-hover" x1="${x(eg.hoverPly).toFixed(1)}" x2="${x(eg.hoverPly).toFixed(1)}" y1="0" y2="${H}"/>`;
-    }
-    svg.innerHTML = s;
-    svg.setAttribute("aria-label", `Evaluation graph, ${eg.evals.length} of ${eg.total} positions analyzed`);
+    const count = eg.evals.filter(Boolean).length;
+    evalGraphDraw(svg, { evals: eg.evals, total: eg.total, marks: eg.marks, cur, hover: eg.hoverPly });
+    svg.setAttribute("aria-label", `Evaluation graph, ${count} of ${eg.total} positions analyzed`);
 
     const status = document.getElementById("eval-graph-status");
     if (eg.error) status.textContent = eg.error;
-    else if (!eg.done) status.textContent = `Analysing… ${eg.evals.length}/${eg.total}`;
+    else if (!eg.done) status.textContent = `Analysing… ${count}/${eg.total}`;
     else status.textContent = "";
     status.classList.toggle("is-error", !!eg.error);
     this._evalGraphReadout(eg.hoverPly ?? cur);
@@ -168,12 +183,7 @@ mixinMethods(ScidDrillsApp, class EvalGraphMethods {
   }
 
   _evalGraphPlyAt(e) {
-    const eg = this._evalGraph;
-    const svg = document.getElementById("eval-graph-svg");
-    const r = svg.getBoundingClientRect();
-    const last = Math.max(1, eg.total - 1);
-    const frac = (e.clientX - r.left - 4) / Math.max(1, r.width - 8);
-    return Math.max(0, Math.min(last, Math.round(frac * last)));
+    return evalGraphPlyAt(document.getElementById("eval-graph-svg"), this._evalGraph.total, e);
   }
 
   _bindEvalGraph() {

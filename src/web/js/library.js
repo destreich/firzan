@@ -7,8 +7,8 @@
 const BOOK_KINDS = {
   repertoire: { title: "Opening repertoires", item: "line", use: "Used on the Openings page and in the Explorer", hint: "Lines to drill on the Openings page" },
   exercise: { title: "Exercise books", item: "exercise", use: "Used on the Drills page", hint: "Positions to solve on the Drills page" },
-  game: { title: "Master games", item: "game", use: "Used in Guess the Move", hint: "Annotated games for Guess the Move" },
-  mine: { title: "My games", item: "game", use: "Used in Guess the Move, and in the Explorer's column of your games", hint: "Your games outside Lichess" },
+  game: { title: "Master games", item: "game", use: "On the Games page and in Guess the Move", hint: "Games to study, and to guess the moves of" },
+  mine: { title: "My games", item: "game", use: "On the Games page, in Guess the Move, and in the Explorer's column of your games", hint: "Your games outside Lichess" },
   ref: { title: "Reference databases", item: "game", use: "Used in the Explorer", hint: "A big collection to look positions up in" },
 };
 const BOOK_MAX_BYTES = 3_500_000; // the server has the exact limit
@@ -145,20 +145,18 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       this.showToast(`${book.display_name} is switched off. Switch it on to drill it.`, "info", 4000);
       return;
     }
-    const games = book.kind === "game" || book.kind === "mine";
-    this.showPage(games ? "games" : book.kind === "repertoire" ? "openings" : "drills", false, true);
+    if (book.kind === "game" || book.kind === "mine") {
+      this.openBookGames(book);
+      return;
+    }
+    this.showPage(book.kind === "repertoire" ? "openings" : "drills", false, true);
     this.clearQueueSearch();
     const sides = new Set(book.cards.map((c) => c.side));
     const value = book.kind !== "repertoire" ? book.display_name : sides.size === 1 ? [...sides][0] : "__all__";
     document.getElementById("filter-db").value = value;
-    this.state.settings[games ? "game_filter_db" : book.kind === "repertoire" ? "opening_filter_side" : "filter_db"] = value;
-    if (games) {
-      Object.assign(this.state.settings, { game_filter_era: "__all__", game_filter_status: "all" });
-      this._refreshGameFilters();
-    } else {
-      this.refreshChapterOptions("__all__");
-      document.getElementById("filter-status").value = "all";
-    }
+    this.state.settings[book.kind === "repertoire" ? "opening_filter_side" : "filter_db"] = value;
+    this.refreshChapterOptions("__all__");
+    document.getElementById("filter-status").value = "all";
     this._persistFilters();
     this.rebuildQueueAndSelect(false);
   }

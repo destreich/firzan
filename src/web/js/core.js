@@ -56,6 +56,7 @@ class ScidDrillsApp {
     });
     this._initExplorer();
     this._initExplorerEngine();
+    this._initViewer();
 
     this._bindControls();
     this._initToday();
@@ -178,6 +179,7 @@ class ScidDrillsApp {
       const pieces = await apiGet("/api/pieces.json");
       this.board.setPieceSvgs(pieces);
       this.xpBoard.setPieceSvgs(pieces);
+      this.gvBoard.setPieceSvgs(pieces);
 
       let initial = await apiGet("/api/state");
       // The app syncs once when it starts (on the server); a window that opens meanwhile waits for it
@@ -579,7 +581,7 @@ class ScidDrillsApp {
   }
 
   _onKeyDown(e) {
-    if (this._starting) return;
+    if (this._starting || document.querySelector("dialog[open]")) return;
     if (e.key === "Escape" && !document.getElementById("shortcuts-popover")?.classList.contains("hidden")) {
       this.toggleShortcutsPopover(false);
       return;
@@ -605,7 +607,8 @@ class ScidDrillsApp {
         this.applyUiScale(1.0, true, true);
         return;
       }
-      if (e.key.toLowerCase() === "f" && this._focusQueueSearch()) e.preventDefault();
+      if (this.activePage === "viewer") this._onViewerCtrlKey(e);
+      else if (e.key.toLowerCase() === "f" && this._focusQueueSearch()) e.preventDefault();
       return;
     }
 
@@ -616,7 +619,11 @@ class ScidDrillsApp {
     }
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
-    if ((tag === "input" && e.target.id !== "xp-engine-on") || tag === "select" || tag === "textarea") return;
+    if ((tag === "input" && !/^(xp|gv)-engine-on$/.test(e.target.id)) || tag === "select" || tag === "textarea") return;
+    if (this.activePage === "viewer") {
+      this._onViewerKey(e);
+      return;
+    }
     if (this.activePage === "explorer") {
       if (e.key.toLowerCase() === "x" && this._xpBack) this._xpReturnToDrill();
       else this._onExplorerKey(e);
@@ -861,7 +868,9 @@ class ScidDrillsApp {
   showPage(page, skipRebuild = false, browse = false, resume = false) {
     if (!skipRebuild) this._statsReturn = false;
     this.activePage = page;
-    this._xpEngineSync(); // no engine left thinking behind another page
+    // No engine left thinking behind another page, and no note left unsaved
+    this.xpEngine.sync();
+    this._gvLeave();
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
     document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
@@ -901,6 +910,9 @@ class ScidDrillsApp {
       this.toggleZenMode(false);
       this.renderDatabases();
       this.loadRefDbs();
+    } else if (page === "viewer") {
+      this.toggleZenMode(false);
+      this.loadViewer();
     } else if (page === "explorer") {
       this.toggleZenMode(false);
       document.getElementById("xp-return").classList.toggle("hidden", !this._xpBack);
@@ -1513,6 +1525,7 @@ class ScidDrillsApp {
     fresh.settings.ui_scale = this.state.settings.ui_scale;
     this.applyServerState(fresh);
     if (this.activePage === "stats") this.loadStats();
+    else if (this.activePage === "viewer") this.loadViewer();
 
     const moveOn = !this.isGamesMode() &&
       (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));

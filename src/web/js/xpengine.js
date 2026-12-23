@@ -1,136 +1,165 @@
 /**
- * SCID Drills: the live engine on the Explorer page.
+ * SCID Drills: the live engine, on the Explorer and Games pages.
  *
  * While its switch is on, Stockfish (on the PC, see engine.LiveEngine) thinks about the position on
- * the board: the evaluation bar, its three best lines, their evaluations next to the moves in the
- * table, and an arrow for the best one. The page asks how far it got a few times a second. Leaving the
- * page or hiding the window stops it, and the server closes it by itself when nobody asks any more.
+ * the board: the evaluation bar, its three best lines, their evaluations next to the Explorer's moves,
+ * and an arrow for the best one. The page asks how far it got a few times a second. Leaving the page or
+ * hiding the window stops it, and the server closes it by itself when nobody asks any more.
  */
 
 const XP_ENGINE_POLL_MS = 350;
 
-mixinMethods(ScidDrillsApp, class ExplorerEngineMethods {
-  _initExplorerEngine() {
-    // `fen`: the position the engine was last asked about; `found`: what it said about it
-    this.xpEngine = {
-      on: false, fen: null, found: null, timer: 0, request: 0,
+/* The panel's elements are `${id}-engine`, `-engine-on`, `-engine-info`, `-engine-lines` and `-evalbar`.
+ * The page says, in `host`:
+ *   fen()         the position on the board while the page is showing, or null
+ *   ply()         how many half-moves into its game that is
+ *   flipped()     whether the board is seen from Black's side
+ *   play(moves)   play a line's moves on the board; `playable()`: whether it can now
+ *   changed(evals) the engine said something: {uci: evaluation} of its lines' first moves
+ *   saved()       optional: the evaluation kept from before, shown while the engine is off or starting */
+class EnginePanel {
+  constructor(app, id, host) {
+    Object.assign(this, {
+      app, id, host,
+      on: false, fen: null, found: null, timer: 0, asked: 0, // `fen`: what the engine was last asked about
       client: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""),
-    };
-    document.getElementById("xp-engine-on").addEventListener("change", (e) => this._xpEngineSwitch(e.target.checked));
-    document.getElementById("xp-engine").addEventListener("click", (e) => {
+    });
+    this.el("engine-on").addEventListener("change", (e) => this.toggle(e.target.checked));
+    this.el("engine").addEventListener("click", (e) => {
       const move = e.target.closest("[data-pv]");
       if (move) {
         const [line, last] = move.dataset.pv.split(" ").map(Number);
-        this._xpPlay(this.xpEngine.found.lines[line].pv.slice(0, last + 1));
-      } else if (e.target.closest("[data-engine-settings]")) this.openSettings("engine");
-      else if (e.target.closest("[data-engine-take]")) this._xpEngineAsk(true);
+        host.play(this.lines()[line].pv.slice(0, last + 1));
+      } else if (e.target.closest("[data-engine-settings]")) app.openSettings("engine");
+      else if (e.target.closest("[data-engine-take]")) this.ask(true);
     });
-    document.addEventListener("visibilitychange", () => this._xpEngineSync());
-    window.addEventListener("pagehide", () => this._xpEngineStop());
+    document.addEventListener("visibilitychange", () => this.sync());
+    window.addEventListener("pagehide", () => this.stop());
   }
 
-  _xpEngineSwitch(on) {
-    this.xpEngine.on = on;
-    document.getElementById("xp-engine-on").checked = on;
-    document.querySelector(".xp-left").classList.toggle("has-engine", on);
-    this._xpEngineSync();
-    this._xpEngineRender();
+  el(name) {
+    return document.getElementById(`${this.id}-${name}`);
   }
 
-  // The position on the board, if the engine should be thinking about it now
-  _xpEngineFen() {
-    const { data, game } = this.xp;
-    if (!this.xpEngine.on || this.activePage !== "explorer" || document.hidden || !data) return null;
-    return game ? game.data.fens[game.at] : data.fen;
+  toggle(on) {
+    this.on = on;
+    this.el("engine-on").checked = on;
+    this.el("engine").parentElement.classList.toggle("has-engine", on);
+    this.host.toggled?.(on);
+    this.sync();
+    this.render();
   }
 
   // Follow the board: called whenever the position, the page or the window's visibility may have changed
-  _xpEngineSync() {
-    const engine = this.xpEngine;
-    const fen = this._xpEngineFen();
-    if (fen === engine.fen) return;
+  sync() {
+    const fen = this.on && !document.hidden ? this.host.fen() : null;
+    if (fen === this.fen) return;
     if (!fen) {
-      this._xpEngineStop();
+      this.stop();
       return;
     }
-    engine.fen = fen;
-    engine.found = null;
-    this._xpEngineAsk(true);
+    this.fen = fen;
+    this.found = null;
+    this.ask(true);
   }
 
-  _xpEngineStop() {
-    const engine = this.xpEngine;
-    if (!engine.fen) return;
-    engine.fen = null;
-    engine.request++;
-    clearTimeout(engine.timer);
-    apiPost("/api/engine/live/stop", { client: engine.client }, true).catch(() => {});
+  stop() {
+    if (!this.fen) return;
+    this.fen = null;
+    this.asked++;
+    clearTimeout(this.timer);
+    apiPost("/api/engine/live/stop", { client: this.client }, true).catch(() => {});
   }
 
-  async _xpEngineAsk(start = false) {
-    const engine = this.xpEngine;
-    const request = ++engine.request;
-    clearTimeout(engine.timer);
+  async ask(start = false) {
+    const asked = ++this.asked;
+    clearTimeout(this.timer);
     let found;
     try {
-      found = await apiPost("/api/engine/live", { client: engine.client, fen: engine.fen, start });
+      found = await apiPost("/api/engine/live", { client: this.client, fen: this.fen, start });
     } catch (err) {
       found = { available: false, error: err.message };
     }
-    if (request !== engine.request) return;
+    if (asked !== this.asked) return;
     if (found.stopped) { // nobody asked for a while (the computer slept): carry on
-      this._xpEngineAsk(true);
+      this.ask(true);
       return;
     }
-    engine.found = found;
-    this._xpEngineRender();
+    this.found = found;
+    this.render();
     if (found.available && !found.done && !found.elsewhere) {
-      engine.timer = setTimeout(() => this._xpEngineAsk(), XP_ENGINE_POLL_MS);
+      this.timer = setTimeout(() => this.ask(), XP_ENGINE_POLL_MS);
     }
   }
 
-  // The best move, over the arrows for what's played
-  _xpEngineArrow() {
-    const best = this.xpEngine.on && this.xpEngine.found?.lines?.[0]?.pv[0];
+  // What was kept from before, until the engine has something for this position
+  kept() {
+    return this.on && (this.found?.lines?.length || this.found?.over) ? null : this.host.saved?.() || null;
+  }
+
+  lines() {
+    const kept = this.kept();
+    return kept ? (kept.pv?.length ? [kept] : []) : (this.on && this.found?.lines) || [];
+  }
+
+  // The best move, over the page's other arrows
+  arrow() {
+    const best = this.on && this.lines()[0]?.pv[0];
     return best ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), color: "var(--good)", width: 7, opacity: 0.95 }] : [];
   }
 
   // Only what the engine says changes here, so the rest of the page isn't drawn again with every answer
-  _xpEngineRender() {
-    const { on, found } = this.xpEngine;
-    const { game } = this.xp;
-    const lines = (on && found?.lines) || [];
-    const now = found?.over ? found : lines[0];
-    const ply = game ? game.at : this._xpBase() + this.xp.at;
+  render() {
+    const { on, found, host } = this;
+    const kept = this.kept();
+    const lines = this.lines();
+    const now = kept || (on && found?.over ? found : lines[0]);
+    const ply = host.ply();
+    const playable = host.playable();
 
     const note = !on || !found ? "" : !found.available ? escapeHtml(`${found.error}.`)
       : found.elsewhere ? "In use in another window or on another device."
         : found.over ? "The game is over here"
-          : lines.length ? `${escapeHtml(found.name)} · depth ${found.depth}${found.done ? " · finished" : ""}` : `${escapeHtml(found.name)} is starting…`;
+          : found.lines.length ? `${escapeHtml(found.name)} · depth ${found.depth}${found.done ? " · finished" : ""}` : `${escapeHtml(found.name)} is starting…`;
     const action = !on || !found ? "" : !found.available && !SCID_REMOTE ? `<button type="button" class="xp-link" data-engine-settings>Engine settings</button>`
       : found.elsewhere ? `<button type="button" class="xp-link" data-engine-take>Use it here</button>` : "";
-    document.getElementById("xp-engine-info").innerHTML =
-      `${on && now ? `<b class="xp-engine-eval">${evalText(now)}</b>` : ""}<span>${note}</span>${action}`;
-    document.getElementById("xp-engine-lines").innerHTML = lines.map((line, i) => `<div class="xp-pv"><b>${evalText(line)}</b>${
+    const from = kept && !note ? (kept.over ? "The game is over here" : kept.depth ? `Saved · depth ${kept.depth}` : "Saved") : note;
+    this.el("engine-info").innerHTML =
+      `${now ? `<b class="xp-engine-eval">${evalText(now)}</b>` : ""}<span>${from}</span>${action}`;
+    this.el("engine-lines").innerHTML = lines.map((line, i) => `<div class="xp-pv"><b>${evalText(line)}</b>${
       line.pv.map((m, j) => {
         const p = ply + j;
         const no = p % 2 && j ? "" : `<span class="xp-no">${xpMoveNo(p)}</span>`;
-        return no + (game ? `<span class="xp-pv-move">${escapeHtml(m.san)}</span>`
-          : `<button type="button" data-pv="${i} ${j}">${escapeHtml(m.san)}</button>`);
+        return no + (playable ? `<button type="button" data-pv="${i} ${j}">${escapeHtml(m.san)}</button>`
+          : `<span class="xp-pv-move">${escapeHtml(m.san)}</span>`);
       }).join("")}</div>`).join("");
 
-    const bar = document.getElementById("xp-evalbar");
-    bar.classList.toggle("hidden", !on);
-    bar.classList.toggle("is-flipped", this.xp.side === "black");
+    const bar = this.el("evalbar");
+    bar.classList.toggle("hidden", !on && !kept);
+    bar.classList.toggle("is-flipped", host.flipped());
     // Until the first answer about a new position, the bar stays where it was
-    if (on && now) {
+    if (now) {
       const white = 50 + 50 * evalWinningChances(now);
       bar.firstElementChild.style.height = `${white}%`;
       setHud(bar, { title: "Evaluation", badge: evalText(now), rows: [], note: `White's winning chances from here: ${Math.round(white)}%, by the curve Lichess uses.` });
     }
+    host.changed(new Map(lines.map((line) => [line.pv[0]?.uci, evalText(line)])));
+  }
+}
 
-    const evals = new Map(lines.map((line) => [line.pv[0]?.uci, evalText(line)]));
-    for (const el of document.querySelectorAll("#xp-right .xp-ev")) el.textContent = evals.get(el.dataset.ev) || "";
-    this._xpArrows();
+mixinMethods(ScidDrillsApp, class ExplorerEngineMethods {
+  _initExplorerEngine() {
+    const xp = this.xp;
+    this.xpEngine = new EnginePanel(this, "xp", {
+      fen: () => (this.activePage !== "explorer" || !xp.data ? null : xp.game ? xp.game.data.fens[xp.game.at] : xp.data.fen),
+      ply: () => (xp.game ? xp.game.at : this._xpBase() + xp.at),
+      flipped: () => xp.side === "black",
+      playable: () => !xp.game,
+      play: (moves) => this._xpPlay(moves),
+      changed: (evals) => {
+        for (const el of document.querySelectorAll("#xp-right .xp-ev")) el.textContent = evals.get(el.dataset.ev) || "";
+        this._xpArrows();
+      },
+    });
   }
 });

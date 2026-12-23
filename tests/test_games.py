@@ -481,8 +481,7 @@ class TestGamesApi(unittest.TestCase):
         fake_sf = os.path.join(self.tmp.name, "stockfish.exe")
         open(fake_sf, "wb").close()
         self.state.cfg["engine_path"] = fake_sf
-        self.state.analyzer = engine.GameAnalyzer(os.path.join(self.tmp.name, "analysis.json"),
-                                                  open_engine=lambda path: Fake())
+        self.state.analyzer = engine.GameAnalyzer(self.state.evals, open_engine=lambda path: Fake())
         row = self._get("/api/state")["games"][0]
         plies = self._get(f"/api/game/{row['id']}")["mainline_plies"]
         res = self._post("/api/game/analysis", {"game_id": row["id"]})
