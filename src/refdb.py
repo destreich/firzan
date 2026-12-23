@@ -19,6 +19,7 @@ only during an import. A database is a folder in data/databases:
 
 A cell is (band * 17 + period) * 3 + result: see GameTable.CellOf in importer.cs.
 """
+import contextlib
 import hashlib
 import json
 import mmap
@@ -49,6 +50,9 @@ IMPORTING, OLD = ".importing", ".old"   # endings of folders an interrupted impo
 
 _U64 = struct.Struct("<Q")
 _GAME = struct.Struct("<QIIIIIHHHBBI")
+_RATINGS = struct.Struct("<IHH")            # a game's date and ratings, from byte 24 of its record
+RESULTS = ("*", "1-0", "0-1", "1/2-1/2")
+_building = threading.Lock()
 
 
 def importer_exe(bin_dir=BIN_DIR):
@@ -56,8 +60,13 @@ def importer_exe(bin_dir=BIN_DIR):
     with open(IMPORTER_SOURCE, "rb") as f:
         version = hashlib.sha1(f.read()).hexdigest()[:12]
     exe = os.path.join(bin_dir, f"importer-{version}.exe")
-    if os.path.isfile(exe):
-        return exe
+    with _building:
+        if not os.path.isfile(exe):
+            _build(exe, bin_dir)
+    return exe
+
+
+def _build(exe, bin_dir):
     compiler = next((c for c in COMPILERS if os.path.isfile(c)), None)
     if compiler is None:
         raise RuntimeError("Windows' C# compiler (.NET Framework 4) wasn't found, and importing needs it")
@@ -75,7 +84,12 @@ def importer_exe(bin_dir=BIN_DIR):
                 os.remove(os.path.join(bin_dir, name))
             except OSError:
                 pass   # still running for another window
-    return exe
+
+
+def write_keys(path):
+    """The Polyglot numbers, so the importer hashes positions as python-chess does."""
+    with open(path, "wb") as f:
+        f.write(struct.pack("<781Q", *chess.polyglot.POLYGLOT_RANDOM_ARRAY))
 
 
 def source_stamp(path):
@@ -97,6 +111,12 @@ def _varint(buf, at):
         if b < 128:
             return value, at
         shift += 7
+
+
+def rating_group(cell):
+    """Which of a move's average ratings a rated cell counts towards: band * 3 + era."""
+    period = cell // 3 % 17
+    return cell // 51 * 3 + (2 if period >= 15 else 1 if period >= 13 else 0)
 
 
 def move_uci(code):
@@ -167,8 +187,7 @@ class Reader:
                 cell = buf[at]
                 cells[cell], at = _varint(buf, at + 1)
                 if cell >= 51:
-                    period = cell // 3 % 17
-                    group = cell // 51 * 3 + (2 if period >= 15 else 1 if period >= 13 else 0)
+                    group = rating_group(cell)
                     if not groups or groups[-1] != group:
                         groups.append(group)
             ratings = dict(zip(groups, struct.unpack_from(f"<{len(groups)}H", buf, at), strict=True))
@@ -197,6 +216,13 @@ class Reader:
             else:
                 shift += 7
 
+    def ratings(self, ids):
+        """(number, White's rating, Black's rating, year) of each game."""
+        read, games = _RATINGS.unpack_from, self._games
+        for i in ids:
+            date, white, black = read(games, i * _GAME.size + 24)
+            yield i, white, black, date >> 9
+
     def _name(self, kind, number):
         buf = self._names[kind]
         if number == 0xFFFFFFFF or not buf or number >= struct.unpack_from("<I", buf)[0]:
@@ -216,7 +242,7 @@ class Reader:
             "id": number, "white": self._name("players", white), "black": self._name("players", black),
             "white_elo": we, "black_elo": be, "event": self._name("events", event), "site": self._name("sites", site),
             "round": self._name("rounds", rnd), "year": date >> 9, "month": date >> 5 & 15, "day": date & 31,
-            "result": ("*", "1-0", "0-1", "1/2-1/2")[result], "plies": plies,
+            "result": RESULTS[result], "plies": plies,
         }
         if moves:
             out["moves"] = [move_uci(c) for c in struct.unpack_from(f"<{plies}H", self._moves, first * 2)]
@@ -232,7 +258,10 @@ class Library:
         # Half the machine, and the importer runs at low priority: the app and the computer stay usable
         self.threads = threads or max(1, (os.cpu_count() or 2) // 2)
         self._lock = threading.RLock()
+        self._idle = threading.Condition(self._lock)   # told each time a lookup ends
         self._readers = {}
+        self._lookups = {}                             # database id: lookups going on in its files
+        self._closing = set()
         self._job = None
         self._clean_up()
 
@@ -282,10 +311,42 @@ class Library:
                 self._readers[db_id] = Reader(self._folder(db_id))
             return self._readers[db_id]
 
+    @contextlib.contextmanager
+    def using(self, db_id):
+        """A database's reader for one lookup. An update or removal waits until it's done."""
+        with self._lock:
+            self._idle.wait_for(lambda: db_id not in self._closing)
+            reader = self.reader(db_id)
+            self._lookups[db_id] = self._lookups.get(db_id, 0) + 1
+        try:
+            yield reader
+        finally:
+            with self._lock:
+                self._lookups[db_id] -= 1
+                self._idle.notify_all()
+
     def _release(self, db_id):
+        """Close a database's files, once the lookups in them have ended. The caller holds the lock,
+        keeps new lookups out with `_closing`, and gives it back with `_reopen`."""
+        self._closing.add(db_id)
+        self._idle.wait_for(lambda: not self._lookups.get(db_id), timeout=90)
         reader = self._readers.pop(db_id, None)
         if reader is not None:
             reader.close()
+
+    def _reopen(self, db_id):
+        self._closing.discard(db_id)
+        self._idle.notify_all()
+
+    def finder(self):
+        """The importer, which also searches, and the keys file it needs."""
+        exe = importer_exe(self.bin_dir)
+        keys = os.path.join(self.bin_dir, "polyglot.bin")
+        with _building:
+            if not os.path.isfile(keys):
+                write_keys(keys + ".tmp")
+                os.replace(keys + ".tmp", keys)
+        return exe, keys
 
     def remove(self, db_id):
         with self._lock:
@@ -293,9 +354,12 @@ class Library:
                 raise ValueError("This database is being updated. Cancel that first.")
             folder = self._folder(db_id)
             self._release(db_id)
-            os.replace(folder, folder + OLD)
-            # meta.json goes first, so a leftover is never put back
-            os.remove(os.path.join(folder + OLD, "meta.json"))
+            try:
+                os.replace(folder, folder + OLD)
+                # meta.json goes first, so a leftover is never put back
+                os.remove(os.path.join(folder + OLD, "meta.json"))
+            finally:
+                self._reopen(db_id)
         shutil.rmtree(folder + OLD, ignore_errors=True)
 
     # ------------------------------------------------------------------ importing
@@ -340,8 +404,7 @@ class Library:
             shutil.rmtree(building, ignore_errors=True)
             os.makedirs(building)
             keys = os.path.join(building, "polyglot.bin")
-            with open(keys, "wb") as f:
-                f.write(struct.pack("<781Q", *chess.polyglot.POLYGLOT_RANDOM_ARRAY))
+            write_keys(keys)
             result = self._run_importer(job, [exe, job["source"], building, keys, str(self.threads), str(MEMORY_MB)])
             os.remove(keys)
             if source_stamp(job["source"]) != job["stamp"]:
@@ -357,9 +420,12 @@ class Library:
                 if job["cancel"]:
                     raise InterruptedError
                 self._release(job["id"])
-                if os.path.isdir(folder):
-                    os.replace(folder, folder + OLD)
-                os.replace(building, folder)
+                try:
+                    if os.path.isdir(folder):
+                        os.replace(folder, folder + OLD)
+                    os.replace(building, folder)
+                finally:
+                    self._reopen(job["id"])
                 job.update(state="done", finished=time.time(), result=result)
             shutil.rmtree(folder + OLD, ignore_errors=True)
         except Exception as exc:
@@ -437,3 +503,4 @@ class Library:
         with self._lock:
             for db_id in list(self._readers):
                 self._release(db_id)
+                self._reopen(db_id)

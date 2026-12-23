@@ -1,6 +1,7 @@
 // SCID Drills database importer: reads a chess database once and writes the app's own indexed copy.
 //
 //   importer.exe <database.si5> <output folder> <keys file> [threads] [memory MB]
+//   importer.exe --find <database folder> <keys file> <position key> <pieces> <castling rights> <threads>
 //
 // refdb.py compiles this with Windows' built-in C# compiler (so C# 5 only), runs it, and reads the
 // result; the file formats are described there. The source is only ever read. Progress goes to
@@ -9,6 +10,8 @@
 // Two stages: every game is decoded and copied ("read"), then the copy is replayed several times,
 // each pass collecting the positions in one slice of the key range, sorting them, and writing the
 // ones that enough games reached ("index"). The passes keep memory low without temporary files.
+//
+// --find replays an imported database to find the one or two games that reached a rarer position.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -28,6 +31,12 @@ static class Program {
     static int Main(string[] args) {
         Console.OutputEncoding = new UTF8Encoding(false);
         try {
+            if (args.Length == 7 && args[0] == "--find") {
+                Keys.Load(args[2]);
+                var found = new Finder(args[1], args[3], args[4]).Run(int.Parse(args[5]), int.Parse(args[6]), MinGames - 1);
+                Progress.Line("{\"done\":true,\"games\":[" + string.Join(",", found) + "]}");
+                return 0;
+            }
             if (args.Length < 3) throw new ArgumentException("usage: importer <database.si5> <output folder> <keys file> [threads] [memory MB]");
             int threads = args.Length > 3 ? int.Parse(args[3]) : Math.Max(1, Environment.ProcessorCount / 2);
             int memory = args.Length > 4 ? int.Parse(args[4]) : 640;
@@ -528,6 +537,166 @@ unsafe class ScidMoves {
     }
 }
 
+/// Plays stored moves on a 64-square board (piece type 1-6, plus 8 for Black), keeping the Polyglot key
+static unsafe class Replayer {
+    /// Castling rights left after a move from or to each square; bits: White K-side 1, Q-side 2, Black 4 and 8
+    public static readonly byte[] KeepRights = new byte[64];
+
+    static Replayer() {
+        for (int i = 0; i < 64; i++) KeepRights[i] = 15;
+        KeepRights[4] = 12; KeepRights[7] = 14; KeepRights[0] = 13;
+        KeepRights[60] = 3; KeepRights[63] = 11; KeepRights[56] = 7;
+    }
+
+    /// Sets up the starting position and returns its key
+    public static ulong Start(byte* first) {
+        ulong startKey = Keys.Table[Keys.WhiteToMove];
+        var back = new[] { 4, 2, 3, 5, 6, 3, 2, 4 };
+        for (int i = 0; i < 64; i++) {
+            int rank = i >> 3;
+            first[i] = (byte)(rank == 0 ? back[i] : rank == 1 ? 1 : rank == 6 ? 9 : rank == 7 ? back[i & 7] + 8 : 0);
+            if (first[i] != 0) startKey ^= Keys.Piece(first[i], i);
+        }
+        for (int i = 0; i < 4; i++) startKey ^= Keys.Table[Keys.Castle + i];
+        return startKey;
+    }
+
+    /// One move. The position's full key is key ^ ep: en passant only counts for one move.
+    public static void Step(byte* board, int mv, ref ulong key, ref ulong ep, ref int rights, byte* keep) {
+        int f = mv & 63, t = (mv >> 6) & 63, promo = mv >> 12, pc = board[f], type = pc & 7, dead = board[t];
+        ep = 0;
+        if (dead != 0) key ^= Keys.Piece(dead, t);
+        else if (type == 1 && ((f ^ t) & 7) != 0) {     // en passant
+            int sq = (f & 56) | (t & 7);
+            key ^= Keys.Piece(board[sq], sq);
+            board[sq] = 0;
+        }
+        board[f] = 0;
+        int put = promo != 0 ? promo | (pc & 8) : pc;
+        board[t] = (byte)put;
+        key ^= Keys.Piece(pc, f) ^ Keys.Piece(put, t) ^ Keys.Table[Keys.WhiteToMove];
+        if (type == 6 && (f - t == 2 || t - f == 2)) {
+            int rf = t > f ? f + 3 : f - 4, rt = (f + t) / 2, rook = board[rf];
+            board[rf] = 0;
+            board[rt] = (byte)rook;
+            key ^= Keys.Piece(rook, rf) ^ Keys.Piece(rook, rt);
+        } else if (type == 1 && (f - t == 16 || t - f == 16)) {
+            int enemy = pc ^ 8, file = t & 7;           // counts only if a pawn stands ready
+            if (file > 0 && board[t - 1] == enemy || file < 7 && board[t + 1] == enemy) ep = Keys.Table[Keys.EnPassant + file];
+        }
+        int left = rights & keep[f] & keep[t];
+        if (left != rights) {
+            for (int i = 0, gone = rights ^ left; i < 4; i++) if ((gone >> i & 1) != 0) key ^= Keys.Table[Keys.Castle + i];
+            rights = left;
+        }
+    }
+}
+
+/// Finds the games that reached one position, for those too rare to be in the index. A game is given up
+/// as soon as it can't get there any more: a pawn the position has at home moved, castling it still
+/// allows is gone, or fewer pieces or pawns are left. That skips nearly everything after the opening.
+unsafe class Finder {
+    const int Record = 40, Batch = 1 << 15;
+    readonly string dir;
+    readonly ulong target;
+    readonly byte[] want = new byte[64];
+    readonly List<int> found = new List<int>();
+
+    public Finder(string dir, string key, string pieces) {
+        this.dir = dir;
+        target = ulong.Parse(key, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (pieces.Length != 64) throw new ArgumentException("bad position");
+        for (int i = 0; i < 64; i++) {
+            int type = "pnbrqk".IndexOf(char.ToLowerInvariant(pieces[i])) + 1;
+            want[i] = (byte)(type == 0 ? 0 : char.IsLower(pieces[i]) ? type | 8 : type);
+        }
+    }
+
+    /// Stops at `limit` games: an indexed position is never looked up here
+    public List<int> Run(int rightsWanted, int threads, int limit) {
+        long count = new FileInfo(Path.Combine(dir, "games.bin")).Length / Record;
+        using (var games = new Mapped(Path.Combine(dir, "games.bin"))) using (var moves = new Mapped(Path.Combine(dir, "moves.bin"))) {
+            int batch = -1;
+            Program.Parallel(threads, delegate {
+                long b;
+                while (!Program.Failed && (b = Interlocked.Increment(ref batch)) * Batch < count) {
+                    Search(games.At, (ushort*)moves.At, (int)(b * Batch), (int)Math.Min(count, (b + 1) * Batch), rightsWanted, limit);
+                    lock (found) if (found.Count >= limit) return;
+                }
+            });
+        }
+        found.Sort();
+        if (found.Count > limit) found.RemoveRange(limit, found.Count - limit);
+        return found;
+    }
+
+    void Search(byte* games, ushort* moves, int from, int to, int rightsWanted, int limit) {
+        byte* board = stackalloc byte[64];
+        byte* first = stackalloc byte[64];
+        byte* home = stackalloc byte[64];       // squares whose pawn hasn't moved in the position
+        int* need = stackalloc int[16];         // pieces per side (0 and 8), pawns per side (1 and 9)
+        int* have = stackalloc int[16];
+        ulong startKey = Replayer.Start(first);
+        for (int i = 0; i < 16; i++) need[i] = 0;
+        for (int i = 0; i < 64; i++) {
+            home[i] = (byte)((first[i] & 7) == 1 && want[i] == first[i] ? 1 : 0);
+            if (want[i] == 0) continue;
+            need[want[i] & 8]++;
+            if ((want[i] & 7) == 1) need[want[i]]++;
+        }
+        fixed (byte* keep = Replayer.KeepRights)
+        for (int g = from; g < to; g++) {
+            byte* record = games + (long)g * Record;
+            if (record[34] == 0) continue;      // no result: not counted anywhere
+            ushort* m = moves + *(long*)record;
+            int n = *(ushort*)(record + 32), rights = 15;
+            for (int i = 0; i < 8; i++) ((ulong*)board)[i] = ((ulong*)first)[i];
+            have[0] = have[8] = 16;
+            have[1] = have[9] = 8;
+            ulong key = startKey, ep = 0;
+            for (int ply = 0; ; ply++) {
+                if ((key ^ ep) == target) {
+                    lock (found) { found.Add(g); if (found.Count >= limit) return; }
+                    break;
+                }
+                if (ply == n) break;
+                int mv = m[ply], f = mv & 63, t = (mv >> 6) & 63, pc = board[f], dead = board[t];
+                if (home[f] != 0 || home[t] != 0) break;
+                if (dead == 0 && (pc & 7) == 1 && ((f ^ t) & 7) != 0) dead = 1 | (~pc & 8);     // en passant
+                if (dead != 0) {
+                    if (--have[dead & 8] < need[dead & 8]) break;
+                    if ((dead & 7) == 1 && --have[dead] < need[dead]) break;
+                }
+                if (mv >> 12 != 0 && --have[pc] < need[pc]) break;
+                Replayer.Step(board, mv, ref key, ref ep, ref rights, keep);
+                if ((rights & rightsWanted) != rightsWanted) break;
+            }
+        }
+    }
+}
+
+/// A file read through memory
+unsafe class Mapped : IDisposable {
+    readonly MemoryMappedFile file;
+    readonly MemoryMappedViewAccessor view;
+    public readonly byte* At;
+
+    public Mapped(string path) {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        file = MemoryMappedFile.CreateFromFile(stream, null, 0, MemoryMappedFileAccess.Read, null, HandleInheritability.None, false);
+        view = file.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+        byte* p = null;
+        view.SafeMemoryMappedViewHandle.AcquirePointer(ref p);
+        At = p;
+    }
+
+    public void Dispose() {
+        view.SafeMemoryMappedViewHandle.ReleasePointer();
+        view.Dispose();
+        file.Dispose();
+    }
+}
+
 /// Replays the copied games and writes, for every position enough games reached, how they went on
 /// and which games they were
 unsafe class IndexBuilder {
@@ -544,7 +713,6 @@ unsafe class IndexBuilder {
     readonly long plies;
     readonly int threads;
     readonly long rowsPerPass;
-    readonly byte[] keepRights = new byte[64];
     // Rows collect in small chunks, one open chunk per thread and bucket, cut from big slabs
     readonly List<IntPtr> slabs = new List<IntPtr>();
     int slabsUsed, chunkInSlab;
@@ -555,9 +723,6 @@ unsafe class IndexBuilder {
         this.plies = plies;
         this.threads = threads;
         rowsPerPass = Math.Max(2000, (long)memoryMb * 1000000 / sizeof(Row));
-        for (int i = 0; i < 64; i++) keepRights[i] = 15;
-        keepRights[4] = 12; keepRights[7] = 14; keepRights[0] = 13;     // bits: White K-side 1, Q-side 2
-        keepRights[60] = 3; keepRights[63] = 11; keepRights[56] = 7;    // Black K-side 4, Q-side 8
     }
 
     Row* NewChunk() {
@@ -647,19 +812,11 @@ unsafe class IndexBuilder {
     void Replay(ushort* m, int from, int to, uint lo, uint hi, Bucket[] buckets, Action<int> report) {
         byte* board = stackalloc byte[64];
         byte* first = stackalloc byte[64];
-        ulong startKey = Keys.Table[Keys.WhiteToMove];
-        var back = new[] { 4, 2, 3, 5, 6, 3, 2, 4 };
-        for (int i = 0; i < 64; i++) {
-            int rank = i >> 3;
-            first[i] = (byte)(rank == 0 ? back[i] : rank == 1 ? 1 : rank == 6 ? 9 : rank == 7 ? back[i & 7] + 8 : 0);
-            if (first[i] != 0) startKey ^= Keys.Piece(first[i], i);
-        }
-        for (int i = 0; i < 4; i++) startKey ^= Keys.Table[Keys.Castle + i];
-        ulong* z = Keys.Table;
+        ulong startKey = Replayer.Start(first);
         var open = new Row*[Buckets];
         uint width = hi - lo;
         int unreported = 0;
-        fixed (byte* keep = keepRights)
+        fixed (byte* keep = Replayer.KeepRights)
         for (int g = from; g < to; g++) {
             int n = games.Plies[g];
             if (++unreported == 20000) { report(unreported); unreported = 0; if (Program.Failed) return; }
@@ -685,32 +842,7 @@ unsafe class IndexBuilder {
                     r->Move = ply < n ? m[ply] : 0u;
                 }
                 if (ply == n) break;
-                int mv = m[ply], f = mv & 63, t = (mv >> 6) & 63, promo = mv >> 12, pc = board[f], type = pc & 7, dead = board[t];
-                ep = 0;
-                if (dead != 0) key ^= Keys.Piece(dead, t);
-                else if (type == 1 && ((f ^ t) & 7) != 0) {     // en passant
-                    int sq = (f & 56) | (t & 7);
-                    key ^= Keys.Piece(board[sq], sq);
-                    board[sq] = 0;
-                }
-                board[f] = 0;
-                int put = promo != 0 ? promo | (pc & 8) : pc;
-                board[t] = (byte)put;
-                key ^= Keys.Piece(pc, f) ^ Keys.Piece(put, t) ^ z[Keys.WhiteToMove];
-                if (type == 6 && (f - t == 2 || t - f == 2)) {
-                    int rf = t > f ? f + 3 : f - 4, rt = (f + t) / 2, rook = board[rf];
-                    board[rf] = 0;
-                    board[rt] = (byte)rook;
-                    key ^= Keys.Piece(rook, rf) ^ Keys.Piece(rook, rt);
-                } else if (type == 1 && (f - t == 16 || t - f == 16)) {
-                    int enemy = pc ^ 8, file = t & 7;           // counts only if a pawn stands ready
-                    if (file > 0 && board[t - 1] == enemy || file < 7 && board[t + 1] == enemy) ep = z[Keys.EnPassant + file];
-                }
-                int left = rights & keep[f] & keep[t];
-                if (left != rights) {
-                    for (int i = 0, gone = rights ^ left; i < 4; i++) if ((gone >> i & 1) != 0) key ^= z[Keys.Castle + i];
-                    rights = left;
-                }
+                Replayer.Step(board, m[ply], ref key, ref ep, ref rights, keep);
             }
             m += n;
         }

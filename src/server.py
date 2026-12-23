@@ -27,6 +27,7 @@ import blunders as blunders_mod
 import common
 import engine as engine_mod
 import exercises as ex_mod
+import explore as explore_mod
 import games as games_mod
 import lichess as lichess_mod
 import refdb as refdb_mod
@@ -275,6 +276,7 @@ class AppState:
         # Big game collections, copied into the app's own indexed files
         self.refdb = refdb_mod.Library(
             os.path.join(base_data_dir, "databases"), os.path.join(base_data_dir, "bin"))
+        self.explorer = explore_mod.Explorer(self.refdb)
         # Your Lichess games (fetched in the background with each sync) and how they meet your lines
         self.lichess = lichess_mod.Fetcher(
             common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json"),
@@ -1518,7 +1520,7 @@ class AppState:
                 "opening_filter_order", "opening_filter_hide_retired",
                 "queue_view", "opening_queue_view", "sidebar_collapsed", "stats_collapsed",
                 "stats_ch_side", "stats_ch_started_only", "variation_collapsed",
-                "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
+                "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order", "explorer",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
                 "lichess_blunders_enabled", "lichess_blunder_speeds",
                 *LOCAL_ONLY_SETTINGS,
@@ -1632,6 +1634,8 @@ class AppState:
                     decade = len(val) == 4 and val.isdigit() and val.endswith("0")
                     if val not in ("__all__", "unknown") and not decade:
                         continue
+                elif key == "explorer":
+                    val = explorer_options(val)
                 elif key == "game_filter_status" and val not in games_mod.GAME_FILTER_STATUSES:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
@@ -1771,6 +1775,19 @@ def _tk_pick_si5_file(initial=None):
 
 # Settings only this PC changes, and routes that act on this PC's desktop
 LOCAL_ONLY_SETTINGS = ("remote_access", "remote_port", "run_in_background", "start_with_windows")
+def explorer_options(raw):
+    """What the Explorer page remembers, with anything it doesn't know left out."""
+    allowed = {
+        "band": explore_mod.BANDS, "era": (0, 1, 2), "side": ("white", "black"), "view": ("moves", "tree"),
+        "chart": ("year", "rating"),
+    }
+    raw = raw if isinstance(raw, dict) else {}
+    out = {k: raw[k] for k, choices in allowed.items() if k in raw and raw[k] in choices}
+    if isinstance(raw.get("db"), str):
+        out["db"] = raw["db"][:100]
+    return out
+
+
 LOCAL_ONLY_ROUTES = {
     "/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
     "/api/refdb/import", "/api/refdb/remove",
@@ -1826,6 +1843,24 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
         def _send_json(self, obj, status=HTTPStatus.OK):
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
+
+        def _send_explorer(self, path, q):
+            """The Explorer page's questions; "search" looks through every game for a rare position."""
+            explorer, db = app_state.explorer, q.get("db")
+            try:
+                moves = explore_mod.move_list(q.get("moves"))
+                if path.endswith("tree"):
+                    out = explorer.tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)))
+                elif path.endswith("game"):
+                    out = explorer.game(db, int(q.get("id", -1)), moves)
+                else:
+                    out = explorer.position(db, moves, search=path.endswith("search"))
+            except explore_mod.Superseded:
+                out = {"superseded": True}
+            except (ValueError, IndexError) as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(out)
 
         def _read_body(self):
             """Read the request body up front so a rejection never resets a half-sent request."""
@@ -1897,6 +1932,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
                 if path == "/api/refdb":
                     self._send_json(app_state.refdb_payload())
+                    return
+
+                if path in ("/api/explore", "/api/explore/tree", "/api/explore/game"):
+                    self._send_explorer(path, {k: v[0] for k, v in parse_qs(parsed.query).items()})
                     return
 
                 if path == "/api/stats":
@@ -2125,6 +2164,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_json({"lichess": app_state.lichess_status()})
                     return
 
+                if path == "/api/explore/search":
+                    self._send_explorer(path, body)
+                    return
+
                 if path in ("/api/refdb/import", "/api/refdb/cancel", "/api/refdb/remove"):
                     try:
                         if path.endswith("import"):
@@ -2233,4 +2276,5 @@ class DrillsServer:
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
         self.app_state.lichess.stop(timeout=2)
+        self.app_state.explorer.close()
         self.app_state.refdb.close()

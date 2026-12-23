@@ -65,6 +65,7 @@ DEFAULTS = {
     "game_filter_era": "__all__",      # "__all__" | a decade ("1920") | "unknown" (no year)
     "game_filter_status": "all",       # see games.GAME_FILTER_STATUSES
     "game_filter_order": "collection",  # see games.GAME_FILTER_ORDERS
+    "explorer": {},                    # Explorer page: database, filters, side and views (server.explorer_options)
     "lichess_username": "",            # Your games on Lichess, measured against your repertoires
     "lichess_months": 12,              # Games from the last N months (0: all of them)
     "lichess_speeds": ["blitz", "rapid", "classical"],

@@ -1,0 +1,270 @@
+"""Tests for explore.py (the Explorer page's lookups) against plain recounts of random games."""
+import collections
+import http.client
+import json
+import os
+import random
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
+
+import chess
+import chess.polyglot
+
+import explore
+import opening_names
+import refdb
+import scid5_sample
+import server
+from test_refdb import HAVE_COMPILER, cell_of, wait
+
+
+def cells(flat):
+    return dict(zip(flat[::2], flat[1::2], strict=True))
+
+
+class TestOpeningNames(unittest.TestCase):
+    def test_the_last_named_position_counts(self):
+        def name(line):
+            board, keys = chess.Board(), [chess.polyglot.zobrist_hash(chess.Board())]
+            for san in line.split():
+                board.push_san(san)
+                keys.append(chess.polyglot.zobrist_hash(board))
+            return opening_names.latest(keys)
+        self.assertIsNone(name(""))
+        self.assertEqual(name("e4 e5 Nf3 Nc6 Bb5"), ("C60", "Ruy Lopez"))
+        self.assertEqual(name("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 h4 h5"), ("B90", "Sicilian Defense: Najdorf Variation"))
+        # The same position by another move order has the same name
+        self.assertEqual(name("Nf3 d5 d4"), name("d4 d5 Nf3"))
+
+    def test_the_whole_list_is_there(self):
+        self.assertGreater(len(opening_names.names()), 3800)
+
+
+@unittest.skipUnless(HAVE_COMPILER, "needs Windows' C# compiler")
+class TestExplorer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.source = os.path.join(cls.tmp.name, "Sample")
+        cls.games = scid5_sample.random_games(500, seed=9)
+        cls.games[17].headers["Result"] = "*"      # not counted anywhere
+        scid5_sample.write(cls.source, cls.games)
+        cls.bin = os.path.join(cls.tmp.name, "bin")
+        cls.library = refdb.Library(os.path.join(cls.tmp.name, "databases"), cls.bin, threads=3)
+        cls.addClassCleanup(cls.library.close)
+        cls.library.start(cls.source + ".si5")
+        assert wait(cls.library)["state"] == "done"
+        cls.explorer = explore.Explorer(cls.library)
+        cls.addClassCleanup(cls.explorer.close)
+        # Every position: how it can be reached, and what each game did there
+        cls.path, cls.seen = {}, collections.defaultdict(list)
+        for i, game in enumerate(cls.games):
+            if game.headers["Result"] == "*":
+                continue
+            board, path, here = chess.Board(), [], set()
+            for move in [*game.mainline_moves(), None]:
+                key = chess.polyglot.zobrist_hash(board)
+                if key not in here:
+                    here.add(key)
+                    cls.path.setdefault(key, list(path))
+                    cls.seen[key].append((i, move.uci() if move else None))
+                if move:
+                    path.append(move.uci())
+                    board.push(move)
+
+    def check(self, key, out):
+        want = collections.defaultdict(collections.Counter)
+        for i, move in self.seen[key]:
+            want[move][cell_of(self.games[i].headers)[0]] += 1
+        got = {m["uci"]: cells(m["cells"]) for m in out["moves"]}
+        if out["ended"]:
+            got[None] = cells(out["ended"])
+        self.assertEqual(got, want)
+        board = chess.Board(out["fen"])
+        self.assertEqual({m["uci"]: m["san"] for m in out["moves"]},
+                         {u: board.san(chess.Move.from_uci(u)) for u in want if u})
+        # The top games: the highest average ratings first, for each era
+        for since, top in zip((0, 2010, 2020), out["top"], strict=True):
+            ids = [i for i, _ in self.seen[key] if since == 0 or out["games"].get(i, {}).get("year", 0) >= since
+                   or self.games[i].headers["Date"][:4].isdigit() and int(self.games[i].headers["Date"][:4]) >= since]
+            ratings = [cell_of(self.games[i].headers)[1] for i in ids]
+            self.assertEqual([cell_of(self.games[i].headers)[1] for i in top], sorted(ratings, reverse=True)[:50])
+            self.assertLessEqual(set(top), set(ids))
+
+    def test_common_positions(self):
+        common = [k for k, v in self.seen.items() if len(v) >= refdb.MIN_GAMES]
+        self.assertGreater(len(common), 200)
+        for key in common:
+            out = self.explorer.position("sample", self.path[key])
+            self.assertFalse(out["search"])
+            self.check(key, out)
+
+    def test_rare_positions_are_found_by_a_search(self):
+        """Including late ones, where castling rights, captures and promotions rule games out early."""
+        rare = sorted(k for k, v in self.seen.items() if len(v) < refdb.MIN_GAMES)
+        twice = [k for k in rare if len(self.seen[k]) == 2]
+        rnd = random.Random(2)
+        for key in rnd.sample(rare, 30) + rnd.sample(twice, 10):
+            path = self.path[key]
+            first = self.explorer.position("sample", path)
+            self.assertTrue(first["search"])
+            self.assertEqual(first["moves"], [])
+            out = self.explorer.position("sample", path, search=True)
+            self.assertFalse(out["search"])
+            self.check(key, out)
+            # It's remembered, so going back to it needs no second search
+            self.assertFalse(self.explorer.position("sample", path)["search"])
+
+    def test_a_position_no_game_reached(self):
+        out = self.explorer.position("sample", ["a2a4", "h7h5", "a1a3", "h8h6", "a3h3", "h6a6"], search=True)
+        self.assertEqual((out["moves"], out["ended"], out["top"]), ([], [], [[], [], []]))
+
+    def test_ratings_of_rare_positions_match_the_index(self):
+        """A rare position's figures are worked out here, a common one's by the importer: same rules."""
+        key = next(k for k, v in self.seen.items() if len(v) == 5)
+        with self.library.using("sample") as reader:
+            indexed = reader.position(chess.Board(self.explorer.position("sample", self.path[key])["fen"]))
+            replayed = self.explorer._replayed(reader, list(reader.game_ids(indexed)), key)
+        got, want = ({m["move"]: m for m in p["moves"]} for p in (replayed, indexed))
+        self.assertEqual({k: m["cells"] for k, m in got.items()}, {k: m["cells"] for k, m in want.items()})
+        for k, m in want.items():
+            self.assertEqual(got[k]["ratings"].keys(), m["ratings"].keys())
+            for g, v in m["ratings"].items():
+                self.assertAlmostEqual(got[k]["ratings"][g], v, delta=1)
+
+    def test_tree(self):
+        def results(path, band, era):
+            out = {}
+            position = self.explorer.position("sample", path)
+            for m in [*position["moves"], {"uci": None, "cells": position["ended"]}]:
+                total = [0, 0, 0]
+                for cell, n in cells(m["cells"]).items():
+                    if cell // 51 >= band and cell // 3 % 17 >= (0, 13, 15)[era]:
+                        total[cell % 3] += n
+                out[m["uci"]] = total
+            return out
+
+        for band, era in ((0, 0), (2, 0), (0, 1), (3, 2)):
+            lines = self.explorer.tree("sample", [], band, era)["lines"]
+            ends = 0
+
+            def walk(nodes, path, band=band, era=era):
+                nonlocal ends
+                want = results(path, band, era) if nodes else {}
+                self.assertLess(len(path), 5)
+                for node in nodes:
+                    self.assertEqual(node["result"], want[node["uci"]])
+                    self.assertAlmostEqual(node["share"], node["n"] / sum(map(sum, want.values())))
+                    walk(node["kids"], [*path, node["uci"]])
+                ends += not nodes
+            walk(lines, [])
+            self.assertTrue(lines)
+            self.assertLessEqual(ends, 10)
+        with self.assertRaises(ValueError):
+            self.explorer.tree("sample", [], band=1)
+
+    def test_game(self):
+        for i in (0, 3, 250):
+            moves = [m.uci() for m in self.games[i].mainline_moves()]
+            game = self.explorer.game("sample", i, moves[:4])
+            self.assertEqual((game["moves"], game["white"]), (moves, self.games[i].headers["White"]))
+            self.assertEqual(len(game["fens"]), len(moves) + 1)
+            self.assertEqual(game["fens"][-1], self.games[i].end().board().fen())
+            self.assertEqual(game["at"], min(4, len(moves)))
+            self.assertEqual(len(game["san"]), len(moves))
+
+    def test_bad_requests(self):
+        for moves in (["e2e5"], ["e2e4", "0000"], ["nonsense"], ["g1f3", "g8f6", "f3g1", "f6g8"] * 200):
+            with self.assertRaises(ValueError):
+                self.explorer.position("sample", moves)
+        with self.assertRaises(ValueError):
+            self.explorer.position("../sample", [])
+
+    def test_a_newer_search_replaces_an_older_one(self):
+        rare = [self.path[k] for k, v in self.seen.items() if len(v) == 1][:200:20]
+        explorer, results = explore.Explorer(self.library), []
+
+        def look(path):
+            try:
+                results.append(explorer.position("sample", path, search=True)["search"])
+            except explore.Superseded:
+                results.append("superseded")
+        threads = [threading.Thread(target=look, args=(p,)) for p in rare]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        self.assertEqual(len(results), len(rare))
+        self.assertIn(False, results)           # the last one asked for is always answered
+        self.assertIsNone(explorer._process)    # and none is left running
+
+    def test_removing_waits_for_lookups(self):
+        library = refdb.Library(os.path.join(self.tmp.name, "second"), self.bin, threads=2)
+        self.addCleanup(library.close)
+        library.start(self.source + ".si5")
+        wait(library)
+        with library.using("sample") as reader:
+            thread = threading.Thread(target=library.remove, args=("sample",))
+            thread.start()
+            time.sleep(0.15)
+            self.assertTrue(thread.is_alive())
+            self.assertGreater(reader.position(chess.Board())["games"], 400)   # its files are still open
+        thread.join(10)
+        self.assertEqual(os.listdir(library.root), [])
+        with self.assertRaises(ValueError), library.using("sample"):
+            pass
+
+    def test_over_http(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        state = server.AppState(
+            settings_path=os.path.join(folder.name, "settings.json"), cache_dir=os.path.join(folder.name, "pgn"),
+            progress_path=os.path.join(folder.name, "progress.json"),
+            sync_state_path=os.path.join(folder.name, "sync.json"))
+        state.refdb = self.library
+        state.explorer = explore.Explorer(self.library)
+        srv = server.DrillsServer(app_state=state, remote_options={
+            "discover": lambda: {"state": "stopped"}, "keep_awake": lambda on: None})
+        url = urllib.parse.urlparse(srv.start())
+        self.addCleanup(srv.stop)
+
+        def ask(method, path, body=None, token=srv.api_token):
+            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=30)
+            self.addCleanup(conn.close)
+            conn.request(method, path, json.dumps(body) if body is not None else None,
+                         {"Content-Type": "application/json", "X-SCID-Token": token})
+            r = conn.getresponse()
+            return r.status, json.loads(r.read())
+        status, start = ask("GET", "/api/explore?db=sample&moves=")
+        self.assertEqual((status, len(start["legal"]), start["opening"]), (200, 20, None))
+        first = start["moves"][0]["uci"]
+        self.assertEqual(ask("GET", f"/api/explore?db=sample&moves={first}")[1]["path"][0]["uci"], first)
+        self.assertTrue(ask("GET", "/api/explore/tree?db=sample&moves=&band=2&era=1")[1]["lines"])
+        self.assertEqual(ask("GET", "/api/explore/game?db=sample&id=2&moves=")[1]["id"], 2)
+        for bad in ("/api/explore?db=none", "/api/explore?db=sample&moves=e2e5", "/api/explore/game?db=sample&id=9999",
+                    "/api/explore/tree?db=sample&band=x"):
+            self.assertEqual(ask("GET", bad)[0], 400, bad)
+        rare = next(self.path[k] for k, v in self.seen.items() if len(v) == 1)
+        body = {"db": "sample", "moves": ",".join(rare)}
+        self.assertEqual(len(ask("POST", "/api/explore/search", body)[1]["games"]), 1)
+        self.assertEqual(ask("POST", "/api/explore/search", body, token="wrong")[0], 403)
+
+
+class TestOptions(unittest.TestCase):
+    def test_only_known_choices_are_kept(self):
+        good = {"db": "x", "band": 3, "era": 1, "side": "black", "view": "tree", "chart": "rating"}
+        self.assertEqual(server.explorer_options(good), good)
+        self.assertEqual(server.explorer_options({"db": 4, "band": 1, "era": "2", "side": [], "more": 1}), {})
+        self.assertEqual(server.explorer_options("nonsense"), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

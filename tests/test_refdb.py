@@ -232,7 +232,7 @@ class TestImport(unittest.TestCase):
 
     def test_importer_is_built_once_per_version(self):
         exe = refdb.importer_exe(self.bin)
-        self.assertEqual(glob.glob(os.path.join(self.bin, "*")), [exe])
+        self.assertEqual(glob.glob(os.path.join(self.bin, "importer-*")), [exe])
         self.assertEqual(refdb.importer_exe(self.bin), exe)
 
     def test_status_is_json(self):
