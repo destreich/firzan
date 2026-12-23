@@ -123,7 +123,9 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     });
     on("gv-rows", "click", (e) => {
       const row = e.target.closest("[data-game]");
-      if (row) this.openGame(row.dataset.game);
+      if (!row) return;
+      if (e.detail) row.blur(); // chosen with the mouse: the arrow keys are for its moves
+      this.openGame(row.dataset.game);
     });
     on("gv-rows", "contextmenu", async (e) => {
       const row = e.target.closest("[data-game]");
@@ -133,7 +135,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       await this.openGame(id);
       if (this.gv.open?.id === id) this._openLibraryMenu(row, [["Details…", () => this._gvDetails()], null, ["Delete game", () => this._gvDeleteGame(), true]], { x: e.clientX, y: e.clientY });
     });
-    // In the list, up and down go to the next game
+    // In the list, reached with Tab, up and down go to the next game
     on("gv-rows", "keydown", (e) => {
       const row = e.target.closest("[data-game]");
       const to = e.key === "Enter" ? row : e.key === "ArrowDown" ? row?.nextElementSibling : e.key === "ArrowUp" ? row?.previousElementSibling : null;
@@ -370,37 +372,35 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       return;
     }
     // The book in the list; else your own games that aren't from a chess site
-    const to = books.find((b) => book === `${b.kind}/${b.name}`) || books.find((b) => b.kind === "mine" && !b.games.some((g) => /lichess|chess\.com/i.test(g.tags.Site || ""))) || books[0];
-    const field = (tag, name, extra = "") => `<label class="lib-field"><span>${name}</span><input type="text" name="${tag}" maxlength="120" autocomplete="off" spellcheck="false" ${extra}></label>`;
+    const to = books.find((b) => book === `${b.kind}/${b.name}`) || books.find((b) => b.kind === "mine" && !b.games.some((g) => /lichess|chess\.com/i.test(g.site))) || books[0];
+    const form = this._gvTagForm(new Map());
     const { dlg } = this._libraryDialog("New game", `
       <label class="lib-field"><span>Add to</span><select name="book">${books.map((b) => `<option value="${escapeHtml(`${b.kind}/${b.name}`)}"${b === to ? " selected" : ""}>${escapeHtml(b.display_name)}</option>`).join("")}</select></label>
-      <div class="gv-details is-even">${field("White", "White")}${field("Black", "Black")}${field("Event", "Event")}${field("Date", "Date", `placeholder="2026-08-03"`)}</div>
-      <label class="lib-field"><span>Result</span><select name="Result">${Object.entries(GV_RESULTS).map(([v, label]) => `<option value="${v}"${v === "*" ? " selected" : ""}>${v === "*" ? "Unfinished or unknown" : label}</option>`).join("")}</select></label>
+      ${form.html}
       <p>Then play its moves on the board. Everything is saved as you go.</p>`,
     "Create", async () => {
-      const { book: picked, ...tags } = Object.fromEntries(new FormData(dlg.querySelector("form")));
+      const picked = dlg.querySelector("[name=book]").value;
+      const tags = Object.fromEntries(form.read().filter(([, value]) => value));
       const target = books.find((b) => `${b.kind}/${b.name}` === picked);
       this.gvList.filters = {}; // so that the new game is in the list
       this.gvList.find = document.getElementById("gv-find").value = "";
       if (this.gvList.book) this._gvListSet({ book: picked });
       await this._gvBookEdit(target.kind, target.name, 0, { type: "new", tags });
     });
-    dlg.querySelector("[name=White]").focus();
+    form.wire(dlg);
+    dlg.querySelector("[data-tag=White]").focus();
   }
 
   // ------------------------------------------------------------- everything the PGN says about a game
-  _gvDetails() {
-    const { open } = this.gv;
-    if (!open) return;
-    this._gvSaveNote();
-    const tags = new Map(open.tags);
+  // The fields of a game to fill in: `html` for a dialog, `wire` it once it's there, `read` what they say
+  _gvTagForm(tags) {
     const known = (v) => (/^[?.\s]*$/.test(v || "") ? "" : v);
     const field = (tag, name, extra = "") => `<label class="lib-field"><span>${name}</span><input type="text" data-tag="${tag}" value="${escapeHtml(tag === "Date" ? gvDate(known(tags.get(tag))) : known(tags.get(tag)))}" autocomplete="off" spellcheck="false" ${extra}></label>`;
     const usual = ["White", "WhiteElo", "Black", "BlackElo", "Event", "Site", "Date", "Round", "Result", "ECO", "Annotator"];
     const fixed = ["FEN", "SetUp", "PlyCount"];
     const row = (tag, value) => `<div class="gv-tag"><span title="${escapeHtml(tag)}">${escapeHtml(tag)}</span><input type="text" data-tag="${escapeHtml(tag)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(tag)}" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-ghost btn-xs" data-remove aria-label="Remove ${escapeHtml(tag)}">Remove</button></div>`;
     const offered = [...new Set([...GV_KNOWN_TAGS, ...this.state.games.flatMap((g) => Object.keys(g.tags))])].filter((t) => !usual.includes(t)).sort();
-    const { dlg } = this._libraryDialog("Game details", `
+    const html = `
       <div class="gv-details">
         ${field("White", "White")}${field("WhiteElo", "Rating", `inputmode="numeric"`)}
         ${field("Black", "Black")}${field("BlackElo", "Rating", `inputmode="numeric"`)}
@@ -412,39 +412,56 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       </div>
       <div class="gv-tags"><h3>Other fields</h3><div data-tags>${[...tags].filter(([t]) => !usual.includes(t) && !fixed.includes(t)).map(([t, v]) => row(t, v)).join("")}</div>
         <div class="gv-tag"><input type="text" list="gv-tag-names" data-new placeholder="Add a field" aria-label="Name of a field to add" autocomplete="off" spellcheck="false"><datalist id="gv-tag-names">${offered.map((t) => `<option value="${escapeHtml(t)}">`).join("")}</datalist><button type="button" class="btn btn-secondary btn-xs" data-add>Add</button></div></div>
-      ${tags.get("FEN") ? `<p>Starts from ${escapeHtml(tags.get("FEN"))}</p>` : ""}`,
-    "Save", async () => {
+      ${tags.get("FEN") ? `<p>Starts from ${escapeHtml(tags.get("FEN"))}</p>` : ""}`;
+    let dlg = null;
+    const add = () => {
+      const name = dlg.querySelector("[data-new]");
+      const tag = name.value.trim().replace(/\s+/g, "");
+      if (!tag) return;
+      name.value = "";
+      const list = dlg.querySelector("[data-tags]");
+      const there = [...dlg.querySelectorAll("[data-tag]")].find((el) => el.dataset.tag.toLowerCase() === tag.toLowerCase());
+      if (!there) list.insertAdjacentHTML("beforeend", row(tag, ""));
+      (there || list.lastElementChild.querySelector("input")).focus();
+    };
+    const read = () => {
       add(); // a name typed without pressing Add
-      const pairs = [...dlg.querySelectorAll("[data-tag]")].map((el) => {
+      return [...dlg.querySelectorAll("[data-tag]")].map((el) => {
         const { tag } = el.dataset;
         const value = el.value.trim();
         const was = tags.get(tag) || "";
         // What wasn't touched stays as the file had it ("1953.??.??", "-")
         return [tag, value === (tag === "Date" ? gvDate(known(was)) : known(was)) ? was : value];
       });
-      if (open.tags.filter(([t]) => !fixed.includes(t)).length === pairs.filter(([, v]) => v).length && pairs.every(([t, v]) => (tags.get(t) || "") === v)) return;
+    };
+    const wire = (dialog) => {
+      dlg = dialog;
+      dlg.classList.add("is-wide");
+      dlg.querySelector("[data-add]").addEventListener("click", add);
+      dlg.querySelector("[data-new]").addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        add();
+      });
+      dlg.querySelector("[data-tags]").addEventListener("click", (e) => {
+        if (e.target.closest("[data-remove]")) e.target.closest(".gv-tag").remove();
+      });
+    };
+    return { html, wire, read };
+  }
+
+  _gvDetails() {
+    const { open } = this.gv;
+    if (!open) return;
+    this._gvSaveNote();
+    const tags = new Map(open.tags);
+    const form = this._gvTagForm(tags);
+    const { dlg } = this._libraryDialog("Game details", form.html, "Save", async () => {
+      const pairs = form.read();
+      if (open.tags.filter(([t]) => !["FEN", "SetUp", "PlyCount"].includes(t)).length === pairs.filter(([, v]) => v).length && pairs.every(([t, v]) => (tags.get(t) || "") === v)) return;
       const res = await this._gvSend(open, { type: "tags", path: this._gvPath(open.node), tags: pairs }, { quiet: true });
       if (res.error || res.moved) throw new Error(res.error || "This game was changed somewhere else. Close this and open it again to see it as it is now");
     });
-    dlg.classList.add("is-wide");
-    const list = dlg.querySelector("[data-tags]");
-    const name = dlg.querySelector("[data-new]");
-    const add = () => {
-      const tag = name.value.trim().replace(/\s+/g, "");
-      if (!tag) return;
-      name.value = "";
-      const there = [...dlg.querySelectorAll("[data-tag]")].find((el) => el.dataset.tag.toLowerCase() === tag.toLowerCase());
-      if (!there) list.insertAdjacentHTML("beforeend", row(tag, ""));
-      (there || list.lastElementChild.querySelector("input")).focus();
-    };
-    dlg.querySelector("[data-add]").addEventListener("click", add);
-    name.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      add();
-    });
-    list.addEventListener("click", (e) => {
-      if (e.target.closest("[data-remove]")) e.target.closest(".gv-tag").remove();
-    });
+    form.wire(dlg);
   }
 });

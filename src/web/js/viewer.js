@@ -587,15 +587,16 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   }
 
   // ------------------------------------------------------------- moving around
-  _gvGo(key) {
+  // `aside`: up and down choose among the other moves here, in place of the start and the end
+  _gvGo(key, aside = false) {
     const { open } = this.gv;
     if (!open) return;
     let to = open.node;
-    if (key === "Home") to = open.tree;
+    if (key === "Home" || (key === "ArrowUp" && !aside)) to = open.tree;
     else if (key === "ArrowLeft") to = to._parent;
     else if (key === "ArrowRight") [to] = to.children;
-    else if (key === "End") while (to.children.length) [to] = to.children;
-    else if (to._parent) { // up and down: the other moves here
+    else if (key === "End" || (key === "ArrowDown" && !aside)) while (to.children.length) [to] = to.children;
+    else if (to._parent) {
       const { children } = to._parent;
       to = children[children.indexOf(to) + (key === "ArrowUp" ? -1 : 1)];
     }
@@ -603,7 +604,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   }
 
   _onViewerKey(e) {
-    if (e.altKey || e.shiftKey) return;
+    const aside = e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+    if (e.altKey || (e.shiftKey && !aside)) return;
     const find = document.getElementById(this.gv.page === "book" ? "bk-find" : "gv-find");
     if (e.key === "/") {
       e.preventDefault();
@@ -618,7 +620,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const k = e.key.toLowerCase();
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
       e.preventDefault();
-      this._gvGo(e.key);
+      this._gvGo(e.key, aside);
     } else if (e.key === "Delete") this._gvDelete();
     else if (e.key === "Escape") this.gvBoard._cancelPromotion();
     else if (k === "f") this._gvFlip();

@@ -668,12 +668,12 @@ class ScidDrillsApp {
         this.learnStep(1);
         return;
       }
-      if (e.key === "Home") {
+      if (e.key === "Home" || e.key === "ArrowUp") {
         e.preventDefault();
         this.learnGoStart();
         return;
       }
-      if (e.key === "End") {
+      if (e.key === "End" || e.key === "ArrowDown") {
         e.preventDefault();
         this.learnGoEnd();
         return;
@@ -719,10 +719,10 @@ class ScidDrillsApp {
     } else if (this.drillState === "completed" || this.drillState === "guessing") {
       if (e.key === "ArrowLeft") { e.preventDefault(); this.varStepBack(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); this.varStepForward(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); this.varCycleBranch(-1); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); this.varCycleBranch(1); }
-      else if (e.key === "Home") { e.preventDefault(); this.varGoStart(); }
-      else if (e.key === "End") { e.preventDefault(); this.varGoEnd(); }
+      else if (e.key === "ArrowUp" && e.shiftKey) { e.preventDefault(); this.varCycleBranch(-1); }
+      else if (e.key === "ArrowDown" && e.shiftKey) { e.preventDefault(); this.varCycleBranch(1); }
+      else if (e.key === "Home" || e.key === "ArrowUp") { e.preventDefault(); this.varGoStart(); }
+      else if (e.key === "End" || e.key === "ArrowDown") { e.preventDefault(); this.varGoEnd(); }
     }
   }
 

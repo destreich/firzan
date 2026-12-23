@@ -130,7 +130,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
         type.value = "";
         this._xpTypeError("");
         type.blur();
-      } else if (!type.value && ["ArrowLeft", "ArrowRight", "Home", "End", "Backspace"].includes(e.key)) this._onExplorerKey(e);
+      } else if (!type.value && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Backspace"].includes(e.key)) this._onExplorerKey(e);
     });
     type.addEventListener("input", () => this._xpTypeError(""));
     type.addEventListener("paste", (e) => {
@@ -467,7 +467,9 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   }
 
   _onExplorerKey(e) {
-    const steps = { ArrowLeft: () => this._xpStep(-1), ArrowRight: () => this._xpStep(1), Home: () => this._xpJump(0), End: () => this._xpJump(Infinity) };
+    const start = () => this._xpJump(0);
+    const end = () => this._xpJump(Infinity);
+    const steps = { ArrowLeft: () => this._xpStep(-1), ArrowRight: () => this._xpStep(1), Home: start, ArrowUp: start, End: end, ArrowDown: end };
     if (e.key.toLowerCase() === "l") this.xpEngine.toggle(!this.xpEngine.on);
     if (!this.xp.data) return;
     if (steps[e.key]) {

@@ -169,17 +169,33 @@ test("library: start an empty book in the editor", async ({ app: page }) => {
 test("games: enter a new one, and delete it", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await page.click("#gv-new");
-  await page.locator(".lib-dialog [name=White]").fill("Anna");
-  await page.locator(".lib-dialog [name=Black]").fill("Bert");
-  await page.click(".lib-dialog [type=submit]");
-  await expect(page.locator("#gv-title")).toContainText("Anna – Bert");
+  const dlg = page.locator(".lib-dialog");
+  await dlg.locator("[data-tag=White]").fill("Anna");
+  await dlg.locator("[data-tag=Black]").fill("Bert");
+  // Every field can be filled in at once, your own too
+  await dlg.locator("[data-tag=WhiteElo]").fill("1850");
+  await dlg.locator("[data-tag=Round]").fill("3");
+  await dlg.locator("[data-tag=Result]").selectOption("1-0");
+  await dlg.locator("[data-new]").fill("TimeControl");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("90+30");
+  await dlg.locator("[data-tag=Date]").fill("someday");
+  await dlg.locator("[type=submit]").click();
+  await expect(dlg.locator(".lib-error")).toContainText("someday isn't a date"); // and nothing typed is lost
+  await dlg.locator("[data-tag=Date]").fill("2026-12-5");
+  await dlg.locator("[type=submit]").click();
+  await expect(dlg).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Object.fromEntries(window.app.gv.open.tags))).toMatchObject({
+    White: "Anna", WhiteElo: "1850", Round: "3", Result: "1-0", TimeControl: "90+30", Date: "2026.12.05",
+  });
+  await expect(page.locator("#gv-title")).toContainText("Anna 1850 – Bert");
   await expect(page.locator(".gv-game")).toHaveCount(3);
   await play(page, "d2d4", "d7d5");
   await saved(page);
   // The editor keeps its own place
   await openBook(page, "exercise");
   await page.click("#nav-viewer");
-  await expect(page.locator("#gv-title")).toContainText("Anna – Bert");
+  await expect(page.locator("#gv-title")).toContainText("Anna 1850 – Bert");
   await expect(page.locator("#gv-moves")).toContainText("d5");
   const games = page.locator(".gv-game");
   const order = () => page.evaluate(() => window.app.state.games.map((g) => [g.id, g.game_index]));
@@ -190,7 +206,7 @@ test("games: enter a new one, and delete it", async ({ app: page }) => {
   await saved(page);
   await page.locator(".toast.has-undo button").click();
   await expect(games).toHaveCount(3);
-  await expect(page.locator("#gv-title")).toContainText("Anna – Bert");
+  await expect(page.locator("#gv-title")).toContainText("Anna 1850 – Bert");
   await expect(page.locator("#gv-moves")).toContainText("d5");
   expect(await order()).toEqual(before);
   await expect(page.locator("#gv-undo")).toBeDisabled();

@@ -179,8 +179,9 @@
             <dt><kbd>Esc</kbd></dt><dd>Exit focus / back to live game / close menu</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
             <dt><kbd>/</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the queue</dd>
-            <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
-            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
+            <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step through moves (or scroll over the board)</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Start and end of the game (or <kbd>Home</kbd> <kbd>End</kbd>)</dd>
+            <dt><kbd>Shift</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Switch sidelines</dd>
             <dt><kbd>V</kbd></dt><dd>Hide or show the moves and notes</dd>
             <dt>Right-drag</dt><dd>Arrows and circles (<kbd>Shift</kbd> red, <kbd>Alt</kbd> blue, <kbd>Ctrl</kbd> amber)</dd>
             <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in / out / reset</dd>
@@ -370,7 +371,7 @@
                   </button>
                   <span class="var-divider"></span>
                   <div class="var-step-group">
-                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-start" title="Start (Home)" aria-label="Start">
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-start" title="Start (↑)" aria-label="Start">
                       <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg>
                     </button>
                     <button class="btn btn-secondary btn-xs btn-step" id="btn-var-back" title="Back (←)" aria-label="Back">
@@ -379,7 +380,7 @@
                     <button class="btn btn-secondary btn-xs btn-step" id="btn-var-fwd" title="Forward (→)" aria-label="Forward">
                       <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg>
                     </button>
-                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-end" title="End (End)" aria-label="End">
+                    <button class="btn btn-secondary btn-xs btn-step" id="btn-var-end" title="End (↓)" aria-label="End">
                       <svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg>
                     </button>
                   </div>
@@ -877,10 +878,10 @@
               <div class="xp-evalbar hidden" id="xp-evalbar"><i></i></div>
             </div>
             <div class="xp-under">
-              <button class="btn btn-secondary btn-xs btn-step" id="xp-start" title="Start (Home)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-start" title="Start (↑)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
               <button class="btn btn-secondary btn-xs btn-step" id="xp-back" title="Back (←)" aria-label="Back"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg></button>
               <button class="btn btn-secondary btn-xs btn-step" id="xp-fwd" title="Forward, or the most played move (→)" aria-label="Forward"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg></button>
-              <button class="btn btn-secondary btn-xs btn-step" id="xp-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-end" title="End (↓)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
               <button class="btn btn-ghost btn-xs" id="xp-copy" title="Copy the moves so far as PGN">Copy line</button>
               <button class="btn btn-ghost btn-xs" id="xp-clear" title="Remove every move and go back to the start position. Backspace takes back the last one.">Clear</button>
               <span class="xp-label">Side</span>
@@ -934,10 +935,10 @@
               <div class="xp-evalbar hidden" id="gv-evalbar"><i></i></div>
             </div>
             <div class="xp-under">
-              <button class="btn btn-secondary btn-xs btn-step" id="gv-start" title="Start (Home)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-start" title="Start (↑)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
               <button class="btn btn-secondary btn-xs btn-step" id="gv-back" title="Back (←)" aria-label="Back"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg></button>
               <button class="btn btn-secondary btn-xs btn-step" id="gv-fwd" title="Forward (→)" aria-label="Forward"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg></button>
-              <button class="btn btn-secondary btn-xs btn-step" id="gv-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="gv-end" title="End (↓)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
               <button type="button" class="btn btn-ghost btn-xs" id="gv-flip" title="Turn the board (F)">Flip</button>
             </div>
             <div class="bk-setup" id="bk-setup"></div>

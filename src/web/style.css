@@ -4479,14 +4479,7 @@ input.queue-search {
   color: var(--text-strong);
   font-weight: 600;
 }
-/* The page you are on: its icon in the colour its cards have on Stats */
-.nav-item.active > .icon { color: var(--page, currentColor); }
-.nav-item[data-page="drills"] { --page: var(--series-ex); }
-.nav-item[data-page="openings"] { --page: var(--series-op); }
-.nav-item[data-page="games"] { --page: var(--series-game); }
-.nav-item[data-page="explorer"] { --page: var(--due-new); }
-.nav-item[data-page="stats"] { --page: var(--hm-s4); }
-.nav-item[data-page="databases"] { --page: var(--hm-s3); }
+.nav-item.active > .icon { color: var(--accent-text); }
 .nav-badge {
   padding: 0;
   font-size: var(--fs-sm);
@@ -7282,7 +7275,6 @@ input.queue-search {
 .bk-palette [aria-pressed="true"] { background: var(--accent); }
 .bk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
 .bk-row.is-end { justify-content: flex-end; }
-.gv-details.is-even { grid-template-columns: 1fr 1fr; }
 .bk-row .gv-glyphs { flex-wrap: wrap; }
 .bk-row .gv-glyphs button { white-space: nowrap; }
 .bk-row label { display: inline-flex; align-items: center; gap: 0.4rem; }

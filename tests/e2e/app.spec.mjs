@@ -3349,6 +3349,10 @@ test("games: play through, add moves, notes and marks, undo, and find it all aga
   await expect(page.locator("#gv-saved")).toHaveText("Saved");
   await expect(page.locator("#gv-moves .sl-row").first()).toContainText("2.Bc4");
   await expect(page.locator(".toast").last()).toContainText("side line");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(page.locator("#gv-moves .mv-btn.active")).not.toContainText("Bc4");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("#gv-moves .mv-btn.active")).toContainText("Bc4");
   // Two marks, the second while the first is still being saved
   await page.route("**/api/games/edit", async (route) => { await new Promise((ok) => setTimeout(ok, 600)); await route.continue(); }, { times: 1 });
   await page.click('#gv-marks [data-mark="1"]');
@@ -3463,9 +3467,16 @@ test("games: sort and filter by any field, and choose which fields show", async 
   await page.locator("#gv-columns-pop input[value=annotator]").uncheck();
   await expect(rows).toHaveCount(2);
 
-  // Up and down in the list go through the games
-  await page.locator("#gv-title").click();
+  // Up and down go to the start and the end of a game chosen with the mouse, side lines with Shift
   await rows.first().click();
+  await expect(rows.first()).toHaveClass(/is-open/);
+  await page.keyboard.press("ArrowDown");
+  expect(await page.evaluate(() => [window.app.gv.open.node.children.length, window.app.gv.open.node.ply > 2])).toEqual([0, true]);
+  await page.keyboard.press("ArrowUp");
+  expect(await page.evaluate(() => window.app.gv.open.node.ply)).toBe(0);
+  await expect(rows.first()).toHaveClass(/is-open/);
+  // In the list itself, with the keyboard, they go through the games
+  await rows.first().focus();
   await page.keyboard.press("ArrowDown");
   await expect(rows.nth(1)).toHaveClass(/is-open/);
   // There and back before the other one has loaded: the last choice counts

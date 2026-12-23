@@ -226,8 +226,9 @@ If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the
 | `Ctrl` `Z` / `Ctrl` `Y` | Games page and editor: undo and redo |
 | `Delete` | Games page and editor: delete the move on the board and what follows |
 | `/` or `Ctrl` `F` | Search the queue (`Enter` opens the first match, `Escape` clears). Games page: search the games. Editor: find an exercise or chapter |
-| `←` / `→` / `Home` / `End` / scroll | Step through the unlocked variation, or through a new opening line while learning it |
-| `↑` / `↓` | Switch sidelines |
+| `←` / `→` / scroll | Step through the unlocked variation, or through a new opening line while learning it |
+| `↑` / `↓` (or `Home` / `End`) | Start and end of the game or line |
+| `Shift` `↑` / `↓` | Switch sidelines |
 | Right-click / right-drag | Circles and arrows (`Shift` red, `Alt` blue, `Ctrl` amber) |
 | `Ctrl` `+` / `−` / `0` | UI zoom in / out / reset |
 
