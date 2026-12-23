@@ -98,10 +98,10 @@ mixinMethods(ScidDrillsApp, class ExplorerEngineMethods {
   // Only what the engine says changes here, so the rest of the page isn't drawn again with every answer
   _xpEngineRender() {
     const { on, found } = this.xpEngine;
-    const { at, game } = this.xp;
+    const { game } = this.xp;
     const lines = (on && found?.lines) || [];
     const now = found?.over ? found : lines[0];
-    const ply = game ? game.at : at;
+    const ply = game ? game.at : this._xpBase() + this.xp.at;
 
     const note = !on || !found ? "" : !found.available ? escapeHtml(`${found.error}.`)
       : found.elsewhere ? "In use in another window or on another device."

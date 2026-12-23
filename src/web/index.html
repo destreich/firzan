@@ -170,6 +170,7 @@
             <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Correct the grade: Again, Hard, Good, Easy (after a miss, Again or Hard)</dd>
             <dt><kbd>E</kbd></dt><dd>Toggle Easy on a cleanly solved card</dd>
             <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Reply, step, start or next</dd>
+            <dt><kbd>X</kbd></dt><dd>After a drill: its position in the Explorer, and back</dd>
             <dt><kbd>Z</kbd></dt><dd>Focus mode (hide sidebar &amp; queue)</dd>
             <dt><kbd>Esc</kbd></dt><dd>Exit focus / back to live game / close menu</dd>
             <dt><kbd>F</kbd></dt><dd>Flip board</dd>
@@ -314,6 +315,10 @@
                 <button class="btn btn-primary hidden" id="btn-drill-now" title="Switch from learning the solution to trying it yourself (Space).">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+                <button class="btn btn-secondary hidden" id="btn-explore" title="Look this position up in the Explorer: what's played, how it scores and what Stockfish thinks (X)">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 12c5 0 5-7 10-7M7 12c5 0 5 7 10 7"/></svg>
+                  <span>Explorer</span>
                 </button>
                 <button class="btn btn-primary" id="btn-next" title="Advance to the next item in the current queue (Space).">
                   <span>Next</span>
@@ -847,6 +852,7 @@
             <h1 class="page-title">Explorer</h1>
             <select id="xp-db" class="hidden" aria-label="Database" title="The database to explore"></select>
             <span class="meta-summary" id="xp-meta"></span>
+            <button type="button" class="btn btn-secondary btn-xs hidden" id="xp-return" title="Back to the drill you came from, as you left it (X)"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg><span>Back to the drill</span></button>
           </div>
           <div class="topbar-right" id="xp-filters">
             <span class="xp-label" id="xp-band-label">Average rating</span>

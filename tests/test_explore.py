@@ -256,6 +256,16 @@ class TestExplorer(unittest.TestCase):
                          {"uci": "g1f3", "san": "Nf3"})
         status, typo = ask("POST", "/api/explore/line", {"text": "Nf9", "moves": "", "at": 0})
         self.assertEqual((status, list(typo)), (200, ["error"]))
+        # The same position, reached by moves or set up
+        rest = "/api/explore?db=sample&moves="
+        there = ask("GET", rest + first)[1]
+        fen = urllib.parse.quote(there["fen"])
+        self.assertEqual(ask("GET", f"{rest}&start={fen}")[1]["moves"], there["moves"])
+        self.assertEqual(ask("GET", f"/api/explore/tree?db=sample&start={fen}")[1],
+                         ask("GET", f"/api/explore/tree?db=sample&moves={first}")[1])
+        number = there["top"][0][0]
+        self.assertEqual(ask("GET", f"/api/explore/game?db=sample&id={number}&start={fen}")[1]["at"], 1)
+        self.assertEqual(ask("GET", f"{rest}&start=nonsense")[0], 400)
         rare = next(self.path[k] for k, v in self.seen.items() if len(v) == 1)
         body = {"db": "sample", "moves": ",".join(rare)}
         self.assertEqual(len(ask("POST", "/api/explore/search", body)[1]["games"]), 1)
@@ -266,7 +276,8 @@ class TestTypedMoves(unittest.TestCase):
     LINE = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6".split()
 
     def read(self, text, at=6):
-        line, at = explore.read_moves(text, self.LINE, at)
+        line, at, start = explore.read_moves(text, self.LINE, at)
+        self.assertEqual(start, "")
         return " ".join(explore.sans(line)), at
 
     def test_where_moves_go(self):
@@ -303,10 +314,42 @@ class TestTypedMoves(unittest.TestCase):
                 ("Nf6 Qa5", 3, "Qa5 isn't legal after 2…Nf6"), ("d4", 1, "after 1.e4"),
                 ("1. d4 d5 2. Nf3 Nf6 3. Nd2", 0, "Nd2 could be Nbd2 or Nfd2"),
                 ("9. e4", 2, "hasn't got as far as move 9"), ("0. e4", 0, "move 0"),
-                ("", 0, "no moves"), ("1. *", 0, "no moves"), (chess.STARTING_FEN, 0, "That's a position"),
+                ("", 0, "no moves"), ("1. *", 0, "no moves"), (chess.STARTING_FEN.replace("KQ", "RQ"), 0, "isn't a position"),
+                ("8/8/8/8/8/8/8/8 w - - 0 1", 0, "isn't possible"),
                 ("Nf3 Nf6 Ng1 Ng8 " * 160, 0, "Too many")):
             with self.assertRaisesRegex(ValueError, why, msg=text):
                 explore.read_moves(text, self.LINE, at)
+
+
+class TestSetUpPositions(unittest.TestCase):
+    TRAP = "r1bqk1nr/pppp1ppp/8/2b5/2BpP3/8/PPPP1PPP/RNBQ1RK1 w kq - 2 6"
+    FIRST = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"      # a book's diagram: its own move 1
+
+    def test_a_pasted_position_is_a_new_start(self):
+        self.assertEqual(explore.read_moves(f" {self.TRAP}\n", ["e2e4"], 1), ([], 0, self.TRAP))
+        self.assertEqual(explore.read_moves(chess.STARTING_FEN, ["e2e4"], 1), ([], 0, ""))
+        board = self.TRAP.split()[0]
+        self.assertTrue(explore.read_moves(board, [], 0)[2].startswith(board))
+
+    def test_a_pgn_brings_its_position(self):
+        pgn = f'[SetUp "1"]\n[FEN "{self.TRAP}"]\n\n6. Bxf7+ Kxf7 7. Qh5+ *'
+        self.assertEqual(explore.read_moves(pgn, ["e2e4"], 1), (["c4f7", "e8f7", "d1h5"], 3, self.TRAP))
+
+    def test_move_numbers_count_from_the_position(self):
+        line = ["c4f7", "e8f7", "d1h5"]
+        read = lambda text, start=self.TRAP: explore.read_moves(text, line, 3, start)  # noqa: E731
+        self.assertEqual(read("g6"), ([*line, "g7g6"], 4, self.TRAP))
+        self.assertEqual(read("6... Kf8"), (["c4f7", "e8f8"], 2, self.TRAP))
+        with self.assertRaisesRegex(ValueError, "starts after move 3"):
+            read("3. Bb5")
+        with self.assertRaisesRegex(ValueError, "Ke2 isn't legal after 7.Qh5"):
+            read("Ke2")
+        # From move one again
+        self.assertEqual(read("1. e4 e5"), (["e2e4", "e7e5"], 2, ""))
+
+    def test_move_one_of_a_diagram(self):
+        self.assertEqual(explore.read_moves("1. Ra8#", [], 0, self.FIRST), (["a1a8"], 1, self.FIRST))
+        self.assertEqual(explore.read_moves("1. e4", [], 0, self.FIRST), (["e2e4"], 1, ""))
 
 
 class TestOptions(unittest.TestCase):

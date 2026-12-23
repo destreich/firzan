@@ -50,10 +50,11 @@ const xpPct = (part, whole) => {
   const p = whole ? (100 * part) / whole : 0;
   return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
-const xpMoveButtons = (sans, attr, cls, extra = null) => (extra?.ply === 0 ? extra.html : "") + sans.map((san, i) => {
+// `base`: how many half-moves into its game the first one is
+const xpMoveButtons = (sans, attr, cls, extra = null, base = 0) => (extra?.ply === 0 ? extra.html : "") + sans.map((san, i) => {
   const btn = `<button type="button" ${attr}="${i + 1}" class="${cls(i + 1)}">${escapeHtml(san)}</button>${extra?.ply === i + 1 ? extra.html : ""}`;
   // A move number stays with its move when the line wraps
-  return i % 2 ? btn : `<span class="xp-pair"><span class="xp-no">${i / 2 + 1}.</span>${btn}</span>`;
+  return (base + i) % 2 && i ? btn : `<span class="xp-pair"><span class="xp-no">${xpMoveNo(base + i)}</span>${btn}</span>`;
 }).join(" ");
 // "3." before White's third move, "3…" before Black's
 const xpMoveNo = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
@@ -80,6 +81,7 @@ function xpBarHud(title, result, side) {
 mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   _initExplorer() {
     this.xp = {
+      start: "",              // the position the line starts from: a FEN, or "" for the start of the game
       line: [], at: 0,        // the moves on the page ({uci, san}), and how many of them are on the board
       data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
@@ -95,7 +97,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     on("xp-fwd", "click", () => this._xpStep(1));
     on("xp-end", "click", () => this._xpJump(Infinity));
     on("xp-copy", "click", () => this._xpCopyLine());
-    on("xp-clear", "click", () => this._xpCut(0));
+    on("xp-clear", "click", () => this._xpClear());
+    on("xp-return", "click", () => this._xpReturnToDrill());
     on("xp-db", "change", (e) => {
       this._xpSave({ db: e.target.value });
       this.loadExplorer();
@@ -224,8 +227,22 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   }
 
   // ------------------------------------------------------------- moving around
-  _xpPath() {
-    return this.xp.line.slice(0, this.xp.at).map((m) => m.uci).join(",");
+  // What the server needs to find the position on the board
+  _xpWhere() {
+    const { db, start, line, at } = this.xp;
+    return { db, moves: line.slice(0, at).map((m) => m.uci).join(","), ...(start ? { start } : {}) };
+  }
+
+  // How many half-moves into its game the line starts
+  _xpBase() {
+    const [, turn, , , , move] = this.xp.start.split(" ");
+    return move ? 2 * (Math.max(1, Number(move)) - 1) + (turn === "b" ? 1 : 0) : 0;
+  }
+
+  // "3. Bb5": the line's move number `i`, or `san` if it were played there
+  _xpLabel(i, san = this.xp.line[i].san) {
+    const ply = this._xpBase() + i;
+    return `${xpMoveNo(ply)}${ply % 2 ? "" : " "}${san}`;
   }
 
   // Play moves from the position on the board; ones that are already next in the line keep the rest of it
@@ -283,6 +300,14 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     else this._renderExplorer();
   }
 
+  // Back to an empty line from the start of the game
+  _xpClear() {
+    const xp = this.xp;
+    if (!xp.data) return;
+    Object.assign(xp, { start: "", line: [], at: 0, game: null });
+    this._xpLoad();
+  }
+
   // Play typed or pasted moves; the server reads them (explore.read_moves)
   async _xpType(text) {
     const xp = this.xp;
@@ -290,10 +315,12 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const input = document.getElementById("xp-type");
     xp.reading = true;
     try {
-      const { line, at, error } = await apiPost("/api/explore/line", { text, moves: xp.line.map((m) => m.uci).join(","), at: xp.at });
+      const { line, at, start, error } = await apiPost("/api/explore/line", {
+        text, moves: xp.line.map((m) => m.uci).join(","), at: xp.at, start: xp.start,
+      });
       if (error) throw new Error(error);
-      const last = at === xp.at + 1 ? line[at - 1] : null;
-      Object.assign(xp, { line, at });
+      const last = start === xp.start && at === xp.at + 1 ? line[at - 1] : null;
+      Object.assign(xp, { line, at, start });
       input.value = "";
       this._xpLoad({ sound: last });
     } catch (err) {
@@ -309,11 +336,20 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     document.getElementById("xp-type").classList.toggle("is-bad", Boolean(text));
   }
 
-  // Open the page on a line from somewhere else in the app, with the first `at` moves played
-  openInExplorer(line, at, side) {
-    Object.assign(this.xp, { line, at, game: null, data: null });
+  // Open the page on a line from somewhere else in the app, with the first `at` moves played. `start`:
+  // the position it starts from, if that isn't the start of the game; `back`: the page to return to.
+  openInExplorer(line, at, side, start = "", back = null) {
+    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null });
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");
+    this._xpBack = back;
+    document.getElementById("xp-return").classList.toggle("hidden", !back);
+  }
+
+  // The drill you came from, as you left it
+  _xpReturnToDrill() {
+    const page = this._xpBack;
+    if (page) this.showPage(page, false, false, true);
   }
 
   // A sync, a settings change or new Lichess games: what's remembered about your lines is out of date
@@ -329,8 +365,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   // games when the search through the whole database is done.
   async _xpLoad({ sound = null, stay = false } = {}) {
     const xp = this.xp;
-    const path = this._xpPath();
-    const db = xp.db;
+    const where = this._xpWhere();
+    const query = String(new URLSearchParams(where));
     const request = ++xp.request;
     const current = () => request === xp.request;
     const show = (data) => {
@@ -343,14 +379,14 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     };
     if (sound) this._playMoveSound(sound.san, sound, this.xpBoard);
     xp.loading = true;
-    let data = xp.seen.get(path);
+    let data = xp.seen.get(query);
     try {
       if (!data) {
-        data = await apiGet(`/api/explore?db=${encodeURIComponent(db)}&moves=${path}`);
+        data = await apiGet(`/api/explore?${query}`);
         if (!current()) return;
       }
       if (!data.search) {
-        this._xpKeep(path, data);
+        this._xpKeep(query, data);
         show(data);
         return;
       }
@@ -359,12 +395,12 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       // Stepping quickly through a line starts no search until you stop
       await new Promise((ok) => setTimeout(ok, 150));
       while (current()) {
-        const found = await apiPost("/api/explore/search", { db, moves: path });
+        const found = await apiPost("/api/explore/search", where);
         if (found.superseded) { // another window asked for one meanwhile
           await new Promise((ok) => setTimeout(ok, 400));
           continue;
         }
-        this._xpKeep(path, found);
+        this._xpKeep(query, found);
         if (current()) show(found);
         return;
       }
@@ -373,16 +409,17 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       xp.loading = false;
       // Back to the last position that worked
       xp.line = xp.data ? xp.data.path.slice() : [];
+      xp.start = xp.data ? xp.data.start : "";
       xp.at = xp.line.length;
       this.showToast(`Explorer: ${err.message}`, "bad", 6000);
       if (xp.data) this._renderExplorer();
     }
   }
 
-  _xpKeep(path, data) {
+  _xpKeep(query, data) {
     const seen = this.xp.seen;
-    seen.delete(path);
-    seen.set(path, data);
+    seen.delete(query);
+    seen.set(query, data);
     if (seen.size > 300) seen.delete(seen.keys().next().value);
   }
 
@@ -393,7 +430,9 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       this.showToast("No moves to copy yet.", "info", 2500);
       return;
     }
-    const text = sans.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(" ");
+    const base = game ? 0 : this._xpBase();
+    const moves = sans.map((san, i) => ((base + i) % 2 ? `${i ? "" : `${(base + 1) / 2}... `}${san}` : `${(base + i) / 2 + 1}. ${san}`)).join(" ");
+    const text = !game && this.xp.start ? `[SetUp "1"]\n[FEN "${this.xp.start}"]\n\n${moves} *` : moves;
     try {
       await navigator.clipboard.writeText(text);
       this.showToast("Line copied as PGN.", "good", 2500);
@@ -435,6 +474,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     } else if (hit("xp-close-game")) this._xpCloseGame();
     else if (hit("xp-from-game")) {
       const { data, at } = xp.game;
+      xp.start = "";
       xp.line = data.moves.map((uci, i) => ({ uci, san: data.san[i] }));
       xp.at = at;
       xp.game = null;
@@ -450,7 +490,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const xp = this.xp;
     const request = ++xp.request;
     try {
-      const data = await apiGet(`/api/explore/game?db=${encodeURIComponent(xp.db)}&id=${id}&moves=${this._xpPath()}`);
+      const data = await apiGet(`/api/explore/game?${new URLSearchParams({ ...this._xpWhere(), id })}`);
       if (request !== xp.request) return;
       xp.game = { data, at: data.at };
       this._renderExplorer();
@@ -556,22 +596,22 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const atEnd = game ? game.at === game.data.moves.length : at === line.length;
     document.getElementById("xp-start").disabled = document.getElementById("xp-back").disabled = atStart;
     document.getElementById("xp-end").disabled = atEnd;
-    document.getElementById("xp-clear").disabled = !line.length && !game;
+    document.getElementById("xp-clear").disabled = !line.length && !game && !xp.start;
     document.getElementById("xp-fwd").disabled = game ? atEnd : atEnd && !this._xpMoves()[0]?.n;
 
     this._renderExplorerBoard();
     const lineEl = document.getElementById("xp-line");
     document.getElementById("xp-type-box").classList.toggle("hidden", Boolean(game));
     document.getElementById("xp-type").placeholder = !line.length ? "Type or paste moves, or play one on the board"
-      : at === line.length ? "Type or paste moves" : at ? `Type what follows ${xpMoveNo(at - 1)}${at % 2 ? " " : ""}${line[at - 1].san}` : "Type a new first move";
+      : at === line.length ? "Type or paste moves" : at ? `Type what follows ${this._xpLabel(at - 1)}` : "Type a new first move";
     if (game) {
       lineEl.innerHTML = `<span class="xp-hint">${escapeHtml(game.data.white)} – ${escapeHtml(game.data.black)}, ${game.at
         ? `after ${xpMoveNo(game.at - 1)}${game.at % 2 ? " " : ""}${escapeHtml(game.data.san[game.at - 1])}` : "at the start"}</span>`;
     } else {
       lineEl.innerHTML = line.length
         ? xpMoveButtons(line.map((m) => m.san), "data-ply", (ply) => (ply === at ? "is-current" : ply > at ? "is-later" : ""),
-          at < line.length ? { ply: at, html: `<button type="button" class="xp-cut" data-xp-cut title="Remove the moves after this one" aria-label="Remove the moves after this one">✕</button>` } : null)
-        : `<span class="xp-hint">Start position</span>`;
+          at < line.length ? { ply: at, html: `<button type="button" class="xp-cut" data-xp-cut title="Remove the moves after this one" aria-label="Remove the moves after this one">✕</button>` } : null, this._xpBase())
+        : `<span class="xp-hint">${xp.start ? "Set-up position" : "Start position"}</span>`;
       lineEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
     }
     this._xpHot = null;
@@ -617,8 +657,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
 
   _xpPositionHtml() {
     const { data, band, era, view, chart, at, side } = this.xp;
-    const name = data.opening?.name || (at ? "Unnamed opening" : "Start position");
-    const turn = at % 2 ? "Black" : "White";
+    const name = data.opening?.name || (this.xp.start ? "Set-up position" : at ? "Unnamed opening" : "Start position");
+    const turn = data.fen.split(" ")[1] === "b" ? "Black" : "White";
     const head = (figures, bar = "") => `<div class="xp-pane xp-opening"><h2>${escapeHtml(name)}</h2>
       <div class="xp-facts">${data.opening ? `<b>${escapeHtml(data.opening.eco)}</b>` : ""}${figures}<span>${turn} to move</span></div>${bar}</div>`;
     if (data.search) {
@@ -638,17 +678,20 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
         : `None of the ${xpCount(this.xp.current.games)} games reached this position.`}</p></div>${
         this._xpYours().lines.length ? `<div class="xp-pane"><div class="xp-head"><h2>Your repertoire</h2></div>${this._xpTableHtml(moves, ended, total)}${this._xpRepertoireHtml(moves)}</div>` : ""}`;
     }
-    const toggle = (name, options, on) => `<div class="scope-switcher">${options.map(([v, label]) =>
-      `<button type="button" class="scope-btn${v === on ? " active" : ""}" data-xp-${name}="${v}" aria-pressed="${v === on}">${label}</button>`).join("")}</div>`;
+    // A graph needs enough bars to compare: three periods, or two rating bands, with XP_FEW games each
+    const enough = (totals, least) => totals.filter((n) => n >= XP_FEW).length >= least;
+    const graphs = [enough(this._xpYearTotals(), 3) && "year", enough(this._xpBandTotals(), 2) && "rating"].filter(Boolean);
+    const graph = graphs.includes(chart) ? chart : graphs[0];
+    const toggle = (name, options, on, can = null) => `<div class="scope-switcher">${options.map(([v, label]) =>
+      `<button type="button" class="scope-btn${v === on ? " active" : ""}" data-xp-${name}="${v}" aria-pressed="${v === on}"${can && !can.includes(v) ? ` disabled title="Too few games to compare"` : ""}>${label}</button>`).join("")}</div>`;
     const who = side === "white" ? "White" : "Black";
-    const small = total < XP_FEW * 2;
     return `${head(figures, `<div ${hudAttrs(xpBarHud(name, result, side), "")}>${xpBar(result)}</div>`)}
       <div class="xp-pane"><div class="xp-head"><h2>Moves</h2><small>coloured by ${who}'s score</small>${toggle("view", [["moves", "Table"], ["tree", "Tree"]], view)}</div>
         ${view === "tree" ? `<div class="xp-tree" id="xp-tree"></div>` : this._xpTableHtml(moves, ended, total)}${this._xpRepertoireHtml(moves)}</div>
-      ${small ? "" : `<div class="xp-pane"><div class="xp-head"><h2>Popularity</h2><small>${chart === "year"
+      ${!graph ? "" : `<div class="xp-pane"><div class="xp-head"><h2>Popularity</h2><small>${graph === "year"
     ? `share of ${band ? `${XP_BAND_FLOOR[band]}+ ` : ""}games in five-year periods`
-    : `share of games${era ? ` since ${XP_ERA_SINCE[era]}` : ""} by the players' average rating`}</small>${toggle("chart", [["year", "By year"], ["rating", "By rating"]], chart)}</div>
-        <div class="xp-charts">${chart === "year" ? this._xpYearCharts(moves) : this._xpRatingCharts(moves)}</div></div>`}
+    : `share of games${era ? ` since ${XP_ERA_SINCE[era]}` : ""} by the players' average rating`}</small>${toggle("chart", [["year", "By year"], ["rating", "By rating"]], graph, graphs)}</div>
+        <div class="xp-charts">${graph === "year" ? this._xpYearCharts(moves) : this._xpRatingCharts(moves)}</div></div>`}
       ${this._xpGamesHtml(total)}`;
   }
 
@@ -664,7 +707,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const who = this._xpSideName();
     const row = (m) => {
       const score = xpScore(m.result, side);
-      const label = `${xpMoveNo(at)}${at % 2 ? "" : " "}${m.san}`;
+      const label = this._xpLabel(at, m.san);
       const rating = this._xpRating(m);
       return `<tr tabindex="0" data-uci="${m.uci}" data-san="${escapeHtml(m.san)}">
         <td class="xp-move">${escapeHtml(m.san)}<span class="xp-ev" data-ev="${m.uci}"></span></td>
@@ -724,7 +767,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const who = this._xpSideName();
     const yours = this._xpYours();
     const { at } = this.xp;
-    const mine = (at % 2 === 0) === (who === "White");
+    const mine = (this.xp.data.fen.split(" ")[1] === "w") === (who === "White");
     const names = (list) => list.map((m) => `<b>${escapeHtml(m.san)}</b>`).join(", ");
     if (!yours.lines.length) {
       const back = moves.filter((m) => m.yours?.lines.length);
@@ -744,7 +787,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
         // Rounded down, so it only says 100% when nothing is missing
         text = `Your repertoire answers <b>${covered === total ? 100 : (Math.floor((1000 * covered) / total) / 10).toFixed(1)}%</b> of these games.`;
         if (gap && gap.n / total > 0.0005) {
-          text += ` Biggest gap: <button type="button" class="xp-link xp-gap" data-uci="${gap.uci}" data-san="${escapeHtml(gap.san)}">${xpMoveNo(at)}${at % 2 ? "" : " "}${escapeHtml(gap.san)}</button> (${xpCount(gap.n)})`;
+          text += ` Biggest gap: <button type="button" class="xp-link xp-gap" data-uci="${gap.uci}" data-san="${escapeHtml(gap.san)}">${escapeHtml(this._xpLabel(at, gap.san))}</button> (${xpCount(gap.n)})`;
         }
       }
     }
@@ -757,8 +800,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   }
 
   _xpDrillLines() {
-    const { line, at } = this.xp;
-    const last = at ? `${xpMoveNo(at - 1)}${at % 2 ? " " : ""}${line[at - 1].san}` : "";
+    const { at } = this.xp;
+    const last = at ? this._xpLabel(at - 1) : "";
     this.drillLines(this._xpYours().lines, this._xpSideName(), last);
   }
 
@@ -774,10 +817,28 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     }).join("");
   }
 
-  _xpYearCharts(moves) {
-    const { data, era } = this.xp;
-    const totals = [...data.moves.map((m) => m.cells), data.ended].map((c) => this._xpYears(c))
+  // Every game from here by period, and by rating band
+  _xpYearTotals() {
+    const { data } = this.xp;
+    return [...data.moves.map((m) => m.cells), data.ended].map((c) => this._xpYears(c))
       .reduce((sum, y) => sum.map((v, i) => v + y[i]));
+  }
+
+  // One band's results: everything from it up, less everything from the next one up
+  _xpInBand(cells, b) {
+    const from = xpResults(cells, b, this.xp.era);
+    const above = b < 4 ? xpResults(cells, b + 1, this.xp.era) : [0, 0, 0];
+    return from.map((v, i) => v - above[i]);
+  }
+
+  _xpBandTotals() {
+    const { data } = this.xp;
+    return [1, 2, 3, 4].map((b) => xpSum([...data.moves.map((m) => m.cells), data.ended].map((c) => xpSum(this._xpInBand(c, b)))));
+  }
+
+  _xpYearCharts(moves) {
+    const { era } = this.xp;
+    const totals = this._xpYearTotals();
     const counts = new Map(moves.map((m) => [m.uci, this._xpYears(m.cells)]));
     const last = totals.length - 1;
     const name = (i) => (i === 0 ? "Up to 1954" : i === last ? "Since 2025" : `${1950 + 5 * i}–${1954 + 5 * i}`);
@@ -799,15 +860,10 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   }
 
   _xpRatingCharts(moves) {
-    const { data, band, era, side } = this.xp;
-    // One band's results: everything from it up, less everything from the next one up
-    const inBand = (cells, b) => {
-      const from = xpResults(cells, b, era);
-      const above = b < 4 ? xpResults(cells, b + 1, era) : [0, 0, 0];
-      return from.map((v, i) => v - above[i]);
-    };
+    const { band, side } = this.xp;
+    const inBand = (cells, b) => this._xpInBand(cells, b);
     const bands = [1, 2, 3, 4];
-    const totals = bands.map((b) => xpSum([...data.moves.map((m) => m.cells), data.ended].map((c) => xpSum(inBand(c, b)))));
+    const totals = this._xpBandTotals();
     return this._xpCharts(
       moves,
       (m) => bands.map((b, i) => (totals[i] >= XP_FEW ? xpSum(inBand(m.cells, b)) / totals[i] : 0)),
@@ -865,11 +921,12 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   // ------------------------------------------------------------- the tree
   async _xpLoadTree() {
     const xp = this.xp;
-    const key = `${this._xpPath()} ${xp.band} ${xp.era}`;
+    const query = () => String(new URLSearchParams({ ...this._xpWhere(), band: xp.band, era: xp.era }));
+    const key = query();
     let tree = xp.trees.get(key);
     if (!tree) {
       try {
-        tree = await apiGet(`/api/explore/tree?db=${encodeURIComponent(xp.db)}&moves=${this._xpPath()}&band=${xp.band}&era=${xp.era}`);
+        tree = await apiGet(`/api/explore/tree?${key}`);
       } catch (err) {
         this.showToast(`Explorer: ${err.message}`, "bad", 6000);
         return;
@@ -878,13 +935,14 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       if (xp.trees.size > 100) xp.trees.delete(xp.trees.keys().next().value);
     }
     const el = document.getElementById("xp-tree");
-    if (el && key === `${this._xpPath()} ${xp.band} ${xp.era}`) el.innerHTML = this._xpTreeHtml(tree.lines);
+    if (el && key === query()) el.innerHTML = this._xpTreeHtml(tree.lines);
   }
 
   // Moves from left to right; each line ends with its result
   _xpTreeHtml(lines) {
     if (!lines.length) return `<div class="xp-note">Too few games for a tree. The table has them all.</div>`;
-    const { side, at, data, band, era } = this.xp;
+    const { side, data, band, era } = this.xp;
+    const at = this._xpBase() + this.xp.at;
     const total = xpSum([...this._xpMoves().map((m) => m.n), ...xpResults(data.ended, band, era)]) || 1;
     const who = side === "white" ? "White" : "Black";
     const book = this._xpHasRepertoire();

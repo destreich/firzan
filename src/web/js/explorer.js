@@ -443,22 +443,24 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     return out;
   }
 
-  // Only what starts at move 1 can be looked up
+  // A finished drill has its own button, next to Restart
   _syncExplorerButton() {
-    document.getElementById("btn-open-explorer").classList.toggle("hidden", !this._isStandardStartFen(this.currentDetail?.tree?.fen));
+    document.getElementById("btn-open-explorer").classList.toggle("hidden", !this.isGamesMode() && this.drillState === "completed");
   }
 
   // The position on the board, on the Explorer page. The rest of the line comes along once the drill
   // is over; before that it would give the answer away.
   openCurrentInExplorer() {
     const node = this.currentNode;
-    if (!node || !this._isStandardStartFen(this.currentDetail?.tree?.fen)) return;
+    if (!node) return;
     const line = [];
     for (let n = node; n?.uci; n = n._parent) line.unshift({ uci: n.uci, san: n.san });
     line.push(...this.freePlayStack.map((m) => ({ uci: m.uci, san: m.san })));
     const at = line.length;
     if (this.drillState === "completed" && !this.freePlayStack.length) line.push(...this._mainlineMoves(node));
-    this.openInExplorer(line, at, this.isGamesMode() ? this.game?.side : this.currentDetail.side);
+    const side = this.isGamesMode() ? this.game?.side : this.currentDetail.side;
+    this.openInExplorer(line, at, side || (this.board.flipped ? "Black" : "White"), this.currentDetail.tree.fen,
+      this.isGamesMode() ? null : this.activePage);
   }
 
   _isStandardStartFen(fen) {

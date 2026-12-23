@@ -39,9 +39,9 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Table or Tree.** The tree lays out up to ten of the most played lines, four moves deep. Click a move to go there.
 - **Your repertoire:** each move shows how many of your lines it leads to and how well you remember them, including lines that get there by another move order. The bar under the moves says how much of what's played your repertoire answers, and the biggest gap. **Drill these lines** opens just those lines on the Openings page, the ones giving you most trouble first.
 - **Your games:** the You column has your own score with each move, from the Lichess games the app already uses.
-- **Open in Explorer** is in the right-click menu of an opening line or a game, and next to the moves while you drill one.
+- **From a drill:** when you finish an exercise or an opening line, **Explorer** (`X`) next to Restart opens its position there. **Back to the drill** (`X`) returns to it as you left it. **Open in Explorer** is also in the right-click menu of every card.
 - **Move around** by playing on the board, clicking a move, or with `←` `→` `Home` `End` and the scroll wheel. `→` at the end of your line plays the most popular move. `F` switches sides. **Copy line** copies the moves as PGN.
-- **Type or paste moves** in the field under the board: a move, a line or a whole PGN. They carry on from the board, or go where their move number says (`3. Bc4` replaces move 3 and what follows it).
+- **Type or paste moves** in the field under the board: a move, a line, a whole PGN or a position (FEN). They carry on from the board, or go where their move number says (`3. Bc4` replaces move 3 and what follows it).
 - **Live engine:** the switch under the board (`L`) has your Stockfish think about the position: an evaluation bar, the three best lines and a green arrow for the best move. Click a move in a line to play up to it. It thinks for up to a minute per position with the thread count in `Settings → Stockfish`, and closes when you switch it off, leave the page, hide the window or quit.
 - **Clear** removes every move, `Backspace` takes back the last one, and the ✕ after the current move removes the ones that follow it.
 - **Games** open where they reached your position. **Explore this position** carries on from any move of a game, and `Esc` goes back.

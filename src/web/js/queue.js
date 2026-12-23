@@ -1401,7 +1401,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       ${isBlunderCard && ex.lichess_url
         ? `<button class="ctx-item" data-act="open_lichess_game" title="View the original game on Lichess.">Open game on Lichess</button>`
         : `<button class="ctx-item" data-act="open_lichess" title="Open this position on the Lichess analysis board.">Analyze on Lichess</button>`}
-      ${this._isStandardStartFen(ex.fen) ? `<button class="ctx-item" data-act="open_explorer" title="Look the moves up in your reference database.">Open in Explorer</button>` : ""}
+      <button class="ctx-item" data-act="open_explorer" title="Look the position up in your reference database.">Open in Explorer</button>
       <button class="ctx-item" data-act="copy_fen" title="Copy the starting position in Forsyth–Edwards Notation.">Copy starting FEN</button>
       <button class="ctx-item" data-act="copy_pgn" title="Copy the moves as Portable Game Notation.">Copy PGN</button>
     `;
@@ -1434,7 +1434,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           }
         } else if (act === "open_explorer") {
           const det = await apiGet(detailEp);
-          this.openInExplorer(this._mainlineMoves(det.tree), isOp ? ex.branch_ply : 0, det.side);
+          // An exercise's moves are its answer, so only its position is shown
+          this.openInExplorer(isOp || this.isGamesMode() ? this._mainlineMoves(det.tree) : [], isOp ? ex.branch_ply : 0, det.side, det.tree.fen);
         } else if (act === "copy_fen") {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);

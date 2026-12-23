@@ -736,6 +736,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     // During the learn step "Drill it" (and before a game, "Start") takes Next's place as the
     // one primary action
     document.getElementById("btn-next").classList.toggle("hidden", learning || setup || underWay);
+    document.getElementById("btn-explore").classList.toggle("hidden", games || this.drillState !== "completed");
     document.getElementById("btn-drill-now").classList.toggle("hidden", !learning);
     document.getElementById("btn-game-start").classList.toggle("hidden", !setup);
     document.getElementById("btn-game-review").classList.toggle("hidden", !(setup && this.currentDetail?.last_attempt));

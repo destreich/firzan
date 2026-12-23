@@ -3131,7 +3131,7 @@ test("explorer: opened from a drill, it doesn't give the rest of the line away",
     const app = window.app;
     const out = [];
     const open = app.openInExplorer;
-    app.openInExplorer = (line, at, side) => out.push([line.length, at, side]);
+    app.openInExplorer = (line, at, side, start, back) => out.push([line.length, at, side, back]);
     app.currentNode = getNodeAtPly(app.currentDetail.tree, 4);
     app.openCurrentInExplorer();
     app.drillState = "completed";
@@ -3139,5 +3139,62 @@ test("explorer: opened from a drill, it doesn't give the rest of the line away",
     app.openInExplorer = open;
     return { out, plies: app.currentDetail.mainline_plies };
   });
-  expect(lines.out).toEqual([[4, 4, "White"], [lines.plies, 4, "White"]]);
+  expect(lines.out).toEqual([[4, 4, "White", "openings"], [lines.plies, 4, "White", "openings"]]);
+});
+
+test("explorer: a finished drill opens there, and goes on where you left it", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await page.locator("[data-refdb-add]").click();
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  for (const [kind, nav] of [["drills", "#nav-drills"], ["openings", "#nav-openings"]]) {
+    await page.click(nav);
+    await page.evaluate(() => window.app.startQueue());
+    await page.waitForFunction((opening) => window.app.currentDetail && (window.app.currentDetail.kind === "opening") === opening
+      && window.app.drillState !== "loading", kind === "openings");
+    if (await page.locator("#btn-drill-now").isVisible()) await page.click("#btn-drill-now"); // a new line is shown first
+    await expect(page.locator("#btn-explore")).toBeHidden(); // not while the answer is still open
+    await page.evaluate(() => window.app.actionShowAnswer());
+    await page.waitForFunction(() => window.app.drillState === "completed");
+    const drill = () => page.evaluate(() => [window.app.currentRow.id, window.app.currentNode.fen, window.app.drillState]);
+    const before = await drill();
+    await page.click("#btn-explore");
+    await expect(page.locator("#page-explorer")).toHaveClass(/active/);
+    await page.waitForFunction(() => window.app.xp.data && !window.app.xp.loading);
+    expect(await page.evaluate(() => window.app.xp.data.fen.split(" ").slice(0, 4))).toEqual(before[1].split(" ").slice(0, 4));
+    if (kind === "drills") {
+      // It starts from the exercise's position, with that game's move numbers
+      const start = await page.evaluate(() => window.app.currentDetail.tree.fen);
+      await page.keyboard.press("Home");
+      await page.waitForFunction((fen) => window.app.xp.data.fen === fen, start);
+      await expect(page.locator(".xp-opening h2")).toHaveText("Set-up position");
+      await expect(page.locator("#xp-line .xp-no").first()).toHaveText(new RegExp(`^${start.split(" ")[5]}`));
+      await page.click("#xp-return");
+    } else await page.keyboard.press("x");
+    await expect(page.locator("#page-drills")).toHaveClass(/active/);
+    expect(await drill()).toEqual(before);
+    await expect(page.locator("#btn-next")).toBeVisible();
+  }
+  // Clear goes back to the start of the game, and there's no drill to return to from the menu
+  await page.click("#nav-explorer");
+  await expect(page.locator("#xp-return")).toBeHidden();
+  await page.click("#xp-clear");
+  await expect(page.locator(".xp-opening h2")).toHaveText("Start position");
+});
+
+test("explorer: popularity only shows where there are enough games to compare", async ({ app: page }) => {
+  const shown = await page.evaluate(() => {
+    const app = window.app;
+    // `n` games in each of `periods` periods (from 1985 on), all rated 2200-2399 on average
+    const at = (n, periods) => {
+      const cells = Array.from({ length: periods }, (_, i) => [(2 * 17 + 8 + i) * 3, n]).flat();
+      app.xp.data = { fen: "8/8/8/8/8/8/8/8 w - - 0 1", legal: {}, path: [], moves: [{ uci: "e2e4", san: "e4", cells, ratings: {} }], ended: [], top: [[], [], []], games: {}, opening: null };
+      const el = document.createElement("div");
+      el.innerHTML = app._xpPositionHtml();
+      return [el.querySelectorAll(".xp-charts").length, el.querySelectorAll("[data-xp-chart]:disabled").length];
+    };
+    app.xp.current = { games: 1000 };
+    return [at(5, 9), at(20, 2), at(20, 3)];
+  });
+  // 45 games, but no more than 5 in any period; two periods; three periods (one rating band: by year only)
+  expect(shown).toEqual([[0, 0], [0, 0], [1, 1]]);
 });

@@ -45,11 +45,24 @@ def _count(cells, band=0, era=0):
     return out
 
 
-def _board(moves):
+def start_board(fen=""):
+    """The position a line starts from: the start of the game, or one that was set up."""
+    if not fen:
+        return chess.Board()
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        raise ValueError("That isn't a position") from None
+    if not board.is_valid():
+        raise ValueError("That position isn't possible")
+    return board
+
+
+def _board(moves, start=""):
     """The board after `moves` (UCI), the keys of every position on the way, and the moves as SAN."""
     if len(moves) > MAX_PLIES:
         raise ValueError("Too many moves")
-    board, keys, sans = chess.Board(), [], []
+    board, keys, sans = start_board(start), [], []
     keys.append(chess.polyglot.zobrist_hash(board))
     for uci in moves:
         try:
@@ -64,8 +77,8 @@ def _board(moves):
     return board, keys, sans
 
 
-def sans(moves):
-    return _board(moves)[2]
+def sans(moves, start=""):
+    return _board(moves, start)[2]
 
 
 # Typed or pasted moves: what a PGN has around them, then a move number ("3." or "3...") or a word
@@ -108,30 +121,51 @@ def _typed_move(board, word, last):
     if not known:
         raise ValueError(f"“{word[:20]}” isn't a move")
     ply = board.ply()
-    after = f"after {(ply + 1) // 2}{'.' if ply % 2 else '…'}{last}" if ply else "in the start position"
+    after = f"after {(ply + 1) // 2}{'.' if ply % 2 else '…'}{last}" if last else "in the start position"
     raise ValueError(f"{word} isn't legal {after}")
 
 
-def read_moves(text, line, at):
-    """A line with typed or pasted moves put into it: (the moves as UCI, how many are on the board).
+def read_moves(text, line, at, start=""):
+    """A line with typed or pasted moves put into it: (the moves as UCI, how many are on the board, the
+    position they start from: a FEN, or "" for the start of the game).
 
     `line` is the line so far, with `at` of its moves on the board. A move number says where the text
     goes ("1. e4 …" starts again from move one); without one it carries on from the board. Moves the
-    line already had next keep what follows them; anything else replaces it."""
+    line already had next keep what follows them; anything else replaces it. A pasted position, or the
+    one a PGN starts from, becomes the new start."""
     text = str(text or "")
-    if "[FEN" in text or re.search(r"(?:\w+/){7}", text):
-        raise ValueError("That's a position. The Explorer needs the moves from the start of the game")
+    if re.fullmatch(r"\s*(?:\w+/){7}\w+(?:\s+\S+){0,5}\s*", text):
+        return [], 0, _start_fen(text)
+    if setup := re.search(r'^\s*\[FEN\s+"([^"]*)"', text, re.M):
+        line, at, start = [], 0, _start_fen(setup.group(1))
     text = PGN_EXTRAS.sub(" ", text)
     while (shorter := PGN_VARIATION.sub(" ", text)) != text:
         text = shorter
+    tokens = PGN_TOKEN.findall(text)
+    if start and not setup and tokens and tokens[0][0] == "1" and "…" not in tokens[0][1]:
+        # "1. e4": a game from the start, unless it fits the position that was set up (which may well
+        # call its own first move 1)
+        try:
+            return _put(tokens, line, at, start)
+        except ValueError:
+            return _put(tokens, [], 0, "")
+    return _put(tokens, line, at, start)
+
+
+def _start_fen(text):
+    fen = start_board(text.strip()).fen()
+    return "" if fen == chess.STARTING_FEN else fen
+
+
+def _put(tokens, line, at, start):
     board, sans, new = None, [], []
-    for number, dots, word in PGN_TOKEN.findall(text):
+    for number, dots, word in tokens:
         if board is None:
             if number:
-                at = 2 * int(number) - 2 + (dots.count(".") > 1 or "…" in dots)
+                at = 2 * int(number) - 2 + (dots.count(".") > 1 or "…" in dots) - start_board(start).ply()
                 if at < 0 or at > len(line):
-                    raise ValueError(f"The line hasn't got as far as move {number}")
-            board, _, sans = _board(line[:at])
+                    raise ValueError(f"The line {'starts after' if at < 0 else "hasn't got as far as"} move {number}")
+            board, _, sans = _board(line[:at], start)
         if number or (word.isdigit() and word not in ("00", "000")):
             continue
         if word in ("1-0", "0-1", "1/2-1/2", "½-½", "*"):
@@ -145,7 +179,7 @@ def read_moves(text, line, at):
     if not new:
         raise ValueError("There are no moves in that")
     out = [*line[:at], *new]
-    return (line if line[:len(out)] == out else out), len(out)
+    return (line if line[:len(out)] == out else out), len(out), start
 
 
 class Explorer:
@@ -156,13 +190,14 @@ class Explorer:
         self._search = 0          # the newest search; an older one gives up
         self._found = collections.OrderedDict()   # (database, import time, key): the games of a rare position
 
-    def position(self, db_id, moves, search=False):
+    def position(self, db_id, moves, search=False, start=""):
         """Everything the page shows for the position after `moves`. A rare position comes without its
         games ("search": true) until it's asked for with search=True."""
-        board, keys, sans = _board(moves)
+        board, keys, sans = _board(moves, start)
         name = opening_names.latest(keys)
         out = {
-            "db": db_id, "fen": board.fen(), "path": [{"uci": u, "san": s} for u, s in zip(moves, sans, strict=True)],
+            "db": db_id, "start": start or "", "fen": board.fen(),
+            "path": [{"uci": u, "san": s} for u, s in zip(moves, sans, strict=True)],
             "opening": {"eco": name[0], "name": name[1]} if name else None,
             "check": chess.square_name(board.king(board.turn)) if board.is_check() else None,
             "legal": {m.uci(): board.san(m) for m in board.legal_moves},
@@ -276,12 +311,12 @@ class Explorer:
 
     # ------------------------------------------------------------------ the tree
 
-    def tree(self, db_id, moves, band=0, era=0):
+    def tree(self, db_id, moves, band=0, era=0, start=""):
         """The most played lines from a position, as nested moves: up to TREE_ROWS lines, TREE_COLUMNS
         moves deep. The line with the most games is always the next to grow."""
         if band not in BANDS or era not in (0, 1, 2):
             raise ValueError("No such filter")
-        board, _, _ = _board(moves)
+        board, _, _ = _board(moves, start)
         with self.library.using(db_id) as reader:
             return {"lines": self._grow(reader, board, band, era)}
 
@@ -336,9 +371,9 @@ class Explorer:
 
     # ------------------------------------------------------------------ one game
 
-    def game(self, db_id, number, moves=()):
+    def game(self, db_id, number, moves=(), start=""):
         """A game with its moves as SAN, every position, and where it reached the one after `moves`."""
-        _, keys, _ = _board(moves)
+        _, keys, _ = _board(moves, start)
         with self.library.using(db_id) as reader:
             game = reader.game(number)
         board = chess.Board()

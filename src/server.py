@@ -719,16 +719,16 @@ class AppState:
                                  lambda: self.lichess.games(username, speeds, rated))
         return repertoire, games, links_mod.since(months, int(time.time() * 1000))
 
-    def explorer_position(self, db, moves, search=False):
+    def explorer_position(self, db, moves, search=False, start=""):
         """A position on the Explorer page, with what your training has on it."""
-        out = self.explorer.position(db, moves, search=search)
+        out = self.explorer.position(db, moves, search=search, start=start)
         repertoire, games, since = self._explorer_indexes()
         out["yours"] = links_mod.position(chess.Board(out["fen"]), repertoire, games, since)
         return out
 
-    def explorer_tree(self, db, moves, band, era):
-        out = self.explorer.tree(db, moves, band, era)
-        board = chess.Board()
+    def explorer_tree(self, db, moves, band, era, start=""):
+        out = self.explorer.tree(db, moves, band, era, start)
+        board = explore_mod.start_board(start)
         for uci in moves:
             board.push_uci(uci)
         links_mod.mark_tree(out["lines"], board, self._explorer_indexes()[0])
@@ -1891,12 +1891,13 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             explorer, db = app_state.explorer, q.get("db")
             try:
                 moves = explore_mod.move_list(q.get("moves"))
+                start = str(q.get("start") or "")
                 if path.endswith("tree"):
-                    out = app_state.explorer_tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)))
+                    out = app_state.explorer_tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)), start)
                 elif path.endswith("game"):
-                    out = explorer.game(db, int(q.get("id", -1)), moves)
+                    out = explorer.game(db, int(q.get("id", -1)), moves, start)
                 else:
-                    out = app_state.explorer_position(db, moves, search=path.endswith("search"))
+                    out = app_state.explorer_position(db, moves, search=path.endswith("search"), start=start)
             except explore_mod.Superseded:
                 out = {"superseded": True}
             except (ValueError, IndexError) as exc:
@@ -2221,13 +2222,15 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
                 if path == "/api/explore/line":
                     try:
-                        line, at = explore_mod.read_moves(
-                            body.get("text"), explore_mod.move_list(body.get("moves")), int(body.get("at") or 0))
+                        line, at, start = explore_mod.read_moves(
+                            body.get("text"), explore_mod.move_list(body.get("moves")), int(body.get("at") or 0),
+                            str(body.get("start") or ""))
                     except (ValueError, TypeError) as exc:
                         self._send_json({"error": str(exc)})   # a typo isn't a failed request
                         return
                     self._send_json({"line": [{"uci": u, "san": s}
-                                              for u, s in zip(line, explore_mod.sans(line), strict=True)], "at": at})
+                                              for u, s in zip(line, explore_mod.sans(line, start), strict=True)],
+                                     "at": at, "start": start})
                     return
 
                 if path == "/api/explore/search":

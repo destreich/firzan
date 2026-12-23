@@ -456,7 +456,9 @@ class ScidDrillsApp {
       }
     });
     document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
-    document.getElementById("btn-open-explorer").addEventListener("click", () => this.openCurrentInExplorer());
+    for (const id of ["btn-open-explorer", "btn-explore"]) {
+      document.getElementById(id).addEventListener("click", () => this.openCurrentInExplorer());
+    }
     document.getElementById("line-scope").addEventListener("click", () => {
       this._clearLineScope();
       this._relistQueue();
@@ -622,7 +624,11 @@ class ScidDrillsApp {
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if ((tag === "input" && e.target.id !== "xp-engine-on") || tag === "select" || tag === "textarea") return;
-    if (this.activePage === "explorer") return this._onExplorerKey(e);
+    if (this.activePage === "explorer") {
+      if (e.key.toLowerCase() === "x" && this._xpBack) this._xpReturnToDrill();
+      else this._onExplorerKey(e);
+      return;
+    }
     if (!this._onTrainerPage()) return;
 
     const k = e.key.toLowerCase();
@@ -700,6 +706,8 @@ class ScidDrillsApp {
       this.actionShowAnswer();
     } else if (k === "e" && this.drillState === "completed" && this.canMarkEasy && !this._easySaving) {
       this.actionMarkEasy();
+    } else if (k === "x" && this.drillState === "completed") {
+      this.openCurrentInExplorer();
     } else if (k === "f" && this.currentRow) {
       this.board.flip();
     } else if (k === "z") {
@@ -856,7 +864,8 @@ class ScidDrillsApp {
     this.refreshBookOptions();
   }
 
-  showPage(page, skipRebuild = false, browse = false) {
+  // `resume`: back to the drill you left for the Explorer, with everything as it was
+  showPage(page, skipRebuild = false, browse = false, resume = false) {
     if (!skipRebuild) this._statsReturn = false;
     this.activePage = page;
     this._xpEngineSync(); // no engine left thinking behind another page
@@ -865,7 +874,8 @@ class ScidDrillsApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
 
     if (this._onTrainerPage()) {
-      this._clearLineScope();
+      if (!resume) this._clearLineScope();
+      this._xpBack = null;
       const nextMode = page === "openings" ? "openings" : page === "games" ? "games" : "exercises";
       const modeChanged = nextMode !== this.trainerMode;
       // Preserve an in-progress guess-the-move game when switching away to Drills/Openings
@@ -900,6 +910,7 @@ class ScidDrillsApp {
       this.loadRefDbs();
     } else if (page === "explorer") {
       this.toggleZenMode(false);
+      document.getElementById("xp-return").classList.toggle("hidden", !this._xpBack);
       this.loadExplorer();
     } else if (page === "stats") {
       this.toggleZenMode(false);
