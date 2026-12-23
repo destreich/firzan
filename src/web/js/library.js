@@ -179,7 +179,8 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     ].filter((x) => x === null || x);
   }
 
-  _openLibraryMenu(btn, items) {
+  // `point`: where the pointer is, for a menu that opens on a right click
+  _openLibraryMenu(btn, items, point = null) {
     const menu = document.getElementById("context-menu");
     menu.replaceChildren(...items.map((item) => {
       const el = document.createElement(item ? "button" : "div");
@@ -192,8 +193,8 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     }));
     menu.classList.remove("hidden");
     const at = btn.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`;
-    menu.style.top = `${Math.max(8, Math.min(at.bottom + 4, window.innerHeight - menu.offsetHeight - 10))}px`;
+    menu.style.left = `${Math.max(8, point ? Math.min(point.x, window.innerWidth - menu.offsetWidth - 8) : at.right - menu.offsetWidth)}px`;
+    menu.style.top = `${Math.max(8, Math.min(point ? point.y : at.bottom + 4, window.innerHeight - menu.offsetHeight - 10))}px`;
     menu.querySelector("button").focus({ focusVisible: btn.matches(":focus-visible") });
   }
 

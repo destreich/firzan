@@ -3290,6 +3290,8 @@ input.queue-search {
   animation: toastIn 160ms ease;
 }
 
+.toast.has-undo { display: flex; align-items: center; gap: 0.8rem; }
+.toast .btn { flex: none; background: var(--accent); color: var(--accent-fg); }
 .toast.good { border-left-color: var(--good); }
 .toast.bad { border-left-color: var(--bad); }
 @keyframes toastIn {
@@ -7179,7 +7181,9 @@ input.queue-search {
 .gv-title h2 span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .gv-title p { display: flex; align-items: center; gap: 0.6rem; margin: 0.1rem 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-title p span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.gv-title p .btn { margin-left: auto; flex-shrink: 0; }
+.gv-title p .btn { flex-shrink: 0; }
+.gv-title p span + .btn { margin-left: auto; }
+.gv-title [data-bk="delete"]:hover, .gv-title [data-delete]:hover { color: var(--bad); }
 .gv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; min-height: 2.2rem; padding: 0.25rem 0.85rem; background: var(--sidebar); color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-head h2 { margin: 0; color: var(--text-strong); font-size: var(--fs-sm); font-weight: 600; }
 .gv-head > .btn, #gv-tools { margin-left: auto; }
@@ -7241,10 +7245,11 @@ input.queue-search {
 .bk-chapter:hover { background: var(--surface-hi); }
 .bk-chapter.is-open { background: var(--accent-soft); color: var(--text-strong); box-shadow: inset 3px 0 0 var(--accent); }
 .bk-chapter:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
-.bk-fields { display: flex; align-items: flex-end; gap: 0.5rem 0.6rem; }
-.bk-fields .is-wide { flex: 1 1 6rem; min-width: 0; }
+/* The buttons go under the fields where there is no room beside them */
+.bk-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.6rem; }
+.bk-fields .is-wide { flex: 1 1 9rem; min-width: 0; }
 .bk-fields .btn { white-space: nowrap; }
-.bk-fields .is-short { flex: 0 1 5rem; min-width: 3.5rem; }
+.bk-fields .is-short { flex: 0 1 4rem; min-width: 3.5rem; }
 .bk-fields :is(input, select) { width: 100%; }
 .mv-start { color: var(--accent-text); font-weight: 600; cursor: pointer; }
 .gv-moves .mv-crow.mv-start { color: var(--accent-text); }
@@ -7278,7 +7283,6 @@ input.queue-search {
 .bk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
 .bk-row.is-end { justify-content: flex-end; }
 .gv-details.is-even { grid-template-columns: 1fr 1fr; }
-.gv-delete { margin-right: auto; }
 .bk-row .gv-glyphs { flex-wrap: wrap; }
 .bk-row .gv-glyphs button { white-space: nowrap; }
 .bk-row label { display: inline-flex; align-items: center; gap: 0.4rem; }

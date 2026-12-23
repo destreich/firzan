@@ -125,6 +125,14 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       const row = e.target.closest("[data-game]");
       if (row) this.openGame(row.dataset.game);
     });
+    on("gv-rows", "contextmenu", async (e) => {
+      const row = e.target.closest("[data-game]");
+      if (!row) return;
+      e.preventDefault();
+      const id = row.dataset.game;
+      await this.openGame(id);
+      if (this.gv.open?.id === id) this._openLibraryMenu(row, [["Details…", () => this._gvDetails()], null, ["Delete game", () => this._gvDeleteGame(), true]], { x: e.clientX, y: e.clientY });
+    });
     // In the list, up and down go to the next game
     on("gv-rows", "keydown", (e) => {
       const row = e.target.closest("[data-game]");
@@ -162,6 +170,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     });
     on("gv-title", "click", (e) => {
       if (e.target.closest("[data-details]")) this._gvDetails();
+      else if (e.target.closest("[data-delete]")) this._gvDeleteGame();
     });
   }
 
@@ -293,8 +302,8 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
   }
 
   // ------------------------------------------------------------- adding and deleting games
-  // One change to a book's list of games, then that list with `open_id` (or the first game) on the page
-  async _gvBookEdit(kind, name, index, op, open = null) {
+  // One change to a book's list of games, then the list with the new game on the page, or `next`
+  async _gvBookEdit(kind, name, index, op, open = null, next = "") {
     await open?.saving;
     const res = await apiPost("/api/book/edit", { kind, name, index, base: open?.base, op });
     if (res.busy) throw new Error("Your books are being read right now. Try again in a moment");
@@ -303,11 +312,54 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     if (kind === "mine") this._xpForgetYours();
     this.applyServerState(await apiGet("/api/state"));
     this._renderViewerList();
-    if (op.type === "new") await this.openGame(res.id);
-    else {
-      this._renderViewer();
-      this._openFirstGame();
+    if (res.left_scid) this.showToast(`${res.games[0]?.db_label || name} is now edited here, so SCID no longer updates it.`, "info", 6000);
+    if (op.type !== "remove") await this.openGame(res.id);
+    else if (this._viewerGame(next)) await this.openGame(next);
+    else await this._openFirstGame();
+    this._gvStatus("Saved");
+  }
+
+  async _gvDeleteGame() {
+    const { open } = this.gv;
+    if (!open || open.deleting) return;
+    open.deleting = true;
+    this._gvSaveNote();
+    await open.saving;
+    const { game, text, id } = open;
+    const rows = this._viewerRows().map((g) => g.id);
+    const at = rows.indexOf(id);
+    const entry = { kind: game.mine ? "mine" : "game", name: game.db_name, index: game.game_index, text, id };
+    try {
+      await this._gvBookEdit(entry.kind, entry.name, entry.index, { type: "remove" }, open, rows[at + 1] || rows[at - 1]);
+    } catch (err) {
+      open.deleting = false;
+      this.showToast(`Not deleted: ${err.message}`, "bad", 7000);
+      return;
     }
+    this.gv.removed.push(entry);
+    document.getElementById("gv-undo").disabled = false;
+    this.showToast(`Deleted ${game.players || "the game"} from ${game.db_label}.`, "info", 8000, () => this._gvBringBack(entry));
+  }
+
+  // Undo a deletion, unless it's back already (an earlier version of the book was restored)
+  async _gvBringBack(entry) {
+    const { gv } = this;
+    const removed = this._gvRemoved();
+    const i = removed.indexOf(entry);
+    if (i < 0) return;
+    removed.splice(i, 1);
+    const inBook = gv.page === "book";
+    if (inBook ? !entry.ids.some((id) => gv.book.cards.has(id)) : !this._viewerGame(entry.id)) {
+      try {
+        const op = { type: "insert", text: entry.text };
+        if (!inBook) await this._gvBookEdit(entry.kind, entry.name, entry.index, op);
+        else if (!await this._bkChangeBook(op, entry.index)) removed.push(entry);
+      } catch (err) {
+        removed.push(entry);
+        this.showToast(`Not brought back: ${err.message}`, "bad", 7000);
+      }
+    }
+    document.getElementById("gv-undo").disabled = !gv.open?.undo.length && !removed.length;
   }
 
   _gvNewGame() {
@@ -324,7 +376,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       <label class="lib-field"><span>Add to</span><select name="book">${books.map((b) => `<option value="${escapeHtml(`${b.kind}/${b.name}`)}"${b === to ? " selected" : ""}>${escapeHtml(b.display_name)}</option>`).join("")}</select></label>
       <div class="gv-details is-even">${field("White", "White")}${field("Black", "Black")}${field("Event", "Event")}${field("Date", "Date", `placeholder="2026-08-03"`)}</div>
       <label class="lib-field"><span>Result</span><select name="Result">${Object.entries(GV_RESULTS).map(([v, label]) => `<option value="${v}"${v === "*" ? " selected" : ""}>${v === "*" ? "Unfinished or unknown" : label}</option>`).join("")}</select></label>
-      <p>Then play its moves on the board.</p>`,
+      <p>Then play its moves on the board. Everything is saved as you go.</p>`,
     "Create", async () => {
       const { book: picked, ...tags } = Object.fromEntries(new FormData(dlg.querySelector("form")));
       const target = books.find((b) => `${b.kind}/${b.name}` === picked);
@@ -348,7 +400,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     const fixed = ["FEN", "SetUp", "PlyCount"];
     const row = (tag, value) => `<div class="gv-tag"><span title="${escapeHtml(tag)}">${escapeHtml(tag)}</span><input type="text" data-tag="${escapeHtml(tag)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(tag)}" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-ghost btn-xs" data-remove aria-label="Remove ${escapeHtml(tag)}">Remove</button></div>`;
     const offered = [...new Set([...GV_KNOWN_TAGS, ...this.state.games.flatMap((g) => Object.keys(g.tags))])].filter((t) => !usual.includes(t)).sort();
-    const { dlg, run } = this._libraryDialog("Game details", `
+    const { dlg } = this._libraryDialog("Game details", `
       <div class="gv-details">
         ${field("White", "White")}${field("WhiteElo", "Rating", `inputmode="numeric"`)}
         ${field("Black", "Black")}${field("BlackElo", "Rating", `inputmode="numeric"`)}
@@ -375,12 +427,6 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       if (res.error || res.moved) throw new Error(res.error || "This game was changed somewhere else. Close this and open it again to see it as it is now");
     });
     dlg.classList.add("is-wide");
-    dlg.querySelector(".modal-foot").insertAdjacentHTML("afterbegin", `<button type="button" class="btn btn-ghost btn-sm gv-delete" data-delete>Delete game</button>`);
-    dlg.querySelector("[data-delete]").addEventListener("click", () => {
-      const { game } = open;
-      if (!window.confirm(`Delete ${game.players || "this game"} from ${game.db_label}?\n\nThe book as it was before today's first change stays in the Library, under History.`)) return;
-      run(() => this._gvBookEdit(game.mine ? "mine" : "game", game.db_name, game.game_index, { type: "remove" }, open));
-    });
     const list = dlg.querySelector("[data-tags]");
     const name = dlg.querySelector("[data-new]");
     const add = () => {

@@ -57,6 +57,14 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
       const el = e.target.closest("[data-index]");
       if (el) this._bkOpen(Number(el.dataset.index), { card: el.dataset.card });
     });
+    on("bk-list", "contextmenu", async (e) => {
+      const el = e.target.closest("[data-index]");
+      if (!el) return;
+      e.preventDefault();
+      const index = Number(el.dataset.index);
+      await this._bkOpen(index, { card: el.dataset.card });
+      if (this.gv.open?.index === index && !this.gv.setup) this._openLibraryMenu(el, this._bkMenu(), { x: e.clientX, y: e.clientY });
+    });
     on("bk-foot", "click", (e) => {
       if (e.target.closest("[data-drill]")) this._bkDrill();
     });
@@ -68,6 +76,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     details.addEventListener("click", (e) => {
       const act = e.target.closest("[data-bk]")?.dataset.bk;
       if (act === "setup") this._bkSetUp(this.gv.open.tree.fen);
+      else if (act === "delete") this._bkDelete();
       else if (act === "menu") {
         e.stopPropagation(); // a click anywhere else closes the menu
         this._openLibraryMenu(e.target.closest("button"), this._bkMenu());
@@ -83,7 +92,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     const same = open?.book && open.book.kind === kind && open.book.name === name;
     if (!same) {
       const row = this._books(kind).find((b) => b.name === name);
-      gv.book = { kind, name, display_name: row?.display_name || name, items: [], cards: new Map(), removed: null };
+      gv.book = { kind, name, display_name: row?.display_name || name, items: [], cards: new Map(), removed: [] };
       document.getElementById("bk-find").value = "";
     } else open.book.display_name = this._books(kind).find((b) => b.name === name)?.display_name || name;
     gv.want = { card, create, fresh: !same };
@@ -152,7 +161,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
       gv.open = null;
       this._bkList();
       this.gvEngine.sync();
-      document.getElementById("gv-undo").disabled = !book.removed;
+      document.getElementById("gv-undo").disabled = !book.removed.length;
       document.getElementById("gv-redo").disabled = true;
       return;
     }
@@ -188,7 +197,6 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
   _bkSaved(open, res) {
     if (this.gv.book !== open.book) return;
     this._bkListed(res);
-    Object.assign(open.book, { removed: null });
     this.gv.dirty = open.book;
     if (open.book.kind === "repertoire") {
       this.xp.seen.clear();
@@ -344,7 +352,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     const el = document.getElementById("gv-title");
     if (el.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
     const field = (key, label, value, extra = "") => `<label class="lib-field ${extra}"><span>${label}</span><input type="text" data-field="${key}" value="${escapeHtml(value)}" maxlength="120" autocomplete="off" spellcheck="false"></label>`;
-    const menu = `<button type="button" class="row-menu-btn" data-bk="menu" aria-label="More" title="More">⋯</button>`;
+    const menu = `<button type="button" class="btn btn-ghost btn-sm" data-bk="delete" title="Delete this ${BK_NAMES[book.kind].item} from the book">Delete</button><button type="button" class="row-menu-btn" data-bk="menu" aria-label="More" title="More">⋯</button>`;
     if (book.kind === "repertoire") {
       el.innerHTML = `<div class="bk-fields">${field("Event", "Chapter", open.tags.find(([t]) => t === "Event")?.[1].replace(/^\?$/, "") || "", "is-wide")}${menu}</div>`;
       return;
@@ -451,20 +459,18 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     const { open, book } = this.gv;
     const cards = book.byGame.get(open.index) || [];
     const started = cards.filter((c) => c.status).length;
-    const what = book.kind === "exercise" ? `exercise ${this._bkStartName(this._bkStart())}`.trim() : book.items[open.index - 1].event || "this chapter";
-    if (started > 1 && !window.confirm(`Delete ${what}?\n\nYou have started ${started} of its ${book.kind === "exercise" ? "exercises" : "lines"}. Undo brings it back with your progress.`)) return;
-    const removed = { index: open.index, text: open.text };
-    const res = await this._bkChangeBook({ type: "remove" });
-    if (!res) return;
-    book.removed = removed;
+    const names = cards.map((c) => c.ref.replace(/\s*\(.*\)$/, ""));
+    const several = book.kind === "exercise" && cards.length > 1;
+    const what = several ? `exercises ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+      : book.kind === "exercise" ? `exercise ${this._bkStartName(this._bkStart())}`.trim() : book.items[open.index - 1].event || "this chapter";
+    if (several && !window.confirm(`Delete ${what}?\n\nThey are in one game, so they go together. To drop only one of them, go to its first move and choose "Don't start here".`)) return;
+    if (!several && started > 1 && !window.confirm(`Delete ${what}?\n\nYou have started ${started} of its lines. Undo brings it back with your progress.`)) return;
+    await open.saving;
+    const entry = { index: open.index, text: open.text, ids: cards.map((c) => c.id) };
+    if (!await this._bkChangeBook({ type: "remove" })) return;
+    book.removed.push(entry);
     document.getElementById("gv-undo").disabled = false;
-    this.showToast(`Deleted ${what}. Ctrl+Z brings it back.`, "info", 5000);
-  }
-
-  async _bkBringBack() {
-    const { removed } = this.gv.book;
-    this.gv.book.removed = null;
-    await this._bkChangeBook({ type: "insert", text: removed.text }, removed.index);
+    this.showToast(`Deleted ${what}.`, "info", 8000, () => this._gvBringBack(entry));
   }
 
   // A change to the list itself. Returns the server's answer, or null when it didn't happen.
@@ -491,7 +497,6 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     }
     this.gv.dirty = book;
     if (book !== this.gv.book || this.gv.page !== "book") return res;
-    book.removed = null;
     this._gvStatus("Saved");
     if (res.left_scid) this.showToast(`${book.display_name} is now edited here, so SCID no longer updates it.`, "info", 6000);
     this.gv.open = null;

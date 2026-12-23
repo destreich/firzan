@@ -35,8 +35,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   _initViewer() {
     // `open`: the game on the page: what the server sent, `node` (the move on the board), undo and redo.
     // The Games page and the book editor each have one, and `kept` is the other's. `book`: the book in
-    // the editor; `setup`: a position being set up there
-    this.gv = { open: null, timer: 0, analysis: null, hover: null, hot: null, page: "viewer", kept: null, book: null, setup: null };
+    // the editor; `setup`: a position being set up there; `removed`: the games deleted here, last one last
+    this.gv = { open: null, timer: 0, analysis: null, hover: null, hot: null, page: "viewer", kept: null, book: null, setup: null, removed: [] };
     // The Explorer's own drawing, with a line, a side and a place of its own: `this.xp` in there is this
     const pane = Object.assign(Object.create(this.xp), {
       treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0,
@@ -163,7 +163,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   _openFirstGame() {
     const first = this._viewerRows()[0];
     document.getElementById("page-viewer").classList.toggle("is-empty", !first && !this.gv.open);
-    if (first) this.openGame(first.id);
+    return first && this.openGame(first.id);
   }
 
   // Show a book's games on the page (from the Library)
@@ -285,7 +285,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     document.getElementById("gv-title").innerHTML = `<h2>${name(game.white, ratings[0])} – ${name(game.black, ratings[1])}
       <span>${gvResult(game.result)}</span></h2>
       <p><span>${escapeHtml([game.event, game.site.replace(/^https?:\/\//, ""), game.round && `Round ${game.round}`, gvDate(game.date), game.annotator && `Notes by ${game.annotator}`].filter(Boolean).join(" · "))}</span>
-        <button type="button" class="btn btn-ghost btn-xs" data-details title="See and edit everything the PGN says about this game">Details</button></p>`;
+        <button type="button" class="btn btn-ghost btn-xs" data-details title="See and edit everything the PGN says about this game">Details</button>
+        <button type="button" class="btn btn-ghost btn-xs" data-delete title="Delete this game from ${escapeHtml(game.db_label)}">Delete game</button></p>`;
   }
 
   _gvMoves() {
@@ -393,7 +394,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const i = node._parent ? node._parent.children.indexOf(node) : 0;
     const up = !i ? "" : `<button type="button" class="btn btn-ghost btn-xs" data-tool="up" title="${i > 1 ? "One place higher among the moves here" : `Play this instead of ${escapeHtml(node._parent.children[0].san)}, which becomes a side line`}">${i > 1 ? "Move up" : "Make main move"}</button>`;
     document.getElementById("gv-tools").innerHTML = !node._parent ? "" : `${this._bkStartTool(node)}${up}<button type="button" class="btn btn-ghost btn-xs" data-tool="delete" title="Delete this move and everything after it (Delete)">Delete from ${escapeHtml(this._gvLabel(node))}</button>`;
-    document.getElementById("gv-undo").disabled = !open.undo.length && !(open.book && this.gv.book.removed);
+    document.getElementById("gv-undo").disabled = !open.undo.length && !this._gvRemoved().length;
     document.getElementById("gv-redo").disabled = !open.redo.length;
   }
 
@@ -808,10 +809,15 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     });
   }
 
+  // What was deleted on this page and can come back: games, or a book's exercises or chapters
+  _gvRemoved() {
+    return this.gv.page === "book" ? this.gv.book?.removed || [] : this.gv.removed;
+  }
+
   _gvUndo(from, to) {
     const { open } = this.gv;
-    if (from === "undo" && this.gv.page === "book" && !open?.undo.length && this.gv.book?.removed) {
-      this._bkBringBack();
+    if (from === "undo" && !open?.undo.length && this._gvRemoved().length) {
+      this._gvBringBack(this._gvRemoved().at(-1));
       return;
     }
     if (!open || open.busy) return;

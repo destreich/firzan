@@ -92,9 +92,15 @@ test("editor: a new exercise from a position, and where one in a game starts", a
   await expect(page.locator("#bk-foot")).toContainText("Not started yet");
 
   // Deleted, and back again
-  await page.click('[data-bk="menu"]');
+  await page.click('[data-bk="delete"]');
+  await expect(page.locator("#bk-list [data-index]")).toHaveCount(4);
+  await page.locator(".toast.has-undo button").click();
+  await expect(page.locator("#bk-list [data-index]")).toHaveCount(5);
+  // The same from the list, on a right click
+  await page.locator("#bk-list .is-open").click({ button: "right" });
   await page.click("#context-menu .ctx-danger");
   await expect(page.locator("#bk-list [data-index]")).toHaveCount(4);
+  await page.locator("#bk-list [data-index]").first().click();
   await page.keyboard.press("Control+z");
   await expect(page.locator("#bk-list [data-index]")).toHaveCount(5);
   await expect(page.locator("#gv-moves")).toContainText("Ra8#");
@@ -161,7 +167,6 @@ test("library: start an empty book in the editor", async ({ app: page }) => {
 });
 
 test("games: enter a new one, and delete it", async ({ app: page }) => {
-  page.on("dialog", (d) => d.accept());
   await page.click("#nav-viewer");
   await page.click("#gv-new");
   await page.locator(".lib-dialog [name=White]").fill("Anna");
@@ -176,7 +181,30 @@ test("games: enter a new one, and delete it", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await expect(page.locator("#gv-title")).toContainText("Anna – Bert");
   await expect(page.locator("#gv-moves")).toContainText("d5");
-  await page.click("[data-details]");
-  await page.click(".lib-dialog [data-delete]");
-  await expect(page.locator(".gv-game")).toHaveCount(2);
+  const games = page.locator(".gv-game");
+  const order = () => page.evaluate(() => window.app.state.games.map((g) => [g.id, g.game_index]));
+  const before = await order();
+  await page.click("#gv-title [data-delete]");
+  await expect(games).toHaveCount(2);
+  await expect(page.locator("#gv-title")).not.toContainText("Anna");
+  await saved(page);
+  await page.locator(".toast.has-undo button").click();
+  await expect(games).toHaveCount(3);
+  await expect(page.locator("#gv-title")).toContainText("Anna – Bert");
+  await expect(page.locator("#gv-moves")).toContainText("d5");
+  expect(await order()).toEqual(before);
+  await expect(page.locator("#gv-undo")).toBeDisabled();
+
+  // Right-clicking games in the list; Ctrl+Z brings them back one after the other
+  for (const left of [2, 1, 0]) {
+    await games.last().click({ button: "right" });
+    await page.locator("#context-menu .ctx-danger", { hasText: "Delete game" }).click();
+    await expect(games).toHaveCount(left);
+  }
+  for (const back of [1, 2, 3]) {
+    await page.keyboard.press("Control+z");
+    await expect(games).toHaveCount(back);
+    await expect(page.locator("#gv-title h2")).toBeVisible();
+  }
+  expect(await order()).toEqual(before);
 });

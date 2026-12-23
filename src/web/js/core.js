@@ -870,6 +870,7 @@ class ScidDrillsApp {
   showPage(page, skipRebuild = false, browse = false, resume = false) {
     if (!skipRebuild) this._statsReturn = false;
     this.activePage = page;
+    document.querySelectorAll(".toast.has-undo").forEach((el) => el.remove());
     // No engine left thinking behind another page, and no note left unsaved
     this.xpEngine.sync();
     this._gvLeave();
@@ -1789,12 +1790,23 @@ class ScidDrillsApp {
   }
 
   // ------------------------------------------------------------- toasts
-  showToast(message, kind = "info", durationMs = 4000) {
+  // `undo`: takes back what the message is about. Its button goes with the page it was made on.
+  showToast(message, kind = "info", durationMs = 4000, undo = null) {
     const stack = document.getElementById("toast-stack");
     const div = document.createElement("div");
     div.className = `toast ${kind}`;
     div.textContent = message;
     div.title = "Click to dismiss";
+    if (undo) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-secondary btn-xs";
+      btn.textContent = "Undo";
+      btn.title = "";
+      btn.addEventListener("click", undo);
+      div.classList.add("has-undo");
+      div.append(btn);
+    }
     stack.appendChild(div);
     // Errors stay longer; any toast waits while the pointer is on it and goes on a click
     const ms = kind === "bad" ? Math.max(durationMs, 8000) : durationMs;
