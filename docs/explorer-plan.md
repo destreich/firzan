@@ -37,7 +37,7 @@ An update needs the same again while it runs, because the old copy stays in use 
 
 **3. The app** looks positions up directly in those files. Nothing extra stays running, and the database isn't loaded into memory.
 
-**Rare positions.** Positions reached in one or two games are 96% of all positions, and storing them would take about 16 GB more. Instead, the app gets them by replaying the few games that reached the position before. For a position you didn't reach through the tree, it searches every game, which takes several seconds.
+**Rare positions.** Positions reached in one or two games are 96% of all positions, and storing them would take about 16 GB more. Instead, the app searches every game for them when you get to one. That takes 0.2 to 2 seconds, because most games can be ruled out after a few moves, and it finds games that arrived by another move order too.
 
 ## Decisions I've made
 
@@ -66,8 +66,8 @@ Each step ends with something that works, and gets its own commit when you say s
 | Step | What gets built | Finished when |
 |---|---|---|
 | **1. Importer for `.si5`** (built) | C# importer, the database files, and a Reference databases section on the Sources page with progress, Cancel, Update and Remove | Every count for the start position equals SCID's index, and 1,000 random positions match a separate count made with python-chess |
-| **2. Looking things up** | Positions, tree, filters, game lists and games, in Python | It gives the same numbers as the mockup, and a typical position takes under 0.1 seconds |
-| **3. The Explorer page** | The mockup's design, with a board of its own so a drill in progress isn't disturbed | You can use it on the Gigabase on both your PC and your laptop |
+| **2. Looking things up** (built) | Positions, tree, filters, game lists and games, in Python | The numbers match a game-by-game recount, and a typical position takes under 0.1 seconds (it takes about 3 ms). They come out slightly higher than the mockup's, which left out games that reached a position late or through an unusual move order |
+| **3. The Explorer page** (built) | The mockup's design, with a board of its own so a drill in progress isn't disturbed | You can use it on the Gigabase on both your PC and your laptop |
 | **4. Links to your training** | Repertoire marks, coverage, memory, your results, Drill these lines, Open in Explorer | The marks agree with the Openings page |
 | **5. Live engine** | The switch, evaluation bar, lines and arrow | No Stockfish process is left after any way of stopping it |
 | **6. PGN import** | A PGN reader for the same importer | The same games give the same database from PGN and from `.si5` |

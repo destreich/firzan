@@ -2894,3 +2894,77 @@ test("sources: import a reference database, update it when it changes, and remov
   await row.locator("[data-refdb-remove]").click();
   await expect(section).toContainText("Nothing imported yet");
 });
+
+test("explorer: moves, filters, tree, a rare position and a game", async ({ app: page }) => {
+  // Nothing imported yet: it says so and leads to Sources
+  await page.click("#nav-explorer");
+  await expect(page.locator("#xp-right")).toContainText("No database yet");
+  await page.click("[data-xp-sources]");
+  await page.locator("[data-refdb-add]").click();
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  await page.click("#nav-explorer");
+  const facts = page.locator(".xp-facts");
+  const rows = page.locator(".xp-moves tbody tr");
+  const line = page.locator("#xp-line");
+  await expect(facts).toContainText("60 games");
+  await expect(page.locator(".xp-opening h2")).toHaveText("Start position");
+  const played = await page.evaluate(() => window.app._xpMoves().map((m) => m.n));
+  expect(played.reduce((a, b) => a + b, 0)).toBe(60);
+
+  // A filter changes every figure at once, and can be cleared
+  await page.click('#xp-era [data-v="2"]');
+  const recent = await page.evaluate(() => window.app._xpMoves().reduce((sum, m) => sum + m.n, 0));
+  expect(recent).toBeLessThan(60);
+  await expect(facts).toContainText(`${recent} of 60 games`);
+  const years = await page.evaluate(() => window.app._xpTopGames().map((g) => g.year));
+  expect(years.every((y) => y >= 2020)).toBe(true);
+  await page.click("[data-xp-clear]");
+  await expect(facts).toContainText("60 games");
+
+  // Click a move, go back, forward again, and turn the board
+  const san = await rows.first().locator(".xp-move").innerText();
+  await rows.first().click();
+  await expect(line).toContainText(san);
+  await expect(facts).toContainText("Black to move");
+  await page.keyboard.press("ArrowLeft");
+  await expect(facts).toContainText("White to move");
+  await expect(line.locator(".is-later")).toHaveText(san);
+  await page.keyboard.press("ArrowRight");
+  await expect(line.locator(".is-current")).toHaveText(san);
+  await page.keyboard.press("f");
+  await expect(page.locator("#xp-board .sq").first()).toHaveAttribute("data-sq", "h1");
+  await page.keyboard.press("Home");
+
+  // Play a move by hand
+  await page.locator('#xp-board .sq[data-sq="h2"]').click();
+  await page.locator('#xp-board .sq[data-sq="h4"]').click();
+  await expect(line).toContainText("h4");
+  // Nobody opens like this: the search finds no game
+  for (const uci of ["h7h5", "h1h3", "h8h6", "h3a3"]) {
+    await page.waitForFunction((u) => window.app.xp.data.legal[u], uci);
+    await page.evaluate((u) => window.app._xpPlay([{ uci: u, san: window.app.xp.data.legal[u] }]), uci);
+  }
+  await expect(page.locator("#xp-right")).toContainText("None of the 60 games reached this position", { timeout: 20_000 });
+
+  // The tree: a card plays its whole line
+  await page.keyboard.press("Home");
+  await page.click('[data-xp-view="tree"]');
+  const card = page.locator(".xp-card").nth(1);
+  const moves = (await card.getAttribute("data-line")).split(" ");
+  await card.click();
+  await expect(line.locator("button")).toHaveCount(moves.length);
+
+  // A game opens where it reached the position, and can be explored from
+  await page.locator(".xp-games tbody tr").first().click();
+  await expect(page.locator(".xp-score .is-current")).toHaveAttribute("data-game-ply", String(moves.length));
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".xp-score .is-current")).toHaveAttribute("data-game-ply", String(moves.length + 1));
+  await page.click("[data-xp-from-game]");
+  await expect(line.locator(".is-current")).toHaveAttribute("data-ply", String(moves.length + 1));
+
+  // The page remembers its view and side after a reload
+  await page.reload();
+  await page.click("#nav-explorer");
+  await expect(page.locator(".xp-card").first()).toBeVisible();
+  await expect(page.locator('#xp-side [data-v="black"]')).toHaveClass(/active/);
+});

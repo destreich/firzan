@@ -319,8 +319,11 @@ function parseFenPieces(fen) {
 }
 
 class ChessBoardWidget {
-  constructor(container, { onMove } = {}) {
+  // outerRanks, outerFiles: where the coordinates go when they are set to show outside the board
+  constructor(container, { onMove, outerRanks = null, outerFiles = null } = {}) {
     this.el = container;
+    this.outerRanks = outerRanks;
+    this.outerFiles = outerFiles;
     this.onMove = onMove || (() => {});
     this.piecesSvg = {};
 
@@ -332,7 +335,7 @@ class ChessBoardWidget {
     this.lastMove = null;     // uci string
     this.checkSq = null;
     this.hintSq = null;
-    this.arrows = [];         // [{ from, to, kind }]  kind: 'best' | 'wrong' | 'info'
+    this.arrows = [];         // [{ from, to, kind }]  kind: 'best' | 'wrong' | 'info', or { from, to, color, width, opacity }
     this.nagBadge = null;     // { sq, sym, color } | null
 
     this.selectedSq = null;
@@ -403,8 +406,8 @@ class ChessBoardWidget {
   }
 
   _renderOuterCoords() {
-    const ranksEl = document.getElementById("outer-ranks");
-    const filesEl = document.getElementById("outer-files");
+    const ranksEl = this.outerRanks;
+    const filesEl = this.outerFiles;
     if (ranksEl) {
       const ranks = this.flipped ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
       ranksEl.innerHTML = ranks.map((r) => `<span>${r}</span>`).join("");
@@ -608,7 +611,7 @@ class ChessBoardWidget {
       this.svgOverlay.appendChild(circle);
     }
 
-    const drawArrow = (from, to, color, opacity = 0.84) => {
+    const drawArrow = (from, to, color, opacity = 0.84, width = 14) => {
       const [x1, y1] = sqCenter(from);
       const [x2, y2] = sqCenter(to);
       const dx = x2 - x1;
@@ -621,8 +624,8 @@ class ChessBoardWidget {
       const startY = y1 + uy * 18;
       const tipX = x2 - ux * 12;
       const tipY = y2 - uy * 12;
-      const headLen = 28;
-      const headW = 19;
+      const headLen = 14 + width;
+      const headW = 7 + width * 0.86;
       const baseX = tipX - ux * headLen;
       const baseY = tipY - uy * headLen;
       const px = -uy;
@@ -636,8 +639,8 @@ class ChessBoardWidget {
       line.setAttribute("y1", startY);
       line.setAttribute("x2", baseX);
       line.setAttribute("y2", baseY);
-      line.setAttribute("stroke", color);
-      line.setAttribute("stroke-width", "14");
+      line.style.stroke = color; // as a style, so it can be one of the theme's variables
+      line.setAttribute("stroke-width", String(width));
       line.setAttribute("stroke-linecap", "round");
       g.appendChild(line);
 
@@ -648,7 +651,7 @@ class ChessBoardWidget {
         `${baseX - px * headW},${baseY - py * headW}`,
       ].join(" ");
       poly.setAttribute("points", pts);
-      poly.setAttribute("fill", color);
+      poly.style.fill = color;
       g.appendChild(poly);
 
       this.svgOverlay.appendChild(g);
@@ -667,7 +670,7 @@ class ChessBoardWidget {
       warn: "#f59e0b",
     };
     for (const arr of this.arrows) {
-      drawArrow(arr.from, arr.to, palette[arr.kind] || palette.info, 0.86);
+      drawArrow(arr.from, arr.to, arr.color || palette[arr.kind] || palette.info, arr.opacity ?? 0.86, arr.width);
     }
 
     // Move-quality or position-evaluation SVG circle badge (SCID 5.2 / En Croissant style)

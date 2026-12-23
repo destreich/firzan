@@ -52,6 +52,10 @@
           <span class="nav-label">Games</span>
           <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
+        <button class="nav-item" data-page="explorer" id="nav-explorer" title="Explore a game database: what's played in a position, and how it scores">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 12c5 0 5-7 10-7M7 12c5 0 5 7 10 7"/></svg>
+          <span class="nav-label">Explorer</span>
+        </button>
         <button class="nav-item" data-page="stats" id="nav-stats" title="Study stats and review forecast">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 4v15a1 1 0 0 0 1 1h15"/><path d="m8 15 3.5-4 3 2.5L19 8"/></svg>
           <span class="nav-label">Stats</span>
@@ -831,6 +835,44 @@
         </div>
       </section>
 
+      <!-- EXPLORER PAGE: a reference database, position by position (dbexplorer.js) -->
+      <section class="page" id="page-explorer">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="page-title">Explorer</h1>
+            <select id="xp-db" class="hidden" aria-label="Database" title="The database to explore"></select>
+            <span class="meta-summary" id="xp-meta"></span>
+          </div>
+          <div class="topbar-right" id="xp-filters">
+            <span class="xp-label" id="xp-band-label">Average rating</span>
+            <div class="scope-switcher" id="xp-band" role="group" aria-labelledby="xp-band-label" title="Only games where the players' ratings average at least this"></div>
+            <span class="xp-label" id="xp-era-label">Years</span>
+            <div class="scope-switcher" id="xp-era" role="group" aria-labelledby="xp-era-label" title="Only games from these years"></div>
+          </div>
+        </header>
+        <div class="xp-grid" id="xp-grid">
+          <div class="xp-left">
+            <div class="board-frame">
+              <div class="outer-ranks" id="xp-outer-ranks" aria-hidden="true"></div>
+              <div class="chess-board" id="xp-board" aria-label="Chess board"></div>
+              <div class="outer-corner" aria-hidden="true"></div>
+              <div class="outer-files" id="xp-outer-files" aria-hidden="true"></div>
+            </div>
+            <div class="xp-under">
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-start" title="Start (Home)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-back" title="Back (←)" aria-label="Back"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" stroke-width="2.4"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-fwd" title="Forward, or the most played move (→)" aria-label="Forward"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg></button>
+              <button class="btn btn-secondary btn-xs btn-step" id="xp-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
+              <button class="btn btn-ghost btn-xs" id="xp-copy" title="Copy the moves so far as PGN">Copy line</button>
+              <span class="xp-label">Side</span>
+              <div class="scope-switcher" id="xp-side" role="group" aria-label="Side" title="Whose side you see the board and the scores from (F)"></div>
+            </div>
+            <div class="xp-line" id="xp-line" aria-label="Moves so far"></div>
+          </div>
+          <div class="xp-right" id="xp-right" aria-live="off"></div>
+        </div>
+      </section>
+
       <!-- DATABASES PAGE -->
       <section class="page" id="page-databases">
         <header class="topbar">
@@ -1252,6 +1294,7 @@
   <script src="/static/js/stats_lichess.js"></script>
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/refdb.js"></script>
+  <script src="/static/js/dbexplorer.js"></script>
   <div id="save-status"></div>
   <script src="/static/js/recall.js"></script>
   <script src="/static/js/today.js"></script>

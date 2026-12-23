@@ -900,9 +900,9 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
   _saveMove1Result(solved) { return this._saveReview(solved,false); }
 
-  _playMoveSound(san, node) {
+  _playMoveSound(san, node, board = this.board) {
     const isCapture = Boolean(san && san.includes("x"));
-    const pan = this.sound.filePan(node?.uci, this.board?.flipped);
+    const pan = this.sound.filePan(node?.uci, board?.flipped);
     if (node?.check_sq || (san && (san.includes("+") || san.includes("#")))) {
       this.sound.check(isCapture, pan);
     } else if (isCapture) {

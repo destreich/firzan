@@ -51,7 +51,10 @@ class ScidDrillsApp {
     this.sound = new window.SoundFX();
     this.board = new window.ChessBoardWidget(document.getElementById("chess-board"), {
       onMove: (uci, san) => this.onUserMove(uci, san),
+      outerRanks: document.getElementById("outer-ranks"),
+      outerFiles: document.getElementById("outer-files"),
     });
+    this._initExplorer();
 
     this._bindControls();
     this._initToday();
@@ -173,6 +176,7 @@ class ScidDrillsApp {
     try {
       const pieces = await apiGet("/api/pieces.json");
       this.board.setPieceSvgs(pieces);
+      this.xpBoard.setPieceSvgs(pieces);
 
       let initial = await apiGet("/api/state");
       // The app syncs once when it starts (on the server); a window that opens meanwhile waits for it
@@ -609,10 +613,11 @@ class ScidDrillsApp {
       else if (e.key === "Tab") this._trapSettingsFocus(e);
       return;
     }
-    if (!this._onTrainerPage()) return;
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
+    if (this.activePage === "explorer") return this._onExplorerKey(e);
+    if (!this._onTrainerPage()) return;
 
     const k = e.key.toLowerCase();
     if (/^[1-4]$/.test(k) && this.drillState==="completed" && !this.isGamesMode()) return this.actionMarkEasy(Number(k));
@@ -885,6 +890,9 @@ class ScidDrillsApp {
       this.toggleZenMode(false);
       this.renderDatabases();
       this.loadRefDbs();
+    } else if (page === "explorer") {
+      this.toggleZenMode(false);
+      this.loadExplorer();
     } else if (page === "stats") {
       this.toggleZenMode(false);
       this.loadStats();
