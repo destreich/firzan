@@ -27,6 +27,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     const list = all.filter((ex) => {
       if (terms.length && !this._matchesSearch(ex, terms)) return false;
       if (isOp) {
+        if (this._lineScope && !this._lineScope.ids.has(ex.id)) return false;
         if (dbVal !== "__all__" && ex.side !== dbVal) return false;
       } else {
         if (dbVal !== "__all__" && ex.db_label !== dbVal) return false;
@@ -495,10 +496,42 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.startQueue();
   }
 
+  // Openings with only some lines in the queue: the ones through a position on the Explorer page.
+  // The ones giving you most trouble come first, then the weakest memory; new ones come last.
+  drillLines(ids, side, move) {
+    const rows = this.state.openings.filter((r) => ids.includes(r.id) && r.state !== "retired");
+    if (!rows.length) return;
+    this.showPage("openings", true);
+    document.getElementById("queue-search").value = "";
+    document.getElementById("filter-db").value = side;
+    this.refreshChapterOptions("__all__");
+    document.getElementById("filter-status").value = "all";
+    document.getElementById("filter-order").value = "hardest";
+    document.getElementById("filter-hide-retired").checked = true;
+    // Not saved: your own filters come back with the next page you open
+    if (move) this._lineScope = { ids: new Set(rows.map((r) => r.id)), move };
+    this._renderLineScope();
+    this.startQueue();
+  }
+
+  _clearLineScope() {
+    if (!this._lineScope) return;
+    this._lineScope = null;
+    this._renderLineScope();
+    if (this.isOpeningMode()) this._restoreModeFiltersFromSettings();
+  }
+
+  _renderLineScope() {
+    const btn = document.getElementById("line-scope");
+    btn.classList.toggle("hidden", !this._lineScope);
+    btn.innerHTML = this._lineScope ? `<span>Through ${escapeHtml(this._lineScope.move)}</span><span aria-hidden="true">✕</span>` : "";
+  }
+
   // Every filter on this page back to its default (All, the default order, retired hidden) and
   // the search cleared; the item on the board stays if it's still in the queue
   resetFilters() {
     if (!this.state) return;
+    this._clearLineScope();
     const defaults = this.isGamesMode()
       ? { game_filter_db: "__all__", game_filter_era: "__all__", game_filter_status: "all", game_filter_order: "collection" }
       : this.isOpeningMode()
@@ -552,7 +585,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   _filtersAreDefault() {
     const search = document.getElementById("queue-search")?.value.trim() || "";
-    if (search) return false;
+    if (search || this._lineScope) return false;
     if (this.isGamesMode()) {
       return document.getElementById("filter-db").value === "__all__" &&
         document.getElementById("filter-game-era").value === "__all__" &&
@@ -754,7 +787,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     } else {
       const chVal = document.getElementById("filter-chapter").value;
       const list = (isOp ? this.state?.openings || [] : this.state?.exercises || []).filter((ex) =>
-        ex.state !== "retired" && (dbVal === "__all__" || (isOp ? ex.side : ex.db_label) === dbVal) &&
+        ex.state !== "retired" && (!isOp || !this._lineScope || this._lineScope.ids.has(ex.id)) && (dbVal === "__all__" || (isOp ? ex.side : ex.db_label) === dbVal) &&
         itemInChapterFilter(ex, chVal));
       const count = (test) => list.filter(test).length;
       const relearn = count((ex) => ex.status === "failed");
@@ -764,8 +797,8 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       tip = `Memory of the ${list.length} ${isOp ? "line" : "exercise"}${list.length === 1 ? "" : "s"} here, strongest first: ` +
         [[mastered, "mastered"], [list.length - mastered - relearn - fresh, "learned"], [relearn, "to relearn"], [fresh, "new"]]
           .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(" · ");
-      const picked = [dbVal, chVal].map((v, i) => (!v || v === "__all__" ? ""
-        : i === 0 ? (isOp ? `As ${v}` : v) : parseFamilyFilter(v)?.key || v)).filter(Boolean).join(" · ");
+      const picked = [dbVal, chVal, isOp && this._lineScope ? `Through ${this._lineScope.move}` : ""].map((v, i) => (!v || v === "__all__" ? ""
+        : i === 0 ? (isOp ? `As ${v}` : v) : i === 1 ? parseFamilyFilter(v)?.key || v : v)).filter(Boolean).join(" · ");
       hud = memoryHud(picked || (isOp ? "All openings" : "All exercises"), list, isOp ? "line" : "exercise",
         "One slice for each card, strongest first.");
     }
@@ -1368,6 +1401,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       ${isBlunderCard && ex.lichess_url
         ? `<button class="ctx-item" data-act="open_lichess_game" title="View the original game on Lichess.">Open game on Lichess</button>`
         : `<button class="ctx-item" data-act="open_lichess" title="Open this position on the Lichess analysis board.">Analyze on Lichess</button>`}
+      ${this._isStandardStartFen(ex.fen) ? `<button class="ctx-item" data-act="open_explorer" title="Look the moves up in your reference database.">Open in Explorer</button>` : ""}
       <button class="ctx-item" data-act="copy_fen" title="Copy the starting position in Forsyth–Edwards Notation.">Copy starting FEN</button>
       <button class="ctx-item" data-act="copy_pgn" title="Copy the moves as Portable Game Notation.">Copy PGN</button>
     `;
@@ -1398,6 +1432,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
             const det = await apiGet(detailEp);
             await this.openLichessForDetail(det);
           }
+        } else if (act === "open_explorer") {
+          const det = await apiGet(detailEp);
+          this.openInExplorer(this._mainlineMoves(det.tree), isOp ? ex.branch_ply : 0, det.side);
         } else if (act === "copy_fen") {
           await navigator.clipboard.writeText(ex.fen);
           this.showToast("Copied starting FEN.", "info", 2000);

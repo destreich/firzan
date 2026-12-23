@@ -30,6 +30,7 @@ import exercises as ex_mod
 import explore as explore_mod
 import games as games_mod
 import lichess as lichess_mod
+import links as links_mod
 import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
@@ -277,6 +278,7 @@ class AppState:
         self.refdb = refdb_mod.Library(
             os.path.join(base_data_dir, "databases"), os.path.join(base_data_dir, "bin"))
         self.explorer = explore_mod.Explorer(self.refdb)
+        self.links = links_mod.Links()   # ... and what your lines and games have to do with a position
         # Your Lichess games (fetched in the background with each sync) and how they meet your lines
         self.lichess = lichess_mod.Fetcher(
             common.LICHESS_GAMES_PATH if progress_path is None else os.path.join(base_data_dir, "lichess_games.json"),
@@ -699,6 +701,38 @@ class AppState:
             self._lichess_cache = (key, lichess_mod.analyze(games, self.openings, months=months, studied=studied))
         return self._lichess_cache[1]
 
+    def _links_version(self):
+        """Changes when the Explorer's links to your lines or your games do. Call with the lock held."""
+        username, speeds, rated, months = self._lichess_settings()
+        return f"{self._openings_gen}:{self.lichess.version}:{username.lower()}:{','.join(speeds)}:{rated}:{months}"
+
+    def _explorer_indexes(self):
+        """(your repertoire by position, your Lichess games by position or None, counted since)"""
+        with self.lock:
+            gen, lines = self._openings_gen, self.openings
+            username, speeds, rated, months = self._lichess_settings()
+        repertoire = self.links.repertoire(gen, lines)
+        if not username:
+            return repertoire, None, 0
+        games = self.links.games((self.lichess.version, username.lower(), tuple(speeds), rated),
+                                 lambda: self.lichess.games(username, speeds, rated))
+        return repertoire, games, links_mod.since(months, int(time.time() * 1000))
+
+    def explorer_position(self, db, moves, search=False):
+        """A position on the Explorer page, with what your training has on it."""
+        out = self.explorer.position(db, moves, search=search)
+        repertoire, games, since = self._explorer_indexes()
+        out["yours"] = links_mod.position(chess.Board(out["fen"]), repertoire, games, since)
+        return out
+
+    def explorer_tree(self, db, moves, band, era):
+        out = self.explorer.tree(db, moves, band, era)
+        board = chess.Board()
+        for uci in moves:
+            board.push_uci(uci)
+        links_mod.mark_tree(out["lines"], board, self._explorer_indexes()[0])
+        return out
+
     @atomic
     def _carry_over_opening_progress(self, line_history):
         """Move FSRS progress to opening lines whose IDs changed after a repertoire edit in SCID.
@@ -1034,6 +1068,7 @@ class AppState:
                 "openings": opening_rows,
                 "opening_summary": op_summary,
                 "lichess": self._lichess_state_out(lich),
+                "links_version": self._links_version(),
                 "repertoires": self._repertoires_out(),
                 "games": [self._serialize_game_row(g) for g in self.games],
                 "game_collections": self._game_collections_out(),
@@ -1850,11 +1885,11 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             try:
                 moves = explore_mod.move_list(q.get("moves"))
                 if path.endswith("tree"):
-                    out = explorer.tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)))
+                    out = app_state.explorer_tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)))
                 elif path.endswith("game"):
                     out = explorer.game(db, int(q.get("id", -1)), moves)
                 else:
-                    out = explorer.position(db, moves, search=path.endswith("search"))
+                    out = app_state.explorer_position(db, moves, search=path.endswith("search"))
             except explore_mod.Superseded:
                 out = {"superseded": True}
             except (ValueError, IndexError) as exc:

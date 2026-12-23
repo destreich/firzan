@@ -1,0 +1,161 @@
+"""Tests for links.py (what your training says about a position on the Explorer page)."""
+import json
+import os
+import random
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+import chess
+
+import links
+import repertoire
+import scid5_sample
+import server
+
+WHITE = """[Event "Ruy Lopez"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4) 3. Bb5 a6 (3... Nf6 4. d3) 4. Ba4 *
+
+[Event "Four Knights"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nf6 3. Nc3 Nc6 4. Bb5 *
+"""
+BLACK = """[Event "Slav"]
+[Result "*"]
+
+1. d4 d5 2. c4 c6 3. Nf3 Nf6 *
+"""
+
+
+def lines():
+    return (repertoire.load_repertoire_pgn_text(WHITE, "White_Repertoire")[0]
+            + repertoire.load_repertoire_pgn_text(BLACK, "Black_Repertoire")[0])
+
+
+def after(sans):
+    board = chess.Board()
+    for san in sans.split():
+        board.push_san(san)
+    return board
+
+
+class TestRepertoire(unittest.TestCase):
+    def setUp(self):
+        self.lines = lines()
+        self.book = links.Repertoire(self.lines)
+
+    def look(self, sans):
+        return links.position(after(sans), self.book)
+
+    def test_lines_through_a_position(self):
+        self.assertEqual(len(self.look("")["White"]["lines"]), 4)
+        self.assertEqual(len(self.look("")["Black"]["lines"]), 1)
+        self.assertEqual(len(self.look("e4 e5 Nf3 Nc6")["White"]["lines"]), 2)
+        self.assertEqual(self.look("a4")["White"]["lines"], [])
+
+    def test_a_move_has_the_lines_of_the_position_after_it(self):
+        for sans in ("", "e4", "e4 e5", "e4 e5 Nf3", "e4 e5 Nf3 Nc6 Bb5", "d4 d5"):
+            here = self.look(sans)
+            for side in links.SIDES:
+                for uci, move in here[side]["moves"].items():
+                    board = after(sans)
+                    board.push_uci(uci)
+                    self.assertEqual(move["lines"], links.position(board, self.book)[side]["lines"])
+
+    def test_your_move_and_your_answers(self):
+        self.assertEqual([u for u, m in self.look("e4 e5")["White"]["moves"].items() if m["direct"]], ["g1f3"])
+        replies = self.look("e4 e5 Nf3")["White"]["moves"]
+        self.assertEqual({u for u, m in replies.items() if m["ready"]}, {"b8c6", "d7d6", "g8f6"})
+
+    def test_another_move_order(self):
+        """2.Nc3 isn't in the repertoire, but 2.Nc3 Nc6 3.Nf3 Nf6 is the Four Knights again."""
+        moves = self.look("e4 e5 Nc3 Nc6 Nf3")["White"]["moves"]
+        self.assertEqual(set(moves), {"g8f6"})
+        self.assertFalse(moves["g8f6"]["direct"])
+        self.assertTrue(moves["g8f6"]["ready"])
+        self.assertEqual(self.look("e4 e5 Nc3 Nc6 Nf3")["White"]["lines"], [])
+
+    def test_the_end_of_a_line(self):
+        end = self.look("e4 e5 Nf3 d6 d4")["White"]
+        self.assertEqual((len(end["lines"]), end["moves"]), (1, {}))
+
+    def test_tree(self):
+        tree = [{"uci": "e2e4", "kids": [{"uci": "e7e5", "kids": []}, {"uci": "c7c5", "kids": []}]},
+                {"uci": "d2d4", "kids": []}]
+        links.mark_tree(tree, chess.Board(), self.book)
+        self.assertEqual([tree[0]["book"], *(k["book"] for k in tree[0]["kids"]), tree[1]["book"]],
+                         [["White"], ["White"], [], ["Black"]])
+
+
+class TestGames(unittest.TestCase):
+    def test_against_a_recount(self):
+        rnd = random.Random(4)
+        games = [{"m": " ".join(m.uci() for m in g.mainline_moves()), "c": rnd.choice("wb"),
+                  "res": rnd.choice("wdl"), "t": i} for i, g in enumerate(scid5_sample.random_games(200, seed=3))]
+        games = [g for g in games if g["m"]]
+        index = links.Games(games)
+        want = {}
+        for since in (0, 120):
+            want = {}
+            for g in games:
+                if g["t"] < since:
+                    continue
+                board, seen = chess.Board(), set()
+                for uci in g["m"].split():
+                    if board.epd() not in seen:
+                        seen.add(board.epd())
+                        row = want.setdefault(board.epd(), {"White": {}, "Black": {}})
+                        row = row["White" if g["c"] == "w" else "Black"].setdefault(uci, [0, 0, 0])
+                        row["wdl".index(g["res"])] += 1
+                    board.push_uci(uci)
+            for epd, row in list(want.items())[:1500]:
+                self.assertEqual(index.from_position(links._key(chess.Board(epd + " 0 1")), since), row)
+
+    def test_your_results_sit_next_to_your_lines(self):
+        games = links.Games([{"m": "e2e4 e7e5", "c": "w", "res": "w", "t": 5},
+                             {"m": "a2a3", "c": "w", "res": "l", "t": 5}, {"m": "e2e4", "c": "b", "res": "d", "t": 5}])
+        out = links.position(chess.Board(), links.Repertoire(lines()), games)
+        self.assertEqual(out["White"]["moves"]["e2e4"]["you"], [1, 0, 0])
+        self.assertEqual(out["White"]["moves"]["a2a3"], {"lines": [], "you": [0, 0, 1]})
+        self.assertEqual(out["Black"]["moves"]["e2e4"]["you"], [0, 1, 0])
+
+
+class TestApp(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+        def path(name):
+            return os.path.join(folder.name, name)
+        with open(path("lichess_games.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 0, "games": []}, f)
+        self.state = server.AppState(settings_path=path("settings.json"), cache_dir=path("pgn"),
+                                     progress_path=path("progress.json"), sync_state_path=path("sync.json"))
+        self.state.openings = lines()
+        self.state.openings_by_id = {ln.id: ln for ln in self.state.openings}
+
+    def test_indexes_follow_the_lines(self):
+        book, games, _ = self.state._explorer_indexes()
+        self.assertIsNone(games)                     # no Lichess name set
+        self.assertIs(self.state._explorer_indexes()[0], book)
+        version = self.state.get_state_payload()["links_version"]
+        self.state.openings = self.state.openings[:1]
+        self.state._openings_gen += 1
+        self.assertIsNot(self.state._explorer_indexes()[0], book)
+        self.assertNotEqual(self.state.get_state_payload()["links_version"], version)
+
+    def test_a_lichess_name_changes_the_version(self):
+        version = self.state.get_state_payload()["links_version"]
+        self.state.cfg["lichess_username"] = "someone"
+        self.assertNotEqual(self.state.get_state_payload()["links_version"], version)
+        self.assertIsNotNone(self.state._explorer_indexes()[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

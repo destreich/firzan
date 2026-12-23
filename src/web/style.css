@@ -4963,6 +4963,8 @@ input.queue-search {
   background: transparent;
   padding-inline: 0.3rem;
 }
+.queue-card .line-scope { background: var(--accent); color: var(--accent-fg); padding-inline: 0.5rem; }
+.queue-card .line-scope:hover { background: color-mix(in srgb, var(--accent) 80%, #fff); }
 .queue-table th {
   background: var(--sidebar);
   font-family: inherit;
@@ -6904,6 +6906,21 @@ input.queue-search {
 .xp-chip.is-low { color: #fff; }
 .xp-chip.is-few { opacity: 0.55; }
 .xp-note { padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-sm); }
+/* What your training says: your lines after a move, your own results, and the bar under the moves */
+.xp-moves .c-book { width: 9.2rem; }
+.xp-moves .c-own { width: 6rem; }
+.xp-moves.has-yours .c-games { width: 17%; }
+.xp-book { display: inline-flex; align-items: center; gap: 0.45rem; }
+.xp-book > span:last-child { color: var(--text-muted); font-size: var(--fs-sm); }
+.xp-book.is-transposed .xp-chip { opacity: 0.6; }
+.xp-chip.is-new { background: var(--field); color: var(--text-muted); }
+.xp-rep { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; min-height: 2.2rem; padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-md); }
+.xp-rep > span:first-child { margin-right: auto; }
+.xp-rep b { color: var(--text-strong); font-weight: 600; }
+.xp-gap { color: var(--warn); }
+.xp-rep-drill { display: flex; align-items: center; gap: 0.7rem; }
+.xp-rep-drill .prog-track { width: 5rem; margin: 0; }
+.xp-cut { color: var(--text-muted); font-size: var(--fs-xs); }
 .xp-games .c-result { width: 4.2rem; }
 .xp-games .c-year { width: 3.8rem; }
 .xp-games .c-event { width: 26%; }
@@ -6946,6 +6963,11 @@ input.queue-search {
 }
 .xp-card b { font-size: var(--fs-base); font-weight: 600; color: var(--text); }
 .xp-card i { font-style: normal; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.xp-card.is-book { background: color-mix(in srgb, var(--accent) 45%, var(--sidebar)); color: #c9d8e4; }
+.xp-card.is-book b { color: var(--text-strong); }
+.xp-tree-body path.is-book { stroke: var(--accent); }
+.xp-swatch { width: 1.1rem; height: 0.7rem; background: var(--sidebar); border: 1px solid var(--border); }
+.xp-swatch.is-book { background: color-mix(in srgb, var(--accent) 45%, var(--sidebar)); }
 .xp-card:is(:hover, :focus-visible) { outline: 2px solid var(--accent-text); }
 .xp-tree-end { position: absolute; left: 69%; right: 0; display: flex; align-items: center; gap: 0.6rem; height: calc(var(--xp-row) - 0.4rem); }
 .xp-tree-end .xp-wdl { flex: 1; }
@@ -6957,7 +6979,8 @@ input.queue-search {
 .xp-score { padding: 0.7rem 0.85rem; line-height: 1.95; font-size: var(--fs-base); }
 
 @media (max-width: 1500px) {
-  .xp-moves .c-games { width: 4.6rem; }
+  .xp-moves .c-games, .xp-moves.has-yours .c-games { width: 4.6rem; }
+  .xp-moves.has-yours .xp-rating { display: none; }
   .xp-share { grid-template-columns: 1fr; }
   .xp-share i { display: none; }
   .xp-card { padding: 0 0.35rem; }
@@ -6977,7 +7000,11 @@ input.queue-search {
 }
 @media (max-width: 700px) {
   .xp-charts { grid-template-columns: 1fr 1fr; }
-  .xp-rating { display: none; }
+  .xp-rating, .xp-moves :is(.c-own, tr > :nth-child(7)) { display: none; }
+  .xp-moves .c-move { width: 4rem; }
+  .xp-moves .c-book { width: 4.4rem; }
+  .xp-book > span:last-child { display: none; }
+  .xp-moves .xp-wdl { font-size: 0; }
   .xp-tree { --xp-row: 2.1rem; }
   .xp-card { justify-content: center; }
   .xp-card i { display: none; }

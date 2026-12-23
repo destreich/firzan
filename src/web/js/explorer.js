@@ -436,6 +436,31 @@ mixinMethods(ScidDrillsApp, class ExplorerMethods {
     this.showToast("Copied PGN.", "info", 2200);
   }
 
+  // The moves of a line from some node on, as the Explorer page takes them
+  _mainlineMoves(node) {
+    const out = [];
+    for (let n = getMainlineChild(node); n; n = getMainlineChild(n)) out.push({ uci: n.uci, san: n.san });
+    return out;
+  }
+
+  // Only what starts at move 1 can be looked up
+  _syncExplorerButton() {
+    document.getElementById("btn-open-explorer").classList.toggle("hidden", !this._isStandardStartFen(this.currentDetail?.tree?.fen));
+  }
+
+  // The position on the board, on the Explorer page. The rest of the line comes along once the drill
+  // is over; before that it would give the answer away.
+  openCurrentInExplorer() {
+    const node = this.currentNode;
+    if (!node || !this._isStandardStartFen(this.currentDetail?.tree?.fen)) return;
+    const line = [];
+    for (let n = node; n?.uci; n = n._parent) line.unshift({ uci: n.uci, san: n.san });
+    line.push(...this.freePlayStack.map((m) => ({ uci: m.uci, san: m.san })));
+    const at = line.length;
+    if (this.drillState === "completed" && !this.freePlayStack.length) line.push(...this._mainlineMoves(node));
+    this.openInExplorer(line, at, this.isGamesMode() ? this.game?.side : this.currentDetail.side);
+  }
+
   _isStandardStartFen(fen) {
     const parts = String(fen || "").trim().split(/\s+/);
     return (

@@ -455,6 +455,11 @@ class ScidDrillsApp {
       }
     });
     document.getElementById("btn-open-lichess").addEventListener("click", () => this.openCurrentOnLichess());
+    document.getElementById("btn-open-explorer").addEventListener("click", () => this.openCurrentInExplorer());
+    document.getElementById("line-scope").addEventListener("click", () => {
+      this._clearLineScope();
+      this._relistQueue();
+    });
     document.getElementById("btn-copy-fen").addEventListener("click", () => this.copyCurrentFen());
     document.getElementById("btn-copy-pgn").addEventListener("click", () => this.copyCurrentPgn());
 
@@ -858,6 +863,7 @@ class ScidDrillsApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
 
     if (this._onTrainerPage()) {
+      this._clearLineScope();
       const nextMode = page === "openings" ? "openings" : page === "games" ? "games" : "exercises";
       const modeChanged = nextMode !== this.trainerMode;
       // Preserve an in-progress guess-the-move game when switching away to Drills/Openings
@@ -1538,7 +1544,9 @@ class ScidDrillsApp {
 
   applyServerState(st) {
     const shown = this._shownFilters();
+    const relink = this.state && this.state.links_version !== st.links_version;
     this.state = st;
+    if (relink) this._xpLinksChanged();
     this._watchLichessFetch();  // this window may have opened, or caught up, while one is running
     const cfg = st.settings;
 

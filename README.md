@@ -37,7 +37,11 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Any position in a reference database:** the moves played, how often, how they scored for White or Black, the players' average rating, when each was popular, and the highest-rated games. The opening names are [Lichess's list](https://github.com/lichess-org/chess-openings) (public domain).
 - **Filters** for the players' average rating and the years apply to every figure on the page.
 - **Table or Tree.** The tree lays out up to ten of the most played lines, four moves deep. Click a move to go there.
+- **Your repertoire:** each move shows how many of your lines it leads to and how well you remember them, including lines that get there by another move order. The bar under the moves says how much of what's played your repertoire answers, and the biggest gap. **Drill these lines** opens just those lines on the Openings page, the ones giving you most trouble first.
+- **Your games:** the You column has your own score with each move, from the Lichess games the app already uses.
+- **Open in Explorer** is in the right-click menu of an opening line or a game, and next to the moves while you drill one.
 - **Move around** by playing on the board, clicking a move, or with `←` `→` `Home` `End` and the scroll wheel. `→` at the end of your line plays the most popular move. `F` switches sides. **Copy line** copies the moves as PGN.
+- **Clear** removes every move, `Backspace` takes back the last one, and the ✕ after the current move removes the ones that follow it.
 - **Games** open where they reached your position. **Explore this position** carries on from any move of a game, and `Esc` goes back.
 - **Rare positions** (one or two games) are found by searching the whole database, which takes up to a couple of seconds.
 

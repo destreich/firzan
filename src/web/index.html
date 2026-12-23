@@ -347,6 +347,10 @@
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                     <span>Lichess</span>
                   </button>
+                  <button class="btn btn-ghost btn-xs hidden" id="btn-open-explorer" title="Look this position up in your reference database">
+                    <svg class="icon icon-xs" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 12c5 0 5-7 10-7M7 12c5 0 5 7 10 7"/></svg>
+                    <span>Explorer</span>
+                  </button>
                   <button class="btn btn-ghost btn-xs" id="btn-copy-fen" title="Copy current position FEN">
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                     <span>FEN</span>
@@ -467,6 +471,7 @@
                 <input type="checkbox" id="filter-hide-retired" checked>
                 <span>Hide retired</span>
               </label>
+              <button type="button" class="toggle-chip line-scope hidden" id="line-scope" title="Only the lines that go through a position you picked in the Explorer. Click to show every line again."></button>
               <button type="button" class="btn btn-ghost btn-xs btn-reset-filters" id="btn-reset-filters" aria-label="Reset filters"
                       title="Show everything again: every filter back to All, and the default order">
                 <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/></svg>
@@ -864,6 +869,7 @@
               <button class="btn btn-secondary btn-xs btn-step" id="xp-fwd" title="Forward, or the most played move (→)" aria-label="Forward"><svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6" stroke-width="2.4"/></svg></button>
               <button class="btn btn-secondary btn-xs btn-step" id="xp-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
               <button class="btn btn-ghost btn-xs" id="xp-copy" title="Copy the moves so far as PGN">Copy line</button>
+              <button class="btn btn-ghost btn-xs" id="xp-clear" title="Remove every move and go back to the start position. Backspace takes back the last one.">Clear</button>
               <span class="xp-label">Side</span>
               <div class="scope-switcher" id="xp-side" role="group" aria-label="Side" title="Whose side you see the board and the scores from (F)"></div>
             </div>

@@ -2968,3 +2968,88 @@ test("explorer: moves, filters, tree, a rare position and a game", async ({ app:
   await expect(page.locator(".xp-card").first()).toBeVisible();
   await expect(page.locator('#xp-side [data-v="black"]')).toHaveClass(/active/);
 });
+
+test("explorer: your repertoire, your games, drilling the lines through a position, and clearing the line", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await page.locator("[data-refdb-add]").click();
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  await page.evaluate(async () => {
+    const app = window.app;
+    app.applyServerState(await apiPost("/api/settings", { lichess_username: "tester" }));
+  });
+  await page.waitForFunction(() => window.app.state.lichess?.games === 6, null, { timeout: 15_000 });
+  await page.click("#nav-explorer");
+  await expect(page.locator(".xp-rep")).toContainText("Your move here: e4");
+  const play = async (...moves) => {
+    for (const uci of moves) {
+      await page.waitForFunction((u) => window.app.xp.data?.legal[u], uci);
+      await page.evaluate((u) => window.app._xpPlay([{ uci: u, san: window.app.xp.data.legal[u] }]), uci);
+      await page.waitForFunction((u) => window.app.xp.data.path.at(-1)?.uci === u && !window.app.xp.loading, uci);
+    }
+  };
+  // Your move is listed though no database game got here, with your lines and your own results
+  await play("e2e4", "e7e5", "g1f3", "b8c6");
+  const mine = page.locator('.xp-moves tr[data-uci="f1b5"]');
+  await expect(mine).toContainText("No games");
+  await expect(mine.locator(".xp-book")).toContainText("2 lines");
+  await expect(mine).toContainText("100% of 4");
+  await play("f1b5");
+  await expect(page.locator(".xp-rep")).toContainText(/You've prepared for (a6, Nf6|Nf6, a6)/);
+  await page.click('#xp-side [data-v="black"]'); // no Black repertoire here
+  await expect(page.locator(".xp-rep")).toHaveCount(0);
+  await page.click('#xp-side [data-v="white"]');
+
+  // Remove what follows a move, take one back, clear the lot
+  const line = page.locator("#xp-line");
+  await page.keyboard.press("ArrowLeft");
+  await expect(line.locator(".is-later")).toHaveText("Bb5");
+  await page.click("[data-xp-cut]");
+  await expect(line.locator(".is-later")).toHaveCount(0);
+  await expect(line.locator("[data-ply]")).toHaveCount(4);
+  await page.keyboard.press("Backspace");
+  await expect(line.locator("[data-ply]")).toHaveCount(3);
+  await page.click("#xp-clear");
+  await expect(line).toContainText("Start position");
+  await expect(page.locator("#xp-clear")).toBeDisabled();
+
+  // Drill just the lines through a position
+  await play("e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6");
+  await page.click("[data-xp-drill]");
+  await expect(page.locator("#page-drills")).toHaveClass(/active/);
+  await page.waitForFunction(() => window.app.currentDetail?.kind === "opening" && window.app.drillState !== "loading");
+  await expect(page.locator("#line-scope")).toContainText("Through 3…Nf6");
+  await expect(page.locator("#queue-count")).toHaveText("1");
+  // A refresh from the server keeps it; clicking it away brings every line back
+  await page.evaluate(() => window.app._takeFreshState(structuredClone(window.app.state)));
+  await expect(page.locator("#queue-count")).toHaveText("1");
+  await page.click("#line-scope");
+  await expect(page.locator("#line-scope")).toBeHidden();
+  await expect(page.locator("#queue-count")).toHaveText("2");
+
+  // And back: from a line's menu to the Explorer, on the line's own move
+  await page.locator("#queue-body tr[data-id]").last().click({ button: "right" });
+  await page.click('[data-act="open_explorer"]');
+  await expect(page.locator("#page-explorer")).toHaveClass(/active/);
+  await expect(line.locator("[data-ply]").first()).toHaveText("e4");
+  const at = await page.evaluate(() => [window.app.xp.at, window.app.state.openings.map((r) => r.branch_ply)]);
+  expect(at[1]).toContain(at[0]);
+});
+
+test("explorer: opened from a drill, it doesn't give the rest of the line away", async ({ app: page }) => {
+  await page.click("#nav-openings");
+  await page.evaluate(() => window.app.startQueue());
+  await page.waitForFunction(() => window.app.currentDetail?.kind === "opening" && window.app.drillState !== "loading");
+  const lines = await page.evaluate(() => {
+    const app = window.app;
+    const out = [];
+    const open = app.openInExplorer;
+    app.openInExplorer = (line, at, side) => out.push([line.length, at, side]);
+    app.currentNode = getNodeAtPly(app.currentDetail.tree, 4);
+    app.openCurrentInExplorer();
+    app.drillState = "completed";
+    app.openCurrentInExplorer();
+    app.openInExplorer = open;
+    return { out, plies: app.currentDetail.mainline_plies };
+  });
+  expect(lines.out).toEqual([[4, 4, "White"], [lines.plies, 4, "White"]]);
+});

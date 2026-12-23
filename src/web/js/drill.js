@@ -1512,6 +1512,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const showLichessGame = Boolean(this.currentDetail?.lichess_url && !this.isGamesMode());
     document.getElementById("btn-open-lichess-game")?.classList.toggle("hidden", !showLichessGame);
     document.getElementById("btn-open-lichess")?.classList.toggle("hidden", showLichessGame);
+    this._syncExplorerButton();
     document.getElementById("variation-card").classList.remove("hidden");
     this._varCollapsedState = false;
     this._applyVarCollapsed();
