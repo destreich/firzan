@@ -76,12 +76,8 @@ function gvPasses(kind, value, typed, game) {
 
 mixinMethods(ScidDrillsApp, class GameListMethods {
   _initGameList() {
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem("viewer_list")) || {};
-    } catch { /* start afresh */ }
     // `sort`: a column's key, or "" for the order in the book; `down`: from high to low
-    this.gvList = { book: "", sort: "", down: false, columns: GV_COLUMNS_SHOWN, ...saved, find: "", filters: {} };
+    this.gvList = { book: "", sort: "", down: false, columns: GV_COLUMNS_SHOWN, ...gvKept("list"), find: "", filters: {} };
     const on = (id, type, fn) => document.getElementById(id).addEventListener(type, fn);
     on("gv-book", "change", (e) => {
       this._gvListSet({ book: e.target.value });
@@ -179,7 +175,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
   _gvListSet(change) {
     Object.assign(this.gvList, change);
     const { book, sort, down, columns } = this.gvList;
-    localStorage.setItem("viewer_list", JSON.stringify({ book, sort, down, columns }));
+    gvKeep("list", { book, sort, down, columns });
   }
 
   _gvClearFilters() {

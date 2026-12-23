@@ -1748,7 +1748,8 @@ class AppState:
                 "opening_filter_order", "opening_filter_hide_retired",
                 "queue_view", "opening_queue_view", "sidebar_collapsed", "stats_collapsed",
                 "stats_ch_side", "stats_ch_started_only", "variation_collapsed",
-                "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order", "explorer",
+                "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
+                "explorer", "games_page",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
                 "lichess_blunders_enabled", "lichess_blunder_speeds",
                 *LOCAL_ONLY_SETTINGS,
@@ -1864,6 +1865,8 @@ class AppState:
                         continue
                 elif key == "explorer":
                     val = explorer_options(val)
+                elif key == "games_page":
+                    val = games_page_options(val)
                 elif key == "game_filter_status" and val not in games_mod.GAME_FILTER_STATUSES:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
@@ -2049,6 +2052,21 @@ def explorer_options(raw):
     out = {k: raw[k] for k, choices in allowed.items() if k in raw and raw[k] in choices}
     if isinstance(raw.get("db"), str):
         out["db"] = raw["db"][:100]
+    return out
+
+
+def games_page_options(raw):
+    """How the Games page was left, with anything it doesn't know left out."""
+    raw, out = raw if isinstance(raw, dict) else {}, {}
+    panes, lst = raw.get("panes"), raw.get("list")
+    if isinstance(panes, dict):
+        out["panes"] = {k: round(float(v), 2) for k, v in panes.items() if k in ("left", "list", "moves", "note")
+                        and type(v) in (int, float) and 0 <= v <= 100}
+    if isinstance(lst, dict) and isinstance(lst.get("columns"), list):
+        out["list"] = {**{k: str(lst.get(k) or "")[:200] for k in ("book", "sort")}, "down": lst.get("down") is True,
+                       "columns": [c[:100] for c in lst["columns"] if isinstance(c, str)][:100]}
+    if isinstance(raw.get("game"), str):
+        out["game"] = raw["game"][:200]
     return out
 
 
@@ -2286,6 +2304,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 self._send_json({"error": "Only on the PC running SCID Drills"}, HTTPStatus.FORBIDDEN)
                 return
 
+            # How a window has its Games page laid out changes nothing in the others
+            changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
             try:
                 if path == "/api/sync":
                     app_state.run_sync(force=bool(body.get("force", False)))
@@ -2562,7 +2582,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                if path in CHANGING_ROUTES:
+                if changing:
                     app_state.bump_revision()
 
     return Handler

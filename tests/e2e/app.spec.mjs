@@ -3070,6 +3070,9 @@ test("explorer: moves, filters, tree, a rare position and a game", async ({ app:
   // The tree: a card plays its whole line
   await page.keyboard.press("Home");
   await page.click('[data-xp-view="tree"]');
+  await page.locator(".xp-tree-end > div").first().hover();
+  await expect(page.locator("#hover-hud")).toContainText("White won");
+  await expect(page.locator("#hover-hud")).toContainText("Drawn");
   const card = page.locator(".xp-card").nth(1);
   const moves = (await card.getAttribute("data-line")).split(" ");
   await card.click();
@@ -3590,6 +3593,22 @@ test("games: the lines between the panes move, and stay where you put them", asy
   await page.waitForFunction(() => window.app?.state && !window.app._starting);
   await page.click("#nav-viewer");
   expect(Math.abs((await height()) - before - 80)).toBeLessThan(4);
+
+  // Also after the app starts again: it then has another address, for which the browser keeps nothing
+  await page.locator('[data-sort="white"]').click();
+  await page.locator(".gv-game").nth(1).click();
+  const open = await page.evaluate(() => window.app.gv.open.id);
+  const saved = () => page.evaluate(async () => (await (await fetch("/api/state")).json()).settings.games_page);
+  await expect.poll(async () => (await saved()).game).toBe(open);
+  const { revision } = await page.evaluate(() => window.app.state);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && !window.app._starting);
+  expect(await page.evaluate(() => window.app.state.revision)).toBe(revision); // other windows needn't look
+  await page.click("#nav-viewer");
+  expect(Math.abs((await height()) - before - 80)).toBeLessThan(4);
+  await expect.poll(() => page.evaluate(() => window.app.gv.open?.id)).toBe(open);
+  expect(await page.evaluate(() => window.app.gvList.sort)).toBe("white");
   await page.locator("[data-split=list]").dblclick();
   expect(Math.abs((await height()) - before)).toBeLessThan(2);
 

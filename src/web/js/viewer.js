@@ -31,6 +31,26 @@ function slipOf(before, after, move) {
   return GV_SLIPS.find(([least]) => lost >= least)?.[1] || "";
 }
 
+// How the Games page was left: "panes" (their sizes), "list" (its columns, order and book) and "game".
+// The browser keeps it for this window, and the app's settings for the next start: the app then has
+// another address, for which the browser keeps nothing. Your other devices each keep their own.
+const gvKept = (what) => {
+  try {
+    return JSON.parse(localStorage.getItem(`viewer_${what}`)) || null;
+  } catch {
+    return null;
+  }
+};
+let gvKeepTimer = 0;
+function gvKeep(what, value) {
+  localStorage.setItem(`viewer_${what}`, JSON.stringify(value));
+  if (SCID_REMOTE) return;
+  clearTimeout(gvKeepTimer);
+  gvKeepTimer = setTimeout(() => {
+    apiPost("/api/settings", { games_page: { panes: gvKept("panes"), list: gvKept("list"), game: gvKept("game") } }).catch(() => {});
+  }, 300);
+}
+
 mixinMethods(ScidDrillsApp, class ViewerMethods {
   _initViewer() {
     // `open`: the game on the page: what the server sent, `node` (the move on the board), undo and redo.
@@ -151,7 +171,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     this._gvTurnTo("viewer");
     this._renderViewerList();
     this._xpOpenDb().then(() => this._gvTree(true));
-    const id = this.gv.open?.id || localStorage.getItem("viewer_game");
+    const id = this.gv.open?.id || gvKept("game");
     if (this._viewerGame(id)) await this.openGame(id, true);
     else this._openFirstGame();
   }
@@ -179,7 +199,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     this._gvSaveNote();
     this._gvStopAnalysis();
     this.gv.open = null;
-    localStorage.removeItem("viewer_game");
+    gvKeep("game", null);
   }
 
   // ------------------------------------------------------------- opening a game
@@ -215,7 +235,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const side = view.side || (game.mine ? "" : "White");
     gv.open = { id, undo: [], redo: [], saving: Promise.resolve(), busy: 0, flipped: side === "Black" };
     this._gvTake(gv.open, view, []);
-    localStorage.setItem("viewer_game", id);
+    gvKeep("game", id);
     document.getElementById("page-viewer").classList.remove("is-empty");
     this._gvMarkOpen();
     document.getElementById("gv-moves").scrollTop = 0;
@@ -528,14 +548,23 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     else this.gvEngine.render(); // its evaluations next to the moves
   }
 
+  // The app has started: the page as it was left the last time
+  _gvRestore() {
+    const kept = this.state.settings.games_page;
+    // After a reload the window's own copy is the latest
+    const reloaded = sessionStorage.getItem("viewer_restored");
+    sessionStorage.setItem("viewer_restored", "1");
+    if (SCID_REMOTE || !kept || reloaded) return;
+    for (const [what, value] of Object.entries(kept)) localStorage.setItem(`viewer_${what}`, JSON.stringify(value));
+    if (kept.panes) this._gvPlacePanes(kept.panes);
+    Object.assign(this.gvList, kept.list);
+  }
+
   // ------------------------------------------------------------- the lines between the panes
   // Dragged, moved with the arrow keys, or put back with a double click. The places are remembered.
   _initViewerSplits() {
     const grid = document.getElementById("gv-grid");
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem("viewer_panes")) || {};
-    } catch { /* the usual places */ }
+    const saved = gvKept("panes") || {};
     const place = (name, value) => {
       const [usual, least, most] = GV_SPLITS[name];
       if (Number.isFinite(value)) saved[name] = Math.max(least, Math.min(most, value));
@@ -546,11 +575,13 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       grid.querySelector(`[data-split="${name}"]`).setAttribute("aria-valuenow", String(Math.round(now)));
       return now;
     };
-    const keep = () => localStorage.setItem("viewer_panes", JSON.stringify(saved));
+    const keep = () => gvKeep("panes", saved);
+    this._gvPlacePanes = (panes) => Object.keys(GV_SPLITS).forEach((name) => place(name, panes[name]));
     for (const el of grid.querySelectorAll("[data-split]")) {
       const name = el.dataset.split;
       const rows = el.classList.contains("is-row");
       let now = place(name, saved[name]);
+      el.addEventListener("focus", () => { now = saved[name] ?? now; });
       el.addEventListener("pointerdown", (e) => {
         if (e.button) return;
         e.preventDefault();

@@ -1012,7 +1012,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       if (!next.length) {
         covered += node.n;
         if (depth < COLS - 1) links += `<path class="is-dotted" d="M${x + W},${row + 0.5}L${(COLS - 1) * STEP + W},${row + 0.5}"/>`;
-        ends += `<div class="xp-tree-end" style="top:${top}">${xpBar(node.result)}<span>${xpShort(node.n)}</span></div>`;
+        ends += `<div class="xp-tree-end" style="top:${top}"><div ${hudAttrs(xpBarHud(text, node.result, side), "")}>${xpBar(node.result)}</div><span>${xpShort(node.n)}</span></div>`;
       }
       return row;
     };

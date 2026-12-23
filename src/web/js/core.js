@@ -191,6 +191,7 @@ class ScidDrillsApp {
       } else {
         this.applyServerState(initial);
       }
+      this._gvRestore();
       this.showPage("drills", false, true);
       this.loadRefDbs();  // an import may be running: its progress shows on Library
 

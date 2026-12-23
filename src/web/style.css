@@ -6858,7 +6858,7 @@ input.queue-search {
 .xp-swatch.is-book { background: color-mix(in srgb, var(--accent) 45%, var(--sidebar)); }
 .xp-card:is(:hover, :focus-visible) { outline: 2px solid var(--accent-text); }
 .xp-tree-end { position: absolute; left: 69%; right: 0; display: flex; align-items: center; gap: 0.6rem; height: calc(var(--xp-row) - 0.4rem); }
-.xp-tree-end .xp-wdl { flex: 1; }
+.xp-tree-end > div { display: grid; flex: 1; align-self: stretch; align-items: center; }
 .xp-tree-end > span { width: 3.2rem; text-align: right; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
 .xp-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; margin-top: 0.45rem; color: var(--text-muted); font-size: var(--fs-xs); }
 .xp-key i { width: 7rem; height: 0.45rem; background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--hm-s4)); }

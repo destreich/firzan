@@ -359,6 +359,14 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(server.explorer_options({"db": 4, "band": 1, "era": "2", "side": [], "more": 1}), {})
         self.assertEqual(server.explorer_options("nonsense"), {})
 
+    def test_the_games_page_remembers_only_what_it_knows(self):
+        good = {"panes": {"left": 40.5, "note": 60.0}, "game": "g1",
+                "list": {"book": "mine/OTB", "sort": "date", "down": True, "columns": ["date", "white"]}}
+        self.assertEqual(server.games_page_options(good), good)
+        self.assertEqual(server.games_page_options({"panes": {"left": "x", "list": float("nan"), "other": 3, "note": True},
+                                                    "list": {"book": "b"}, "game": None}), {"panes": {}})
+        self.assertEqual(server.games_page_options([1]), {})
+
 
 if __name__ == "__main__":
     unittest.main()
