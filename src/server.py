@@ -2199,6 +2199,17 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_json({"lichess": app_state.lichess_status()})
                     return
 
+                if path == "/api/explore/line":
+                    try:
+                        line, at = explore_mod.read_moves(
+                            body.get("text"), explore_mod.move_list(body.get("moves")), int(body.get("at") or 0))
+                    except (ValueError, TypeError) as exc:
+                        self._send_json({"error": str(exc)})   # a typo isn't a failed request
+                        return
+                    self._send_json({"line": [{"uci": u, "san": s}
+                                              for u, s in zip(line, explore_mod.sans(line), strict=True)], "at": at})
+                    return
+
                 if path == "/api/explore/search":
                     self._send_explorer(path, body)
                     return

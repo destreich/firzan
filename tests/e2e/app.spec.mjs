@@ -3012,6 +3012,31 @@ test("explorer: your repertoire, your games, drilling the lines through a positi
   await expect(line).toContainText("Start position");
   await expect(page.locator("#xp-clear")).toBeDisabled();
 
+  // Type moves, or paste a game; a typo says what's wrong and changes nothing
+  const field = page.locator("#xp-type");
+  await field.click();
+  await page.keyboard.type("e4 e5 nf3");
+  await page.keyboard.press("Enter");
+  await expect(line.locator("[data-ply]")).toHaveText(["e4", "e5", "Nf3"]);
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Backspace"); // while it's empty, the page's keys work
+  await expect(line.locator("[data-ply]")).toHaveCount(2);
+  await page.keyboard.type("Nf6");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#xp-type-error")).toHaveText("Nf6 isn't legal after 1…e5.");
+  await expect(line.locator("[data-ply]")).toHaveCount(2);
+  await field.fill("");
+  await expect(page.locator("#xp-type-error")).toHaveText("");
+  await field.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text", '[Event "x"]\n\n1. d4 {hi} d5 (1... Nf6) 2. c4 *');
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(line.locator("[data-ply]")).toHaveText(["d4", "d5", "c4"]);
+  await page.click("#xp-clear");
+  await expect(line).toContainText("Start position");
+  await field.blur();
+
   // Drill just the lines through a position
   await play("e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6");
   await page.click("[data-xp-drill]");

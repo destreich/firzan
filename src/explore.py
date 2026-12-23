@@ -7,6 +7,7 @@ searching the whole database, which takes a second or two, so the page asks for 
 """
 import collections
 import json
+import re
 import subprocess
 import threading
 
@@ -61,6 +62,90 @@ def _board(moves):
         board.push(move)
         keys.append(chess.polyglot.zobrist_hash(board))
     return board, keys, sans
+
+
+def sans(moves):
+    return _board(moves)[2]
+
+
+# Typed or pasted moves: what a PGN has around them, then a move number ("3." or "3...") or a word
+PGN_EXTRAS = re.compile(r"\{[^}]*\}|;[^\n]*|^\s*\[[^\n]*\]\s*$|\$\d+", re.M)
+PGN_VARIATION = re.compile(r"\([^()]*\)")
+PGN_TOKEN = re.compile(r"(\d+)\s*((?:\.|…)[.…\s]*)|([^\s.…]+)")
+FIGURINES = str.maketrans("♔♕♖♗♘♚♛♜♝♞", "KQRBNKQRBN")
+
+
+def _typed_move(board, word, last):
+    """The move a typed word stands for: SAN, forgiving "nf3" and "0-0", or UCI."""
+    word = re.sub(r"[!?+#]+$", "", word.translate(FIGURINES))
+    tries = [word]
+    if word[:1] in ("n", "b", "r", "q", "k"):
+        tries.append(word[0].upper() + word[1:])     # "bc4" is the pawn move if there is one
+    elif word.lower() in ("o-o", "o-o-o", "00", "000"):
+        tries.append("O-O-O" if word.lower() in ("o-o-o", "000") else "O-O")
+    known = False
+    for san in tries:
+        try:
+            return board.parse_san(san)
+        except chess.AmbiguousMoveError:
+            piece = chess.PIECE_SYMBOLS.index(san[0].lower())
+            to = chess.parse_square(re.search(r"[a-h][1-8]", san).group())
+            could = sorted(board.san(m).rstrip("+#") for m in board.legal_moves
+                           if m.to_square == to and board.piece_type_at(m.from_square) == piece)
+            raise ValueError(f"{san} could be {' or '.join(could)}") from None
+        except chess.IllegalMoveError:
+            known = True
+        except ValueError:
+            pass
+    try:
+        move = board.parse_uci(word.lower())
+        if move:
+            return move
+    except chess.IllegalMoveError:
+        known = True
+    except ValueError:
+        pass
+    if not known:
+        raise ValueError(f"“{word[:20]}” isn't a move")
+    ply = board.ply()
+    after = f"after {(ply + 1) // 2}{'.' if ply % 2 else '…'}{last}" if ply else "in the start position"
+    raise ValueError(f"{word} isn't legal {after}")
+
+
+def read_moves(text, line, at):
+    """A line with typed or pasted moves put into it: (the moves as UCI, how many are on the board).
+
+    `line` is the line so far, with `at` of its moves on the board. A move number says where the text
+    goes ("1. e4 …" starts again from move one); without one it carries on from the board. Moves the
+    line already had next keep what follows them; anything else replaces it."""
+    text = str(text or "")
+    if "[FEN" in text or re.search(r"(?:\w+/){7}", text):
+        raise ValueError("That's a position. The Explorer needs the moves from the start of the game")
+    text = PGN_EXTRAS.sub(" ", text)
+    while (shorter := PGN_VARIATION.sub(" ", text)) != text:
+        text = shorter
+    board, sans, new = None, [], []
+    for number, dots, word in PGN_TOKEN.findall(text):
+        if board is None:
+            if number:
+                at = 2 * int(number) - 2 + (dots.count(".") > 1 or "…" in dots)
+                if at < 0 or at > len(line):
+                    raise ValueError(f"The line hasn't got as far as move {number}")
+            board, _, sans = _board(line[:at])
+        if number or (word.isdigit() and word not in ("00", "000")):
+            continue
+        if word in ("1-0", "0-1", "1/2-1/2", "½-½", "*"):
+            break                                     # the end of the first game
+        move = _typed_move(board, word, sans[-1] if sans else "")
+        sans.append(board.san(move))
+        board.push(move)
+        new.append(move.uci())
+        if len(sans) > MAX_PLIES:
+            raise ValueError("Too many moves")
+    if not new:
+        raise ValueError("There are no moves in that")
+    out = [*line[:at], *new]
+    return (line if line[:len(out)] == out else out), len(out)
 
 
 class Explorer:

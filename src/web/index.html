@@ -873,7 +873,10 @@
               <span class="xp-label">Side</span>
               <div class="scope-switcher" id="xp-side" role="group" aria-label="Side" title="Whose side you see the board and the scores from (F)"></div>
             </div>
-            <div class="xp-line" id="xp-line" aria-label="Moves so far"></div>
+            <div class="xp-line">
+              <span id="xp-line" aria-label="Moves so far"></span>
+              <span class="xp-type" id="xp-type-box"><input type="text" id="xp-type" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Type or paste moves" aria-describedby="xp-type-error" title="Type moves and press Enter, or paste a line or a whole game. A move number says where they go: “3. Bc4” replaces move 3 and what follows it."><span id="xp-type-error" role="alert"></span></span>
+            </div>
           </div>
           <div class="xp-right" id="xp-right" aria-live="off"></div>
         </div>

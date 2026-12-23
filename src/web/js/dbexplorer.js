@@ -114,6 +114,27 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       const btn = e.target.closest("[data-ply]");
       if (btn) this._xpJump(Number(btn.dataset.ply));
     });
+    // Typing or pasting moves. While the field is empty, the arrow keys and Backspace work as outside it.
+    const type = document.getElementById("xp-type");
+    type.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this._xpType(type.value);
+      } else if (e.key === "Escape") {
+        type.value = "";
+        this._xpTypeError("");
+        type.blur();
+      } else if (!type.value && ["ArrowLeft", "ArrowRight", "Home", "End", "Backspace"].includes(e.key)) this._onExplorerKey(e);
+    });
+    type.addEventListener("input", () => this._xpTypeError(""));
+    type.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text") || "";
+      if (type.value || !text.trim()) return; // pasted into something half typed: Enter plays it
+      e.preventDefault();
+      this._xpType(text);
+    });
+    on("xp-type-box", "click", () => type.focus());
     on("xp-board", "wheel", (e) => {
       if (e.ctrlKey || !this.xp.data) return;
       e.preventDefault();
@@ -260,6 +281,32 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       this._xpLoad();
     } else if (xp.data.search) this._xpLoad();
     else this._renderExplorer();
+  }
+
+  // Play typed or pasted moves; the server reads them (explore.read_moves)
+  async _xpType(text) {
+    const xp = this.xp;
+    if (!xp.data || xp.reading || !text.trim()) return;
+    const input = document.getElementById("xp-type");
+    xp.reading = true;
+    try {
+      const { line, at, error } = await apiPost("/api/explore/line", { text, moves: xp.line.map((m) => m.uci).join(","), at: xp.at });
+      if (error) throw new Error(error);
+      const last = at === xp.at + 1 ? line[at - 1] : null;
+      Object.assign(xp, { line, at });
+      input.value = "";
+      this._xpLoad({ sound: last });
+    } catch (err) {
+      if (!input.value) input.value = text.replace(/\s+/g, " ").trim();
+      this._xpTypeError(`${err.message}.`);
+    } finally {
+      xp.reading = false;
+    }
+  }
+
+  _xpTypeError(text) {
+    document.getElementById("xp-type-error").textContent = text;
+    document.getElementById("xp-type").classList.toggle("is-bad", Boolean(text));
   }
 
   // Open the page on a line from somewhere else in the app, with the first `at` moves played
@@ -513,6 +560,9 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
 
     this._renderExplorerBoard();
     const lineEl = document.getElementById("xp-line");
+    document.getElementById("xp-type-box").classList.toggle("hidden", Boolean(game));
+    document.getElementById("xp-type").placeholder = !line.length ? "Type or paste moves, or play one on the board"
+      : at === line.length ? "Type or paste moves" : at ? `Type what follows ${xpMoveNo(at - 1)}${at % 2 ? " " : ""}${line[at - 1].san}` : "Type a new first move";
     if (game) {
       lineEl.innerHTML = `<span class="xp-hint">${escapeHtml(game.data.white)} – ${escapeHtml(game.data.black)}, ${game.at
         ? `after ${xpMoveNo(game.at - 1)}${game.at % 2 ? " " : ""}${escapeHtml(game.data.san[game.at - 1])}` : "at the start"}</span>`;
@@ -520,7 +570,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       lineEl.innerHTML = line.length
         ? xpMoveButtons(line.map((m) => m.san), "data-ply", (ply) => (ply === at ? "is-current" : ply > at ? "is-later" : ""),
           at < line.length ? { ply: at, html: `<button type="button" class="xp-cut" data-xp-cut title="Remove the moves after this one" aria-label="Remove the moves after this one">✕</button>` } : null)
-        : `<span class="xp-hint">Start position. Play a move on the board, or click one in the table.</span>`;
+        : `<span class="xp-hint">Start position</span>`;
       lineEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
     }
     this._xpHot = null;

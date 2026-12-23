@@ -252,10 +252,61 @@ class TestExplorer(unittest.TestCase):
         for bad in ("/api/explore?db=none", "/api/explore?db=sample&moves=e2e5", "/api/explore/game?db=sample&id=9999",
                     "/api/explore/tree?db=sample&band=x"):
             self.assertEqual(ask("GET", bad)[0], 400, bad)
+        self.assertEqual(ask("POST", "/api/explore/line", {"text": "nf3", "moves": "e2e4,e7e5", "at": 2})[1]["line"][2],
+                         {"uci": "g1f3", "san": "Nf3"})
+        status, typo = ask("POST", "/api/explore/line", {"text": "Nf9", "moves": "", "at": 0})
+        self.assertEqual((status, list(typo)), (200, ["error"]))
         rare = next(self.path[k] for k, v in self.seen.items() if len(v) == 1)
         body = {"db": "sample", "moves": ",".join(rare)}
         self.assertEqual(len(ask("POST", "/api/explore/search", body)[1]["games"]), 1)
         self.assertEqual(ask("POST", "/api/explore/search", body, token="wrong")[0], 403)
+
+
+class TestTypedMoves(unittest.TestCase):
+    LINE = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6".split()
+
+    def read(self, text, at=6):
+        line, at = explore.read_moves(text, self.LINE, at)
+        return " ".join(explore.sans(line)), at
+
+    def test_where_moves_go(self):
+        ruy = "e4 e5 Nf3 Nc6 Bb5 a6"
+        for text, at, want in (
+                ("Ba4 Nf6", 6, (f"{ruy} Ba4 Nf6", 8)),          # on from the board
+                ("Nf6", 3, ("e4 e5 Nf3 Nf6", 4)),               # replacing what followed
+                ("Nc6", 3, (ruy, 4)),                           # already next: the rest stays
+                ("3. Bc4 Bc5", 6, ("e4 e5 Nf3 Nc6 Bc4 Bc5", 6)),
+                ("3... Nf6", 1, ("e4 e5 Nf3 Nc6 Bb5 Nf6", 6)),
+                ("3…Nf6", 6, ("e4 e5 Nf3 Nc6 Bb5 Nf6", 6)),
+                ("1.d4", 6, ("d4", 1)),
+                ("1 d4 d5 2 c4", 0, ("d4 d5 c4", 3))):
+            self.assertEqual(self.read(text, at), want, text)
+
+    def test_forgiving(self):
+        for text in ("e4 c5 Nf3", "e4 c5 nf3", "e2e4 c7c5 g1f3", "e2-e4 c7-c5 Ng1-f3", "e4! c5?! ♘f3+", "1.e4 c5 2.Nf3 *"):
+            self.assertEqual(self.read(text, 0), ("e4 c5 Nf3", 3), text)
+        castled = "e4 e5 Nf3 Nc6 Bb5 a6 O-O"
+        for text in ("O-O", "0-0", "o-o", "e1g1"):
+            self.assertEqual(self.read(text), (castled, 7), text)
+        # A small b is the pawn if it can move there, and otherwise the bishop
+        self.assertEqual(self.read("b4 c5 e3 d5 bc5", 0)[0], "b4 c5 e3 d5 bxc5")
+        self.assertEqual(self.read("e4 e5 bc4", 0)[0], "e4 e5 Bc4")
+
+    def test_a_whole_pgn(self):
+        pgn = ('[Event "x (y"]\n[Site "z"]\n\n1. d4 {a (note)} Nf6 $1 2. c4 e6 (2... g6 3. Nc3 (3. f3)) 3. Nc3 ; more\n'
+               'Bb4 1/2-1/2\n\n[Event "2"]\n\n1. e4 e5 *')
+        self.assertEqual(self.read(pgn, 3), ("d4 Nf6 c4 e6 Nc3 Bb4", 6))
+
+    def test_refusals_say_why(self):
+        for text, at, why in (
+                ("Nf9", 0, "isn't a move"), ("e5", 0, "isn't legal in the start position"),
+                ("Nf6 Qa5", 3, "Qa5 isn't legal after 2…Nf6"), ("d4", 1, "after 1.e4"),
+                ("1. d4 d5 2. Nf3 Nf6 3. Nd2", 0, "Nd2 could be Nbd2 or Nfd2"),
+                ("9. e4", 2, "hasn't got as far as move 9"), ("0. e4", 0, "move 0"),
+                ("", 0, "no moves"), ("1. *", 0, "no moves"), (chess.STARTING_FEN, 0, "That's a position"),
+                ("Nf3 Nf6 Ng1 Ng8 " * 160, 0, "Too many")):
+            with self.assertRaisesRegex(ValueError, why, msg=text):
+                explore.read_moves(text, self.LINE, at)
 
 
 class TestOptions(unittest.TestCase):
