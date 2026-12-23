@@ -1,5 +1,5 @@
 /**
- * SCID Drills: guess the move in master games (the Games page).
+ * SCID Drills: guess the move in master games, or your own (the Guess the Move page).
  *
  * States: game_setup (choose a side and the move to start from) -> guessing -> completed.
  * While guessing, game.live is the position reached in the game. The explorer shows the moves,
@@ -17,7 +17,7 @@
  * and the move is marked in the explorer as one you tried.
  */
 
-// Queue columns on the Games page (the exercise and opening queue share the other set)
+// Queue columns on the Guess the Move page (the exercise and opening queue share the other set)
 const GAME_QUEUE_HEAD = `<tr>
   <th class="col-res"><span class="sr-only">Played</span></th>
   <th class="col-g-game">Game</th>
@@ -65,7 +65,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const order = document.getElementById("filter-game-order").value || "collection";
     const terms = this._searchTerms();
     const list = (this.state?.games || []).filter((g) => {
-      if (dbVal !== "__all__" && g.db_label !== dbVal) return false;
+      if (!this._inCollection(g, dbVal)) return false;
       if (era !== "__all__" && this._gameDecade(g) !== era) return false;
       const played = (g.attempts || 0) > 0;
       if (status === "unplayed" && played) return false;
@@ -74,6 +74,11 @@ mixinMethods(ScidDrillsApp, class GameMethods {
       return !terms.length || this._matchesSearch(g, terms);
     });
     return this._sortGames(list, order);
+  }
+
+  // Your own games are played only when you choose them
+  _inCollection(g, dbVal) {
+    return dbVal === "__all__" ? !g.mine : g.db_label === dbVal;
   }
 
   _gameYear(g) {
@@ -117,13 +122,13 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     return keys[order] ? list.sort(keys[order]) : list;
   }
 
-  // The Games page filters, as saved in Settings. The Era choices are the decades the chosen
+  // The Guess the Move filters, as saved in Settings. The Era choices are the decades the chosen
   // collection's games come from, oldest first.
   _refreshGameFilters() {
     const cfg = this.state?.settings || {};
     const dbVal = document.getElementById("filter-db").value;
     const decades = new Set((this.state?.games || [])
-      .filter((g) => dbVal === "__all__" || g.db_label === dbVal)
+      .filter((g) => this._inCollection(g, dbVal))
       .map((g) => this._gameDecade(g)));
     const known = [...decades].filter((d) => d !== "unknown").sort((a, b) => a - b);
     const eraSel = document.getElementById("filter-game-era");
@@ -396,7 +401,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     this._updateGamesPausedDot();
   }
 
-  // Save the live guess-the-move session when leaving the Games page so switching to Drills or
+  // Save the live guess-the-move session when leaving the page so switching to Drills or
   // Openings doesn't wipe an unfinished game
   _pauseActiveGame() {
     this._clearTimers();

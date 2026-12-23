@@ -1,10 +1,10 @@
 # SCID Drills
 
-Spaced-repetition chess trainer for exercises and opening repertoires stored in SCID 5 (`.si5`/`.sg5`/`.sn5`) databases, plus guess-the-move practice on annotated master games. Scheduling uses FSRS-5.
+Spaced-repetition chess trainer for your own library of exercise books and opening repertoires, plus guess-the-move practice on annotated games and an explorer for big game databases. Books are PGN files; SCID 5 databases (`.si5`/`.sg5`/`.sn5`) can be read too. Scheduling uses FSRS-5.
 
 ## Daily training
 
-The app opens in browse mode on **Drills** (and selecting **Drills**, **Openings** or **Games** in the sidebar returns to browsing, unless a game is paused) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to start there, or press **Review N due** in the top bar (**Learn N new** when nothing is due) to work through today's queue. The button hides while you drill. On **Games**, **Start queue** opens the next game.
+The app opens in browse mode on **Drills** (and selecting **Drills**, **Openings** or **Guess the Move** in the sidebar returns to browsing, unless a game is paused) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to start there, or press **Review N due** in the top bar (**Learn N new** when nothing is due) to work through today's queue. The button hides while you drill. On **Guess the Move**, **Start queue** opens the next game.
 
 Use **Settings → Daily limits** for new material and study-day rollover. Use **Settings → Scheduling** for FSRS parameters. **Practice & grading** holds how opening lines start and the per-book rules, and **Board & replies** the board look and opponent replies.
 
@@ -19,16 +19,22 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 
 ## Features
 
-### Read-only SCID sync
-- **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to a cached PGN, and the copy is deleted.
-- **Automatic sync on startup.** The app syncs once when it starts; windows opened later (a reload, your laptop) just load. Only databases that changed since the last sync are re-exported. With **Sync on startup** off (Settings → SCID & sync), the app opens with the books from your last sync. New exercises are picked up, and existing progress is kept. To sync again, use the sync icon at the bottom of the sidebar or **Sync now** on the Sources page; both also fetch new Lichess games.
-- **New databases are imported automatically** (unless you've switched them off on the Sources page). Databases from other folders can be added too; same-named files are told apart by their folder.
-- **Databases can be renamed** on the Sources page: hover a row and click the pencil. Only the name shown in the app changes; progress is unaffected, and an empty name restores the file's name.
-- **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Sources page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
+### Library
+- **Everything in one place, by what it's for:** opening repertoires, exercise books, master games, my games and reference databases. Click one to open it where it's used.
+- **Your books are ordinary PGN files** in `data/library/`, one folder for each kind. **Add to library…** makes a book from a PGN file; the ⋯ menu renames it, adds games to it, shows its file, or deletes it. A deleted book can be brought back from the bottom of the page, with its review history.
+- **History:** before the first change of each day, the app keeps the book as it was (the last 30 versions). Going back to one keeps the current version too.
+- **Drill switch:** a book or repertoire that is off stays in the library, out of your drills.
+- **My games** also count in the Explorer's column of your games, next to your Lichess games. A game that is in both counts once.
+- **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Library marks the book with a ⚠ count. Hover it to see which games to fix.
 
-### Reference databases (Sources page)
-- **Add database…** imports a big game collection, such as Lumbra's Gigabase, from a PGN file or a SCID 5 database into the app's own indexed files in `data/databases/`. The original is only read, and the app doesn't need it afterwards.
-- **Progress** shows the stage, time so far, time left and a Cancel button; the Sources entry in the sidebar shows the percentage. 13 million games take about 2 minutes and 4 GB, a little longer from PGN. An import carries on while you use the app, and stops if you quit.
+### Books from SCID
+- **Your SCID files are never modified or locked.** Each database is copied to a temporary folder, SCID 5 exports the copy to PGN, and the copy is deleted.
+- **The library has its own copy** of each database in your SCID folders, and drills from that. A copy stays when the SCID file is gone.
+- **A book from SCID follows it** until you change it in the app, or choose **Stop updating from SCID** in its ⋯ menu. The app syncs when it starts and with **Sync now**, which also fetches new Lichess games; only databases that changed are read again, and the version they replace goes to History. With **Sync on startup** off (Settings → SCID & sync), the app opens with the library as it is.
+
+### Reference databases (Library page)
+- **Import** adds a big game collection, such as Lumbra's Gigabase, from a PGN file or a SCID 5 database into the app's own indexed files in `data/databases/`. The original is only read, and the app doesn't need it afterwards.
+- **Progress** shows the stage, time so far, time left and a Cancel button; the Library entry in the sidebar shows the percentage. 13 million games take about 2 minutes and 4 GB, a little longer from PGN. An import carries on while you use the app, and stops if you quit.
 - **Update** imports a newer version. The old copy stays in use until the new one is complete, so cancelling changes nothing. **Remove** deletes only the app's copy.
 - **Left out:** games by chess engines, deleted games, games from a custom starting position, and games with a move that can't be played. Hover the game count to see how many.
 - Imports can be watched and cancelled from another device, but only started on the PC. The importer (`src/importer.cs`) is built into `data/bin/` with Windows' C# compiler the first time.
@@ -65,8 +71,8 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Traps:** moves on your turn annotated `?`, `??` or `?!` are treated as traps. If you play one, you see your SCID note and the refutation.
 - **Edits keep progress.** If you extend, trim or reorder lines in SCID, their progress moves to the new version on the next sync. Each carry-over is logged to `data/repertoire_migrations.jsonl`.
 
-### Guess the move (Games page)
-- **Annotated master games** come from the SCID databases in the master games folder (by default `SCID_Data\collections`), synced read-only like the others.
+### Guess the Move
+- **Annotated master games** come from the library's Master games. Your own games (My games) can be played through as well: choose them under **Collection**.
 - **Find a game.** Above the list, **Collection**, **Era** (the decades the games come from) and **Status** (not played yet, played, or **Worth another go**: played with a best score under 75%) narrow it down. **Order** sorts it: collection order, oldest or newest first, shortest first, most annotated (comments plus side lines), lowest best score, least recently played (never played first), or random (shuffled once, then it holds still). The search box works on top of these and matches players, event, site, year, ECO code, annotator and result, so "Kasparov 1-0" finds his games that White won. `Space` after a game opens the next one in the list. The choices are kept between sessions.
 - **Pick a side and a starting move.** The winner's side is chosen by default (White for a draw), from move 1. Moves before the start are played for you.
 - **Or start where your repertoire ends.** **Where my repertoire ends** skips the moves your opening repertoire for that side already covers: guessing starts at the first position where the game's move isn't one of your repertoire moves (or the opponent has left your preparation). The choice is remembered for later games until you switch it off; typing a move number overrides it for that game only. It's greyed out without a repertoire for that side, or when the game never leaves it.
@@ -74,7 +80,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Stockfish checks the other moves.** When your move isn't the game move, the engine compares the two (about a second by default). A move **as good as the game move** gets full credit and a **decent alternative** half. One the engine clearly **prefers to the game move** also gets full credit (no bonus) and its own mark; it's worded as the engine's preference because a short search can misjudge a master's deeper idea. In each case the game move is then played (green arrow, yours in blue) and the game carries on. Anything worse is a miss as before. The feedback gives both evaluations from White's side and the engine's own pick when it's a third move. Moves are compared by how much of your winning chance they give up (Lichess's win % curve): up to 4 points counts as as good, up to 10 as decent, and gaining more than 4 counts as preferred (with the default Normal strictness), so being half a pawn worse matters less in a position that's already won. Without Stockfish, only the game move counts.
 - **The annotator's side lines.** If your guess is a move the annotator gave as a side line, the feedback says so. Once the move is settled (found, credited or shown), the feedback shows that line and its first comment, such as "The annotator considered 15. Bxf6 gxf6: …". It waits until then because the note might give the game move away during your retry. The move is underlined in the move list as one you tried. This doesn't change the score: the engine (or the game move) still decides that.
 - **The move list fills in as you go**, with the note on the latest move in the note panel. Each move shows ✓ (first try), amber ✓ (second try), ✓ with a plus (another move the engine preferred), ≈ (another move as good, or amber for a decent alternative; hover it to see what you played) or ✗ (missed). The annotator's side lines appear once the game reaches the move they branch from. You can click back through them while the game waits; `Esc` or **Back to game** returns to the live position.
-- **At the end** you get your score, the whole game with every side line, and your misses as links. The score is points per move: the game move, or one as good or better, on the first try is 1; a decent alternative or the game move on the second try is ½; an alternative found on the second try earns half its usual points. Each game's best score shows in the queue, and each collection's average on the Sources page.
+- **At the end** you get your score, the whole game with every side line, and your misses as links. The score is points per move: the game move, or one as good or better, on the first try is 1; a decent alternative or the game move on the second try is ½; an alternative found on the second try earns half its usual points. Each game's best score shows in the queue, and your scores over time on the Stats page.
 - **Missed moves become exercises.** Each move you miss in a finished game (wrong on both tries and, with Stockfish, not close) becomes a card on the Drills page, in the **Game mistakes** book, chapter Master games. A card shows the position before the game move, with the opponent's last move highlighted; the game move solves it, and so does a move Stockfish rates as good as the game move or better. "Decent" moves count as a miss there. The annotator's side lines from that position give a free retry, and the answer shows the game move's note and those lines. Cards are scheduled like any other exercise and count toward your daily Game mistakes limit. Missing the same move again doesn't add a second card. Moves you'd already missed before this existed are added the first time the app starts. A game unfinished when you leave it adds nothing.
 - **Guessing itself is practice:** attempts are kept in `data/guess_history.json` and never touch spaced repetition or the review log; only the missed-move cards do, once you drill them.
 
@@ -106,7 +112,7 @@ Add your Lichess username under **Settings → Lichess** to see which of your re
 - **How a game is matched:** it is followed through your repertoire for the colour you had, transpositions included, until it leaves book. A game counts for a **line** when it leaves book (or the line ends) at a position only that line reaches, and for a **chapter** once it reaches a position that belongs to that chapter alone. A line that ends where another chapter goes on (a transposition) doesn't stop the game there. A game that reaches an opening, where its chapters part (the Ruy Lopez after 3.Bb5), but leaves book before any one of them counts for that opening as **Before a chapter**.
 - **On the Openings page,** each chapter shows how many of your games reached it, each line's tooltip says how often it was reached, and the **Most played on Lichess** order puts the lines (and in the grid, the chapters) you meet most first.
 - **On the Stats page** (the **Lichess** view): headline figures (games, score, how often you played the book move in lines you had studied and in lines you hadn't, over the last 30 days and the 30 before, and how often you or your opponents left book), your **games by opening** (each opening family, such as Ruy Lopez or Sicilian, adds up its chapters and opens to show them; a last row counts the games that left book before reaching any chapter), with games, moves from book, score and the last game, **Where you left book** (the move you played and the repertoire move, grouped; click a row to drill the line) and **Where opponents left book** (moves your repertoire doesn't cover; click a row to inspect the position on Lichess analysis). The arrow on a row opens your last such game on Lichess at that move. **Both sides / As White / As Black** narrows the whole view to your games with one colour; with both, the openings are listed under "As White" and "As Black".
-- **Blunder cards.** Blunders come from your server-analyzed Lichess games (Rapid & Classical by default, skipping positions still inside your opening repertoire), and from **Scan unanalyzed** on `Stats → Lichess` or the Sources page, which scans the other games in the background with local Stockfish (saving after each game, with a **Stop scan** button). Stockfish then checks each blunder once, and only the ones with a clear lesson become cards in Drills under **Game mistakes**: one move must be clearly best (15 win-% points ahead of the next) and win material or mate within three moves (four if each is a check or a capture). A card shows either the position before your move (find the win you missed) or the one after it, from the other side (find what your move allowed). Its line stops once the win is on the board. Any move Stockfish rates as good passes too, and the finished card links to that move on Lichess. The other blunders still count in Stats. **Remove card** in the context menu removes one for good. Speeds and toggling are in **Settings → Lichess**.
+- **Blunder cards.** Blunders come from your server-analyzed Lichess games (Rapid & Classical by default, skipping positions still inside your opening repertoire), and from **Scan unanalyzed** on `Stats → Lichess` or the Library page, which scans the other games in the background with local Stockfish (saving after each game, with a **Stop scan** button). Stockfish then checks each blunder once, and only the ones with a clear lesson become cards in Drills under **Game mistakes**: one move must be clearly best (15 win-% points ahead of the next) and win material or mate within three moves (four if each is a check or a capture). A card shows either the position before your move (find the win you missed) or the one after it, from the other side (find what your move allowed). Its line stops once the win is on the board. Any move Stockfish rates as good passes too, and the finished card links to that move on Lichess. The other blunders still count in Stats. **Remove card** in the context menu removes one for good. Speeds and toggling are in **Settings → Lichess**.
 
 ### Desktop UI
 - Native Windows window using Edge WebView2 via `pywebview` (or `--browser` to open it in your default browser).
@@ -123,7 +129,7 @@ Your PC stays the home of everything: your SCID databases, progress and settings
 - **Who can reach it:** only your own devices. The app listens on the PC's Tailscale address alone (not on your home or school network, nor the internet), Tailscale encrypts the traffic, and each device is looked up with Tailscale: one signed in as someone else (a machine shared with you) or a tagged device is refused.
 - **Every open window keeps up:** a drill done on the laptop shows on the PC (and the other way round) when you come back to that window, or within 20 seconds while it's showing. If the item on the board was drilled elsewhere and you haven't started it here, the window goes on to the next one.
 - **While it's on, the PC doesn't go to sleep** (the display still turns off). It has to be on for the laptop to reach it.
-- **On the laptop,** Lichess links open in its own browser; what acts on the PC's desktop (Browse buttons, opening the cache folder, adding a database file) is hidden, and these device settings can only be changed on the PC.
+- **On the laptop,** Lichess links open in its own browser; what acts on the PC's desktop (Browse buttons, opening the library's folder, importing a reference database) is hidden, and these device settings can only be changed on the PC.
 
 ## Setup & running
 Install dependencies (a project `.venv` is supported and preferred by the launcher):
@@ -154,6 +160,7 @@ Set these in **Settings → SCID & Sync** (Stockfish is under **Settings → Sto
 | Exercises folder | `%USERPROFILE%\SCID_Data\exercises` |
 | Repertoire folder | `%USERPROFILE%\SCID_Data\repertoire` |
 | Master games folder | `%USERPROFILE%\SCID_Data\collections` |
+| My games | The `games` folder next to the exercises folder (`my_games_dir` in `settings.json`) |
 | Stockfish | Found by itself: the newest `stockfish*` folder under Program Files, else the one in SCID's `engines` folder. Give a folder or the `.exe`; its name must start with `stockfish`. |
 
 Next to the path, under **Settings → Stockfish**:
@@ -176,7 +183,8 @@ Other local files and exports include
 - `repertoire_migrations.jsonl`: progress carried over to edited opening lines.
 - `guess_history.json`: your guess-the-move attempts (up to 50 per game).
 - `missed_moves.json`: the game moves that became **Game mistakes** cards (their progress is in `drill_progress.json`). A card whose game leaves your collections is hidden, with its history kept.
-- `pgn_cache/`, `repertoire_cache/` and `games_cache/`: exported PGNs.
+- `library/`: your books, with their earlier versions and the deleted ones.
+- `pgn_cache/`, `repertoire_cache/` and `games_cache/`: SCID exports from before the library. No longer used once it has them.
 - `lichess_games.json`: your fetched Lichess games (moves and server-analyzed blunders).
 - `lichess_blunders.json`: locally Stockfish-scanned Lichess blunders, Stockfish's check of each blunder and permanently removed blunder card IDs.
 - `instance.json`: while the app runs, where a second launch finds it.

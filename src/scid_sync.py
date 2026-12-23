@@ -226,6 +226,42 @@ class SyncState:
         common.atomic_write_json(self.path, {"dbs": self.dbs})
 
 
+def _skip_off(db, pgn_path, prev, off, exported):
+    """A book that is off is read only when its file has changed since the last time."""
+    return (db["name"] in off and prev is not None and db["name"] not in exported
+            and os.path.getmtime(pgn_path) <= (prev.get("last_synced") or 0))
+
+
+def _off_stats(db, pgn_path, prev, count_key):
+    """What is known about a book that is off, from the last time it was read."""
+    return {
+        "name": db["name"], "display_name": db["display_name"], "si5_path": db["si5_path"], "pgn_path": pgn_path,
+        "game_count": prev.get("game_count", 0), count_key: prev.get("exercise_count", 0),
+        "exported": False, "added_count": 0, "last_synced": prev.get("last_synced"), "off": True,
+    }
+
+
+def _needs_export(db, prev, pgn_path, force):
+    """Whether a book must be copied from SCID (again). A local one lives in the library alone."""
+    if db.get("local"):
+        return False
+    return force or prev is None or prev.get("fingerprint") != db["fingerprint"] or not os.path.isfile(pgn_path)
+
+
+def _copy_from_scid(db, pgn_path, scid_dir, library):
+    """Export a SCID database to its place; the library keeps the version it replaces."""
+    if library is None:
+        export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+        return
+    fresh = pgn_path + ".new"
+    try:
+        export_scid_to_pgn(db["si5_path"], fresh, scid_dir=scid_dir)
+        library.store(db, fresh)
+    finally:
+        if os.path.exists(fresh):
+            os.remove(fresh)
+
+
 def sync_databases(
     selected_dbs,
     scid_dir=None,
@@ -235,12 +271,18 @@ def sync_databases(
     force=False,
     progress_cb=None,
     cached_only=False,
+    export=True,
+    library=None,
+    off=(),
 ):
     """Sync all selected SCID databases (read-only export if changed) and parse all exercises.
 
     cached_only: just load the PGNs cached by earlier syncs. Nothing is exported and the sync
     state isn't touched, so the next real sync still finds what changed or was added. Databases
     without a cached PGN are skipped. The same goes for sync_repertoires and sync_games.
+    export: False reads the books again without looking at SCID (one was added or changed here).
+    library: the library.Library that keeps the files in cache_dir, with their earlier versions.
+    off: names of books to copy but not to drill. They have their counts in db_stats ("off").
 
     Returns a dict:
         {
@@ -254,6 +296,7 @@ def sync_databases(
     """
     cache_dir = cache_dir or common.PGN_CACHE_DIR
     os.makedirs(cache_dir, exist_ok=True)
+    export = export and not cached_only
     state = SyncState(sync_state_path)
     marker_pattern = marker_pattern or settings_mod.DEFAULT_MARKER_PATTERN
 
@@ -273,15 +316,15 @@ def sync_databases(
         pgn_path = os.path.join(cache_dir, f"{name}.pgn")
         prev = state.get(name)
         fp = db["fingerprint"]
-        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
-        if cached_only and not os.path.isfile(pgn_path):
+        needs_export = _needs_export(db, prev, pgn_path, force)
+        if not export and not os.path.isfile(pgn_path):
             continue
 
-        if needs_export and not cached_only:
+        if needs_export and export:
             if progress_cb:
                 progress_cb(idx, total, f"Exporting {db['display_name']} (read-only)…")
             try:
-                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                _copy_from_scid(db, pgn_path, scid_dir, library)
                 exported_dbs.append(name)
             except Exception as exc:
                 errors.append((name, str(exc)))
@@ -289,6 +332,9 @@ def sync_databases(
                 if not os.path.isfile(pgn_path):
                     continue
 
+        if _skip_off(db, pgn_path, prev, off, exported_dbs):
+            db_stats[name] = _off_stats(db, pgn_path, prev, "exercise_count")
+            continue
         issues = []
         try:
             ex_list, game_count = ex_mod.load_pgn_file(
@@ -333,7 +379,11 @@ def sync_databases(
             "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
+            "off": name in off,
         }
+        if name in off:
+            new_exercise_ids = [i for i in new_exercise_ids if i not in cur_ids]
+            continue
         all_exercises.extend(ex_list)
 
     if selected_dbs and not cached_only:
@@ -358,10 +408,14 @@ def sync_repertoires(
     sync_state_path=None,
     force=False,
     cached_only=False,
+    export=True,
+    library=None,
+    off=(),
 ):
     """Strictly read-only SCID sync for opening repertoire databases."""
     cache_dir = cache_dir or common.REPERTOIRE_CACHE_DIR
     os.makedirs(cache_dir, exist_ok=True)
+    export = export and not cached_only
     state = SyncState(sync_state_path or common.REPERTOIRE_SYNC_STATE_PATH)
 
     all_lines = []
@@ -378,22 +432,27 @@ def sync_repertoires(
         pgn_path = os.path.join(cache_dir, f"{name}.pgn")
         prev = state.get(name)
         fp = db["fingerprint"]
-        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
-        if cached_only and not os.path.isfile(pgn_path):
+        needs_export = _needs_export(db, prev, pgn_path, force)
+        if not export and not os.path.isfile(pgn_path):
             continue
 
-        if needs_export and not cached_only:
+        if needs_export and export:
             try:
-                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                _copy_from_scid(db, pgn_path, scid_dir, library)
                 exported_dbs.append(name)
             except Exception as exc:
                 errors.append((name, str(exc)))
                 if not os.path.isfile(pgn_path):
                     continue
 
+        if _skip_off(db, pgn_path, prev, off, exported_dbs):
+            db_stats[name] = _off_stats(db, pgn_path, prev, "line_count")
+            continue
         issues = []
         try:
-            lines_list, game_count = rep_mod.load_repertoire_pgn_file(pgn_path, db_name=name, issues=issues)
+            side = (library.get("repertoire", name) or {}).get("side") if library else ""
+            lines_list, game_count = rep_mod.load_repertoire_pgn_file(
+                pgn_path, db_name=name, issues=issues, side=side)
         except Exception as exc:
             errors.append((name, f"Failed to parse repertoire PGN: {exc}"))
             continue
@@ -436,7 +495,11 @@ def sync_repertoires(
             "stale": needs_export and name not in exported_dbs,
             "parse_issue_count": len(issues),
             "parse_issues": issues[:MAX_REPORTED_ISSUES],
+            "off": name in off,
         }
+        if name in off:
+            new_line_ids = [i for i in new_line_ids if i not in cur_ids]
+            continue
         all_lines.extend(lines_list)
 
     if repertoire_dbs and not cached_only:
@@ -452,7 +515,8 @@ def sync_repertoires(
     }
 
 
-def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, force=False, cached_only=False):
+def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, force=False, cached_only=False,
+               export=True, library=None):
     """Strictly read-only SCID sync for master game collections (guess-the-move).
 
     Each database is exported to PGN only when it changed since the last sync, as for exercises
@@ -460,6 +524,7 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
     """
     cache_dir = cache_dir or common.GAMES_CACHE_DIR
     os.makedirs(cache_dir, exist_ok=True)
+    export = export and not cached_only
     state = SyncState(sync_state_path or common.GAMES_SYNC_STATE_PATH)
 
     all_games = []
@@ -472,13 +537,13 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
         pgn_path = os.path.join(cache_dir, f"{name}.pgn")
         prev = state.get(name)
         fp = db["fingerprint"]
-        needs_export = force or prev is None or prev.get("fingerprint") != fp or not os.path.isfile(pgn_path)
-        if cached_only and not os.path.isfile(pgn_path):
+        needs_export = _needs_export(db, prev, pgn_path, force)
+        if not export and not os.path.isfile(pgn_path):
             continue
 
-        if needs_export and not cached_only:
+        if needs_export and export:
             try:
-                export_scid_to_pgn(db["si5_path"], pgn_path, scid_dir=scid_dir)
+                _copy_from_scid(db, pgn_path, scid_dir, library)
                 exported_dbs.append(name)
             except Exception as exc:
                 errors.append((name, str(exc)))
@@ -504,6 +569,7 @@ def sync_games(game_dbs, scid_dir=None, cache_dir=None, sync_state_path=None, fo
             "si5_path": db["si5_path"],
             "pgn_path": pgn_path,
             "game_count": len(game_list),
+            "comment_count": sum(g.comment_count for g in game_list),
             "exported": name in exported_dbs,
             "last_synced": now_ts if fresh else (prev or {}).get("last_synced"),
             "stale": needs_export and name not in exported_dbs,

@@ -47,9 +47,9 @@
           <span class="nav-label">Openings</span>
           <span class="nav-badge hidden" id="badge-openings-due">0</span>
         </button>
-        <button class="nav-item" data-page="games" id="nav-games" title="Guess the move in master games">
+        <button class="nav-item" data-page="games" id="nav-games" title="Play through a master game, or your own, guessing each move">
           <svg class="icon" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h1.5M12.5 8h3M8.5 12h1.5M12.5 12h3M8.5 16h1.5M12.5 16h2"/></svg>
-          <span class="nav-label">Games</span>
+          <span class="nav-label">Guess the Move</span>
           <span class="nav-paused-dot hidden" id="badge-games-paused" title="Game in progress"></span>
         </button>
         <button class="nav-item" data-page="explorer" id="nav-explorer" title="Explore a game database: what's played in a position, and how it scores">
@@ -63,9 +63,9 @@
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-footer">
-        <button class="nav-item" data-page="databases" id="nav-databases" title="Your sources: SCID databases, repertoires, game collections and Lichess. Sync them here.">
+        <button class="nav-item" data-page="databases" id="nav-databases" title="Every database you have: repertoires, exercise books, games and reference databases.">
           <svg class="icon" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="12.5" height="12.5" rx="1.5"/><path d="M4 16.5v-11A1.5 1.5 0 0 1 5.5 4h11"/><path d="M7.5 13.75h12.5M13.75 7.5v12.5"/><path d="M8.3 8.3H13V13H8.3zM14.5 14.5h4.7v4.7h-4.7z" fill="currentColor" stroke="none" opacity=".45"/></svg>
-          <span class="nav-label">Sources</span>
+          <span class="nav-label">Library</span>
           <span class="nav-badge muted hidden" id="badge-dbs">0</span>
         </button>
 
@@ -74,7 +74,7 @@
             <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="btn-label">Settings</span>
           </button>
-          <button class="btn btn-ghost btn-icon" id="btn-sync-side" title="Sync now: your SCID databases (read-only) and Lichess games. The rest is on the Sources page." aria-label="Sync now">
+          <button class="btn btn-ghost btn-icon" id="btn-sync-side" title="Sync now: your SCID databases (read-only) and Lichess games. The rest is on the Library page." aria-label="Sync now">
             <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           </button>
         </div>
@@ -245,7 +245,7 @@
               <!-- Pre-move / root prompt comment (shown only when present, no move spoilers) -->
               <div class="pre-prompt hidden" id="pre-prompt"></div>
 
-              <!-- Guess the move: choose a side and where to start (Games page) -->
+              <!-- Guess the move: choose a side and where to start -->
               <div class="game-setup hidden" id="game-setup">
                 <div class="game-setup-field">
                   <span class="game-setup-label">Play as</span>
@@ -340,7 +340,7 @@
                   <button class="btn btn-warn btn-xs hidden" id="btn-game-return" title="Back to the game position (Esc)">Back to game</button>
                 </div>
                 <div class="var-controls">
-                  <button class="btn btn-ghost btn-xs hidden" id="btn-open-game" title="Open the full game on the Games page">
+                  <button class="btn btn-ghost btn-xs hidden" id="btn-open-game" title="Open the full game in Guess the Move">
                     <svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h1.5M12.5 8h3M8.5 12h1.5M12.5 12h3M8.5 16h1.5M12.5 16h2"/></svg>
                     <span>Game</span>
                   </button>
@@ -902,42 +902,16 @@
       <section class="page" id="page-databases">
         <header class="topbar">
           <div class="topbar-left">
-            <h1 class="page-title">Sources</h1>
-            <span class="meta-summary" id="db-paths-summary"></span>
+            <h1 class="page-title">Library</h1>
+            <span class="meta-summary" id="lib-meta"></span>
           </div>
           <div class="topbar-right">
-            <button class="btn btn-ghost btn-sm local-only" id="btn-open-cache" title="Open the folder of exported PGN files on this computer.">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              <span>Open PGN cache</span>
-            </button>
-            <button class="btn btn-secondary btn-sm" id="btn-force-sync" title="Rebuild the PGN cache even for databases that have not changed.">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Force re-export all</span>
-            </button>
-            <button class="btn btn-primary btn-sm" id="btn-sync-dbs" title="Import changes from the selected SCID databases and fetch new Lichess games.">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Sync now</span>
-            </button>
+            <button class="btn btn-ghost btn-sm local-only" id="btn-lib-folder" title="Your books are ordinary PGN files in this folder.">Open folder</button>
+            <button class="btn btn-ghost btn-sm" id="btn-sync-dbs" title="Copy what changed in SCID, and fetch new Lichess games. SCID's own files are only read.">Sync now</button>
+            <button class="btn btn-primary btn-sm" id="btn-lib-add">Add to library…</button>
           </div>
         </header>
-
-        <div class="db-toolbar">
-          <div class="db-toolbar-left">
-            <button class="btn btn-ghost btn-xs" id="btn-db-select-all" title="Include every listed database in sync.">Select all</button>
-            <button class="btn btn-ghost btn-xs" id="btn-db-select-none" title="Exclude all listed databases from sync. The original files stay on disk.">Select none</button>
-            <span class="var-divider"></span>
-            <button class="btn btn-secondary btn-xs local-only" id="btn-db-add-ext" title="Add a SCID database from outside your configured folders.">
-              <svg class="icon icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>Add external .si5…</span>
-            </button>
-          </div>
-          <span class="db-readonly-note" title="Databases are copied to a temporary folder before export, so SCID's own files are never modified or locked.">
-            <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-            <span>Read-only sync · originals never modified</span>
-          </span>
-        </div>
-
-        <div class="db-sheet" id="db-cards-grid"></div>
+        <div class="lib-scroll" id="library"></div>
       </section>
     </main>
   </div>
@@ -1015,7 +989,7 @@
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="set-game-auto-reply">
-              <span>Opponent replies automatically in Games</span>
+              <span>Opponent replies automatically in Guess the Move</span>
             </label>
 <div class="pref-setting"><div>              <label for="set-delay">Opponent reply delay (ms)</label>
 </div>              <input type="number" id="set-delay" min="0" max="4000" step="50" value="800">
@@ -1141,7 +1115,7 @@
 <div class="settings-panel" data-settings-panel="engine" role="tabpanel" id="prefs-engine" aria-labelledby="tab-engine"><h2>Stockfish</h2>
           <div class="settings-group">
             <div class="settings-group-head">
-              <span>Stockfish (Games &amp; Missed Moves)</span>
+              <span>Stockfish (Guess the Move &amp; Missed Moves)</span>
             </div>
             <div class="form-row">
               <label for="set-engine-path">Stockfish folder or executable</label>
@@ -1219,7 +1193,7 @@
             </div>
 
             <div class="form-row">
-              <label for="set-games-dir">SCID Master games folder (Games)</label>
+              <label for="set-games-dir">SCID Master games folder (Guess the Move)</label>
               <div class="input-with-btn">
                 <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
                 <button class="btn btn-secondary btn-sm local-only" id="btn-browse-games" title="Choose the master games folder on this computer.">Browse…</button>
@@ -1318,6 +1292,7 @@
   <script src="/static/js/stats_games.js"></script>
   <script src="/static/js/stats_lichess.js"></script>
   <script src="/static/js/settings.js"></script>
+  <script src="/static/js/library.js"></script>
   <script src="/static/js/refdb.js"></script>
   <script src="/static/js/dbexplorer.js"></script>
   <script src="/static/js/xpengine.js"></script>

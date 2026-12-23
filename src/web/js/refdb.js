@@ -1,5 +1,5 @@
 /**
- * SCID Drills: reference databases on the Sources page. Importing a big game collection, watching
+ * SCID Drills: reference databases on the Library page. Importing a big game collection, watching
  * how far it is, and updating or removing one.
  */
 
@@ -27,17 +27,18 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
     this._renderImportBadge();
     const section = document.getElementById("refdb-section");
     if (section) section.innerHTML = this._refDbInnerHtml();
+    document.getElementById("lib-meta").textContent = many(this._libraryCount(), "database");
   }
 
-  // While an import runs, the Sources badge in the sidebar shows how far it is
+  // While an import runs, the Library badge in the sidebar shows how far it is
   _renderImportBadge() {
     const badge = document.getElementById("badge-dbs");
     const job = this.refdb?.import;
     const running = job?.state === "running";
-    const idle = this._sourcesBadge || { text: "", title: "", hidden: true };
-    badge.textContent = running ? `${Math.floor(job.fraction * 100)}%` : idle.text;
-    badge.title = running ? `Importing ${job.name}` : idle.title;
-    badge.classList.toggle("hidden", !running && idle.hidden);
+    const count = this._libraryCount();
+    badge.textContent = running ? `${Math.floor(job.fraction * 100)}%` : count;
+    badge.title = running ? `Importing ${job.name}` : `${many(count, "database")} in your library`;
+    badge.classList.toggle("hidden", !running && !count);
   }
 
   // Once a second while an import runs
@@ -65,47 +66,73 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
     this._importTimer = setTimeout(tick, 1000);
   }
 
-  _refDbSectionHtml() {
-    return `<section class="stats-sheet-section" id="refdb-section">${this._refDbInnerHtml()}</section>`;
+  // The one the Explorer looks positions up in (it falls back to the first in the list)
+  _refDbInUse() {
+    const usable = (this.refdb?.databases || []).filter((d) => !d.outdated);
+    return usable.find((d) => d.id === this.state?.settings?.explorer?.db) || usable[0] || null;
   }
 
   _refDbInnerHtml() {
+    const { title, use } = BOOK_KINDS.ref;
     const dbs = this.refdb?.databases || [];
     const job = this.refdb?.import;
     const running = job?.state === "running";
     const count = (n) => Number(n || 0).toLocaleString("en-US");
+    const inUse = this._refDbInUse();
     const rows = dbs.map((d) => {
       const skipped = [["engine", "by engines"], ["custom_start", "from a custom position"], ["deleted", "deleted"],
         ["empty", "without moves"], ["unreadable", "unreadable"]]
         .filter(([k]) => d.skipped?.[k]).map(([k, label]) => `${count(d.skipped[k])} ${label}`).join(", ");
       const tag = d.outdated
         ? `<span class="db-issues" title="This version of the app stores databases differently. Update to use this one again.">Needs updating</span>`
-        : d.source_changed
-          ? `<span class="db-delta" title="${escapeHtml(d.source)} has changed since this import.">New version found</span>`
-          : "";
-      return `<tr class="db-row">
-          <td title="${escapeHtml(d.source)}"><span class="kind-dot game"></span><span class="src-name">${escapeHtml(d.name)}</span>${tag}</td>
+        : (d === inUse ? `<span class="lib-used">Used in the Explorer</span>` : "") + (d.source_changed
+          ? `<span class="db-delta" title="${escapeHtml(d.source)} has changed since this import.">New version found</span>` : "");
+      return `<tr tabindex="0" data-refdb="${escapeHtml(d.id)}">
+          <td class="lib-name" title="${escapeHtml(`From ${d.source}`)}"><strong>${escapeHtml(d.name)}</strong>${tag}</td>
           <td class="num"${skipped ? ` title="${escapeHtml(`Games left out: ${skipped}`)}"` : ""}>${count(d.games)}</td>
           <td class="num">${(d.size / 1e9).toFixed(d.size < 1e8 ? 2 : 1)} GB</td>
-          <td class="num is-muted" title="${escapeHtml(`${formatTimestamp(d.imported)}, took ${formatDuration(d.seconds)}`)}">${escapeHtml(formatRelativeTime(d.imported))}</td>
-          <td class="refdb-actions local-only">
-            <button type="button" class="btn btn-secondary btn-xs" data-refdb-update="${escapeHtml(d.id)}" ${running ? "disabled" : ""} title="${d.source_changed ? "Import the new version. This one stays in use until it's done." : "Choose the new version of this database. This one stays in use until the import is done."}">Update${d.source_changed ? "" : "…"}</button>
-            <button type="button" class="btn btn-ghost btn-xs" data-refdb-remove="${escapeHtml(d.id)}" ${running && job.replace === d.id ? "disabled" : ""} title="Delete the app's copy. The original database isn't touched.">Remove</button>
-          </td>
+          <td class="num is-muted lib-date" title="${escapeHtml(`${formatTimestamp(d.imported)}, took ${formatDuration(d.seconds)}`)}">${escapeHtml(formatRelativeTime(d.imported))}</td>
+          <td class="num"><button type="button" class="row-menu-btn" data-lib-menu aria-label="More for ${escapeHtml(d.name)}" title="More">⋯</button></td>
         </tr>`;
     }).join("");
-    return `
-          <div class="stats-sheet-head">
-            <span class="stats-sheet-title">Reference databases</span>
-            <span class="stats-sheet-meta">${dbs.length ? `${dbs.length} imported` : "Big game collections, such as Lumbra's Gigabase"}</span>
-            <button type="button" class="btn btn-secondary btn-xs local-only refdb-add" data-refdb-add ${running ? "disabled" : ""} title="Import a PGN file or a SCID 5 database into the app. The original is only read.">Add database…</button>
-          </div>
-          ${running ? this._importHtml(job) : ""}
-          ${dbs.length ? `<div class="stats-table-wrap db-table-wrap"><table class="stats-table db-table refdb-table">
-            <colgroup><col><col class="refdb-col-num"><col class="refdb-col-num"><col class="refdb-col-num"><col class="refdb-col-actions local-only"></colgroup>
-            <thead><tr><th>Database</th><th class="num">Games</th><th class="num">Size</th><th class="num">Imported</th><th class="local-only"></th></tr></thead>
-            <tbody>${rows}</tbody></table></div>`
-    : running ? "" : `<div class="db-empty">Nothing imported yet.</div>`}`;
+    return `<div class="lib-head"><h2>${title}</h2><small>${use}</small>
+        <button type="button" class="btn btn-ghost btn-xs local-only" data-lib-add="ref" ${running ? "disabled" : ""}>+ Import</button></div>
+      ${running ? this._importHtml(job) : ""}
+      ${dbs.length ? `<table class="lib-table"><colgroup><col><col class="lib-col-num is-wide"><col class="lib-col-num"><col class="lib-col-date"><col class="lib-col-menu"></colgroup>
+        <thead><tr><th>Name</th><th class="num">Games</th><th class="num">Size</th><th class="num lib-date">Imported</th><th></th></tr></thead>
+        <tbody>${rows}</tbody></table>` : running ? "" : `<div class="db-empty">Nothing imported yet. Lumbra's Gigabase is a good free one.</div>`}`;
+  }
+
+  _refDbMenu(id) {
+    const db = this.refdb.databases.find((d) => d.id === id);
+    const running = this.refdb.import?.state === "running";
+    return [
+      ["Open in the Explorer", () => this._exploreRefDb(id)],
+      db !== this._refDbInUse() && !db.outdated && ["Use in the Explorer", () => this._useRefDb(id)],
+      ...(SCID_REMOTE ? [] : [
+        ["Rename…", () => this._renameDialog(db.name, async (name) => {
+          if (!name) throw new Error("Give the database a name");
+          this.refdb = await apiPost("/api/refdb/rename", { id, name });
+          this._renderRefDbs();
+        })],
+        !running && [db.source_changed ? "Update to the new version" : "Update from a file…", () => this._importRefDb(db)],
+        !running && null,
+        !running && ["Remove", () => this._removeRefDb(db), true],
+      ]),
+    ].filter((x) => x !== false);
+  }
+
+  _useRefDb(id) {
+    const explorer = { ...this.state.settings.explorer, db: id };
+    this.state.settings.explorer = explorer;
+    if (this.xp) this.xp.db = id;
+    apiPost("/api/settings", { explorer }).catch(() => {});
+    this._renderRefDbs();
+  }
+
+  _exploreRefDb(id) {
+    if (!this.refdb.databases.find((d) => d.id === id)?.outdated) this._useRefDb(id);
+    this.showPage("explorer");
   }
 
   _importHtml(job) {
@@ -124,34 +151,37 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
           </div>`;
   }
 
-  async _onRefDbClick(e) {
-    const btn = e.target.closest("[data-refdb-add],[data-refdb-update],[data-refdb-remove],[data-refdb-cancel]");
-    if (!btn) return;
-    const d = btn.dataset;
-    const db = this.refdb?.databases.find((x) => x.id === (d.refdbUpdate || d.refdbRemove));
+  async _refDbRequest(work) {
     try {
-      if ("refdbCancel" in d) {
-        this.refdb.import.cancelling = true;
-        this._renderRefDbs();
-        await apiPost("/api/refdb/cancel");
-      } else if (d.refdbRemove) {
-        if (!db || !window.confirm(`Remove ${db.name}?\n\nThis deletes the app's copy (${(db.size / 1e9).toFixed(1)} GB). The original database isn't touched.`)) return;
-        this.refdb = await apiPost("/api/refdb/remove", { id: db.id });
-        this._renderRefDbs();
-      } else {
-        let source = db?.source_changed ? db.source : null;
-        if (!source) {
-          const from = db?.source || this.refdb?.databases[0]?.source;
-          source = (await apiPost("/api/dialog/file", { kind: "games", initial: from ? from.replace(/[\\/][^\\/]*$/, "") : null })).path;
-        }
-        if (!source) return;
-        this.refdb = await apiPost("/api/refdb/import", { source, replace: db?.id ?? null });
-        this._renderRefDbs();
-        this._watchImport();
-      }
+      this.refdb = (await work()) || this.refdb;
+      this._renderRefDbs();
+      this._watchImport();
     } catch (err) {
       this.showToast(err.message, "bad", 7000);
       this.loadRefDbs();
     }
+  }
+
+  // Import a file as a new database, or as the new version of `db`
+  _importRefDb(db = null) {
+    return this._refDbRequest(async () => {
+      let source = db?.source_changed ? db.source : null;
+      if (!source) {
+        const from = db?.source || this.refdb?.databases[0]?.source;
+        source = (await apiPost("/api/dialog/file", { kind: "games", initial: from ? from.replace(/[\\/][^\\/]*$/, "") : null })).path;
+      }
+      return source && apiPost("/api/refdb/import", { source, replace: db?.id ?? null });
+    });
+  }
+
+  _cancelImport() {
+    this.refdb.import.cancelling = true;
+    this._renderRefDbs();
+    this._refDbRequest(() => apiPost("/api/refdb/cancel").then(() => null));
+  }
+
+  _removeRefDb(db) {
+    if (!window.confirm(`Remove ${db.name}?\n\nThis deletes the app's copy (${(db.size / 1e9).toFixed(1)} GB). The original database isn't touched.`)) return;
+    this._refDbRequest(() => apiPost("/api/refdb/remove", { id: db.id }));
   }
 });

@@ -10,6 +10,7 @@ DEFAULTS = {
     "exercises_dir": common.DEFAULT_EXERCISES_DIR,
     "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
     "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
+    "my_games_dir": "",            # Your own games; "" = the "games" folder next to the exercises folder
     "engine_path": "",             # Stockfish (file or folder) for grading guesses; "" = detect it
     "engine_check_think": "normal", # move checks in drills and games (see engine.THINK_TIMES)
     "engine_think": "normal",      # "quick" | "normal" | "deep" | "thorough" (see engine.THINK_TIMES)
@@ -17,6 +18,7 @@ DEFAULTS = {
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
     "excluded_dbs": [],            # Databases explicitly toggled off by the user
+    "excluded_repertoires": [],    # Repertoires kept in the library but not drilled
     "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
     "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
     # Names the user gave databases on the Databases page: {"exercise": {name: label}, "repertoire": {...}}

@@ -1852,81 +1852,6 @@ input.queue-search {
   margin-inline: auto;
 }
 
-#page-databases .topbar {
-  padding-bottom: 0.72rem;
-  margin-bottom: 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.db-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  padding: 0.52rem 0;
-  border-bottom: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-
-.db-toolbar-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.db-readonly-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.38rem;
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  opacity: 0.82;
-}
-
-.db-sheet {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 1.15rem 0.25rem 1.5rem 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.65rem;
-}
-
-.db-rep-section {
-  padding-top: 1.2rem;
-  border-top: 1px solid var(--border);
-}
-
-.db-table-wrap {
-  max-height: none;
-}
-
-.db-table {
-  table-layout: fixed;
-}
-.db-table col.db-col-first { width: 4.5rem; }
-.db-table col.db-col-solved { width: 14rem; }
-.db-table .prog-track { width: 7.6rem; height: 7px; }
-@media (max-width: 1000px) {
-  .db-table col.db-col-solved { width: 9.5rem; }
-  .db-table .prog-track { width: 3.4rem; }
-}
-.db-table col.db-col-count { width: 5.5rem; }
-.db-table col.db-col-synced { width: 8rem; }
-.db-table td { max-width: none; }
-/* A fixed-width count keeps the progress bars in one column */
-.db-table .prog-track + span { display: inline-block; min-width: 3.7rem; }
-
-.db-row.is-unselected {
-  opacity: 0.52;
-}
-.db-row.is-unselected:hover {
-  opacity: 0.85;
-}
-
 .db-delta {
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -1942,13 +1867,6 @@ input.queue-search {
   color: var(--warn);
   margin-left: 0.5rem;
   cursor: help;
-}
-
-.db-auto-tag {
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  opacity: 0.72;
 }
 
 .stats-table td.due-new { color: var(--due-new); }
@@ -2687,11 +2605,7 @@ input.queue-search {
 .forecast-lbl.today { color: var(--text-strong); opacity: 1; font-weight: 600; max-width: calc(100% + 0.3rem); } /* "Today" may use the gap beside it */
 .kpi-sub .sub-warn { color: var(--warn); }
 
-/* Reference databases: the table, and an import on its way */
-.refdb-add { margin-left: auto; }
-.db-table col.refdb-col-num { width: 8.5rem; }
-.db-table col.refdb-col-actions { width: 13rem; }
-.refdb-actions { text-align: right; white-space: nowrap; }
+/* Reference databases: an import on its way */
 .refdb-import {
   background: var(--field);
   border-radius: var(--radius);
@@ -2708,37 +2622,6 @@ input.queue-search {
 .refdb-bar { height: 8px; margin: 0.45rem 0 0.35rem; background: var(--surface-hi); border-radius: var(--radius-sm); overflow: hidden; }
 .refdb-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.9s linear; }
 
-/* Rename pencil appears on row hover (and stays reachable by keyboard) */
-.db-rename-btn {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 0.35rem;
-  padding: 0.1rem;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  opacity: 0;
-  vertical-align: middle;
-  border-radius: var(--radius);
-}
-.db-row:hover .db-rename-btn,
-.db-rename-btn:focus-visible { opacity: 0.85; }
-.db-rename-btn:hover { color: var(--text-strong); opacity: 1; }
-.db-rename-input {
-  font: inherit;
-  width: min(18rem, 100%);
-  padding: 0.12rem 0.35rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text-strong);
-}
-.db-col-side {
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-
 /* Open Editorial Tables (Flat Canvas, Pure Horizontal Rules) */
 .stats-table-wrap {
   overflow-x: auto;
@@ -2747,11 +2630,6 @@ input.queue-search {
   border-radius: 0;
   background: transparent;
 }
-.db-table-wrap {
-  padding-right: 0;
-  scrollbar-gutter: auto;
-}
-
 .stats-table {
   width: 100%;
   border-collapse: collapse;
@@ -3762,7 +3640,7 @@ input.queue-search {
   border-color: var(--accent);
 }
 
-/* Databases page: compact Lichess status bar */
+/* Library page: compact Lichess status bar */
 .db-lichess-bar {
   display: flex;
   align-items: center;
@@ -5055,7 +4933,7 @@ input.queue-search {
 #page-drills.browsing #btn-start-queue { margin-left: auto; }
 .review-complete :is(#btn-answer,#btn-hint) { display: none; }
 
-/* Databases / Sources page flat docked aesthetic */
+/* Library page flat docked aesthetic */
 #page-databases {
   background: var(--seam);
   padding: 0;
@@ -5070,40 +4948,6 @@ input.queue-search {
   background: var(--sidebar);
   padding: 0.34rem 0.9rem;
   border-bottom: none;
-}
-#page-databases .db-toolbar {
-  background: var(--sidebar);
-  border: none;
-  margin: 0;
-  padding: 0.36rem 0.9rem;
-}
-#page-databases .db-sheet {
-  background: var(--bg);
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0.85rem 1rem 1.25rem;
-  gap: 0.85rem;
-}
-#page-databases .stats-sheet-section {
-  background: var(--surface);
-  border: none;
-  border-radius: var(--radius);
-  padding: 0.65rem 0.85rem 0.75rem;
-}
-#page-databases .stats-sheet-head { border: none; padding: 0; margin: 0; }
-#page-databases .stats-sheet-title {
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-#page-databases .stats-table thead th {
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0;
 }
 #page-databases .db-lichess-bar {
   padding: 0.5rem 0.72rem;
@@ -6741,7 +6585,6 @@ input.queue-search {
 /* Phone width: a section's controls wrap under its title, and wide tables scroll */
 @media (max-width: 700px) {
   #page-stats .stats-sheet-head { flex-wrap: wrap; row-gap: 0.15rem; padding-block: 0.25rem; }
-  #page-databases .db-table { min-width: 50rem; }
 }
 
 /* ==========================================================================
@@ -7035,4 +6878,129 @@ input.queue-search {
   .xp-tree { --xp-row: 2.1rem; }
   .xp-card { justify-content: center; }
   .xp-card i { display: none; }
+}
+
+/* ==========================================================================
+   Library: every database, by what it's for (library.js, refdb.js)
+   ========================================================================== */
+.lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem;
+  background: var(--bg);
+}
+.lib-section { flex-shrink: 0; padding: 0.6rem 0.95rem 0.45rem; background: var(--surface); border-radius: var(--radius); }
+.lib-head { display: flex; align-items: center; gap: 0.7rem; min-height: 1.9rem; }
+.lib-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+.lib-head small { font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-head .btn { margin-left: auto; }
+.lib-section .db-empty { padding: 0.4rem 0 0.6rem; font-size: var(--fs-md); }
+.lib-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.lib-table th {
+  padding: 0.2rem 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+.lib-table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-table .num { text-align: right; }
+.lib-table tr:last-child td { border-bottom: 0; }
+.lib-table tbody tr { cursor: pointer; }
+.lib-table tbody tr:hover { background: var(--surface-hi); }
+.lib-table .is-off .lib-name strong { opacity: 0.55; }
+.lib-table .is-muted { color: var(--text-muted); }
+.lib-table .is-zero { color: var(--text-muted); opacity: 0.7; }
+.lib-table .due-now { color: var(--due-now); font-weight: 600; }
+.lib-table .memory-strip { display: block; margin: 0; background-color: var(--field); }
+.lib-table .switch { vertical-align: middle; }
+.lib-name strong { font-weight: 600; color: var(--text-strong); }
+.lib-sub { margin-left: 0.6rem; font-size: var(--fs-sm); color: var(--text-muted); }
+.lib-used {
+  display: inline-block;
+  margin-left: 0.6rem;
+  padding: 0.02rem 0.4rem;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.lib-col-switch { width: 4.1rem; }
+.lib-col-memory { width: 13rem; }
+.lib-col-num { width: 6.4rem; }
+.lib-col-num.is-wide { width: 8rem; }
+.lib-col-date { width: 8.5rem; }
+.lib-col-menu { width: 2.8rem; }
+.lib-deleted { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.2rem; padding: 0 0.95rem; font-size: var(--fs-sm); color: var(--text-muted); }
+
+.lib-dialog {
+  width: min(37rem, 94vw);
+  max-height: 92vh;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.lib-dialog::backdrop { background: rgba(0, 0, 0, 0.58); }
+.lib-dialog h2 { margin: 0; padding: 0.8rem 1.05rem; background: var(--sidebar); font-size: var(--fs-lg); font-weight: 600; color: var(--text-strong); }
+.lib-dialog-body { display: flex; flex-direction: column; gap: 0.9rem; padding: 1rem 1.05rem; font-size: var(--fs-md); }
+.lib-dialog p { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.lib-dialog .lib-error { color: var(--bad); }
+.lib-error:empty { display: none; }
+.lib-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+.lib-kinds label { padding: 0.55rem 0.7rem; background: var(--field); border: 1px solid transparent; border-radius: var(--radius); cursor: pointer; }
+.lib-kinds label:hover { background: var(--surface-hi); }
+.lib-kinds label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.lib-kinds label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-kinds input { position: absolute; opacity: 0; pointer-events: none; }
+.lib-kinds strong { font-weight: 600; color: var(--text-strong); }
+.lib-kinds small { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-row { display: flex; align-items: center; gap: 0.7rem; }
+.lib-field { display: flex; flex-direction: column; gap: 0.2rem; flex: 1; min-width: 0; }
+.lib-field span { font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-field select { width: 100%; }
+[data-for-side] { flex: 0 0 8rem; }
+.lib-file { position: relative; overflow: hidden; flex: none; }
+.lib-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.lib-file:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.lib-versions { margin: 0; padding: 0; list-style: none; }
+.lib-versions li { display: flex; align-items: center; gap: 0.9rem; padding: 0.4rem 0; border-top: 1px solid var(--border-subtle); }
+.lib-versions time { min-width: 10rem; color: var(--text-strong); }
+.lib-versions span { color: var(--text-muted); }
+.lib-versions .btn { margin-left: auto; }
+
+@media (max-width: 1500px) {
+  .lib-col-memory { width: 9rem; }
+  .lib-col-num { width: 5.4rem; }
+}
+@media (max-width: 760px) {
+  .lib-scroll { padding: 0.5rem; }
+  .lib-section { padding-inline: 0.6rem; }
+  .lib-table :is(.lib-memory, .lib-date, .lib-col-memory, .lib-col-date), .lib-head small, .lib-sub { display: none; }
+  .lib-col-switch { width: 3.2rem; }
+  .lib-col-num { width: 4rem; }
+  .lib-col-num.is-wide { width: 6.2rem; }
+  .lib-table :is(th, td) { padding-inline: 0.25rem; }
+  .lib-table .lib-name { white-space: normal; }
+  .lib-used { display: block; width: max-content; margin-left: 0; }
+  .lib-kinds { grid-template-columns: 1fr; }
+  #page-databases .db-lichess-bar, .lib-section .db-lichess-actions { flex-wrap: wrap; }
+  .lib-section .db-lichess-actions { flex-shrink: 1; }
 }

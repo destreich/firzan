@@ -29,6 +29,7 @@ import engine as engine_mod
 import exercises as ex_mod
 import explore as explore_mod
 import games as games_mod
+import library as library_mod
 import lichess as lichess_mod
 import links as links_mod
 import refdb as refdb_mod
@@ -43,7 +44,7 @@ from ledger import Ledger, atomic
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
 NEW_PER_DAY_MAX = 200  # Same ceiling as the number boxes in the page
-MAX_BODY_BYTES = 1 << 20  # Local JSON API payloads are tiny; cap reads at 1 MiB
+MAX_BODY_BYTES = 16 << 20  # A book added from a PGN file is the only big one
 UPCOMING_LIMIT = stats_mod.UPCOMING_LIMIT  # cards listed under "Up next" on the Stats page
 _PIECES_CACHE = None
 
@@ -177,7 +178,6 @@ class AppState:
         self._revision_lock = threading.Lock()
         self.progress_path = progress_path or common.PROGRESS_PATH
         self.sync_state_path = sync_state_path or common.SYNC_STATE_PATH
-        self.cache_dir = cache_dir or common.PGN_CACHE_DIR
         self.dialog_provider = dialog_provider
 
         base_data_dir = os.path.dirname(os.path.abspath(self.progress_path))
@@ -191,13 +191,13 @@ class AppState:
             if sync_state_path is None
             else os.path.join(base_data_dir, "repertoire_sync_state.json")
         )
-        self.rep_cache_dir = rep_cache_dir or (
+        rep_cache_dir = rep_cache_dir or (
             common.REPERTOIRE_CACHE_DIR if cache_dir is None else os.path.join(base_data_dir, "repertoire_cache")
         )
         self.review_log_path = review_log_path or (
             common.REVIEW_LOG_PATH if progress_path is None else os.path.join(base_data_dir, "review_log.jsonl")
         )
-        self.games_cache_dir = games_cache_dir or (
+        games_cache_dir = games_cache_dir or (
             common.GAMES_CACHE_DIR if cache_dir is None else os.path.join(base_data_dir, "games_cache")
         )
         self.games_sync_state_path = games_sync_state_path or (
@@ -205,6 +205,17 @@ class AppState:
             if sync_state_path is None
             else os.path.join(base_data_dir, "games_sync_state.json")
         )
+        self.my_games_sync_state_path = os.path.join(
+            os.path.dirname(os.path.abspath(self.games_sync_state_path)), "my_games_sync_state.json")
+        # Every book is a PGN file in the library. The copies earlier versions of the app made of the
+        # SCID databases are taken over once, and left where they are.
+        self.library = library_mod.Library(os.path.join(base_data_dir, "library"))
+        self.cache_dir = self.library.folder("exercise")
+        self.rep_cache_dir = self.library.folder("repertoire")
+        self.games_cache_dir = self.library.folder("game")
+        self._old_copies = {
+            "exercise": cache_dir or common.PGN_CACHE_DIR, "repertoire": rep_cache_dir, "game": games_cache_dir,
+        }
         self.guess_history_path = guess_history_path or (
             common.GUESS_HISTORY_PATH if progress_path is None else os.path.join(base_data_dir, "guess_history.json")
         )
@@ -256,6 +267,9 @@ class AppState:
         # Master games (guess-the-move): practice only, never part of FSRS or the review log
         self.discovered_games = []
         self.game_stats = {}
+        self.discovered_mine = []   # your own games, among self.games as well
+        self.mine_stats = {}
+        self._games_gen = 0
         self.games = []
         self.games_by_id = {}
         self.guess_history = games_mod.GuessHistory(self.guess_history_path)
@@ -315,11 +329,8 @@ class AppState:
 
     def refresh_discovered_dbs(self):
         with self.lock:
-            self.discovered_dbs = scid_sync.discover_databases(
-                self.cfg.get("exercises_dir"),
-                extra_dbs=self.cfg.get("extra_dbs") or (),
-            )
-            self._apply_name_overrides(self.discovered_dbs, "exercise")
+            exercises_dir = self.cfg.get("exercises_dir")
+            self.discovered_dbs = self._books("exercise", exercises_dir, self.cfg.get("extra_dbs") or ())
             discovered_names = [d["name"] for d in self.discovered_dbs]
             excluded = self._excluded_names()
             sel = self.cfg.get("selected_dbs")
@@ -339,13 +350,29 @@ class AppState:
                 for n in added:
                     if n not in self._pending_new_dbs:
                         self._pending_new_dbs.append(n)
-            self.discovered_repertoires = scid_sync.discover_databases(
-                self.cfg.get("repertoire_dir"),
-            )
-            self._apply_name_overrides(self.discovered_repertoires, "repertoire")
-            self.discovered_games = scid_sync.discover_databases(self.cfg.get("games_dir"))
-            self._apply_name_overrides(self.discovered_games, "game")
+            self.discovered_repertoires = self._books("repertoire", self.cfg.get("repertoire_dir"))
+            self.discovered_games = self._books("game", self.cfg.get("games_dir"))
+            self.discovered_mine = self._books("mine", self.cfg.get("my_games_dir") or (
+                os.path.join(os.path.dirname(os.path.abspath(exercises_dir)), "games") if exercises_dir else None))
             return list(self.discovered_dbs)
+
+    def _books(self, kind, folder, extra_dbs=()):
+        """The books of a kind: the library's, and what SCID's folder has for it."""
+        books = self.library.merge(kind, scid_sync.discover_databases(folder, extra_dbs=extra_dbs))
+        for db in books:
+            if not db["local"] and kind in self._old_copies:
+                self.library.adopt(db, os.path.join(self._old_copies[kind], f"{db['name']}.pgn"))
+        self._apply_name_overrides(books, kind)
+        return books
+
+    def _known_books(self, kind):
+        """(the books of a kind, their cards or games, their counts)"""
+        return {
+            "exercise": (self.discovered_dbs, self.exercises, self.db_stats),
+            "repertoire": (self.discovered_repertoires, self.openings, self.repertoire_stats),
+            "game": (self.discovered_games, [g for g in self.games if not g.mine], self.game_stats),
+            "mine": (self.discovered_mine, [g for g in self.games if g.mine], self.mine_stats),
+        }[kind]
 
     def _name_overrides(self, kind):
         overrides = self.cfg.get("db_display_names")
@@ -367,15 +394,10 @@ class AppState:
         Only labels change: progress, the PGN cache and sync state are keyed by the database's
         file-derived name, so no re-sync is needed.
         """
-        kind = kind if kind in ("exercise", "repertoire", "game") else "exercise"
+        kind = kind if kind in library_mod.KINDS else "exercise"
         label = " ".join(str(label or "").split())[:80]
         with self.lock:
-            if kind == "repertoire":
-                known = self.discovered_repertoires
-            elif kind == "game":
-                known = self.discovered_games
-            else:
-                known = self.discovered_dbs
+            known, items, stats = self._known_books(kind)
             db = next((d for d in known if d["name"] == name), None)
             if db is None:
                 raise ValueError(f"Unknown database: {name}")
@@ -392,12 +414,6 @@ class AppState:
 
             old = db["display_name"]
             db["display_name"] = label
-            if kind == "repertoire":
-                items, stats = self.openings, self.repertoire_stats
-            elif kind == "game":
-                items, stats = self.games, self.game_stats
-            else:
-                items, stats = self.exercises, self.db_stats
             for item in items:
                 if item.db_name == name:
                     item.db_label = label
@@ -406,16 +422,11 @@ class AppState:
             # Keep active filters pointing at the renamed book/collection
             if kind == "exercise" and self.cfg.get("filter_db") == old:
                 self.cfg["filter_db"] = label
-            elif kind == "game":
+            elif kind in ("game", "mine"):
                 if self.cfg.get("game_filter_db") == old:
                     self.cfg["game_filter_db"] = label
                 self._apply_mistake_cards()
             self.save_cfg()
-
-    def selected_databases(self):
-        with self.lock:
-            wanted = self._selected_names()
-            return [d for d in self.discovered_dbs if d["name"] in wanted]
 
     def start_startup_sync(self):
         """Sync once when the app starts, in the background. With "Sync on startup" off, load what
@@ -443,9 +454,10 @@ class AppState:
         threading.Thread(target=_run, name="startup-sync", daemon=True).start()
         return sync
 
-    def run_sync(self, force=False, cached_only=False):
-        """Run a read-only SCID sync of all selected databases (cached_only: load the PGNs saved by
-        earlier syncs and nothing else; what changed since waits for the next real sync)."""
+    def run_sync(self, force=False, cached_only=False, export=True):
+        """Copy what changed in SCID into the library (SCID's files are only read), and load every
+        book from there. cached_only: load the library as it is; what changed since waits for the
+        next real sync. export=False: a book was added or changed here, so read the books again."""
         with self.lock:
             if self.syncing:
                 return self.last_sync_summary
@@ -455,16 +467,21 @@ class AppState:
             if not cached_only:
                 new_dbs = list(self._pending_new_dbs)
                 self._pending_new_dbs.clear()
-            selected = self.selected_databases()
+            books = list(self.discovered_dbs)
+            wanted = self._selected_names()
+            off = {d["name"] for d in books if d["name"] not in wanted}
             repertoires = list(self.discovered_repertoires)
             game_dbs = list(self.discovered_games)
+            my_dbs = list(self.discovered_mine)
             scid_dir = self.cfg.get("scid_dir")
             marker_pattern = self.cfg.get("marker_pattern")
-        if not cached_only:
+        if export and not cached_only:
             self.start_lichess_fetch()
+        how = {"scid_dir": scid_dir, "force": force, "cached_only": cached_only, "export": export,
+               "library": self.library}
 
         try:
-            if not selected:
+            if not books:
                 res = {
                     "exercises": [],
                     "db_stats": {},
@@ -475,13 +492,12 @@ class AppState:
                 }
             else:
                 res = scid_sync.sync_databases(
-                    selected,
-                    scid_dir=scid_dir,
+                    books,
                     cache_dir=self.cache_dir,
                     sync_state_path=self.sync_state_path,
                     marker_pattern=marker_pattern,
-                    force=force,
-                    cached_only=cached_only,
+                    off=off,
+                    **how,
                 )
 
             if not repertoires:
@@ -495,24 +511,31 @@ class AppState:
             else:
                 rep_res = scid_sync.sync_repertoires(
                     repertoires,
-                    scid_dir=scid_dir,
                     cache_dir=self.rep_cache_dir,
                     sync_state_path=self.rep_sync_state_path,
-                    force=force,
-                    cached_only=cached_only,
+                    off=set(self.cfg.get("excluded_repertoires") or ()),
+                    **how,
                 )
 
             games_res = scid_sync.sync_games(
                 game_dbs,
-                scid_dir=scid_dir,
                 cache_dir=self.games_cache_dir,
                 sync_state_path=self.games_sync_state_path,
-                force=force,
-                cached_only=cached_only,
+                **how,
             )
+            mine_res = scid_sync.sync_games(
+                my_dbs,
+                cache_dir=self.library.folder("mine"),
+                sync_state_path=self.my_games_sync_state_path,
+                **how,
+            )
+            for g in mine_res["games"]:
+                g.mine = True
 
             with self.lock:
-                self.games = games_res["games"]
+                self.games = games_res["games"] + mine_res["games"]
+                self.mine_stats = mine_res["db_stats"]
+                self._games_gen += 1
                 self.games_by_id = {g.id: g for g in self.games}
                 self.game_stats = games_res["db_stats"]
                 self.exercises = res["exercises"]
@@ -524,6 +547,7 @@ class AppState:
                 self._apply_mistake_cards()
                 self.repertoire_stats = rep_res["db_stats"]
                 all_errs = list(res["errors"]) + list(rep_res["errors"]) + list(games_res["errors"])
+                all_errs += mine_res["errors"]
                 try:
                     migrations = self._carry_over_opening_progress(rep_res.get("line_history") or {})
                 except OSError as exc:
@@ -540,12 +564,12 @@ class AppState:
                         if ex.db_name in new_db_set:
                             ex.is_new = True
                             new_db_ex_ids.append(ex.id)
-                if cached_only:
+                if cached_only or not export:
                     return None  # not a sync, so there is nothing to report
                 all_new_ids = list(dict.fromkeys(res["new_exercise_ids"] + new_db_ex_ids))
                 self.last_rep_sync_summary = {
                     "timestamp": time.time(),
-                    "repertoire_count": len(rep_res["db_stats"]),
+                    "repertoire_count": sum(1 for st in rep_res["db_stats"].values() if not st["off"]),
                     "line_count": len(self.openings),
                     "exported_dbs": rep_res["exported_dbs"],
                     "new_count": len(new_line_ids),
@@ -559,18 +583,19 @@ class AppState:
                     }
                     for st in (
                         list(res["db_stats"].values()) + list(rep_res["db_stats"].values())
-                        + list(games_res["db_stats"].values())
+                        + list(games_res["db_stats"].values()) + list(mine_res["db_stats"].values())
                     )
                     if st.get("parse_issue_count")
                 ]
                 self.last_sync_summary = {
                     "parse_issues": parse_issues,
                     "timestamp": time.time(),
-                    "db_count": len(res["db_stats"]),
+                    "db_count": sum(1 for st in res["db_stats"].values() if not st["off"]),
                     "exercise_count": len(self.exercises),
                     "opening_count": len(self.openings),
-                    "game_count": len(self.games),
-                    "exported_dbs": res["exported_dbs"] + rep_res["exported_dbs"] + games_res["exported_dbs"],
+                    "game_count": len(games_res["games"]),
+                    "exported_dbs": res["exported_dbs"] + rep_res["exported_dbs"] + games_res["exported_dbs"]
+                    + mine_res["exported_dbs"],
                     "initial_dbs": res["initial_dbs"],
                     "new_dbs": new_dbs,
                     "new_count": len(all_new_ids),
@@ -705,18 +730,25 @@ class AppState:
     def _links_version(self):
         """Changes when the Explorer's links to your lines or your games do. Call with the lock held."""
         username, speeds, rated, months = self._lichess_settings()
-        return f"{self._openings_gen}:{self.lichess.version}:{username.lower()}:{','.join(speeds)}:{rated}:{months}"
+        return (f"{self._openings_gen}:{self._games_gen}:{self.lichess.version}:{username.lower()}:"
+                f"{','.join(speeds)}:{rated}:{months}")
 
     def _explorer_indexes(self):
-        """(your repertoire by position, your Lichess games by position or None, counted since)"""
+        """(your repertoire by position, your own games by position or None, Lichess games counted since)"""
         with self.lock:
             gen, lines = self._openings_gen, self.openings
+            games_gen, mine = self._games_gen, [g for g in self.games if g.mine]
             username, speeds, rated, months = self._lichess_settings()
         repertoire = self.links.repertoire(gen, lines)
-        if not username:
+        if not username and not mine:
             return repertoire, None, 0
-        games = self.links.games((self.lichess.version, username.lower(), tuple(speeds), rated),
-                                 lambda: self.lichess.games(username, speeds, rated))
+
+        def load():
+            fetched = self.lichess.games(username, speeds, rated) if username else []
+            games_mod.mark_my_sides(mine, username)
+            return fetched + games_mod.played_records(mine, known=fetched)
+
+        games = self.links.games((games_gen, self.lichess.version, username.lower(), tuple(speeds), rated), load)
         return repertoire, games, links_mod.since(months, int(time.time() * 1000))
 
     def explorer_position(self, db, moves, search=False, start=""):
@@ -948,6 +980,7 @@ class AppState:
         return {
             "id": g.id,
             "kind": "game",
+            "mine": g.mine,
             "db_name": g.db_name,
             "db_label": g.db_label,
             "game_index": g.game_index,
@@ -971,13 +1004,24 @@ class AppState:
             **hist,
         }
 
-    def _game_collections_out(self):
-        defaults = {d["name"]: d.get("default_display_name") for d in self.discovered_games}
+    def _book_out(self, kind, name):
+        """What the Library page says about a book besides its counts."""
+        book = self.library.get(kind, name) or {}
+        db = next((d for d in self._known_books(kind)[0] if d["name"] == name), {})
+        return {
+            "kind": kind,
+            "default_display_name": db.get("default_display_name") or db.get("display_name") or name,
+            "edited": book.get("edited"),
+            "origin": book.get("origin") or "",
+            "follow": bool(book.get("follow") and book.get("origin")),
+        }
+
+    def _game_collections_out(self, kind="game"):
         out = []
-        for st in self.game_stats.values():
-            row = dict(st)
-            row["default_display_name"] = defaults.get(st.get("name")) or st.get("display_name")
-            rows = [g for g in self.games if g.db_name == st.get("name")]
+        _, games, stats = self._known_books(kind)
+        for st in stats.values():
+            row = {**st, **self._book_out(kind, st["name"])}
+            rows = [g for g in games if g.db_name == st.get("name")]
             played = [self.guess_history.summary(g.id) for g in rows]
             played = [p for p in played if p["attempts"]]
             row["played"] = len(played)
@@ -1016,7 +1060,7 @@ class AppState:
                 dbs_out.append({
                     "name": name,
                     "display_name": db["display_name"],
-                    "default_display_name": db.get("default_display_name") or db["display_name"],
+                    **self._book_out("exercise", name),
                     "si5_path": db["si5_path"],
                     "selected": checked,
                     "exercise_count": len(exs) if checked else st_disk.get("exercise_count", 0),
@@ -1073,6 +1117,8 @@ class AppState:
                 "repertoires": self._repertoires_out(),
                 "games": [self._serialize_game_row(g) for g in self.games],
                 "game_collections": self._game_collections_out(),
+                "my_games": self._game_collections_out("mine"),
+                "deleted_books": self.library.deleted_books(),
                 "sync": self.last_sync_summary,
                 "syncing": self.syncing or self._startup_sync,
                 "path_defaults": {
@@ -1474,18 +1520,68 @@ class AppState:
             return self.get_state_payload()
 
     def _repertoires_out(self):
-        defaults = {d["name"]: d.get("default_display_name") for d in self.discovered_repertoires}
-        out = []
-        for st in self.repertoire_stats.values():
-            row = dict(st)
-            row["default_display_name"] = defaults.get(st.get("name")) or st.get("display_name")
-            out.append(row)
-        return out
+        return [{**st, **self._book_out("repertoire", st["name"])} for st in self.repertoire_stats.values()]
+
+    def library_action(self, payload):
+        """A change to the library made on its page. ValueError says what the user can't do."""
+        action, kind = payload.get("action"), payload.get("kind")
+        name, text = str(payload.get("name") or ""), str(payload.get("text") or "")
+        if kind not in library_mod.KINDS:
+            raise ValueError("There is no such kind of book")
+        text = text.lstrip("\ufeff").replace("\r\n", "\n")
+        if action in ("add", "append"):
+            library_mod.check(kind, text, self.cfg.get("marker_pattern"))
+        with self.lock:
+            if self.syncing:
+                raise ValueError("Your books are being read right now. Try again in a moment.")
+            if action == "add":
+                self._add_book(kind, " ".join(str(payload.get("title") or "").split())[:80], text, payload.get("side"))
+            elif action == "append":
+                self.library.append(kind, name, text)
+            elif action == "restore":
+                self.library.restore(kind, name, str(payload.get("version") or ""))
+            elif action == "delete":
+                db = next((d for d in self._known_books(kind)[0] if d["name"] == name), {})
+                self.library.delete(kind, name, db.get("display_name") or library_mod.title_of(name))
+            elif action == "undelete":
+                self.library.undelete(kind, name)
+            elif action == "follow":
+                self.library.follow(kind, name, bool(payload.get("on")))
+            else:
+                raise ValueError(f"Unknown action: {action}")
+        self.run_sync(export=action == "follow" and bool(payload.get("on")))
+        return self.get_state_payload()
+
+    def _add_book(self, kind, title, text, side):
+        books = self._known_books(kind)[0]
+        if not title:
+            raise ValueError("Give it a name first")
+        if any(d["display_name"].casefold() == title.casefold() for d in books):
+            raise ValueError(f"You already have one called {title}")
+        if kind == "repertoire" and side not in ("White", "Black"):
+            raise ValueError("Choose the side you play")
+        name = self.library.add(kind, title, text, side=side, taken=[d["name"] for d in books])
+        if title != library_mod.title_of(name):
+            overrides = dict(self.cfg.get("db_display_names") or {})
+            overrides[kind] = {**self._name_overrides(kind), name: title}
+            self.cfg["db_display_names"] = overrides
+        if kind == "exercise":
+            self.cfg["excluded_dbs"] = sorted(self._excluded_names() - {name})
+            if self.cfg.get("selected_dbs") is not None:
+                self.cfg["selected_dbs"] = sorted({*self.cfg["selected_dbs"], name})
+        self.save_cfg()
 
     def update_databases(self, payload):
         action = payload.get("action")
         if action == "rename":
             self.rename_database(payload.get("kind"), payload.get("name"), payload.get("display_name"))
+            return self.get_state_payload()
+        if action == "toggle" and payload.get("kind") == "repertoire":
+            with self.lock:
+                off = set(self.cfg.get("excluded_repertoires") or ())
+                self.cfg["excluded_repertoires"] = sorted(off ^ {str(payload.get("name"))})
+                self.save_cfg()
+            self.run_sync(export=False)
             return self.get_state_payload()
         with self.lock:
             wanted = self._selected_names()
@@ -1531,7 +1627,7 @@ class AppState:
                         self.cfg["excluded_dbs"] = sorted(excluded)
             self.save_cfg()
             self.refresh_discovered_dbs()
-        self.run_sync(force=False)
+        self.run_sync(export=action != "toggle")
         return self.get_state_payload()
 
     def update_settings(self, payload, remote=False):
@@ -1780,13 +1876,32 @@ class AppState:
     def refdb_payload(self):
         return {"databases": self.refdb.databases(), "import": self.refdb.status()}
 
-    def open_pgn_cache(self):
-        os.makedirs(self.cache_dir, exist_ok=True)
-        if sys.platform == "win32":
-            os.startfile(self.cache_dir)
+    def book_payload(self, path, kind, name):
+        """A book's earlier versions, or its PGN."""
+        try:
+            if path.endswith("versions"):
+                return {"versions": self.library.versions(kind, name)}
+            if not self.library.get(kind, name):
+                raise ValueError("That book isn't in the library any more")
+            with open(self.library.path(kind, name), encoding="utf-8", errors="replace") as f:
+                return {"name": f"{name}.pgn", "pgn": f.read()}
+        except (ValueError, OSError) as exc:
+            return {"error": str(exc)}
+
+    def open_library(self, kind=None, name=None):
+        """Show the library's folder, or a book's file in it."""
+        folder, path = self.library.root, None
+        if kind in library_mod.KINDS and self.library.get(kind, name):
+            path = self.library.path(kind, name)
+            folder = os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        if sys.platform != "win32":
+            subprocess.Popen(["xdg-open", folder])
+        elif path:
+            subprocess.Popen(f'explorer /select,"{path}"')
         else:
-            subprocess.Popen(["xdg-open", self.cache_dir])
-        return {"ok": True, "path": self.cache_dir}
+            os.startfile(folder)
+        return {"ok": True, "path": path or folder}
 
 
 def _tk_pick_folder(initial=None):
@@ -1847,7 +1962,7 @@ def explorer_options(raw):
 
 LOCAL_ONLY_ROUTES = {
     "/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
-    "/api/refdb/import", "/api/refdb/remove",
+    "/api/refdb/import", "/api/refdb/remove", "/api/refdb/rename",
 }
 
 # Requests that change what other open windows show: each one bumps AppState.revision
@@ -1855,6 +1970,7 @@ CHANGING_ROUTES = {
     "/api/sync", "/api/record", "/api/record/undo", "/api/record/easy", "/api/exercise/action",
     "/api/opening/record", "/api/opening/record/undo", "/api/opening/record/easy", "/api/opening/action",
     "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
+    "/api/library",
 }
 
 
@@ -1987,6 +2103,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
                 if path == "/api/lichess/status":
                     self._send_json(app_state.lichess_status())
+                    return
+                if path in ("/api/library/versions", "/api/library/file"):
+                    query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+                    self._send_json(app_state.book_payload(path, query.get("kind"), query.get("name")))
                     return
                 if path == "/api/refdb":
                     self._send_json(app_state.refdb_payload())
@@ -2252,12 +2372,14 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_explorer(path, body)
                     return
 
-                if path in ("/api/refdb/import", "/api/refdb/cancel", "/api/refdb/remove"):
+                if path in ("/api/refdb/import", "/api/refdb/cancel", "/api/refdb/remove", "/api/refdb/rename"):
                     try:
                         if path.endswith("import"):
                             app_state.refdb.start(body.get("source"), body.get("replace"))
                         elif path.endswith("cancel"):
                             app_state.refdb.cancel()
+                        elif path.endswith("rename"):
+                            app_state.refdb.rename(body.get("id"), body.get("name"))
                         else:
                             app_state.refdb.remove(body.get("id"))
                     except ValueError as exc:
@@ -2269,6 +2391,13 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/databases":
                     res = app_state.update_databases(body)
                     self._send_json(res)
+                    return
+
+                if path == "/api/library":
+                    try:
+                        self._send_json(app_state.library_action(body))
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)})
                     return
 
                 if path == "/api/settings":
@@ -2288,7 +2417,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/open-cache":
-                    self._send_json(app_state.open_pgn_cache())
+                    self._send_json(app_state.open_library(body.get("kind"), body.get("name")))
                     return
 
                 if path == "/api/app/show":

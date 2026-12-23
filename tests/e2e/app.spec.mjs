@@ -2,6 +2,18 @@
 // White repertoire with 2 lines; see tests/e2e/serve_fixture.py.
 import { test, expect, solveCurrent, clickMove, wrongMove, currentId, waitForNewDrill } from "./fixtures.mjs";
 
+// The Library page's ⋯ menus, and importing the fixture's reference database
+async function pickFromMenu(page, row, item) {
+  await row.locator("[data-lib-menu]").click();
+  await page.locator("#context-menu").getByRole("button", { name: item, exact: true }).click();
+}
+const libraryMenu = (page, book, item) => pickFromMenu(page, page.locator(`tr[data-book="${book}"]`), item);
+const refdbMenu = (page, item) => pickFromMenu(page, page.locator("tr[data-refdb]"), item);
+async function importReference(page) {
+  await page.locator("#refdb-section [data-lib-add]").click();
+  await page.locator(".lib-dialog [type=submit]").click();
+}
+
 test("exercises: solve, reach the daily new limit, keep going", async ({ app: page }) => {
   await expect(page.locator("#drill-summary-text")).toContainText("4 exercises");
 
@@ -215,8 +227,8 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
 
   await page.click("#nav-databases");
-  await expect(page.locator("#db-cards-grid")).toContainText("Endgames");
-  await expect(page.locator("#db-cards-grid")).toContainText("White Repertoire");
+  await expect(page.locator("#library")).toContainText("Endgames");
+  await expect(page.locator("#library")).toContainText("White Repertoire");
 
   await page.click("#btn-open-settings");
   await expect(page.locator("#settings-modal")).toBeVisible();
@@ -290,14 +302,12 @@ test("shortcuts popover opens and closes", async ({ app: page }) => {
   await expect(page.locator("#btn-shortcuts-help")).not.toBeFocused();
 });
 
-test("databases: rename a book, and the Book filter uses the new name", async ({ app: page }) => {
+test("library: rename a book, and the Book filter uses the new name", async ({ app: page }) => {
   await page.click("#nav-databases");
-  const row = page.locator(".db-row", { hasText: "Endgames" }).first();
-  await row.hover();
-  await row.locator(".db-rename-btn").click();
-  await page.fill(".db-rename-input", "My Endgames");
+  await libraryMenu(page, "Endgames", "Rename…");
+  await page.fill(".lib-dialog [name=title]", "My Endgames");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#db-cards-grid")).toContainText("My Endgames");
+  await expect(page.locator("#library")).toContainText("My Endgames");
   await expect(page.locator('#filter-db option[value="My Endgames"]')).toHaveCount(1);
 });
 
@@ -1810,15 +1820,74 @@ test("games: switching tabs mid-game pauses and resumes, and live scoresheet sta
   expect(await page.evaluate(() => window.app.game.results.length)).toBe(1);
 });
 
-test("databases: rename a master game collection and see Lichess section", async ({ app: page }) => {
+test("library: rename a master game collection and see Lichess section", async ({ app: page }) => {
   await page.click("#nav-databases");
-  await expect(page.locator("#db-cards-grid")).toContainText("Your Lichess games");
-  const row = page.locator(".db-row", { hasText: "Master Games" }).first();
-  await row.hover();
-  await row.locator(".db-rename-btn").click();
-  await page.fill(".db-rename-input", "Annotated Classics");
+  await expect(page.locator("#library")).toContainText("Lichess games");
+  await libraryMenu(page, "Master_Games", "Rename…");
+  await page.fill(".lib-dialog [name=title]", "Annotated Classics");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#db-cards-grid")).toContainText("Annotated Classics");
+  await expect(page.locator("#library")).toContainText("Annotated Classics");
+});
+
+test("library: add a book from a PGN, open it, add games, go back a version, delete it and bring it back", async ({ app: page }) => {
+  const pgn = (fens) => fens.map((f, i) => `[Event "Mates"]\n[Site "${i + 1}"]\n[SetUp "1"]\n[FEN "${f}"]\n\n1. Qh8# *\n`).join("\n");
+  const file = (name, text) => ({ name, mimeType: "application/x-chess-pgn", buffer: Buffer.from(text) });
+  const one = pgn(["k7/8/1K6/8/8/8/8/7Q w - - 0 1"]);
+  await page.click("#nav-databases");
+  await page.click("#btn-lib-add");
+  const dialog = page.locator(".lib-dialog");
+  const add = dialog.locator("[type=submit]");
+  await add.click();
+  await expect(dialog.locator(".lib-error")).toHaveText("Choose what it is first");
+  await dialog.locator("label", { hasText: "Exercise books" }).click();
+  await dialog.locator("[type=file]").setInputFiles(file("my_mates.pgn", "nothing here"));
+  await expect(dialog.locator("[name=title]")).toHaveValue("my mates");
+  await add.click();
+  await expect(dialog.locator(".lib-error")).toContainText("no");
+  await dialog.locator("[type=file]").setInputFiles(file("my_mates.pgn", one));
+  await dialog.locator("[name=title]").fill("Mates in one");
+  await add.click();
+  await expect(dialog).toHaveCount(0);
+  const row = page.locator("tr[data-book]", { hasText: "Mates in one" });
+  await expect(row).toContainText("0/1");
+
+  // Its row opens it on the Drills page
+  await row.locator(".lib-name").click();
+  await expect(page.locator("#filter-db")).toHaveValue("Mates in one");
+  expect(await page.evaluate(() => window.app.filtered.map((e) => e.db_label))).toEqual(["Mates in one"]);
+
+  // More games go in at the end, and the version from before them can be put back
+  await page.click("#nav-databases");
+  page.on("dialog", (d) => d.accept());
+  const chooser = page.waitForEvent("filechooser");
+  await libraryMenu(page, "Mates_in_one", "Add games from a PGN…");
+  await (await chooser).setFiles(file("more.pgn", pgn(["7k/8/6K1/8/8/8/8/Q7 w - - 0 1"]).replace("Qh8#", "Qa8#")));
+  await expect(row).toContainText("0/2");
+  await libraryMenu(page, "Mates_in_one", "History…");
+  await expect(dialog.locator(".lib-versions li")).toHaveCount(1);
+  await dialog.locator("[data-version]").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText("0/1");
+
+  await libraryMenu(page, "Mates_in_one", "Delete");
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".lib-deleted")).toContainText("Mates in one");
+  await page.click("[data-undelete]");
+  await expect(row).toContainText("0/1");
+});
+
+test("library: a repertoire can be switched off and on again", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  const row = page.locator('tr[data-kind="repertoire"]');
+  const lines = await page.evaluate(() => window.app.state.openings.length);
+  expect(lines).toBeGreaterThan(0);
+  await row.locator(".switch").click();
+  await expect(row).toHaveClass("is-off");
+  expect(await page.evaluate(() => window.app.state.openings.length)).toBe(0);
+  await expect(page.locator("#page-databases")).toBeVisible();
+  await row.locator(".switch").click();
+  await expect(row).not.toHaveClass("is-off");
+  expect(await page.evaluate(() => window.app.state.openings.length)).toBe(lines);
 });
 
 test("devices: keep running, start with Windows and your other devices, on this PC", async ({ app: page }) => {
@@ -1883,8 +1952,8 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
   await expect(page.locator("#remote-hint")).toContainText("You're using SCID Drills from another device");
   await page.click("#btn-cancel-settings");
   await page.click("#nav-databases");
-  await expect(page.locator("#btn-open-cache")).toBeHidden();
-  await expect(page.locator("#btn-db-add-ext")).toBeHidden();
+  await expect(page.locator("#btn-lib-folder")).toBeHidden();
+  await expect(page.locator("#refdb-section [data-lib-add]")).toBeHidden();
 
   // A Lichess link opens in this browser, not through the PC
   let posted = false;
@@ -2869,24 +2938,29 @@ test("the done panel points to reviews due on the other page, and starts them", 
   await expect(page.locator("#feedback-box")).not.toContainText("still due");
 });
 
-test("sources: import a reference database, update it when it changes, and remove it", async ({ app: page }) => {
+test("library: import a reference database, update it when it changes, and remove it", async ({ app: page }) => {
   await page.click("#nav-databases");
   const section = page.locator("#refdb-section");
   await expect(section).toContainText("Nothing imported yet");
   // The first import also builds the importer, so the progress shows for a moment
-  await section.locator("[data-refdb-add]").click();
+  await importReference(page);
   await expect(section.locator(".refdb-import")).toContainText("Importing Sample Games");
   await expect(page.locator("#badge-dbs")).toHaveText(/%$/);
   const row = section.locator("tbody tr");
   await expect(row).toHaveCount(1, { timeout: 20_000 });
   await expect(row).toContainText("Sample Games");
+  await expect(row).toContainText("Used in the Explorer");
   await expect(row.locator("td").nth(1)).toHaveText("60");
   await expect(page.locator("#toast-stack")).toContainText("60 games imported");
   await expect(page.locator("#badge-dbs")).not.toHaveText(/%/);
 
-  // Update goes through the same steps, and leaves one database
-  await row.locator("[data-refdb-update]").click();
-  await expect(section.locator(".refdb-import")).toContainText("Updating Sample Games");
+  // A name of your own stays through an update, which goes through the same steps
+  await refdbMenu(page, "Rename…");
+  await page.fill(".lib-dialog [name=title]", "Club games");
+  await page.keyboard.press("Enter");
+  await expect(row).toContainText("Club games");
+  await refdbMenu(page, "Update from a file…");
+  await expect(section.locator(".refdb-import")).toContainText("Updating Club games");
   await expect(section.locator(".refdb-import")).toHaveCount(0, { timeout: 20_000 });
   await expect(row).toHaveCount(1);
 
@@ -2895,23 +2969,23 @@ test("sources: import a reference database, update it when it changes, and remov
     expect(route.request().postDataJSON().kind).toBe("games");
     return route.continue({ postData: JSON.stringify({ kind: "games", initial: "pgn" }) });
   });
-  await row.locator("[data-refdb-update]").click();
+  await refdbMenu(page, "Update from a file…");
   await expect(row.locator("td").nth(1)).toHaveText("75", { timeout: 20_000 });
   const reading = await page.evaluate(() => window.app._importHtml({ stage: "read", unit: "bytes", done: 1.25e9, total: 5e9, fraction: 0.1, elapsed: 9, remaining: 80, name: "x" }));
   expect(reading).toContain("Reading games: 1.25 of 5.00 GB");
   expect(reading).toContain("about 1 min 20 s left");
 
   page.once("dialog", (d) => d.accept());
-  await row.locator("[data-refdb-remove]").click();
+  await refdbMenu(page, "Remove");
   await expect(section).toContainText("Nothing imported yet");
 });
 
 test("explorer: moves, filters, tree, a rare position and a game", async ({ app: page }) => {
-  // Nothing imported yet: it says so and leads to Sources
+  // Nothing imported yet: it says so and leads to the Library
   await page.click("#nav-explorer");
   await expect(page.locator("#xp-right")).toContainText("No database yet");
   await page.click("[data-xp-sources]");
-  await page.locator("[data-refdb-add]").click();
+  await importReference(page);
   await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
   await page.click("#nav-explorer");
   const facts = page.locator(".xp-facts");
@@ -2982,7 +3056,7 @@ test("explorer: moves, filters, tree, a rare position and a game", async ({ app:
 
 test("explorer: your repertoire, your games, drilling the lines through a position, and clearing the line", async ({ app: page }) => {
   await page.click("#nav-databases");
-  await page.locator("[data-refdb-add]").click();
+  await importReference(page);
   await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
   await page.evaluate(async () => {
     const app = window.app;
@@ -3073,7 +3147,7 @@ test("explorer: your repertoire, your games, drilling the lines through a positi
 
 test("explorer: the live engine follows the board and stops with the page", async ({ app: page }) => {
   await page.click("#nav-databases");
-  await page.locator("[data-refdb-add]").click();
+  await importReference(page);
   await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
   await page.click("#nav-explorer");
   await page.waitForFunction(() => window.app.xp.data);
@@ -3155,7 +3229,7 @@ test("explorer: opened from a drill, it doesn't give the rest of the line away",
 
 test("explorer: a finished drill opens there, and goes on where you left it", async ({ app: page }) => {
   await page.click("#nav-databases");
-  await page.locator("[data-refdb-add]").click();
+  await importReference(page);
   await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
   for (const [kind, nav] of [["drills", "#nav-drills"], ["openings", "#nav-openings"]]) {
     await page.click(nav);

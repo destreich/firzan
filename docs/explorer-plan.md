@@ -7,7 +7,7 @@ Written 23 December 2026. The design is the second mockup, `audit/explorer-mocku
 You load a big database, such as Lumbra's Gigabase, and explore it on a new **Explorer** page in the app. Everything there is linked to your repertoire, your card memory and your Lichess games. SCID isn't needed for any of it.
 
 **Included**
-- Import from PGN or `.si5` on the Sources page, with progress, time left and a Cancel button, and **Update** for a newer version of a database
+- Import from PGN or `.si5` on the Library page, with progress, time left and a Cancel button, and **Update** for a newer version of a database
 - The page from the mockup: Table and Tree, popularity by year and by rating, top games, a game viewer, and rating and year filters
 - Stockfish running live on the position in front of you
 - **Drill these lines**, which opens your repertoire lines through the position on the Openings page
@@ -65,7 +65,7 @@ Each step ends with something that works, and gets its own commit when you say s
 
 | Step | What gets built | Finished when |
 |---|---|---|
-| **1. Importer for `.si5`** (built) | C# importer, the database files, and a Reference databases section on the Sources page with progress, Cancel, Update and Remove | Every count for the start position equals SCID's index, and 1,000 random positions match a separate count made with python-chess |
+| **1. Importer for `.si5`** (built) | C# importer, the database files, and a Reference databases section on the Library page with progress, Cancel, Update and Remove | Every count for the start position equals SCID's index, and 1,000 random positions match a separate count made with python-chess |
 | **2. Looking things up** (built) | Positions, tree, filters, game lists and games, in Python | The numbers match a game-by-game recount, and a typical position takes under 0.1 seconds (it takes about 3 ms). They come out slightly higher than the mockup's, which left out games that reached a position late or through an unusual move order |
 | **3. The Explorer page** (built) | The mockup's design, with a board of its own so a drill in progress isn't disturbed | You can use it on the Gigabase on both your PC and your laptop |
 | **4. Links to your training** (built) | Repertoire marks, coverage, memory, your results, Drill these lines, Open in Explorer | The marks agree with the Openings page. A move counts as yours whenever it reaches a position in your lines, whatever the move order |

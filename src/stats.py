@@ -97,7 +97,7 @@ def game_stats_payload(games, games_by_id, guess_history):
             r.get("result") in ("better", "equal") and r.get("try") != 2
             for _, a, _ in scored for r in a.get("results", [])
         ),
-        "games_total": len(games),
+        "games_total": sum(1 for g in games if not g.mine or g.id in by_game),
         "games_played": len(by_game),
         "attempts": len(scored),
         "moves_guessed": guessed,

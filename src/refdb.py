@@ -350,6 +350,16 @@ class Library:
                 os.replace(keys + ".tmp", keys)
         return exe, keys
 
+    def rename(self, db_id, name):
+        name = " ".join(str(name or "").split())[:80]
+        with self._lock:
+            path = os.path.join(self._folder(db_id), "meta.json")
+            if not name:
+                raise ValueError("Give the database a name")
+            with open(path, encoding="utf-8") as f:
+                meta = json.load(f)
+            common.atomic_write_json(path, {**meta, "name": name, "renamed": True})
+
     def remove(self, db_id):
         with self._lock:
             if self._job and self._job["state"] == "running" and self._job["replace"] == db_id:
@@ -382,6 +392,7 @@ class Library:
                 raise ValueError("Another import is running")
             if replace is not None:
                 self._folder(replace)
+            renamed = next((d["name"] for d in self.databases() if d["id"] == replace and d.get("renamed")), None)
             os.makedirs(self.root, exist_ok=True)
             needed = stamp["size"] + 500_000_000
             if stamp["size"] > 50_000_000 and shutil.disk_usage(self.root).free < needed:
@@ -392,8 +403,8 @@ class Library:
             while replace is None and os.path.exists(os.path.join(self.root, db_id)):
                 db_id, n = f"{slug}-{n}", n + 1
             job = self._job = {
-                "state": "running", "id": db_id, "replace": replace, "name": name.replace("_", " "), "source": source,
-                "kind": kind,
+                "state": "running", "id": db_id, "replace": replace, "name": renamed or name.replace("_", " "),
+                "renamed": bool(renamed), "source": source, "kind": kind,
                 "stamp": stamp, "stage": "prepare", "done": 0, "total": 0, "started": time.time(),
                 "index_started": None, "finished": None, "error": None, "process": None, "cancel": False,
             }
@@ -416,7 +427,8 @@ class Library:
                 raise RuntimeError("The database changed while it was being read. Try again when it's done copying.")
             size = sum(e.stat().st_size for e in os.scandir(building))
             common.atomic_write_json(os.path.join(building, "meta.json"), {
-                "format": FORMAT, "name": job["name"], "source": job["source"], "source_stamp": job["stamp"],
+                "format": FORMAT, "name": job["name"], "renamed": job["renamed"],
+                "source": job["source"], "source_stamp": job["stamp"],
                 "imported": time.time(), "size": size, "games": result["games"], "plies": result["plies"],
                 "positions": result["positions"], "skipped": result["skipped"],
                 "seconds": round(time.time() - job["started"], 1),

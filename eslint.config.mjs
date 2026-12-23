@@ -15,7 +15,7 @@ const UTIL = [
   "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
   "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
-  "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
+  "BOOK_KINDS", "many", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
 ];
 
 export default [

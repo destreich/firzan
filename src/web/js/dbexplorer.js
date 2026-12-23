@@ -220,10 +220,10 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const job = this.refdb?.import;
     const old = this.refdb?.databases.length;
     const text = job?.state === "running" ? `${escapeHtml(job.name)} is being imported. It will be here when that's done.`
-      : old ? "Your database was imported by an older version of the app. Update it on the Sources page to use it here."
+      : old ? "Your database was imported by an older version of the app. Update it on the Library page to use it here."
         : "Import a big game collection, such as Lumbra's Gigabase, to see what's played in any position and how it scores.";
     document.getElementById("xp-right").innerHTML = `<div class="xp-pane xp-none"><h2>No database yet</h2><p>${text}</p>
-      <button type="button" class="btn btn-primary btn-sm" data-xp-sources>Go to Sources</button></div>`;
+      <button type="button" class="btn btn-primary btn-sm" data-xp-sources>Go to the Library</button></div>`;
   }
 
   // ------------------------------------------------------------- moving around
@@ -702,7 +702,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const most = shown[0]?.n || 1;
     const rest = xpSum(moves.filter((m) => !shown.includes(m)).map((m) => m.n));
     const book = this._xpHasRepertoire();
-    const own = Boolean(this.state?.lichess?.games);
+    const own = Boolean(this.state?.lichess?.games || this.state?.my_games?.length);
     const stopped = xpSum(ended);
     const who = this._xpSideName();
     const row = (m) => {
@@ -722,7 +722,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       stopped && `${xpCount(stopped)} ended here`,
     ].filter(Boolean).join(" · ");
     return `${shown.length ? `<table class="xp-table xp-moves${book || own ? " has-yours" : ""}"><colgroup><col class="c-move"><col class="c-games"><col><col class="c-score"><col class="c-rating xp-rating">${book ? `<col class="c-book">` : ""}${own ? `<col class="c-own">` : ""}</colgroup>
-      <thead><tr><th>Move</th><th>Games</th><th>White / draw / Black</th><th class="num" title="${side === "white" ? "White" : "Black"}'s points per game">Score</th><th class="num xp-rating" title="The average rating of the players who chose it">Rating</th>${book ? `<th title="Your ${who} lines that reach the position after the move, and how well you remember them">Repertoire</th>` : ""}${own ? `<th class="num" title="Your score with ${who} in your own Lichess games">You</th>` : ""}</tr></thead>
+      <thead><tr><th>Move</th><th>Games</th><th>White / draw / Black</th><th class="num" title="${side === "white" ? "White" : "Black"}'s points per game">Score</th><th class="num xp-rating" title="The average rating of the players who chose it">Rating</th>${book ? `<th title="Your ${who} lines that reach the position after the move, and how well you remember them">Repertoire</th>` : ""}${own ? `<th class="num" title="Your score with ${who} in your own games">You</th>` : ""}</tr></thead>
       <tbody>${shown.map(row).join("")}</tbody></table>` : ""}${notes ? `<div class="xp-note">${notes}</div>` : ""}`;
   }
 
@@ -746,7 +746,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     return `<div class="xp-book${m.yours.direct ? "" : " is-transposed"}" ${hudAttrs(memoryHud(label, rows, "line", note), "")}>${chip}<span>${rows.length} line${rows.length === 1 ? "" : "s"}</span></div>`;
   }
 
-  // Your own Lichess games with a move
+  // Your own games with a move
   _xpOwnCell(m, label) {
     const you = m.yours?.you;
     if (!you) return `<span class="is-muted">·</span>`;
@@ -756,7 +756,10 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       title: label,
       badge: `${n} of your games`,
       rows: [["Won", you[0]], ["Drawn", you[1]], ["Lost", you[2]]].map(([k, v]) => ({ k, v: `${v} · ${xpPct(v, n)}` })),
-      note: `Your Lichess games with ${this._xpSideName()}${months ? ` in the last ${months === 1 ? "month" : `${months} months`}` : ""}.`,
+      note: `Your games with ${this._xpSideName()}: ${[
+        this.state.lichess?.games && `Lichess${months ? ` in the last ${months === 1 ? "month" : `${months} months`}` : ""}`,
+        this.state.my_games?.length && "My games in the Library",
+      ].filter(Boolean).join(", and ")}.`,
     };
     return `<span ${hudAttrs(hud, "")}>${Math.round((100 * (you[0] + you[1] / 2)) / n)}% <span class="is-muted">of ${n}</span></span>`;
   }

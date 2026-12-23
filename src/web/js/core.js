@@ -190,7 +190,7 @@ class ScidDrillsApp {
         this.applyServerState(initial);
       }
       this.showPage("drills", false, true);
-      this.loadRefDbs();  // an import may be running: its progress shows on Sources
+      this.loadRefDbs();  // an import may be running: its progress shows on Library
 
       document.querySelector(".app-shell").inert = false;
       launch.remove();
@@ -216,7 +216,7 @@ class ScidDrillsApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;
-        // Every trainer page opens in browse mode, except Games with a game paused mid-way
+        // Every trainer page opens in browse mode, except Guess the Move with a game paused mid-way
         const browse = page === "drills" || page === "openings" || (page === "games" && !this._pausedGame);
         this.showPage(page, false, browse);
       });
@@ -309,14 +309,7 @@ class ScidDrillsApp {
 
     // Sync buttons
     document.getElementById("btn-sync-side").addEventListener("click", () => this.triggerSync(false, false));
-    document.getElementById("btn-sync-dbs").addEventListener("click", () => this.triggerSync(false, false));
-    document.getElementById("btn-force-sync").addEventListener("click", () => this.triggerSync(true, false));
-    document.getElementById("btn-open-cache").addEventListener("click", () => apiPost("/api/open-cache"));
-
-    // Databases toolbar
-    document.getElementById("btn-db-select-all").addEventListener("click", () => this.updateDatabases({ action: "select_all" }));
-    document.getElementById("btn-db-select-none").addEventListener("click", () => this.updateDatabases({ action: "select_none" }));
-    document.getElementById("btn-db-add-ext").addEventListener("click", () => this.addExternalDb());
+    this._bindLibrary();
 
     // Filters (persisted to settings per mode so restart restores your exact set/filters)
     document.getElementById("filter-db").addEventListener("change", () => {
@@ -762,7 +755,7 @@ class ScidDrillsApp {
     } catch (_) {}
   }
 
-  // The Drills, Openings and Games pages share the board and queue
+  // The Drills, Openings and Guess the Move pages share the board and queue
   _onTrainerPage() {
     return this.activePage === "drills" || this.activePage === "openings" || this.activePage === "games";
   }
@@ -797,7 +790,7 @@ class ScidDrillsApp {
     }
     if (games) {
       document.getElementById("queue-search").placeholder = "Search games";
-      document.getElementById("drills-page-title").textContent = "Master games";
+      document.getElementById("drills-page-title").textContent = "Guess the Move";
       document.getElementById("filter-db-label").textContent = "Collection";
       document.getElementById("queue-title").textContent = "Games";
       this.refreshBookOptions();
@@ -1219,7 +1212,7 @@ class ScidDrillsApp {
     const icon = document.getElementById("sync-icon-side");
     icon.classList.toggle("spinning", busy);
     document.getElementById("btn-sync-side").setAttribute("aria-label", busy ? "Syncing…" : "Sync now");
-    for (const id of ["btn-sync-side", "btn-sync-dbs", "btn-force-sync"]) {
+    for (const id of ["btn-sync-side", "btn-sync-dbs"]) {
       document.getElementById(id).disabled = busy;
     }
   }
@@ -1255,7 +1248,7 @@ class ScidDrillsApp {
       const detail = sync.parse_issues
         .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
         .join(", ");
-      this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Databases page.`, "bad", 9000);
+      this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Library page.`, "bad", 9000);
     }
     if (sync.errors && sync.errors.length) {
       const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
@@ -1612,23 +1605,6 @@ class ScidDrillsApp {
       }
     }
 
-    const selCount = st.databases.filter((d) => d.selected).length;
-    const repCount = (st.repertoires || []).length;
-    const gameColCount = (st.game_collections || []).length;
-    const totalActiveDbs = selCount + repCount + gameColCount;
-    const dbBadge = document.getElementById("badge-dbs");
-    if (st.databases.length > 0 || repCount > 0 || gameColCount > 0) {
-      dbBadge.textContent = totalActiveDbs;
-      const tipParts = [];
-      if (st.databases.length) tipParts.push(`${selCount}/${st.databases.length} exercise DB${st.databases.length === 1 ? "" : "s"}`);
-      if (repCount) tipParts.push(`${repCount} repertoire${repCount === 1 ? "" : "s"}`);
-      if (gameColCount) tipParts.push(`${gameColCount} game collection${gameColCount === 1 ? "" : "s"}`);
-      dbBadge.title = `${totalActiveDbs} in use: ${tipParts.join(" · ")}`;
-      dbBadge.classList.remove("hidden");
-    } else {
-      dbBadge.classList.add("hidden");
-    }
-    this._sourcesBadge = { text: dbBadge.textContent, title: dbBadge.title, hidden: dbBadge.classList.contains("hidden") };
     this._renderImportBadge();
 
     this._syncModeChrome();
@@ -1674,8 +1650,10 @@ class ScidDrillsApp {
       const labels = [...new Set((this.state?.games || []).map((g) => g.db_label))].sort((a, b) =>
         a.localeCompare(b, undefined, { sensitivity: "base" })
       );
-      sel.innerHTML = `<option value="__all__">All collections</option>` +
-        labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+      const mine = new Set((this.state?.games || []).filter((g) => g.mine).map((g) => g.db_label));
+      const options = (list) => list.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+      sel.innerHTML = `<option value="__all__">All master games</option>` + options(labels.filter((l) => !mine.has(l))) +
+        (mine.size ? `<optgroup label="My games">${options(labels.filter((l) => mine.has(l)))}</optgroup>` : "");
       sel.value = labels.includes(desired) ? desired : "__all__";
       this._refreshGameFilters();
       return;

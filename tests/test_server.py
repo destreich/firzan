@@ -564,8 +564,6 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
         rep_dir = os.path.join(self.tmp.name, "repertoire")
         os.makedirs(rep_dir)
         open(os.path.join(rep_dir, "white_rep.si5"), "wb").close()
-        self.rep_cache = os.path.join(self.tmp.name, "repertoire_cache")
-        os.makedirs(self.rep_cache)
         settings_path = os.path.join(self.tmp.name, "settings.json")
         with open(settings_path, "w", encoding="utf-8") as f:
             json.dump({
@@ -580,6 +578,8 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
             cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
+        self.rep_cache = self.state.rep_cache_dir  # as if edited in the library
+        os.makedirs(self.rep_cache, exist_ok=True)
 
     def tearDown(self):
         self.tmp.cleanup()

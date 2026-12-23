@@ -772,7 +772,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       tip = `Best scores: ${played} of ${list.length} games played`;
       const best = list.filter((g) => g.attempts > 0).map((g) => g.best_pct || 0);
       hud = {
-        title: [dbVal === "__all__" ? "All collections" : dbVal, era === "__all__" ? "" : era === "unknown" ? "Unknown year" : `${era}s`]
+        title: [dbVal === "__all__" ? "All master games" : dbVal, era === "__all__" ? "" : era === "unknown" ? "Unknown year" : `${era}s`]
           .filter(Boolean).join(" · "),
         badge: `${list.length} game${list.length === 1 ? "" : "s"}`,
         rows: [
@@ -1393,7 +1393,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       <button class="ctx-item" title="${isRetired ? "Return this card to active study." : "Exclude this card from active study while keeping its history."}" data-act="${isRetired ? "unretire" : "retire"}">${isRetired ? `Unretire ${noun}` : `Retire ${noun}`}</button>
       <button class="ctx-item" data-act="reset" title="Clear this card’s review progress so it starts as new.">Reset SRS progress</button>` +
       (isMissedCard ? `
-      <button class="ctx-item" data-act="open_game" title="Open the source game in Games.">Open full game</button>
+      <button class="ctx-item" data-act="open_game" title="Open the source game in Guess the Move.">Open full game</button>
       <button class="ctx-item ctx-danger" data-act="remove" title="Remove this card from Game mistakes.">Remove card</button>` : "") +
       (isBlunderCard ? `
       <button class="ctx-item ctx-danger" data-act="remove" title="Remove this card from Game mistakes.">Remove card</button>` : "") + `

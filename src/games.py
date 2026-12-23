@@ -14,6 +14,7 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass
 
 import chess
@@ -21,9 +22,11 @@ import chess.pgn
 
 import common
 import exercises as ex_mod
+import links
 
 # Lichess/ChessBase-style embedded commands such as [%cal Gf3e5] or [%csl Rd7]
 _COMMAND_RE = re.compile(r"\[%[^\]]*\]")
+_LICHESS_GAME_RE = re.compile(r"lichess\.org/([A-Za-z0-9]{8})")
 
 
 def clean_comment(text):
@@ -51,6 +54,8 @@ class MasterGame:
     comment_count: int            # main-line moves with a text comment
     sideline_count: int           # side lines branching anywhere in the tree
     pgn: str
+    mine: bool = False            # one of your own games ("My games" in the library)
+    my_side: str = ""             # "White" or "Black" in those, when your name is known
 
     @property
     def players(self):
@@ -326,6 +331,52 @@ def load_games_pgn_text(pgn_text, db_name, issues=None):
         if mg is not None:
             out.append(mg)
     return out, game_index
+
+
+# ----------------------------------------------------------------- your own games
+def _name_key(name):
+    """"Morphy, Paul" and "Paul Morphy" are one player."""
+    return frozenset(re.findall(r"\w+", (name or "").casefold()))
+
+
+def mark_my_sides(games, username=""):
+    """Find you in your own games, and which side you had. You are whoever plays in most games of a
+    collection, and your Lichess account."""
+    by_book = {}
+    for g in games:
+        by_book.setdefault(g.db_name, []).append(g)
+    me = {_name_key(username)} if username else set()
+    for book in by_book.values():
+        seen = Counter(k for g in book for k in {_name_key(g.white), _name_key(g.black)} if k)
+        if len(book) > 1 and seen:
+            key, n = seen.most_common(1)[0]
+            if n > len(book) / 2:
+                me.add(key)
+    for g in games:
+        white, black = _name_key(g.white) in me, _name_key(g.black) in me
+        g.my_side = "White" if white and not black else "Black" if black and not white else ""
+
+
+def played_records(games, known=()):
+    """Your own games in the shape links.Games reads, leaving out the ones among `known` (the games
+    fetched from Lichess), so that no game counts twice."""
+    ids = {g.get("id") for g in known}
+    moves = {g["m"] for g in known}
+    out = []
+    for g in games:
+        if not g.my_side or g.result == "*" or g.root.fen != chess.STARTING_FEN:
+            continue
+        nodes, cur = [], g.root.mainline_child
+        while cur is not None:
+            nodes.append(cur.uci)
+            cur = cur.mainline_child
+        line, link = " ".join(nodes), _LICHESS_GAME_RE.search(g.pgn)
+        if line in moves or (link and link.group(1) in ids):
+            continue
+        won = g.result == ("1-0" if g.my_side == "White" else "0-1")
+        out.append({"m": line, "t": links.ALWAYS, "c": g.my_side[0].lower(),
+                    "res": "d" if g.result == "1/2-1/2" else "w" if won else "l"})
+    return out
 
 
 # ----------------------------------------------------------------- where the repertoire ends

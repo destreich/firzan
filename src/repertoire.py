@@ -177,10 +177,11 @@ def _playable_children(pgn_node, board, rep_color):
     return playable, traps
 
 
-def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_fens=None):
-    """Extract all root-to-leaf OpeningLine objects from one SCID repertoire game."""
+def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_fens=None, side=""):
+    """Extract all root-to-leaf OpeningLine objects from one repertoire game. `side`: the one you play,
+    when it is known; otherwise the game or the file name says."""
     seen_fens = seen_fens if seen_fens is not None else {}
-    side = detect_repertoire_side(game, db_name=db_name)
+    side = side or detect_repertoire_side(game, db_name=db_name)
     rep_color = chess.WHITE if side == "White" else chess.BLACK
     chapter = ex_mod._clean_header(game.headers.get("Event")) or f"Chapter {game_index}"
     db_label = common.pretty_db_name(db_name)
@@ -302,7 +303,7 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
     return out
 
 
-def load_repertoire_pgn_text(pgn_text, db_name, issues=None):
+def load_repertoire_pgn_text(pgn_text, db_name, issues=None, side=""):
     """Parse all OpeningLine items from a repertoire PGN string."""
     # Guard against SCID 5's PGN exporter occasionally emitting an extra blank line
     # right between a long pre-game {comment} and move 1, which splits the game in python-chess.
@@ -324,18 +325,19 @@ def load_repertoire_pgn_text(pgn_text, db_name, issues=None):
                 game_index=game_index,
                 start_order_index=len(lines),
                 seen_fens=seen_fens,
+                side=side,
             )
         )
     return lines, game_index
 
 
-def load_repertoire_pgn_file(pgn_path, db_name=None, issues=None):
+def load_repertoire_pgn_file(pgn_path, db_name=None, issues=None, side=""):
     """Parse all OpeningLine items from a repertoire PGN file on disk."""
     if db_name is None:
         db_name = os.path.splitext(os.path.basename(pgn_path))[0]
     with open(pgn_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    return load_repertoire_pgn_text(text, db_name=db_name, issues=issues)
+    return load_repertoire_pgn_text(text, db_name=db_name, issues=issues, side=side)
 
 
 # --------------------------------------------------------------------------- progress carry-over

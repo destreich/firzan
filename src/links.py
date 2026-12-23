@@ -1,5 +1,5 @@
 """What your training says about a position on the Explorer page: the repertoire lines that go through
-it, the replies you've prepared, and how your own Lichess games went from there.
+it, the replies you've prepared, and how your own games went from there.
 
 Lines are given as ids. The page looks up their memory in the opening cards it already has, so its
 figures are always the ones on the Openings page.
@@ -13,6 +13,7 @@ import chess
 import lichess
 
 SIDES = ("White", "Black")
+ALWAYS = 1 << 62   # the time of a game that counts whatever the period
 
 
 def _key(board):
@@ -41,7 +42,7 @@ class Repertoire:
 
 
 class Games:
-    """Your Lichess games by position: every position of every game, sorted, in a few plain arrays
+    """Your own games by position: every position of every game, sorted, in a few plain arrays
     (some 25 bytes a position)."""
 
     def __init__(self, games):

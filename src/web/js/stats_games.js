@@ -82,7 +82,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     document.getElementById("stats-gm-timeline").innerHTML = timeline.length
       ? `<div class="gm-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${t}%">${t}%</span>`).join("")}</div>
         <div class="gm-plot${timeline.length < 16 ? " is-sparse" : ""}">${ticks.map((t) => `<span class="gm-grid" style="bottom:${t}%"></span>`).join("")}${bars}</div>`
-      : `<span class="gm-timeline-empty">Finish a game on the Games page to see your scores here.</span>`;
+      : `<span class="gm-timeline-empty">Finish a game in Guess the Move to see your scores here.</span>`;
 
     // By phase: score per phase, with how many moves it rests on
     const phases = gm.phases || [];
@@ -109,7 +109,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
       </div>`;
     }).join("");
 
-    // Tables: each game played, and the latest attempts; a row opens the game on the Games page
+    // Tables: each game played, and the latest attempts; a row opens the game in Guess the Move
     const gameRow = (cells, r) => `<tr${r.synced ? ` data-game-id="${escapeHtml(r.game_id)}"` : ""}` +
       `${r.synced ? "" : ' title="This game is no longer synced"'}>${cells}</tr>`;
     const byGame = gm.by_game || [];
@@ -149,7 +149,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
     this.filtered = this._computeFilteredQueue();
     if (!this.filtered.some((g) => g.id === gameId)) {
       // The filters hide it: show every game, keeping the order
-      Object.assign(this.state.settings, { game_filter_db: "__all__", game_filter_era: "__all__", game_filter_status: "all" });
+      Object.assign(this.state.settings, { game_filter_db: row.mine ? row.db_label : "__all__", game_filter_era: "__all__", game_filter_status: "all" });
       this.refreshBookOptions();
       this._persistFilters();
       this.filtered = this._computeFilteredQueue();

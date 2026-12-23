@@ -67,12 +67,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
 
     if (this.isGamesMode()) {
       const any = (this.state?.games || []).length > 0;
-      document.getElementById("coach-title").textContent = any ? "No games match" : "No master games yet";
+      document.getElementById("coach-title").textContent = any ? "No games match" : "No games yet";
       this.setFeedback(
         "neutral",
         any
           ? "Clear the search or change the filters."
-          : `No SCID databases in ${this.state?.settings?.games_dir || "(unset)"}. The folder is set in Settings.`,
+          : "Add master games on the Library page.",
       );
       this._updateActionButtons();
       return;
@@ -81,15 +81,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
     const isOp = this.isOpeningMode();
     let title = isOp ? "No opening lines available" : "No exercises available";
     let body = isOp
-      ? `No repertoire databases in ${this.state?.settings?.repertoire_dir || "(unset)"}. The folder is set in Settings.`
-      : "Sync, or choose databases on the Databases page.";
+      ? "Add a repertoire on the Library page, or switch one on there."
+      : "Add an exercise book on the Library page, or switch one on there.";
     const totalLoaded = isOp ? (this.state?.openings || []).length : (this.state?.exercises || []).length;
     if (totalLoaded > 0) {
       title = isOp ? "No opening lines match these filters" : "No exercises match these filters";
       body = "";
-    } else if (!isOp && (this.state?.databases || []).length === 0) {
-      title = "No SCID databases found";
-      body = `No SCID databases in ${this.state?.settings?.exercises_dir || "(unset)"}. The folder is set in Settings.`;
     }
     document.getElementById("coach-title").textContent = title;
     this.setFeedback("neutral", body);

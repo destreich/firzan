@@ -1,163 +1,8 @@
 /**
- * SCID Drills: Databases page and the Settings modal.
+ * SCID Drills: the Settings modal, and the Library page's Lichess section.
  */
 
-// Both tables on the Databases page share these widths so their columns line up
-const DB_TABLE_COLS = `<colgroup>
-  <col class="db-col-first"><col><col class="db-col-solved">
-  <col class="db-col-count"><col class="db-col-count"><col class="db-col-count">
-  <col class="db-col-synced">
-</colgroup>`;
-
 mixinMethods(ScidDrillsApp, class SettingsMethods {
-  // ------------------------------------------------------------- databases page
-  renderDatabases() {
-    const container = document.getElementById("db-cards-grid");
-    const cfg = this.state?.settings || {};
-    document.getElementById("db-paths-summary").textContent =
-      `${cfg.exercises_dir || "(unset)"}`;
-
-    const dbs = this.state?.databases || [];
-    const reps = this.state?.repertoires || [];
-    const selectedDbs = dbs.filter((d) => d.selected);
-    const totalEx = selectedDbs.reduce((acc, d) => acc + (d.exercise_count || 0), 0);
-
-    let exSectionHtml;
-    if (!dbs.length) {
-      exSectionHtml = `<div class="db-empty">No <code>.si5</code> databases found in <code>${escapeHtml(cfg.exercises_dir || "")}</code>. Check Settings or add an external database.</div>`;
-    } else {
-      const rowsHtml = dbs.map((db) => {
-        const total = Math.max(0, db.exercise_count || 0);
-        // Started (reviewed at least once), as the Stats page counts it
-        const solved = db.tried ?? db.solved ?? 0;
-        const cards = (this.state?.exercises || []).filter((ex) => ex.db_name === db.name);
-        const progHud = db.selected && cards.length ? hudAttrs(memoryHud(db.display_name || db.name, cards, "exercise"), `${solved}/${total} started`) : "";
-        const progHtml = db.selected
-          ? `${progBarHtml(memoryColors(cards))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span>`
-          : `<span class="is-dim">·/${total}</span>`;
-        const deltaHtml = (db.added_count > 0
-          ? `<span class="db-delta">+${db.added_count} new</span>`
-          : "") + (db.parse_issue_count > 0
-          ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(db.parse_issue_count, db.parse_issues))}">⚠ ${db.parse_issue_count} unreadable</span>`
-          : "");
-        return `<tr class="db-row ${db.selected ? "" : "is-unselected"}">
-          <td class="db-col-toggle">
-            <label class="switch" title="Include this database in startup sync &amp; drills">
-              <input type="checkbox" data-db-toggle="${escapeHtml(db.name)}" ${db.selected ? "checked" : ""}>
-              <span class="switch-slider"></span>
-            </label>
-          </td>
-          <td title="${escapeHtml(this._dbNameTitle(db))}">
-            <span class="kind-dot ex"></span><span class="src-name">${escapeHtml(db.display_name)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(db.name)}" data-db-kind="exercise" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(db.display_name)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${deltaHtml}
-          </td>
-          <td class="num" ${progHud}>${progHtml}</td>
-          <td class="num ${db.selected && db.due > 0 ? "due-now" : "is-dim"}">${db.selected && db.due > 0 ? db.due : "·"}</td>
-          <td class="num ${db.selected && db.new > 0 ? "due-new" : "is-dim"}">${db.selected && db.new > 0 ? db.new : "·"}</td>
-          <td class="num ${db.selected && db.mastered > 0 ? "mastered" : "is-dim"}">${db.selected && db.mastered > 0 ? db.mastered : "·"}</td>
-          <td class="num is-muted" title="${escapeHtml(formatTimestamp(db.last_synced))}">${escapeHtml(formatRelativeTime(db.last_synced))}</td>
-        </tr>`;
-      }).join("");
-
-      exSectionHtml = `
-        <section class="stats-sheet-section">
-          <div class="stats-sheet-head">
-            <span class="stats-sheet-title">Exercise databases</span>
-            <span class="stats-sheet-meta">${selectedDbs.length} of ${dbs.length} active · ${totalEx} exercises</span>
-          </div>
-          <div class="stats-table-wrap db-table-wrap">
-            <table class="stats-table db-table">
-              ${DB_TABLE_COLS}
-              <thead>
-                <tr>
-                  <th class="db-col-toggle">Sync</th>
-                  <th>Database</th>
-                  <th class="num" title="Reviewed at least once">Started</th>
-                  <th class="num">Due</th>
-                  <th class="num">New</th>
-                  <th class="num">Mast</th>
-                  <th class="num">Last synced</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        </section>
-      `;
-    }
-
-    let repSectionHtml = "";
-    if (reps.length) {
-      const openings = this.state?.openings || [];
-      const totalLines = openings.length;
-      const repRows = reps.map((r) => {
-        const lines = openings.filter((o) => o.db_name === r.name);
-        const total = lines.length || r.line_count || 0;
-        const solved = lines.filter((o) => o.status).length;
-        const due = lines.filter((o) => o.state === "due").length;
-        const nw = lines.filter((o) => o.state === "new").length;
-        const mastered = lines.filter((o) => o.mastered).length;
-        const label = r.display_name || String(r.name || "").replace(/_/g, " ");
-        const sides = [...new Set(lines.map((o) => o.side).filter(Boolean))];
-        return `<tr class="db-row">
-          <td class="db-col-side">${escapeHtml(sides.join(" / ") || "—")}</td>
-          <td title="${escapeHtml(this._dbNameTitle({ ...r, display_name: label }))}">
-            <span class="kind-dot op"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(r.name)}" data-db-kind="repertoire" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${r.parse_issue_count > 0
-              ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(r.parse_issue_count, r.parse_issues))}">⚠ ${r.parse_issue_count} unreadable</span>`
-              : ""}
-          </td>
-          <td class="num" ${lines.length ? hudAttrs(memoryHud(label, lines, "line"), `${solved}/${total} started`) : ""}>${progBarHtml(memoryColors(lines))}<span class="${solved > 0 ? "val-strong" : "is-dim"}">${solved}/${total}</span></td>
-          <td class="num ${due > 0 ? "due-now" : "is-dim"}">${due > 0 ? due : "·"}</td>
-          <td class="num ${nw > 0 ? "due-new" : "is-dim"}">${nw > 0 ? nw : "·"}</td>
-          <td class="num ${mastered > 0 ? "mastered" : "is-dim"}">${mastered > 0 ? mastered : "·"}</td>
-          <td class="num is-muted" title="${escapeHtml(formatTimestamp(r.last_synced))}">${escapeHtml(formatRelativeTime(r.last_synced))}</td>
-        </tr>`;
-      }).join("");
-
-      repSectionHtml = `
-        <section class="stats-sheet-section db-rep-section">
-          <div class="stats-sheet-head">
-            <span class="stats-sheet-title">Opening repertoires</span>
-            <span class="stats-sheet-meta">${reps.length} synced · ${totalLines} lines · ${escapeHtml(cfg.repertoire_dir || "")}</span>
-          </div>
-          <div class="stats-table-wrap db-table-wrap">
-            <table class="stats-table db-table">
-              ${DB_TABLE_COLS}
-              <thead>
-                <tr>
-                  <th class="db-col-side" title="The side this repertoire is played from">Side</th>
-                  <th>Repertoire</th>
-                  <th class="num" title="Reviewed at least once">Started</th>
-                  <th class="num">Due</th>
-                  <th class="num">New</th>
-                  <th class="num">Mast</th>
-                  <th class="num">Last synced</th>
-                </tr>
-              </thead>
-              <tbody>${repRows}</tbody>
-            </table>
-          </div>
-        </section>
-      `;
-    }
-
-    container.innerHTML = exSectionHtml + repSectionHtml + this._gameCollectionsHtml() + this._refDbSectionHtml() + this._lichessDbSectionHtml();
-
-    document.getElementById("refdb-section").addEventListener("click", (e) => this._onRefDbClick(e));
-    container.querySelectorAll("[data-db-toggle]").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        this.updateDatabases({ action: "toggle", name: cb.dataset.dbToggle });
-      });
-    });
-    container.querySelectorAll("[data-db-rename]").forEach((btn) => {
-      btn.addEventListener("click", () => this._startDbRename(btn));
-    });
-    container.querySelector("[data-db-lichess-fetch]")?.addEventListener("click", () => this.triggerLichessFetch());
-    container.querySelector("[data-db-lichess-scan]")?.addEventListener("click", () => this.triggerBlunderScan());
-    container.querySelector("[data-db-lichess-stop]")?.addEventListener("click", () => this.stopBlunderScan());
-    container.querySelector("[data-db-lichess-drill]")?.addEventListener("click", () => this.drillGameMistakes());
-    container.querySelector("[data-db-lichess-settings]")?.addEventListener("click", () => this.openSettings("lichess"));
-  }
-
   _lichessDbSectionHtml() {
     const lc = this.state?.lichess || {};
     const cfg = this.state?.settings || {};
@@ -194,170 +39,26 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const scanning = bl.state === "scanning" || bl.state === "checking";
     const scanBtn = bl.enabled && (scanning || (bl.unanalyzed > 0 && bl.engine_available))
       ? (scanning
-        ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analyzed." data-db-lichess-stop>Stop scan</button>`
-        : `<button type="button" class="btn btn-secondary btn-xs" data-db-lichess-scan title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
+        ? `<button type="button" class="btn btn-warn btn-xs" title="Stop the engine scan and keep results from games already analyzed." data-lichess="stop">Stop scan</button>`
+        : `<button type="button" class="btn btn-secondary btn-xs" data-lichess="scan" title="Scan unanalyzed ${(bl.speeds || []).join("/")} games with Stockfish">Scan ${bl.unanalyzed} unanalyzed</button>`)
       : "";
     const drillBtn = bl.enabled && bl.cards > 0
-      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Game mistakes cards in Drills." data-db-lichess-drill>Game mistakes</button>`
+      ? `<button type="button" class="btn btn-secondary btn-xs" title="Open your Game mistakes cards in Drills." data-lichess="drill">Game mistakes</button>`
       : "";
     return `
-      <section class="stats-sheet-section db-rep-section">
-        <div class="stats-sheet-head">
-          <span class="stats-sheet-title">Your Lichess games</span>
-          <span class="stats-sheet-meta">public export · read-only</span>
-        </div>
+      <section class="lib-section">
+        <div class="lib-head"><h2>Lichess games</h2><small>Used on the Openings, Stats and Explorer pages, and for your blunder cards</small></div>
         <div class="db-lichess-bar">
           <div class="db-lichess-status">${statusHtml}</div>
           <div class="db-lichess-actions">
             ${drillBtn}
             ${scanBtn}
-            ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" title="Check Lichess for new games matching your import settings." data-db-lichess-fetch ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
-            <button type="button" class="btn btn-ghost btn-xs" title="Change the Lichess account, import filters and blunder settings." data-db-lichess-settings>Settings</button>
+            ${lc.enabled ? `<button type="button" class="btn btn-secondary btn-xs" title="Check Lichess for new games matching your import settings." data-lichess="fetch" ${fetching ? "disabled" : ""}>${fetching ? "Fetching…" : "Fetch now"}</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-xs" title="Change the Lichess account, import filters and blunder settings." data-lichess="settings">Settings</button>
           </div>
         </div>
       </section>
     `;
-  }
-
-  // Master game collections (the Games page): played, annotated and the average best score
-  _gameCollectionsHtml() {
-    const cols = this.state?.game_collections || [];
-    if (!cols.length) return "";
-    const cfg = this.state?.settings || {};
-    const totalGames = cols.reduce((acc, c) => acc + (c.game_count || 0), 0);
-    const rows = cols.map((c) => {
-      const total = c.game_count || 0;
-      const played = c.played || 0;
-      // The games you have played, by best score
-      const scores = (this.state?.games || []).filter((g) => g.db_name === c.name)
-        .map((g) => (g.attempts > 0 ? g.best_pct || 0 : -1)).sort((a, b) => b - a);
-      const label = c.display_name || String(c.name || "").replace(/_/g, " ");
-      const match = c.avg_best_pct === null || c.avg_best_pct === undefined ? null : Math.round(c.avg_best_pct);
-      return `<tr class="db-row">
-        <td></td>
-        <td title="${escapeHtml(this._dbNameTitle({ ...c, display_name: label }))}">
-          <span class="kind-dot game"></span><span class="src-name">${escapeHtml(label)}</span><button type="button" class="db-rename-btn" data-db-rename="${escapeHtml(c.name)}" data-db-kind="game" title="Change the display name in this app. The original file keeps its name." aria-label="Rename ${escapeHtml(label)}"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>${c.parse_issue_count > 0
-            ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(c.parse_issue_count, c.parse_issues))}">⚠ ${c.parse_issue_count} unreadable</span>`
-            : ""}
-        </td>
-        <td class="num" ${hudAttrs({
-          title: label,
-          badge: `${total} game${total === 1 ? "" : "s"}`,
-          rows: [
-            { k: "Played", v: `${played}` },
-            ...(match === null ? [] : [{ k: "Average best score", v: `${match}%` }]),
-          ],
-          note: "One slice for each game, coloured by your best score.",
-        }, `${played}/${total} played`)}>${progBarHtml(scores.map((s) => (s < 0 ? "" : gameScoreColor(s))))}<span class="${played > 0 ? "val-strong" : "is-dim"}">${played}/${total}</span></td>
-        <td class="num">${total}</td>
-        <td class="num ${c.annotated ? "" : "is-dim"}">${c.annotated || "·"}</td>
-        <td class="num ${match === null ? "is-dim" : ""}" title="Average of each played game's best score">${match === null ? "·" : `${match}%`}</td>
-        <td class="num is-muted" title="${escapeHtml(formatTimestamp(c.last_synced))}">${escapeHtml(formatRelativeTime(c.last_synced))}</td>
-      </tr>`;
-    }).join("");
-    return `
-      <section class="stats-sheet-section db-rep-section">
-        <div class="stats-sheet-head">
-          <span class="stats-sheet-title">Master games</span>
-          <span class="stats-sheet-meta">${cols.length} synced · ${totalGames} games · ${escapeHtml(cfg.games_dir || "")}</span>
-        </div>
-        <div class="stats-table-wrap db-table-wrap">
-          <table class="stats-table db-table">
-            ${DB_TABLE_COLS}
-            <thead>
-              <tr>
-                <th></th>
-                <th>Collection</th>
-                <th class="num">Played</th>
-                <th class="num">Games</th>
-                <th class="num" title="Games with comments on their moves">Notes</th>
-                <th class="num" title="Average best score: points per move (the game move or one as good: 1, a decent alternative or the second try: ½)">Score</th>
-                <th class="num">Last synced</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      </section>
-    `;
-  }
-
-  _dbNameTitle(db) {
-    const parts = [db.si5_path || db.display_name];
-    if (db.default_display_name && db.default_display_name !== db.display_name) {
-      parts.push(`Renamed from "${db.default_display_name}"`);
-    }
-    return parts.join("\n");
-  }
-
-  // Inline rename: the name turns into a text field. Enter or clicking away saves, Escape cancels,
-  // and an empty name restores the one taken from the file name.
-  _startDbRename(btn) {
-    const cell = btn.closest("td");
-    const nameEl = cell?.querySelector(".src-name");
-    if (!nameEl || cell.querySelector(".db-rename-input")) return;
-    const { dbRename: name, dbKind: kind } = btn.dataset;
-    const before = nameEl.textContent;
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "db-rename-input";
-    input.value = before;
-    input.maxLength = 80;
-    input.placeholder = "Leave empty for the file's name";
-    nameEl.replaceWith(input);
-    btn.classList.add("hidden");
-    input.focus();
-    input.select();
-    let done = false;
-    const finish = async (save) => {
-      if (done) return;
-      done = true;
-      const label = input.value.trim();
-      if (!save || label === before) {
-        input.replaceWith(nameEl);
-        btn.classList.remove("hidden");
-        return;
-      }
-      try {
-        const st = await apiPost("/api/databases", { action: "rename", kind, name, display_name: label });
-        this.applyServerState(st);
-        this.rebuildQueueAndSelect();
-      } catch (err) {
-        this.showToast(`Could not rename: ${err.message}`, "bad");
-        this.renderDatabases();
-      }
-    };
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") finish(true);
-      else if (e.key === "Escape") finish(false);
-    });
-    input.addEventListener("blur", () => finish(true));
-  }
-
-  async updateDatabases(payload) {
-    this.setSyncBusy(true);
-    try {
-      const st = await apiPost("/api/databases", payload);
-      this.applyServerState(st);
-      this.rebuildQueueAndSelect();
-    } catch (err) {
-      this.showToast(`Database update failed: ${err.message}`, "bad");
-    } finally {
-      this.setSyncBusy(false);
-    }
-  }
-
-  async addExternalDb() {
-    try {
-      const res = await apiPost("/api/dialog/file", { initial: this.state?.settings?.exercises_dir });
-      if (res.path) {
-        await this.updateDatabases({ action: "add_external", path: res.path });
-        this.showToast(`Added ${res.path}`, "good");
-      }
-    } catch (err) {
-      this.showToast(`Could not add database: ${err.message}`, "bad");
-    }
   }
 
   _renderBoardSwatch(boardTheme) {
@@ -513,7 +214,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     } else {
       engineHint.innerHTML = `<span class="hint-inline">${ICONS.resBad}<span>${cfg.engine_path
         ? "No Stockfish there (the file's name must start with “stockfish”)"
-        : "Stockfish not found: only the game move counts on the Games page"}</span></span>`;
+        : "Stockfish not found: only the game move counts in Guess the Move"}</span></span>`;
       engineHint.className = "field-hint err";
     }
     this._renderTrainingSettings();
