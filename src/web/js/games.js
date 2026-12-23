@@ -65,7 +65,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const order = document.getElementById("filter-game-order").value || "collection";
     const terms = this._searchTerms();
     const list = (this.state?.games || []).filter((g) => {
-      if (!this._inCollection(g, dbVal)) return false;
+      if (!g.mainline_plies || !this._inCollection(g, dbVal)) return false; // no moves yet: nothing to guess
       if (era !== "__all__" && this._gameDecade(g) !== era) return false;
       const played = (g.attempts || 0) > 0;
       if (status === "unplayed" && played) return false;

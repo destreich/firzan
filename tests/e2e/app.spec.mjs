@@ -1852,8 +1852,11 @@ test("library: add a book from a PGN, open it, add games, go back a version, del
   const row = page.locator("tr[data-book]", { hasText: "Mates in one" });
   await expect(row).toContainText("0/1");
 
-  // Its row opens it on the Drills page
+  // Its row opens it to be changed, and its menu has it on the Drills page
   await row.locator(".lib-name").click();
+  await expect(page.locator("#bk-name")).toHaveText("Mates in one");
+  await page.click("#bk-back");
+  await libraryMenu(page, "Mates_in_one", "Drill");
   await expect(page.locator("#filter-db")).toHaveValue("Mates in one");
   expect(await page.evaluate(() => window.app.filtered.map((e) => e.db_label))).toEqual(["Mates in one"]);
 
@@ -3546,6 +3549,18 @@ test("games: the lines between the panes move, and stay where you put them", asy
   expect(Math.abs((await height()) - before - 80)).toBeLessThan(4);
   await page.locator("[data-split=list]").dblclick();
   expect(Math.abs((await height()) - before)).toBeLessThan(2);
+
+  // The notes too, and from the keyboard
+  const note = () => page.locator(".gv-note").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const was = await note();
+  const split = await page.locator("[data-split=note]").boundingBox();
+  await page.mouse.move(split.x + 100, split.y + 1);
+  await page.mouse.down();
+  await page.mouse.move(split.x + 100, split.y - 79, { steps: 4 });
+  await page.mouse.up();
+  expect(Math.abs((await note()) - was - 80)).toBeLessThan(4);
+  await page.locator("[data-split=note]").press("ArrowDown");
+  expect(await note()).toBeLessThan(was + 80);
 });
 
 test("games: the engine's look at a game is kept, and its lines can be added", async ({ app: page }) => {
@@ -3583,6 +3598,19 @@ test("games: the engine's look at a game is kept, and its lines can be added", a
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#gv-engine-info")).toHaveText("−0.6Saved · depth 20");
   await expect(page.locator("#gv-evalbar")).toBeVisible();
+  // Next to a narrow board, a line goes on below instead of being cut off mid-move
+  const cut = await page.evaluate(() => {
+    const pv = document.querySelector("#gv-engine .xp-pv");
+    const [first] = pv.querySelectorAll(":scope > span");
+    for (let i = 0; i < 9; i++) pv.append(first.cloneNode(true));
+    pv.style.width = "180px";
+    const { right } = pv.getBoundingClientRect();
+    const over = [...pv.querySelectorAll(":scope > span")].filter((el) => el.getBoundingClientRect().right > right + 1).length;
+    pv.style.width = "";
+    pv.querySelectorAll(":scope > span:nth-of-type(n+3)").forEach((el) => el.remove());
+    return over;
+  });
+  expect(cut).toBe(0);
   await page.click('#gv-engine [data-pv="0 1"]');
   await expect(page.locator("#gv-moves .sl-row")).toHaveText("2.e4d5");
   expect(await shownMove(page)).toBe("d5");

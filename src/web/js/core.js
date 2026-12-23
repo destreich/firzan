@@ -607,7 +607,7 @@ class ScidDrillsApp {
         this.applyUiScale(1.0, true, true);
         return;
       }
-      if (this.activePage === "viewer") this._onViewerCtrlKey(e);
+      if (this._onViewer()) this._onViewerCtrlKey(e);
       else if (e.key.toLowerCase() === "f" && this._focusQueueSearch()) e.preventDefault();
       return;
     }
@@ -620,7 +620,7 @@ class ScidDrillsApp {
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if ((tag === "input" && !/^(xp|gv)-engine-on$/.test(e.target.id)) || tag === "select" || tag === "textarea") return;
-    if (this.activePage === "viewer") {
+    if (this._onViewer()) {
       this._onViewerKey(e);
       return;
     }
@@ -871,9 +871,10 @@ class ScidDrillsApp {
     // No engine left thinking behind another page, and no note left unsaved
     this.xpEngine.sync();
     this._gvLeave();
-    const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
+    const sectionId = (page === "openings" || page === "games") ? "page-drills" : page === "book" ? "page-viewer" : `page-${page}`;
+    const navPage = page === "book" ? "databases" : page;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
-    document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+    document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === navPage));
 
     if (this._onTrainerPage()) {
       if (!resume) this._clearLineScope();
@@ -913,6 +914,10 @@ class ScidDrillsApp {
     } else if (page === "viewer") {
       this.toggleZenMode(false);
       this.loadViewer();
+    } else if (page === "book") {
+      this.toggleZenMode(false);
+      this._gvTurnTo("book");
+      this._bkResume();
     } else if (page === "explorer") {
       this.toggleZenMode(false);
       document.getElementById("xp-return").classList.toggle("hidden", !this._xpBack);
@@ -1526,6 +1531,7 @@ class ScidDrillsApp {
     this.applyServerState(fresh);
     if (this.activePage === "stats") this.loadStats();
     else if (this.activePage === "viewer") this.loadViewer();
+    else if (this.activePage === "book") this._bkResume();
 
     const moveOn = !this.isGamesMode() &&
       (this.drillState === "idle" || (doneElsewhere && !this._drillTouched));

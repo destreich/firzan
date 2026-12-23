@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+import exercises  # noqa: E402
 import gameedit  # noqa: E402
 import games  # noqa: E402
 
@@ -79,9 +80,11 @@ class GameEdit(unittest.TestCase):
         before = self.text
         for op in ({"type": "play", "moves": ["e2e5"]}, {"type": "play", "moves": ["zz"]}, {"type": "delete"},
                    {"type": "note", "path": [7]}, {"type": "note", "path": [-1]}, {"type": "marks", "path": [0], "nags": [1, 2]},
-                   {"type": "text", "text": '[Event "x"]\n\n*'}, {"type": "what", "path": [0]}):
+                   {"type": "what", "path": [0]}):
             with self.assertRaises(ValueError, msg=op):
                 self.do(op.pop("type"), op.pop("path", ()), **op)
+        with self.assertRaisesRegex(ValueError, "isn't possible"), self.assertLogs("chess.pgn"):
+            self.do("text", text='[Event "x"]\n\n1. e5 *')
         with self.assertRaises(LookupError):    # it changed since the page got it
             gameedit.edit_text(self.text, 2, "old", ID, {"type": "delete", "path": [0]})
         with self.assertRaises(LookupError):
@@ -123,7 +126,7 @@ class GameEdit(unittest.TestCase):
         own = load(BOOK)[1]
         text, raw, _ = gameedit.edit_text(BOOK, 2, gameedit.stamp(self.raw), own, {"type": "delete", "path": [0, 0, 0]})
         self.assertEqual(load(text)[1], own)
-        self.assertNotEqual(load(games.without_ids(text))[1], own)
+        self.assertNotEqual(load(exercises.without_ids(text))[1], own)
         self.assertEqual(load(text + "\n" + raw)[3], f"{own}~2")     # a copy of the game in the same book
 
 

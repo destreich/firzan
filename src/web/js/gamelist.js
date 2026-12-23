@@ -101,6 +101,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       }
     });
     on("gv-clear", "click", () => this._gvClearFilters());
+    on("gv-new", "click", () => this._gvNewGame());
     on("gv-heads", "click", (e) => {
       const key = e.target.closest("[data-sort]")?.dataset.sort;
       if (!key) return;
@@ -291,6 +292,50 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     if (show) open?.scrollIntoView({ block: "nearest" });
   }
 
+  // ------------------------------------------------------------- adding and deleting games
+  // One change to a book's list of games, then that list with `open_id` (or the first game) on the page
+  async _gvBookEdit(kind, name, index, op, open = null) {
+    await open?.saving;
+    const res = await apiPost("/api/book/edit", { kind, name, index, base: open?.base, op });
+    if (res.busy) throw new Error("Your books are being read right now. Try again in a moment");
+    if (res.error || res.moved) throw new Error(res.error || "This game was changed somewhere else. Close this and open it again to see it as it is now");
+    if (open) this._gvClose();
+    if (kind === "mine") this._xpForgetYours();
+    this.applyServerState(await apiGet("/api/state"));
+    this._renderViewerList();
+    if (op.type === "new") await this.openGame(res.id);
+    else {
+      this._renderViewer();
+      this._openFirstGame();
+    }
+  }
+
+  _gvNewGame() {
+    const books = this._viewerBooks();
+    const { book } = this.gvList;
+    if (!books.length) {
+      this._addToLibrary("game");
+      return;
+    }
+    // The book in the list; else your own games that aren't from a chess site
+    const to = books.find((b) => book === `${b.kind}/${b.name}`) || books.find((b) => b.kind === "mine" && !b.games.some((g) => /lichess|chess\.com/i.test(g.tags.Site || ""))) || books[0];
+    const field = (tag, name, extra = "") => `<label class="lib-field"><span>${name}</span><input type="text" name="${tag}" maxlength="120" autocomplete="off" spellcheck="false" ${extra}></label>`;
+    const { dlg } = this._libraryDialog("New game", `
+      <label class="lib-field"><span>Add to</span><select name="book">${books.map((b) => `<option value="${escapeHtml(`${b.kind}/${b.name}`)}"${b === to ? " selected" : ""}>${escapeHtml(b.display_name)}</option>`).join("")}</select></label>
+      <div class="gv-details is-even">${field("White", "White")}${field("Black", "Black")}${field("Event", "Event")}${field("Date", "Date", `placeholder="2026-08-03"`)}</div>
+      <label class="lib-field"><span>Result</span><select name="Result">${Object.entries(GV_RESULTS).map(([v, label]) => `<option value="${v}"${v === "*" ? " selected" : ""}>${v === "*" ? "Unfinished or unknown" : label}</option>`).join("")}</select></label>
+      <p>Then play its moves on the board.</p>`,
+    "Create", async () => {
+      const { book: picked, ...tags } = Object.fromEntries(new FormData(dlg.querySelector("form")));
+      const target = books.find((b) => `${b.kind}/${b.name}` === picked);
+      this.gvList.filters = {}; // so that the new game is in the list
+      this.gvList.find = document.getElementById("gv-find").value = "";
+      if (this.gvList.book) this._gvListSet({ book: picked });
+      await this._gvBookEdit(target.kind, target.name, 0, { type: "new", tags });
+    });
+    dlg.querySelector("[name=White]").focus();
+  }
+
   // ------------------------------------------------------------- everything the PGN says about a game
   _gvDetails() {
     const { open } = this.gv;
@@ -303,7 +348,7 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     const fixed = ["FEN", "SetUp", "PlyCount"];
     const row = (tag, value) => `<div class="gv-tag"><span title="${escapeHtml(tag)}">${escapeHtml(tag)}</span><input type="text" data-tag="${escapeHtml(tag)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(tag)}" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-ghost btn-xs" data-remove aria-label="Remove ${escapeHtml(tag)}">Remove</button></div>`;
     const offered = [...new Set([...GV_KNOWN_TAGS, ...this.state.games.flatMap((g) => Object.keys(g.tags))])].filter((t) => !usual.includes(t)).sort();
-    const { dlg } = this._libraryDialog("Game details", `
+    const { dlg, run } = this._libraryDialog("Game details", `
       <div class="gv-details">
         ${field("White", "White")}${field("WhiteElo", "Rating", `inputmode="numeric"`)}
         ${field("Black", "Black")}${field("BlackElo", "Rating", `inputmode="numeric"`)}
@@ -330,6 +375,12 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
       if (res.error || res.moved) throw new Error(res.error || "This game was changed somewhere else. Close this and open it again to see it as it is now");
     });
     dlg.classList.add("is-wide");
+    dlg.querySelector(".modal-foot").insertAdjacentHTML("afterbegin", `<button type="button" class="btn btn-ghost btn-sm gv-delete" data-delete>Delete game</button>`);
+    dlg.querySelector("[data-delete]").addEventListener("click", () => {
+      const { game } = open;
+      if (!window.confirm(`Delete ${game.players || "this game"} from ${game.db_label}?\n\nThe book as it was before today's first change stays in the Library, under History.`)) return;
+      run(() => this._gvBookEdit(game.mine ? "mine" : "game", game.db_name, game.game_index, { type: "remove" }, open));
+    });
     const list = dlg.querySelector("[data-tags]");
     const name = dlg.querySelector("[data-new]");
     const add = () => {

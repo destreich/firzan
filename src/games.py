@@ -129,13 +129,8 @@ def _build_tree(game):
 
 
 # A game changed in the app carries its id in this tag, since its moves no longer give it
-ID_TAG = "TrainerId"
+ID_TAG = ex_mod.ID_TAG
 _ID_RE = re.compile(r"game:[0-9a-f]{16}(~\d+)?")
-
-
-def without_ids(text):
-    """PGN to add to a book: a copy of a game is another game, with an id of its own."""
-    return re.sub(rf'(?m)^\[{ID_TAG} "[^"]*"\][ \t]*\r?\n', "", text)
 
 
 def line_key(root):
@@ -161,8 +156,8 @@ def parse_master_game(game, db_name, game_index, seen_ids=None):
     while cur is not None:
         mainline.append(cur)
         cur = cur.mainline_child
-    if not mainline:
-        return None
+    if not mainline and not game.headers.get(ID_TAG):
+        return None   # one made in the app is kept: its moves are still to come
 
     h = game.headers
     white = ex_mod._clean_header(h.get("White"))

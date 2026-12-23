@@ -139,16 +139,14 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     else if ((btn = hit("tr[data-refdb]"))) this._exploreRefDb(btn.dataset.refdb);
   }
 
-  // Where a book is used, showing that book
+  // To look through and change
   _openBook(book) {
-    if (book.off) {
-      this.showToast(`${book.display_name} is switched off. Switch it on to drill it.`, "info", 4000);
-      return;
-    }
-    if (book.kind === "game" || book.kind === "mine") {
-      this.openBookGames(book);
-      return;
-    }
+    if (book.kind === "game" || book.kind === "mine") this.openBookGames(book);
+    else this.openBookEditor(book.kind, book.name);
+  }
+
+  // On the page it's drilled on, showing only that book
+  _drillBook(book) {
     this.showPage(book.kind === "repertoire" ? "openings" : "drills", false, true);
     this.clearQueueSearch();
     const sides = new Set(book.cards.map((c) => c.side));
@@ -166,6 +164,7 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     const { kind, name, display_name: title } = book;
     return [
       ["Open", () => this._openBook(book)],
+      !book.off && Boolean(book.cards.length) && (kind === "exercise" || kind === "repertoire") && ["Drill", () => this._drillBook(book)],
       ["Rename…", () => this._renameDialog(title, async (label) => {
         const st = await apiPost("/api/databases", { action: "rename", kind, name, display_name: label });
         this.applyServerState(st);
@@ -177,7 +176,7 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       book.origin && [book.follow ? "Stop updating from SCID" : "Update from SCID again", () => this._followScid(book)],
       null,
       ["Delete", () => this._deleteBook(book), true],
-    ].filter((x) => x !== "" && x !== undefined);
+    ].filter((x) => x === null || x);
   }
 
   _openLibraryMenu(btn, items) {
@@ -206,6 +205,7 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       if (st.error) throw new Error(st.error);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
+      if (this.activePage === "book") this._bkResume();
       if (done) this.showToast(done, "good");
       return true;
     } catch (err) {
@@ -327,16 +327,24 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
         return;
       }
       const file = form.get("file");
-      if (!file?.name) throw new Error("Choose a PGN file first");
-      const title = form.get("title").trim();
-      await this._libraryAction({ action: "add", kind: picked, title, side: form.get("side"), text: await readPgnFile(file) }, `Added ${title}.`, true);
+      const title = form.get("title").trim().replace(/\s+/g, " ");
+      const text = file?.name ? await readPgnFile(file) : "";
+      await this._libraryAction({ action: "add", kind: picked, title, side: form.get("side"), text }, file?.name ? `Added ${title}.` : "", true);
+      const book = this._books(picked).find((b) => b.display_name === title);
+      if (text || !book) return;
+      // Nothing in it yet: on to its first exercise, chapter or game
+      if (picked === "exercise" || picked === "repertoire") this.openBookEditor(picked, book.name, { create: true });
+      else {
+        this.openBookGames(book);
+        setTimeout(() => this._gvNewGame()); // once this dialog has closed
+      }
     });
     const sync = () => {
       const picked = dlg.querySelector("[name=kind]:checked")?.value || "";
       dlg.querySelectorAll("[data-for-book]").forEach((el) => el.classList.toggle("hidden", !picked || picked === "ref"));
       dlg.querySelector("[data-for-side]").classList.toggle("hidden", picked !== "repertoire");
       dlg.querySelector("[data-for-ref]").classList.toggle("hidden", picked !== "ref");
-      dlg.querySelector("[type=submit]").textContent = picked === "ref" ? "Choose file…" : "Add";
+      dlg.querySelector("[type=submit]").textContent = picked === "ref" ? "Choose file…" : picked && !dlg.querySelector("[type=file]").files.length ? "Create empty" : "Add";
     };
     dlg.addEventListener("change", (e) => {
       if (e.target.name === "file") {

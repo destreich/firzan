@@ -1,5 +1,6 @@
 /**
  * SCID Drills: the Games page. Your master games and your own, to play through, analyse and edit.
+ * The book editor (bookeditor.js) is the same page with a book's exercises or chapters in place of the games.
  *
  * Every change is one request (see gameedit.py on the server), saved at once in the book's PGN file and
  * answered with the game as it is now. Undo and redo put back the game's earlier text. What the engine
@@ -16,7 +17,7 @@ const GV_BALANCE = [[18, "White is winning"], [16, "White is better"], [14, "Whi
 const GV_GLYPHS = { 1: "!", 2: "?", 3: "!!", 4: "??", 5: "!?", 6: "?!", 10: "=", 13: "∞", 14: "⩲", 15: "⩱", 16: "±", 17: "∓", 18: "+−", 19: "−+" };
 const GV_ARROWS = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", yellow: "#f59e0b" };
 // How much of the winning chances (-1 to 1) a move gives away, as Lichess counts them
-const GV_SPLITS = { left: [44, 25, 65], list: [33, 12, 75], moves: [50, 25, 75] }; // %: usual, least, most
+const GV_SPLITS = { left: [44, 25, 65], list: [33, 12, 75], moves: [50, 25, 75], note: [80, 25, 88] }; // %: usual, least, most
 const GV_TREE_WIDE = 560; // px: room for four moves next to each other in the tree
 const GV_SLIPS = [[0.3, "blunder"], [0.2, "mistake"], [0.1, "inaccuracy"]];
 
@@ -31,8 +32,10 @@ function slipOf(before, after, move) {
 
 mixinMethods(ScidDrillsApp, class ViewerMethods {
   _initViewer() {
-    // `open`: the game on the page: what the server sent, `node` (the move on the board), undo and redo
-    this.gv = { open: null, timer: 0, analysis: null, hover: null, hot: null };
+    // `open`: the game on the page: what the server sent, `node` (the move on the board), undo and redo.
+    // The Games page and the book editor each have one, and `kept` is the other's. `book`: the book in
+    // the editor; `setup`: a position being set up there
+    this.gv = { open: null, timer: 0, analysis: null, hover: null, hot: null, page: "viewer", kept: null, book: null, setup: null };
     // The Explorer's own drawing, with a line, a side and a place of its own: `this.xp` in there is this
     const pane = Object.assign(Object.create(this.xp), {
       treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0,
@@ -50,6 +53,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     on("gv-end", "click", () => this._gvGo("End"));
     on("gv-flip", "click", () => this._gvFlip());
     this._initGameList();
+    this._initBookEditor();
     this._initViewerSplits();
     this._initViewerTree();
     on("gv-explore", "click", () => this._gvExplore());
@@ -69,6 +73,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     on("gv-tools", "click", (e) => {
       const tool = e.target.closest("[data-tool]")?.dataset.tool;
       if (tool === "up") this._gvChange("up");
+      else if (tool === "start") this._gvChange("start");
       else if (tool === "delete") this._gvDelete();
     });
     on("gv-marks", "click", (e) => {
@@ -95,13 +100,13 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     new ResizeObserver(() => this._gvGraph()).observe(svg);
 
     this.gvEngine = new EnginePanel(this, "gv", {
-      fen: () => (this.activePage === "viewer" && this.gv.open ? this.gv.open.node.fen : null),
+      fen: () => (this._onViewer() && this.gv.open && !this.gv.setup ? this.gv.open.node.fen : null),
       ply: () => {
         const node = this.gv.open?.node;
         return node ? 2 * (node.fullmove - 1) + (node.turn === "b" ? 1 : 0) : 0;
       },
       flipped: () => Boolean(this.gv.open?.flipped),
-      playable: () => true,
+      playable: () => !this.gv.setup,
       play: (moves) => this._gvPlay(moves.map((m) => m.uci)),
       saved: () => this.gv.open && this._gvEval(this.gv.open.node),
       toggled: (on) => { // one Stockfish at a time
@@ -119,7 +124,26 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     });
   }
 
+  _onViewer(page = this.activePage) {
+    return page === "viewer" || page === "book";
+  }
+
+  // The other of the two pages: each has its own game open
+  _gvTurnTo(page) {
+    const { gv } = this;
+    if (gv.page === page) return;
+    this._gvSaveNote();
+    this._gvStopAnalysis();
+    Object.assign(gv, { page, open: gv.kept, kept: gv.open, setup: null, opening: null });
+    this._gvRequest = (this._gvRequest || 0) + 1; // a game still on its way was for the page left
+    if (gv.open) gv.open.shown = null;
+    const el = document.getElementById("page-viewer");
+    el.classList.toggle("is-book", page === "book");
+    el.classList.remove("is-setup");
+  }
+
   async loadViewer() {
+    this._gvTurnTo("viewer");
     this._renderViewerList();
     this._xpOpenDb().then(() => this._gvTree(true));
     const id = this.gv.open?.id || localStorage.getItem("viewer_game");
@@ -139,6 +163,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   // Show a book's games on the page (from the Library)
   openBookGames(book) {
+    this._gvTurnTo("viewer");
     this._gvListSet({ book: `${book.kind}/${book.name}` });
     this._gvClearFilters();
     if (!book.cards.some((g) => g.id === this.gv.open?.id)) this._gvClose();
@@ -195,7 +220,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   // The game as the server has it now, with the move at `path` on the board
   _gvTake(open, view, path) {
-    Object.assign(open, { game: view.game, tree: view.tree, text: view.text, base: view.base, ratings: view.ratings, tags: view.tags, evals: view.evals });
+    for (const key of ["game", "tree", "text", "base", "ratings", "tags", "evals", "index", "side", "lines"]) open[key] = view[key];
     open.nodes = indexTree(view.tree);
     let node = view.tree;
     for (const i of path) {
@@ -203,6 +228,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       node = node.children[i];
     }
     open.node = node;
+    if (open.book) return;
     const list = this.state.games;
     const i = list.findIndex((g) => g.id === open.id);
     if (i >= 0) list[i] = view.game;
@@ -245,6 +271,10 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   }
 
   _gvTitle() {
+    if (this.gv.open.book) {
+      this._bkDetails();
+      return;
+    }
     const { game, ratings } = this.gv.open;
     const name = (who, rating) => `${escapeHtml(who || "?")}${rating && rating !== "0" ? ` <small>${escapeHtml(rating)}</small>` : ""}`;
     document.getElementById("gv-title").innerHTML = `<h2>${name(game.white, ratings[0])} – ${name(game.black, ratings[1])}
@@ -257,7 +287,9 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const { open } = this.gv;
     const { html } = moveListHtml(open.tree, {
       full: true,
+      row: open.book ? (node) => this._bkStartRow(node) : undefined,
       button: (node, isMain) => {
+        if (open.book) return { tail: this._bkLineEnd(node) };
         const ev = isMain ? this._gvEval(node) : null;
         if (!ev || ev.over) return {};
         const slip = slipOf(this._gvEval(node._parent), ev, node);
@@ -271,7 +303,11 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       },
     });
     const intro = open.tree.comment;
-    document.getElementById("gv-moves").innerHTML = (intro ? `<div class="gv-intro" data-nid="${open.tree.nid}">${escapeHtml(intro)}</div>` : "") + html;
+    document.getElementById("gv-moves").innerHTML = (intro || open.book
+      ? `<div class="gv-intro${intro ? "" : " is-muted"}" data-nid="${open.tree.nid}">${escapeHtml(intro || this._bkIntroHint())}</div>` : "") +
+      (html || (open.book ? `<div class="gv-none">Play the first move on the board.</div>` : ""));
+    if (open.book) return;
+    document.getElementById("gv-guess").disabled = !open.tree.children.length;
     this._gvGraph();
     this._gvAnalysisHead();
   }
@@ -280,6 +316,10 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   _gvShow(node, sound = false, stay = false) {
     const { open } = this.gv;
     if (!open || !node) return;
+    if (this.gv.setup) {
+      this._bkDrawSetup();
+      return;
+    }
     if (node !== open.node) {
       this._gvSaveNote();
       if (sound && node._parent === open.node) this._playMoveSound(node.san, node, this.gvBoard);
@@ -307,7 +347,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     }
     this._gvNote();
     this._gvTools();
-    this._gvGraph();
+    if (open.book) this._bkShown();
+    else this._gvGraph();
     this._gvTree();
     this.gvEngine.sync();
     this.gvEngine.render();
@@ -334,7 +375,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   _gvNote() {
     const { open } = this.gv;
     const { node } = open;
-    document.getElementById("gv-note-label").textContent = node._parent ? this._gvLabel(node) + (node.nag_text ? ` ${node.nag_text}` : "") : "Introduction";
+    document.getElementById("gv-note-label").textContent = open.book?.kind === "exercise" && !node._parent ? "Question or hint" : node._parent ? this._gvLabel(node) + (node.nag_text ? ` ${node.nag_text}` : "") : "Introduction";
     const row = (list) => `<div class="gv-glyphs">${list.map(([n, title]) =>
       `<button type="button" data-mark="${n}" title="${title}" aria-pressed="${node.nags.includes(n)}">${GV_GLYPHS[n]}</button>`).join("")}</div>`;
     document.getElementById("gv-marks").innerHTML = node._parent ? row(GV_QUALITY) + row(GV_BALANCE) : "";
@@ -342,7 +383,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     // While you type, your own words stay as you typed them
     if (open.noteOf === node.nid && document.activeElement === note && open.noteGame === open.id) return;
     note.value = node.comment;
-    note.placeholder = node._parent ? "Add a note to this move" : "Add an introduction to the game";
+    note.placeholder = open.book ? this._bkNoteHint(node) : node._parent ? "Add a note to this move" : "Add an introduction to the game";
     Object.assign(open, { noteOf: node.nid, noteGame: open.id });
   }
 
@@ -351,8 +392,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const { node } = open;
     const i = node._parent ? node._parent.children.indexOf(node) : 0;
     const up = !i ? "" : `<button type="button" class="btn btn-ghost btn-xs" data-tool="up" title="${i > 1 ? "One place higher among the moves here" : `Play this instead of ${escapeHtml(node._parent.children[0].san)}, which becomes a side line`}">${i > 1 ? "Move up" : "Make main move"}</button>`;
-    document.getElementById("gv-tools").innerHTML = !node._parent ? "" : `${up}<button type="button" class="btn btn-ghost btn-xs" data-tool="delete" title="Delete this move and everything after it (Delete)">Delete from ${escapeHtml(this._gvLabel(node))}</button>`;
-    document.getElementById("gv-undo").disabled = !open.undo.length;
+    document.getElementById("gv-tools").innerHTML = !node._parent ? "" : `${this._bkStartTool(node)}${up}<button type="button" class="btn btn-ghost btn-xs" data-tool="delete" title="Delete this move and everything after it (Delete)">Delete from ${escapeHtml(this._gvLabel(node))}</button>`;
+    document.getElementById("gv-undo").disabled = !open.undo.length && !(open.book && this.gv.book.removed);
     document.getElementById("gv-redo").disabled = !open.redo.length;
   }
 
@@ -410,7 +451,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   async _gvTree(again = false) {
     const { open } = this.gv;
     const { xp } = this.gvXp;
-    if (!open || !xp.ready || this.activePage !== "viewer") return;
+    if (!open || !xp.ready || !this._onViewer() || this.gv.setup) return;
     const line = this._gvPlayed();
     const start = this._isStandardStartFen(open.tree.fen) ? "" : open.tree.fen;
     const place = `${start} ${line.map((m) => m.uci).join(" ")}`;
@@ -432,7 +473,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const body = document.getElementById("gv-tree-body");
     const where = { db: xp.db, moves: line.map((m) => m.uci).join(","), ...(start ? { start } : {}) };
     try {
-      await this._xpFetch(where, () => request === xp.request && this.activePage === "viewer", (data) => {
+      await this._xpFetch(where, () => request === xp.request && this._onViewer(), (data) => {
         Object.assign(xp, { data, line, at: line.length, start });
         this.gv.hot = null;
         this._gvTreeDraw();
@@ -533,6 +574,11 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
         if (!by) return;
         e.preventDefault();
         e.stopPropagation();
+        if (!(name in saved)) { // from where it is
+          const r = el.parentElement.getBoundingClientRect();
+          const at = el.getBoundingClientRect();
+          now = 100 * (rows ? (at.top - r.top) / r.height : (at.left - r.left) / r.width);
+        }
         now = place(name, now + by);
         keep();
       });
@@ -557,9 +603,14 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   _onViewerKey(e) {
     if (e.altKey || e.shiftKey) return;
+    const find = document.getElementById(this.gv.page === "book" ? "bk-find" : "gv-find");
     if (e.key === "/") {
       e.preventDefault();
-      document.getElementById("gv-find").focus();
+      find.focus();
+      return;
+    }
+    if (this.gv.setup) {
+      if (e.key === "Escape") this._bkCancelSetup();
       return;
     }
     if (!this.gv.open) return;
@@ -578,9 +629,9 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const k = e.key.toLowerCase();
     if (k === "f") {
       e.preventDefault();
-      document.getElementById("gv-find").select();
+      document.getElementById(this.gv.page === "book" ? "bk-find" : "gv-find").select();
     }
-    if (!this.gv.open || /^(input|textarea|select)$/i.test(e.target?.tagName) || !"zy".includes(k)) return;
+    if (this.gv.setup || /^(input|textarea|select)$/i.test(e.target?.tagName) || !"zy".includes(k)) return;
     e.preventDefault();
     if (k === "y" || e.shiftKey) this._gvUndo("redo", "undo");
     else this._gvUndo("undo", "redo");
@@ -606,7 +657,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const line = this._gvPlayed();
     const at = line.length;
     for (let [n] = open.node.children; n; [n] = n.children) line.push({ uci: n.uci, san: n.san });
-    this.openInExplorer(line, at, open.flipped ? "Black" : "White", open.tree.fen, "viewer");
+    this.openInExplorer(line, at, open.flipped ? "Black" : "White", open.tree.fen, this.gv.page);
   }
 
   _gvGuess() {
@@ -615,10 +666,11 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   // Another page, or the window closing
   _gvLeave() {
-    if (this.activePage !== "viewer") {
+    if (!this._onViewer()) {
       this._gvSaveNote();
       this._gvStopAnalysis();
     }
+    this._bkRefreshState();
     this.gvEngine.sync();
   }
 
@@ -635,7 +687,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       try {
         do {
           if (res?.busy) await new Promise((ok) => setTimeout(ok, 500)); // the books are being read just now
-          res = await apiPost("/api/games/edit", { id: open.id, base: open.base, op });
+          res = await (open.book ? apiPost("/api/book/edit", { kind: open.book.kind, name: open.book.name, index: open.index, base: open.base, op })
+            : apiPost("/api/games/edit", { id: open.id, base: open.base, op }));
         } while (res.busy);
       } catch (err) {
         res = { error: err.message };
@@ -648,7 +701,10 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
           this._gvShow(open.node); // the piece goes back
         }
         if (!quiet) this.showToast(res.moved ? "This game was changed somewhere else, so that wasn't saved. Here it is as it is now." : `Not saved: ${res.error}`, "bad", 7000);
-        if (res.moved && showing) this.openGame(open.id, true);
+        if (res.moved && showing) {
+          if (open.book) this._bkOpen(open.index);
+          else this.openGame(open.id, true);
+        }
         return res;
       }
       if (undo) undo(before);
@@ -661,11 +717,13 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       before.after = res.path;
       const here = note ? this._gvPath(open.node) : res.path;
       this._gvTake(open, res, here);
-      if (res.left_scid) this.showToast(`${res.game.db_label} is now edited here, so SCID no longer updates it.`, "info", 6000);
-      if (res.game.mine && !note) this._xpForgetYours();
+      if (res.left_scid) this.showToast(`${open.book?.display_name || res.game.db_label} is now edited here, so SCID no longer updates it.`, "info", 6000);
+      if (open.book) this._bkSaved(open, res);
+      else if (res.game.mine && !note) this._xpForgetYours();
       if (open !== this.gv.open) return res;
       this._gvStatus("Saved");
-      if (op.type === "tags" || op.type === "text") {
+      if (open.book) this._bkDetails();
+      else if (op.type === "tags" || op.type === "text") {
         this._gvTitle();
         this._gvRows();
       }
@@ -752,6 +810,10 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   _gvUndo(from, to) {
     const { open } = this.gv;
+    if (from === "undo" && this.gv.page === "book" && !open?.undo.length && this.gv.book?.removed) {
+      this._bkBringBack();
+      return;
+    }
     if (!open || open.busy) return;
     this._gvSaveNote();
     open.saving.then(() => {
@@ -809,7 +871,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   _gvGraph() {
     const { open, hover } = this.gv;
-    if (!open || this.activePage !== "viewer") return;
+    if (!open || open.book || this.activePage !== "viewer") return;
     const line = this._gvLine();
     const evals = line.map((n) => this._gvEval(n));
     const svg = document.getElementById("gv-graph");

@@ -14,6 +14,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import quote, unquote
 
 import chess
 import chess.pgn
@@ -72,6 +73,42 @@ class MoveNode:
 # guess-the-move (games.py). A db_name starting with "__" marks a personal card.
 MISTAKES_DB = "__game_mistakes__"
 MISTAKES_LABEL = "Game mistakes"
+
+# A card's id is made from its position. Once a book is edited in the app, the ids are written in its
+# file, so a card keeps its history whatever its position and moves become: in the game's tags, or
+# next to the mark where the exercise starts.
+ID_TAG = "TrainerId"
+_TAG_ID_RE = re.compile(rf'(?m)^\[{ID_TAG} "([^"]*)"\][ \t]*(?:\r?\n|\Z)')
+_MARK_ID_RE = re.compile(r"[ \t]*\[%id ([^\]\s]+)\]")
+
+
+def without_ids(text):
+    """PGN to add to a book: a copy of a game or an exercise is another one, with an id of its own."""
+    return _MARK_ID_RE.sub("", _TAG_ID_RE.sub("", text))
+
+
+def ids_in(text):
+    """The ids written in a PGN file, as {id: False}: none is taken by a card yet."""
+    return dict.fromkeys(map(unquote, _TAG_ID_RE.findall(text) + _MARK_ID_RE.findall(text)), False)
+
+
+def own_id(node, is_marker):
+    """The id an exercise has in the file, or ""."""
+    if not is_marker:
+        return unquote(node.headers.get(ID_TAG) or "")
+    found = _MARK_ID_RE.search(common.pgn_comment(node))
+    return unquote(found[1]) if found else ""
+
+
+def set_own_id(node, is_marker, ex_id):
+    """Write an exercise's id in its game ("" takes it out)."""
+    if is_marker:
+        words = _MARK_ID_RE.sub("", common.pgn_comment(node)).strip()
+        node.comments = [f"{words} [%id {quote(ex_id, safe=':#~')}]".strip() if ex_id else words]
+    elif ex_id:
+        node.headers[ID_TAG] = quote(ex_id, safe=":#~")
+    elif ID_TAG in node.headers:
+        del node.headers[ID_TAG]
 
 
 @dataclass
@@ -320,6 +357,12 @@ def _find_marker_nodes(game, marker_re):
     return found
 
 
+def exercise_starts(game, marker_re):
+    """Where a game's exercises start, as (node, whether it has a mark): at its marks, or at its first
+    position when it has none."""
+    return [(node, True) for node in _find_marker_nodes(game, marker_re)] or [(game, False)]
+
+
 def _build_tree(start_pgn_node, solver_color, prompt_text, marker_re, stop_at_markers=True):
     """Convert a python-chess GameNode subtree into our lightweight MoveNode tree."""
     start_board = start_pgn_node.board()
@@ -396,10 +439,13 @@ def _mainline_length(root):
     return count
 
 
-def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_re=None, seen_fens=None):
-    """Extract 0, 1, or multiple Exercise objects from a single parsed python-chess Game."""
+def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_re=None, seen_fens=None, used=None):
+    """Extract 0, 1, or multiple Exercise objects from a single parsed python-chess Game.
+
+    used: {id: whether a card has it already} for the ids written in the book's file."""
     marker_re = marker_re or compile_marker_regex()
     seen_fens = seen_fens if seen_fens is not None else {}
+    used = used if used is not None else {}
 
     event = _clean_header(game.headers.get("Event"))
     site = _clean_header(game.headers.get("Site"))
@@ -408,14 +454,7 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
     date = _clean_date(game.headers.get("Date"))
     db_label = common.pretty_db_name(db_name)
 
-    marker_nodes = _find_marker_nodes(game, marker_re)
-    starts = []
-    if marker_nodes:
-        for mn in marker_nodes:
-            if mn.variations:
-                starts.append((mn, True))
-    elif game.variations:
-        starts.append((game, False))
+    starts = [(node, marked) for node, marked in exercise_starts(game, marker_re) if node.variations]
 
     out = []
     order_idx = start_order_index
@@ -425,7 +464,8 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
         board = start_node.board()
         solver_color = board.turn
         if is_marker:
-            marker_label, prompt = parse_marker_comment(common.pgn_comment(start_node), marker_re)
+            marker_label, prompt = parse_marker_comment(
+                _MARK_ID_RE.sub("", common.pgn_comment(start_node)), marker_re)
         else:
             marker_label = ""
             prompt = _unwrap_comment(common.pgn_comment(start_node))
@@ -443,9 +483,14 @@ def parse_game_exercises(game, db_name, game_index, start_order_index=0, marker_
 
         fen = board.fen()
         f4 = fen4_key(fen)
-        occ = seen_fens.get(f4, 0) + 1
-        seen_fens[f4] = occ
-        ex_id = make_exercise_id(db_name, f4, occurrence=occ)
+        ex_id = own_id(start_node, is_marker)
+        if not ex_id or used.get(ex_id):
+            while True:
+                seen_fens[f4] = seen_fens.get(f4, 0) + 1
+                ex_id = make_exercise_id(db_name, f4, occurrence=seen_fens[f4])
+                if ex_id not in used:
+                    break
+        used[ex_id] = True
 
         # Build crisp reference label:
         # - Multi-position numbered diagram: "4 (4-5)"
@@ -539,6 +584,7 @@ def load_pgn_text(pgn_text, db_name, marker_pattern=None, issues=None):
     stream = io.StringIO(pgn_text)
     exercises = []
     seen_fens = {}
+    used = ids_in(pgn_text)
     game_index = 0
     while True:
         game = chess.pgn.read_game(stream)
@@ -554,6 +600,7 @@ def load_pgn_text(pgn_text, db_name, marker_pattern=None, issues=None):
                 start_order_index=len(exercises),
                 marker_re=marker_re,
                 seen_fens=seen_fens,
+                used=used,
             )
         )
     return exercises, game_index

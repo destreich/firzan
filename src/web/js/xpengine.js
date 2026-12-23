@@ -141,8 +141,8 @@ class EnginePanel {
       line.pv.map((m, j) => {
         const p = ply + j;
         const no = p % 2 && j ? "" : `<span class="xp-no">${xpMoveNo(p)}</span>`;
-        return no + (playable ? `<button type="button" data-pv="${i} ${j}">${escapeHtml(m.san)}</button>`
-          : `<span class="xp-pv-move">${escapeHtml(m.san)}</span>`);
+        return `<span>${no}${playable ? `<button type="button" data-pv="${i} ${j}">${escapeHtml(m.san)}</button>`
+          : `<span class="xp-pv-move">${escapeHtml(m.san)}</span>`}</span>`;
       }).join("")}</div>`).join("");
 
     const bar = this.el("evalbar");

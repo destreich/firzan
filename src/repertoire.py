@@ -303,12 +303,24 @@ def parse_game_repertoire(game, db_name, game_index, start_order_index=0, seen_f
     return out
 
 
+def mend(pgn_text):
+    """SCID 5 can write a blank line between a long {comment} before the game and its first move, which
+    would split the game in two."""
+    return re.sub(r"\}[ \t]*\r?\n[ \t]*\r?\n(?=\d+\.)", "}\n", pgn_text)
+
+
+def number_lines(lines):
+    """Give a book's lines their places and ids, after a change to one of its chapters."""
+    seen = {}
+    for i, line in enumerate(lines):
+        seen[line.leaf_fen4] = seen.get(line.leaf_fen4, 0) + 1
+        line.order_index = i
+        line.id = make_line_id(line.db_name, line.leaf_fen4, occurrence=seen[line.leaf_fen4])
+
+
 def load_repertoire_pgn_text(pgn_text, db_name, issues=None, side=""):
     """Parse all OpeningLine items from a repertoire PGN string."""
-    # Guard against SCID 5's PGN exporter occasionally emitting an extra blank line
-    # right between a long pre-game {comment} and move 1, which splits the game in python-chess.
-    cleaned = re.sub(r"\}[ \t]*\r?\n[ \t]*\r?\n(?=\d+\.)", "}\n", pgn_text)
-    stream = io.StringIO(cleaned)
+    stream = io.StringIO(mend(pgn_text))
     lines = []
     seen_fens = {}
     game_index = 0

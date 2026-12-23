@@ -5,7 +5,7 @@
 // A game's moves as HTML: the main line as a two-column score, with notes and side lines breaking in
 // as full-width rows. `visible(node)`: whether a move shows yet; `button(node, isMain)`: extra
 // {cls, attrs, tail} for its button; `full`: whole notes, not just their start.
-function moveListHtml(root, { visible = () => true, button = () => ({}), full = false } = {}) {
+function moveListHtml(root, { visible = () => true, button = () => ({}), row = () => "", full = false } = {}) {
   let hasNotes = Boolean(root.comment);
 
   const numFor = (node, force) => {
@@ -34,9 +34,10 @@ function moveListHtml(root, { visible = () => true, button = () => ({}), full = 
   // side lines indented again underneath the move they branch from
   const sideLine = (start) => {
     const note = (n) => {
-      if (!n.comment) return "";
+      const mark = row(n) && `<span class="mv-start" data-nid="${n.nid}">${row(n)}</span>`;
+      if (!n.comment) return mark;
       hasNotes = true;
-      return `<span class="mv-comment" data-nid="${n.nid}" title="${escapeHtml(n.comment)}">${escapeHtml(full ? n.comment : firstLine(n.comment))}</span>`;
+      return `${mark}<span class="mv-comment" data-nid="${n.nid}" title="${escapeHtml(n.comment)}">${escapeHtml(full ? n.comment : firstLine(n.comment))}</span>`;
     };
     let html = (start.before ? `<span class="mv-comment">${escapeHtml(start.before)}</span>` : "") + moveBtn(start, false, numFor(start, true)) + note(start);
     let force = Boolean(start.comment);
@@ -82,8 +83,9 @@ function moveListHtml(root, { visible = () => true, button = () => ({}), full = 
       cells.push(moveBtn(next, true), FILL);
       rowOpen = false;
     }
-    if (next.comment || alts.length) {
+    if (next.comment || alts.length || row(next)) {
       closeRow(true);
+      if (row(next)) cells.push(`<div class="mv-crow mv-start" data-nid="${next.nid}">${row(next)}</div>`);
       if (next.comment) {
         hasNotes = true;
         cells.push(`<div class="mv-crow" data-nid="${next.nid}" title="${escapeHtml(next.comment)}">` +

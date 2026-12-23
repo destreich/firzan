@@ -906,16 +906,23 @@
       <section class="page" id="page-viewer">
         <header class="topbar">
           <div class="topbar-left">
-            <h1 class="page-title">Games</h1>
+            <h1 class="page-title only-games">Games</h1>
+            <div class="bk-crumb only-book"><button type="button" id="bk-back" title="Back to the Library">Library</button><i aria-hidden="true">/</i><h1 class="page-title" id="bk-name"></h1></div>
             <span class="gv-saved" id="gv-saved" role="status"></span>
           </div>
           <div class="topbar-right">
             <button type="button" class="btn btn-ghost btn-sm" id="gv-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
             <button type="button" class="btn btn-ghost btn-sm" id="gv-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="gv-guess" title="Play through this game in Guess the Move, guessing one side's moves">Guess the moves</button>
+            <button type="button" class="btn btn-ghost btn-sm only-book" id="bk-history" title="Earlier versions of this book">History</button>
+            <button type="button" class="btn btn-secondary btn-sm only-games" id="gv-guess" title="Play through this game in Guess the Move, guessing one side's moves">Guess the moves</button>
           </div>
         </header>
         <div class="gv-grid" id="gv-grid">
+          <div class="bk-toc only-book">
+            <div class="gv-list-head"><input type="search" id="bk-find" placeholder="Find" aria-label="Find in this book" autocomplete="off" title="Find in this book (/)">
+              <button type="button" class="btn btn-secondary btn-xs" id="bk-new"></button></div>
+            <div class="bk-list" id="bk-list"></div>
+          </div>
           <div class="gv-left">
             <div class="xp-board-wrap">
               <div class="board-frame">
@@ -933,6 +940,7 @@
               <button class="btn btn-secondary btn-xs btn-step" id="gv-end" title="End (End)" aria-label="End"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.5"/></svg></button>
               <button type="button" class="btn btn-ghost btn-xs" id="gv-flip" title="Turn the board (F)">Flip</button>
             </div>
+            <div class="bk-setup" id="bk-setup"></div>
             <div class="xp-engine" id="gv-engine">
               <div class="xp-engine-head">
                 <label class="switch" title="Let Stockfish think about the position on the board (L)"><input type="checkbox" id="gv-engine-on" aria-label="Engine"><span class="switch-slider"></span></label>
@@ -953,6 +961,7 @@
                 <select id="gv-book" aria-label="Which games"></select>
                 <input type="search" id="gv-find" placeholder="Find in any field" aria-label="Find games" autocomplete="off" title="A player, event, place, year, opening or anything else the games have (/)">
                 <span class="gv-count" id="gv-meta" role="status"></span>
+                <button type="button" class="btn btn-ghost btn-xs" id="gv-new" title="Enter a game move by move">+ Game</button>
                 <button type="button" class="btn btn-ghost btn-xs hidden" id="gv-clear">Clear filters</button>
                 <div class="gv-columns"><button type="button" class="btn btn-ghost btn-xs" id="gv-columns" aria-haspopup="true" aria-expanded="false" title="Choose the fields to show, sort and filter by">Columns</button>
                   <div class="gv-columns-pop hidden" id="gv-columns-pop"></div></div>
@@ -967,10 +976,12 @@
                 <div class="gv-title" id="gv-title"></div>
                 <div class="gv-head"><h2>Moves</h2><span id="gv-tools"></span></div>
                 <div class="gv-moves" id="gv-moves" tabindex="-1"></div>
+                <div class="gv-split is-row" data-split="note" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the note" title="Drag to resize. Double-click to reset."></div>
                 <div class="gv-note">
                   <div class="gv-note-head"><b id="gv-note-label"></b><div id="gv-marks"></div></div>
                   <textarea id="gv-note" aria-labelledby="gv-note-label" spellcheck="true"></textarea>
                 </div>
+                <div class="bk-foot only-book" id="bk-foot"></div>
               </div>
               <div class="gv-split" data-split="moves" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the moves" title="Drag to resize. Double-click to reset."></div>
               <div class="gv-tree" id="gv-tree">
@@ -1382,6 +1393,7 @@
   <script src="/static/js/dbexplorer.js"></script>
   <script src="/static/js/xpengine.js"></script>
   <script src="/static/js/viewer.js"></script>
+  <script src="/static/js/bookeditor.js"></script>
   <script src="/static/js/gamelist.js"></script>
   <div id="save-status"></div>
   <script src="/static/js/recall.js"></script>

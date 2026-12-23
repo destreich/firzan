@@ -53,7 +53,8 @@ def start_board(fen=""):
         board = chess.Board(fen)
     except ValueError:
         raise ValueError("That isn't a position") from None
-    if not board.is_valid():
+    # A set-up exercise may have more pieces than a game could
+    if board.status() & ~(chess.STATUS_TOO_MUCH_MATERIAL | chess.STATUS_IMPOSSIBLE_CHECK):
         raise ValueError("That position isn't possible")
     return board
 

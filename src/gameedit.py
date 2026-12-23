@@ -1,4 +1,4 @@
-"""Reading and changing one game inside a book's PGN file (the Games page).
+"""Reading and changing one game inside a book's PGN file (the Games page and the book editor).
 
 A change is made to the game as python-chess reads it, and only that game's text is written again: the
 rest of the file stays as it was, letter for letter. What the page doesn't show (clock times, a side
@@ -6,17 +6,22 @@ line it can't follow) stays in the game too.
 
 The page names a move by its path: which child to take at each step from the start, counting only
 the children it was sent.
+
+In an exercise book, `marks` is the pattern of the words that mark where an exercise starts
+("DIAGRAM POSITION (4)"). The page gets them as `start` on the move, apart from its note.
 """
 
 import functools
 import hashlib
 import io
 import re
+import uuid
 
 import chess
 import chess.pgn
 
 import common
+import exercises
 import games
 
 QUALITY = {1, 2, 3, 4, 5, 6}
@@ -25,6 +30,8 @@ MAX_TAGS = 100
 # What the app or the moves decide: a change to the tags leaves these as they are
 FIXED_TAGS = ("SetUp", "FEN", "PlyCount", games.ID_TAG)
 _TAG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+#=:-]{0,59}")
+NEW_MARK = "DIAGRAM POSITION"
+_NUMBER = re.compile(r"(?=.*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?")
 _DATE = re.compile(r"(\d{4}|\?{4})(?:[-./](\d{1,2}|\?\?))?(?:[-./](\d{1,2}|\?\?))?")
 
 
@@ -87,9 +94,14 @@ def _position(fen):
     return {m.uci(): board.san(m) for m in board.legal_moves}, check
 
 
-def tree(game):
+def _words(node):
+    return games.COMMAND_RE.sub("", common.pgn_comment(node))
+
+
+def tree(game, marks=None):
     """The game for the page: every move with its position, note, marks, arrows and legal moves."""
     count = [0]
+    starts = {id(n): marked for n, marked in exercises.exercise_starts(game, marks)} if marks else {}
 
     def out(node, board, ply, san="", main=True):
         fen = board.fen()
@@ -102,6 +114,12 @@ def tree(game):
             "nags": sorted(node.nags) if san else [], "nag_text": common.format_nags(node.nags) if san else "",
             "arrows": [[chess.square_name(a.tail), chess.square_name(a.head), a.color] for a in node.arrows()],
         }
+        if id(node) in starts:
+            marked = starts[id(node)]
+            data["start"] = {"id": exercises.own_id(node, marked), "marked": marked, "number": ""}
+            if marked:
+                label, data["comment"] = exercises.parse_marker_comment(_words(node), marks)
+                data["start"]["number"] = exercises.extract_marker_number(label)
         if node.parent is not None:
             before = games.clean_comment(" ".join(node.starting_comments))
             if before:
@@ -118,12 +136,23 @@ def tree(game):
     return out(game, game.board(), 0)
 
 
-def _note(node, text):
+def _mark_of(node, marks):
+    """The words that mark the start of an exercise in a move's comment, with its number."""
+    found = marks and marks.search(_words(node))
+    if not found:
+        return ""
+    number = exercises.extract_marker_number(exercises.parse_marker_comment(_words(node), marks)[0])
+    return found[0] + (f" ({number})" if number else "")
+
+
+def _note(node, text, mark=""):
     """Put your words in a move's note, leaving the commands in it ([%clk ...], arrows) alone."""
     text = str(text or "").replace("\r\n", "\n").strip()[:MAX_NOTE]
     # A brace would end the note early. A line break is a blank line in the file, as SCID has it:
     # single ones are where a long line was wrapped.
     text = re.sub(r"\n+", "\n\n", text.replace("{", "(").replace("}", ")"))
+    if mark:
+        text = f"{mark} --\n\n{text}" if text else mark   # the dashes keep a number in the note out of the mark
     kept = [m.group(0).strip() for m in games.COMMAND_RE.finditer(common.pgn_comment(node))]
     whole = " ".join([text, *kept]).strip()
     node.comments = [whole] if whole else []
@@ -164,7 +193,78 @@ def _tags(game, pairs):
         game.headers.setdefault(name, value)   # every PGN has these seven
 
 
-def change(game, op):
+def new_id():
+    return f"ex:{uuid.uuid4().hex[:16]}"
+
+
+def _start(game, node, marks):
+    """Start an exercise after this move, or no longer. The id goes with it: from the whole game to its
+    first mark, and back when the last mark goes."""
+    starts = exercises.exercise_starts(game, marks)
+    words = exercises.parse_marker_comment(_words(node), marks)[1]
+    if _mark_of(node, marks):
+        kept = exercises.own_id(node, True)
+        exercises.set_own_id(node, True, "")
+        _note(node, words)
+        if len(starts) == 1:
+            exercises.set_own_id(game, False, kept)
+        return
+    if not marks.search(NEW_MARK):
+        raise ValueError(f"The marker pattern in Settings doesn't recognise {NEW_MARK}, "
+                         "so an exercise can't start here")
+    whole = not starts[0][1]
+    ex_id = exercises.own_id(game, False) if whole else ""
+    if whole:
+        exercises.set_own_id(game, False, "")
+    _note(node, words, NEW_MARK)
+    exercises.set_own_id(node, True, ex_id or new_id())
+
+
+_WRONG_POSITIONS = (
+    (chess.STATUS_MISSING_KING, "Each side needs a king"),
+    (chess.STATUS_TOO_MANY_KINGS, "Each side can have only one king"),
+    (chess.STATUS_PAWNS_ON_BACKRANK, "A pawn can't be on the first or last rank"),
+    (chess.STATUS_OPPOSITE_CHECK, "The side that isn't to move is in check"),
+)
+
+
+def position(fen):
+    """A set-up position; ValueError says what is wrong with it."""
+    try:
+        board = chess.Board(str(fen or "").strip())
+    except ValueError:
+        raise ValueError("That isn't a position") from None
+    board.castling_rights = board.clean_castling_rights()
+    status = board.status()
+    for flag, why in _WRONG_POSITIONS:
+        if status & flag:
+            raise ValueError(why)
+    if status & chess.STATUS_INVALID_EP_SQUARE:
+        board.ep_square = None
+    if not any(board.legal_moves):
+        raise ValueError(f"{'White' if board.turn else 'Black'} has no legal move there")
+    return board
+
+
+def _set_up(old, fen):
+    """The same game from another position, with the moves that are still possible."""
+    new = chess.pgn.Game()
+    new.headers = old.headers.copy()
+    new.setup(position(fen))
+    new.comments = old.comments
+    todo = [(old, new)]
+    while todo:
+        source, target = todo.pop()
+        legal = target.board().legal_moves
+        for child in source.variations:
+            if child.move in legal:
+                copy = target.add_variation(child.move, nags=child.nags)
+                copy.comments, copy.starting_comments = child.comments, child.starting_comments
+                todo.append((child, copy))
+    return new
+
+
+def change(game, op, marks=None):
     """Make one change; returns (the game, the path of the move to show). ValueError says why not."""
     kind = op.get("type")
     if kind == "text":   # undo and redo: the game as it was
@@ -176,7 +276,7 @@ def change(game, op):
                 break
             except ValueError:
                 path = path[:-1]
-        return _checked(game), path
+        return game, path
     node = find(game, op.get("path") or [])
     if kind == "play":
         for uci in op.get("moves") or []:
@@ -189,11 +289,25 @@ def change(game, op):
                 raise ValueError(f"{uci} isn't a legal move there")
             node = next((c for c in node.variations if c.move == move), None) or node.add_variation(move)
     elif kind == "note":
-        _note(node, op.get("text"))
+        _note(node, op.get("text"), _mark_of(node, marks))
     elif kind == "tags":
         _tags(game, op.get("tags"))
+    elif kind == "set":   # some of the tags; the others stay
+        given = {str(k): v for k, v in (op.get("tags") or {}).items()}
+        _tags(game, list({**dict(game.headers.items()), **given}.items()))
+    elif kind == "setup":
+        game = node = _set_up(game, op.get("fen"))
+    elif kind == "number" and _mark_of(node, marks):
+        number = str(op.get("number") or "").strip()
+        if number and not _NUMBER.fullmatch(number):
+            raise ValueError("A number is like 4, 12a or 12-3")
+        label, words = exercises.parse_marker_comment(_words(node), marks)
+        mark = marks.search(_words(node))[0]
+        _note(node, words, f"{mark} ({number})" if number else mark)
     elif node.parent is None:
         raise ValueError("Choose a move first")
+    elif kind == "start" and marks:
+        _start(game, node, marks)
     elif kind == "marks":
         marks = {n for n in op.get("nags") or [] if type(n) is int and 0 < n < 256}
         if len(marks & QUALITY) > 1:
@@ -212,18 +326,13 @@ def change(game, op):
         node = parent
     else:
         raise ValueError(f"Unknown change: {kind}")
-    return _checked(game), path_of(node)
+    return game, path_of(node)
 
 
-def _checked(game):
-    if not _shown(game):
-        raise ValueError("A game needs at least one move")
-    return game
-
-
-def edit_text(text, index, base, game_id, op):
+def edit_text(text, index, base, game_id, op, marks=None):
     """Change game number `index` (from 1) of a file's text. Returns (new text, the game's new text,
-    the path to show)."""
+    the path to show). In an exercise book every start gets an id of its own; otherwise the game gets
+    `game_id`, if there is one."""
     places = spans(text)
     if not 1 <= index <= len(places):
         raise LookupError("moved")
@@ -234,9 +343,16 @@ def edit_text(text, index, base, game_id, op):
     game = read(raw)
     if game.errors:
         raise ValueError("This game has a move that can't be read, and changing it here would lose what follows it")
-    game, path = change(game, op)
+    game, path = change(game, op, marks)
+    if game.errors:
+        raise ValueError("That has a move that isn't possible")
     if "PlyCount" in game.headers:
         game.headers["PlyCount"] = str(game.end().ply())
-    game.headers[games.ID_TAG] = game_id   # its history stays with it, whatever its moves become
+    if marks:
+        for node, marked in exercises.exercise_starts(game, marks):
+            if not exercises.own_id(node, marked):
+                exercises.set_own_id(node, marked, new_id())
+    elif game_id:
+        game.headers[games.ID_TAG] = game_id   # its history stays with it, whatever its moves become
     new = write(game)
     return text[:start] + new + text[end:], new, path

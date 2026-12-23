@@ -226,6 +226,14 @@ class SyncState:
         common.atomic_write_json(self.path, {"dbs": self.dbs})
 
 
+def note_change(path, db_name, pgn_path, ids, game_count, extra=None):
+    """A book was changed in the app: the next sync starts from what it has now."""
+    state = SyncState(path)
+    prev = state.get(db_name) or {}
+    state.update(db_name, prev.get("fingerprint"), pgn_path, ids, game_count, extra=extra)
+    state.save()
+
+
 def _skip_off(db, pgn_path, prev, off, exported):
     """A book that is off is read only when its file has changed since the last time."""
     return (db["name"] in off and prev is not None and db["name"] not in exported

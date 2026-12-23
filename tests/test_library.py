@@ -225,11 +225,14 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertTrue(next(d for d in st["databases"] if d["name"] == "Mine")["selected"])
         self.assertEqual(len(st["exercises"]), 2)
         for more, why in (({"title": "mine"}, "already"), ({"title": " "}, "name"),
-                          ({"title": "x", "text": ""}, "no games")):
+                          ({"title": "x", "text": "nothing"}, "no moves")):
             with self.assertRaisesRegex(ValueError, why):
                 self.act("add", "exercise", **{"text": BOOK, **more})
         with self.assertRaisesRegex(ValueError, "side"):
             self.act("add", "repertoire", title="x", text=LINES)
+        # Without a file, an empty book to fill in the editor
+        st = self.act("add", "exercise", title="From scratch", text="")
+        self.assertEqual(next(d["game_count"] for d in st["databases"] if d["name"] == "From_scratch"), 0)
         with self.assertRaises(ValueError):
             self.act("delete", "exercise", "../settings")
 

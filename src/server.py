@@ -24,6 +24,7 @@ import chess
 import chess.svg
 
 import blunders as blunders_mod
+import bookedit
 import common
 import engine as engine_mod
 import exercises as ex_mod
@@ -290,6 +291,7 @@ class AppState:
         self.live = engine_mod.LiveEngine(evals=self.evals)
         self.analyzer = engine_mod.GameAnalyzer(self.evals)
         self._rep_index = None  # repertoire moves by position, built when first needed
+        self.mistakes_stale = False  # a book was edited since the "Game mistakes" cards were made
         # Big game collections, copied into the app's own indexed files
         self.refdb = refdb_mod.Library(
             os.path.join(base_data_dir, "databases"), os.path.join(base_data_dir, "bin"))
@@ -830,6 +832,7 @@ class AppState:
         """Rebuild the "Game mistakes" cards, after the synced exercises: a chapter per phase from
         your Lichess blunders, then the moves missed in master games. A mistake gets a card only if
         no line or book exercise already has you study the position."""
+        self.mistakes_stale = False
         base = [e for e in self.exercises if e.db_name != ex_mod.MISTAKES_DB]
         rep_index = self._get_rep_index()
         missed = self.missed_moves.build_cards(self.games_by_id, new_ids=self._missed_new_ids, rep_index=rep_index)
@@ -1048,6 +1051,8 @@ class AppState:
         # Read before building: a change that lands meanwhile shows up as a newer revision
         revision = self.revision
         with self.lock:
+            if self.mistakes_stale:
+                self._apply_mistake_cards()
             now = time.time()
             new_cap = int(self.cfg.get("new_per_day", srs.NEW_PER_DAY))
             wanted = self._selected_names()
@@ -1613,8 +1618,9 @@ class AppState:
             raise ValueError("There is no such kind of book")
         text = text.lstrip("\ufeff").replace("\r\n", "\n")
         if action in ("add", "append"):
-            text = games_mod.without_ids(text)
-            library_mod.check(kind, text, self.cfg.get("marker_pattern"))
+            text = ex_mod.without_ids(text)
+            if text.strip() or action != "add":
+                library_mod.check(kind, text, self.cfg.get("marker_pattern"))
         with self.lock:
             if self.syncing:
                 raise ValueError("Your books are being read right now. Try again in a moment.")
@@ -2060,7 +2066,7 @@ CHANGING_ROUTES = {
     "/api/sync", "/api/record", "/api/record/undo", "/api/record/easy", "/api/exercise/action",
     "/api/opening/record", "/api/opening/record/undo", "/api/opening/record/easy", "/api/opening/action",
     "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
-    "/api/library", "/api/games/edit",
+    "/api/library", "/api/games/edit", "/api/book/edit",
 }
 
 
@@ -2197,6 +2203,15 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path in ("/api/library/versions", "/api/library/file"):
                     query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
                     self._send_json(app_state.book_payload(path, query.get("kind"), query.get("name")))
+                    return
+                if path == "/api/book":
+                    query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+                    try:
+                        res = bookedit.view(app_state, query.get("kind"), query.get("name"),
+                                            int(query.get("index") or 1))
+                    except (ValueError, OSError) as exc:
+                        res = {"error": str(exc)}
+                    self._send_json(res)
                     return
                 if path == "/api/refdb":
                     self._send_json(app_state.refdb_payload())
@@ -2395,6 +2410,15 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/games/edit":
                     try:
                         res = app_state.edit_game(body.get("id"), body.get("base"), body.get("op") or {})
+                    except (ValueError, OSError) as exc:
+                        res = {"error": str(exc)}
+                    self._send_json(res)
+                    return
+
+                if path == "/api/book/edit":
+                    try:
+                        res = bookedit.edit(app_state, body.get("kind"), body.get("name"), int(body.get("index") or 0),
+                                            body.get("base"), body.get("op") or {})
                     except (ValueError, OSError) as exc:
                         res = {"error": str(exc)}
                     self._send_json(res)

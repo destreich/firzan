@@ -358,8 +358,9 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");
     this._xpBack = back;
-    document.querySelector("#xp-return span").textContent = back === "viewer" ? "Back to the game" : "Back to the drill";
-    document.getElementById("xp-return").title = back === "viewer" ? "Back to the game you came from (X)" : "Back to the drill you came from, as you left it (X)";
+    const from = { viewer: "game", book: "book" }[back] || "drill";
+    document.querySelector("#xp-return span").textContent = `Back to the ${from}`;
+    document.getElementById("xp-return").title = `Back to the ${from} you came from${from === "drill" ? ", as you left it" : ""} (X)`;
     document.getElementById("xp-return").classList.toggle("hidden", !back);
   }
 
@@ -564,7 +565,11 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   // The Openings page's rows of some lines, leaving out retired ones as it does
   _xpRows(ids) {
     const wanted = new Set(ids);
-    return wanted.size ? this.state.openings.filter((r) => wanted.has(r.id) && r.state !== "retired") : [];
+    if (!wanted.size) return [];
+    // In the book editor, the lines as they are after the last change
+    const book = this.activePage === "book" && this.gv.book?.kind === "repertoire" ? this.gv.book : null;
+    const rows = book ? [...this.state.openings.filter((r) => r.db_name !== book.name), ...book.cards.values()] : this.state.openings;
+    return rows.filter((r) => wanted.has(r.id) && r.state !== "retired");
   }
 
   // A move's average rating: the averages of the bands and eras let through, by their games
@@ -829,7 +834,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   _xpDrillLines() {
     const { at } = this.xp;
     const last = at ? this._xpLabel(at - 1) : "";
-    this.drillLines(this._xpYours().lines, this._xpSideName(), last);
+    const { lines } = this._xpYours();
+    this._bkFresh().then((ok) => ok && this.drillLines(lines, this._xpSideName(), last));
   }
 
   // Up to four small graphs side by side, on one scale
