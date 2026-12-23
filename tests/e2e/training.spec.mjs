@@ -285,6 +285,22 @@ test("A failed library load offers retry", async ({app:page})=>{
 });
 
 
+test("Show answer clicked while a miss is still saving shows it once saved",async({app:page})=>{
+  let release;
+  const held=new Promise(resolve=>{ release=resolve; });
+  let saves=0;
+  await page.route("**/api/record",async route=>{ saves++; await held; await route.continue(); });
+  await clickMove(page,await wrongMove(page));
+  await page.waitForFunction(()=>window.app._savingToken!==null);
+  await page.click("#btn-answer");
+  await page.click("#btn-answer");
+  expect(await page.evaluate(()=>window.app.drillState)).toBe("awaiting_first");
+  release();
+  await page.waitForFunction(()=>window.app.drillState==="completed");
+  await expect(page.locator("#page-drills")).toContainText("Book move:");
+  expect(saves).toBe(1);
+});
+
 test("Recent form counts the cards by their last three reviews, and Struggling drills those",async({app:page})=>{
   const move=await wrongMove(page);
   await clickMove(page,move);

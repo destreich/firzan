@@ -1565,7 +1565,10 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
   }
 
   async actionShowAnswer() {
-    if (this._savingToken === this._drillToken || this._checkingMove===this._drillToken) return;
+    const token = this._drillToken;
+    // Right after a move its result may still be saving: show the answer once that's done
+    if (this._savingToken === token) await this._pendingSave;
+    if (token !== this._drillToken || this._savingToken === token || this._checkingMove === token) return;
     this._calc = null;
     if (!this.currentDetail || this.drillState === "completed" || this.drillState === "loading" || this._isLearning()) return;
     this._drillTouched = true;
