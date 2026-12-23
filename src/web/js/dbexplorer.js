@@ -404,6 +404,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
 
   _onExplorerKey(e) {
     const steps = { ArrowLeft: () => this._xpStep(-1), ArrowRight: () => this._xpStep(1), Home: () => this._xpJump(0), End: () => this._xpJump(Infinity) };
+    if (e.key.toLowerCase() === "l") this._xpEngineSwitch(!this.xpEngine.on);
     if (!this.xp.data) return;
     if (steps[e.key]) {
       e.preventDefault();
@@ -577,6 +578,8 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     document.getElementById("xp-right").innerHTML = game ? this._xpGameHtml() : this._xpPositionHtml();
     if (game) this._xpShowGameMove();
     else if (xp.view === "tree" && !xp.data.search) this._xpLoadTree();
+    this._xpEngineSync();
+    this._xpEngineRender();
   }
 
   _renderExplorerBoard() {
@@ -584,7 +587,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     const flipped = side === "black";
     if (game) {
       const g = game.data;
-      this.xpBoard.show({ fen: g.fens[game.at], flipped, lastMove: g.moves[game.at - 1], checkSq: g.checks[game.at] });
+      this.xpBoard.show({ fen: g.fens[game.at], flipped, lastMove: g.moves[game.at - 1], checkSq: g.checks[game.at], arrows: this._xpEngineArrow() });
       return;
     }
     this.xpBoard.show({
@@ -596,17 +599,18 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
   // The main moves, thicker the more they're played; or the one the pointer is on
   _xpArrowList() {
     const { data, game } = this.xp;
-    if (!data || game) return [];
+    if (!data) return [];
+    if (game) return this._xpEngineArrow();
     const arrow = (m, width, opacity) => ({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: "var(--accent)", width, opacity });
     if (this._xpHot) return [arrow({ uci: this._xpHot }, 15, 0.92)];
     const moves = this._xpMoves();
     const total = xpSum(moves.map((m) => m.n)) || 1;
-    return moves.slice(0, 4).filter((m) => m.n / total > 0.04)
-      .map((m) => arrow(m, 6 + 12 * Math.sqrt(m.n / total), 0.5 + (0.4 * m.n) / total));
+    return [...moves.slice(0, 4).filter((m) => m.n / total > 0.04)
+      .map((m) => arrow(m, 6 + 12 * Math.sqrt(m.n / total), 0.5 + (0.4 * m.n) / total)), ...this._xpEngineArrow()];
   }
 
   _xpArrows() {
-    if (!this.xp.data || this.xp.game) return;
+    if (!this.xp.data) return;
     this.xpBoard.arrows = this._xpArrowList();
     this.xpBoard._renderOverlay();
   }
@@ -663,7 +667,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
       const label = `${xpMoveNo(at)}${at % 2 ? "" : " "}${m.san}`;
       const rating = this._xpRating(m);
       return `<tr tabindex="0" data-uci="${m.uci}" data-san="${escapeHtml(m.san)}">
-        <td class="xp-move">${escapeHtml(m.san)}</td>
+        <td class="xp-move">${escapeHtml(m.san)}<span class="xp-ev" data-ev="${m.uci}"></span></td>
         <td><div class="xp-share" ${hudAttrs({ title: label, badge: `${xpCount(m.n)} game${m.n === 1 ? "" : "s"}`, rows: [{ k: "Played", v: `${((100 * m.n) / (total || 1)).toFixed(1)}% of the time` }] }, "")}><span>${xpShort(m.n)}</span><i><b style="width:${(100 * m.n) / most}%"></b></i></div></td>
         <td>${m.n ? `<div ${hudAttrs(xpBarHud(label, m.result, side), "")}>${xpBar(m.result, book || own ? 0.17 : 0.11)}</div>` : `<span class="is-muted">No games</span>`}</td>
         <td class="num">${m.n ? `<span class="xp-chip${xpPlace(score, side) < 0.3 ? " is-low" : ""}${m.n < 50 ? " is-few" : ""}" style="background:${xpColor(score, side)}"${m.n < 50 ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>` : `<span class="is-muted">·</span>`}</td>

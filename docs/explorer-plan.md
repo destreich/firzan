@@ -55,9 +55,9 @@ You can change any of these.
 
 - It uses the Stockfish path and thread count already in Settings.
 - It starts when you turn the switch on, and follows you from position to position.
-- It stops thinking after 60 seconds on one position and keeps the result on screen.
-- It closes when you turn it off, leave the page or quit the app. It also closes 10 seconds after the page stops asking for results, for example when a laptop goes to sleep.
-- Only one copy runs, even with two devices open.
+- It stops thinking after 60 seconds on one position, closes, and keeps the result on screen.
+- It closes when you turn it off, leave the page, hide the window or quit the app. It also closes 10 seconds after the page stops asking for results, for example when a laptop goes to sleep.
+- Only one copy runs, even with two devices open: the last one to choose a position has it, and the other says so.
 
 ## Steps
 
@@ -69,7 +69,7 @@ Each step ends with something that works, and gets its own commit when you say s
 | **2. Looking things up** (built) | Positions, tree, filters, game lists and games, in Python | The numbers match a game-by-game recount, and a typical position takes under 0.1 seconds (it takes about 3 ms). They come out slightly higher than the mockup's, which left out games that reached a position late or through an unusual move order |
 | **3. The Explorer page** (built) | The mockup's design, with a board of its own so a drill in progress isn't disturbed | You can use it on the Gigabase on both your PC and your laptop |
 | **4. Links to your training** (built) | Repertoire marks, coverage, memory, your results, Drill these lines, Open in Explorer | The marks agree with the Openings page. A move counts as yours whenever it reaches a position in your lines, whatever the move order |
-| **5. Live engine** | The switch, evaluation bar, lines and arrow | No Stockfish process is left after any way of stopping it |
+| **5. Live engine** (built) | The switch, evaluation bar, lines and arrow | No Stockfish process is left after any way of stopping it |
 | **6. PGN import** | A PGN reader for the same importer | The same games give the same database from PGN and from `.si5` |
 
 After step 3 you'd have an Explorer worth using. PGN comes last because the Gigabase already works through `.si5`, and the page doesn't depend on it.

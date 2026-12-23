@@ -3060,6 +3060,69 @@ test("explorer: your repertoire, your games, drilling the lines through a positi
   expect(at[1]).toContain(at[0]);
 });
 
+test("explorer: the live engine follows the board and stops with the page", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await page.locator("[data-refdb-add]").click();
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  await page.click("#nav-explorer");
+  await page.waitForFunction(() => window.app.xp.data);
+
+  // There is no Stockfish here
+  await page.click(".xp-engine .switch");
+  await expect(page.locator("#xp-engine-info")).toContainText("Stockfish wasn't found.");
+  await page.click("[data-engine-settings]");
+  await expect(page.locator("#set-engine-path")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await page.click(".xp-engine .switch");
+  await expect(page.locator("#xp-evalbar")).toBeHidden();
+
+  // One that answers what we tell it to
+  const asked = [];
+  let answer = {};
+  const e4 = [["e2e4", "e4"], ["e7e5", "e5"], ["g1f3", "Nf3"]].map(([uci, san]) => ({ uci, san }));
+  await page.route("**/api/engine/live**", (route) => {
+    const body = route.request().postDataJSON();
+    asked.push(route.request().url().endsWith("stop") ? "stop" : `${body.start ? "start" : "ask"} ${body.fen.split(" ")[1]}`);
+    return route.fulfill({ json: answer });
+  });
+  answer = { available: true, name: "Stockfish 99", done: false, depth: 21, lines: [{ cp: 34, mate: null, pv: e4 }, { cp: null, mate: -3, pv: [{ uci: "a2a3", san: "a3" }] }] };
+  await page.keyboard.press("l"); // also with the switch focused
+  await expect(page.locator("#xp-engine-info")).toHaveText("+0.3Stockfish 99 · depth 21");
+  await expect(page.locator(".xp-pv").nth(1)).toContainText("#−3");
+  await expect(page.locator("#xp-evalbar")).toBeVisible();
+  await expect.poll(() => asked.filter((a) => a === "ask w").length).toBeGreaterThan(1);
+  expect(asked[0]).toBe("start w");
+  // An answer changes its own part of the page only
+  await page.evaluate(() => { document.querySelector("#xp-right .xp-pane").dataset.same = "1"; });
+  answer = { ...answer, depth: 22, done: true };
+  await expect(page.locator("#xp-engine-info")).toContainText("depth 22 · finished");
+  await expect(page.locator("#xp-right [data-same]")).toHaveCount(1);
+  const before = asked.length;
+  await page.waitForTimeout(800);
+  expect(asked.length).toBe(before); // finished: nothing left to ask
+
+  // A line's move plays everything up to it, and the engine follows
+  answer = { available: true, name: "Stockfish 99", elsewhere: true };
+  await page.click('[data-pv="0 2"]');
+  await expect(page.locator("#xp-line [data-ply]")).toHaveText(["e4", "e5", "Nf3"]);
+  await expect(page.locator("#xp-engine-info")).toContainText("In use in another window");
+  expect(asked.at(-1)).toBe("start b");
+  answer = { available: true, name: "Stockfish 99", done: true, depth: 9, lines: [{ cp: -20, mate: null, pv: [{ uci: "b8c6", san: "Nc6" }] }] };
+  await page.click("[data-engine-take]");
+  await expect(page.locator("#xp-engine-info")).toContainText("−0.2");
+
+  // Leaving the page stops it, coming back starts it again, and switching it off clears it
+  await page.click("#nav-stats");
+  await expect.poll(() => asked.at(-1)).toBe("stop");
+  await page.click("#nav-explorer");
+  await expect.poll(() => asked.at(-1)).toBe("start b");
+  await page.click(".xp-engine .switch");
+  await expect.poll(() => asked.at(-1)).toBe("stop");
+  await expect(page.locator(".xp-pv")).toHaveCount(0);
+  await expect(page.locator("#xp-engine-info")).toHaveText("");
+});
+
 test("explorer: opened from a drill, it doesn't give the rest of the line away", async ({ app: page }) => {
   await page.click("#nav-openings");
   await page.evaluate(() => window.app.startQueue());

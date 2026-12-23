@@ -55,6 +55,7 @@ class ScidDrillsApp {
       outerFiles: document.getElementById("outer-files"),
     });
     this._initExplorer();
+    this._initExplorerEngine();
 
     this._bindControls();
     this._initToday();
@@ -620,7 +621,7 @@ class ScidDrillsApp {
     }
     if (e.altKey) return;
     const tag = (e.target?.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "select" || tag === "textarea") return;
+    if ((tag === "input" && e.target.id !== "xp-engine-on") || tag === "select" || tag === "textarea") return;
     if (this.activePage === "explorer") return this._onExplorerKey(e);
     if (!this._onTrainerPage()) return;
 
@@ -858,6 +859,7 @@ class ScidDrillsApp {
   showPage(page, skipRebuild = false, browse = false) {
     if (!skipRebuild) this._statsReturn = false;
     this.activePage = page;
+    this._xpEngineSync(); // no engine left thinking behind another page
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : `page-${page}`;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));
     document.querySelectorAll(".nav-item[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));

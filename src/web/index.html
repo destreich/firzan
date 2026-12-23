@@ -857,11 +857,14 @@
         </header>
         <div class="xp-grid" id="xp-grid">
           <div class="xp-left">
-            <div class="board-frame">
-              <div class="outer-ranks" id="xp-outer-ranks" aria-hidden="true"></div>
-              <div class="chess-board" id="xp-board" aria-label="Chess board"></div>
-              <div class="outer-corner" aria-hidden="true"></div>
-              <div class="outer-files" id="xp-outer-files" aria-hidden="true"></div>
+            <div class="xp-board-wrap">
+              <div class="board-frame">
+                <div class="outer-ranks" id="xp-outer-ranks" aria-hidden="true"></div>
+                <div class="chess-board" id="xp-board" aria-label="Chess board"></div>
+                <div class="outer-corner" aria-hidden="true"></div>
+                <div class="outer-files" id="xp-outer-files" aria-hidden="true"></div>
+              </div>
+              <div class="xp-evalbar hidden" id="xp-evalbar"><i></i></div>
             </div>
             <div class="xp-under">
               <button class="btn btn-secondary btn-xs btn-step" id="xp-start" title="Start (Home)" aria-label="Start"><svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.5"/></svg></button>
@@ -876,6 +879,13 @@
             <div class="xp-line">
               <span id="xp-line" aria-label="Moves so far"></span>
               <span class="xp-type" id="xp-type-box"><input type="text" id="xp-type" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Type or paste moves" aria-describedby="xp-type-error" title="Type moves and press Enter, or paste a line or a whole game. A move number says where they go: “3. Bc4” replaces move 3 and what follows it."><span id="xp-type-error" role="alert"></span></span>
+            </div>
+            <div class="xp-engine" id="xp-engine">
+              <div class="xp-engine-head">
+                <label class="switch" title="Let Stockfish think about the position on the board (L)"><input type="checkbox" id="xp-engine-on" aria-label="Engine"><span class="switch-slider"></span></label>
+                <b>Engine</b><span id="xp-engine-info" class="xp-engine-info"></span>
+              </div>
+              <div id="xp-engine-lines" class="xp-engine-lines"></div>
             </div>
           </div>
           <div class="xp-right" id="xp-right" aria-live="off"></div>
@@ -1304,6 +1314,7 @@
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/refdb.js"></script>
   <script src="/static/js/dbexplorer.js"></script>
+  <script src="/static/js/xpengine.js"></script>
   <div id="save-status"></div>
   <script src="/static/js/recall.js"></script>
   <script src="/static/js/today.js"></script>

@@ -435,5 +435,171 @@ class TestRealEngine(unittest.TestCase):
                 self.assertTrue(eng.protocol.returncode.done())
 
 
+
+class FakeSearch:
+    """Stands in for SimpleAnalysisResult: one level deeper every time it's looked at."""
+
+    def __init__(self, eng, board, multipv):
+        self.eng, self.board, self.moves = eng, board, list(board.legal_moves)[:multipv]
+        self.depth, self.news, self.stopped = 0, 0, False
+
+    def would_block(self):
+        self.news = (self.news + 1) % 2
+        return self.news == 0
+
+    def next(self):
+        if self.eng.dies_at is not None and self.depth >= self.eng.dies_at:
+            raise chess.engine.EngineTerminatedError("crashed")
+        if self.eng.ends_at is not None and self.depth >= self.eng.ends_at:
+            return None
+        self.depth += 1
+        return {"depth": self.depth}
+
+    @property
+    def multipv(self):
+        if not self.depth:
+            return [{}]
+        return [{"depth": self.depth, "pv": [m], "score": chess.engine.PovScore(chess.engine.Cp(30), self.board.turn)}
+                for m in self.moves]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stopped = True
+
+
+class FakeLive(FakeEngine):
+    def __init__(self, dies_at=None, ends_at=None):
+        super().__init__({})
+        self.id = {"name": "Stockfish 99"}
+        self.dies_at, self.ends_at, self.searches = dies_at, ends_at, []
+
+    def analysis(self, board, multipv=None):
+        self.searches.append(FakeSearch(self, board, multipv))
+        return self.searches[-1]
+
+
+class TestLiveEngine(unittest.TestCase):
+    def make(self, seconds=60, idle_stop=60, **kwargs):
+        self.engines = []
+
+        def open_engine(path):
+            # Never two at once
+            self.assertTrue(all(e.closed for e in self.engines))
+            self.engines.append(FakeLive(**kwargs))
+            return self.engines[-1]
+        live = engine.LiveEngine(open_engine, seconds=seconds, idle_stop=idle_stop)
+        self.addCleanup(live.stop, wait=5)
+        return live
+
+    def until(self, check, seconds=5):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if out := check():
+                return out
+            time.sleep(0.02)
+        self.fail("It never happened")
+
+    def assertAllClosed(self, live):
+        self.until(lambda: not live.running())
+        self.assertTrue(self.engines and all(e.quit_called and e.closed for e in self.engines))
+        self.assertTrue(all(s.stopped for e in self.engines for s in e.searches))
+
+    def after(self, *sans):
+        board = chess.Board()
+        for san in sans:
+            board.push_san(san)
+        return board.fen()
+
+    def test_follows_the_board_in_one_process_until_stopped(self):
+        live = self.make()
+        self.assertEqual(live.request("a", START, "sf", start=True)["lines"], [])
+        deep = self.until(lambda: (r := live.request("a", START, "sf"))["depth"] > 2 and r)
+        self.assertEqual((deep["name"], deep["done"], len(deep["lines"])), ("Stockfish 99", False, engine.LIVE_LINES))
+        self.assertEqual((deep["lines"][0]["cp"], deep["lines"][0]["pv"][0]["san"]), (30, "Nh3"))
+        # Black to move: still White's evaluation
+        live.request("a", self.after("e4"), "sf", start=True)
+        black = self.until(lambda: (r := live.request("a", self.after("e4"), "sf"))["lines"] and r)
+        self.assertEqual(black["lines"][0]["cp"], -30)
+        # Back again: what was found is still there
+        self.assertGreaterEqual(live.request("a", START, "sf", start=True)["depth"], deep["depth"])
+        self.assertTrue(live.stop("a", wait=5))
+        self.assertEqual(len(self.engines), 1)
+        self.assertAllClosed(live)
+
+    def test_a_late_question_starts_nothing(self):
+        live = self.make()
+        live.request("a", START, "sf", start=True)
+        self.until(lambda: self.engines)
+        live.stop("a", wait=5)
+        self.assertTrue(live.request("a", START, "sf")["stopped"])
+        self.assertFalse(live.running())
+        self.assertAllClosed(live)
+
+    def test_closes_when_its_time_is_up_and_keeps_the_result(self):
+        live = self.make(seconds=0.4)
+        live.request("a", START, "sf", start=True)
+        found = self.until(lambda: (r := live.request("a", START, "sf"))["done"] and r)
+        self.assertTrue(found["lines"])
+        self.assertAllClosed(live)
+        self.assertTrue(live.request("a", START, "sf", start=True)["done"])
+        self.assertFalse(live.running())
+
+    def test_closes_when_nobody_asks(self):
+        live = self.make(idle_stop=0.3)
+        live.request("a", START, "sf", start=True)
+        self.assertAllClosed(live)
+
+    def test_a_search_that_ends_by_itself_is_finished(self):
+        live = self.make(ends_at=2)
+        live.request("a", START, "sf", start=True)
+        self.assertAllClosed(live)
+        self.assertEqual(live.request("a", START, "sf")["done"], True)
+
+    def test_two_windows_share_one_engine(self):
+        live = self.make()
+        there = self.after("d4")
+        live.request("a", START, "sf", start=True)
+        self.assertTrue(live.request("b", there, "sf")["elsewhere"])    # only asking doesn't take it
+        self.assertNotIn("elsewhere", live.request("b", there, "sf", start=True))
+        self.assertTrue(live.request("a", START, "sf")["elsewhere"])
+        self.assertFalse(live.stop("a"))                                # nor can it be stopped from there
+        self.until(lambda: live.request("b", there, "sf")["lines"])
+        live.stop("b", wait=5)
+        self.assertEqual(len(self.engines), 1)
+        self.assertAllClosed(live)
+
+    def test_new_settings_open_a_new_engine(self):
+        live = self.make()
+        live.request("a", START, "sf", engine.Options(threads=1), start=True)
+        self.until(lambda: self.engines and self.engines[0].searches)
+        live.request("a", self.after("e4"), "other", engine.Options(threads=1), start=True)
+        self.until(lambda: len(self.engines) == 2)
+        live.stop(wait=5)
+        self.assertAllClosed(live)
+
+    def test_a_crash_is_reported_and_tried_again_only_when_asked(self):
+        live = self.make(dies_at=1)
+        live.request("a", START, "sf", start=True)
+        broken = self.until(lambda: (r := live.request("a", START, "sf")).get("error") and r)
+        self.assertEqual((broken["available"], "crashed" in broken["error"]), (False, True))
+        self.assertFalse(live.running())
+        self.assertTrue(self.engines[0].closed)
+        self.assertEqual(len(self.engines), 1)
+        live.request("a", START, "sf", start=True)
+        self.until(lambda: len(self.engines) == 2)
+
+    def test_no_engine_a_finished_game_and_bad_positions(self):
+        live = self.make()
+        self.assertFalse(live.request("a", START, None, start=True)["available"])
+        mate = live.request("a", self.after("f3", "e5", "g4", "Qh4"), "sf", start=True)
+        self.assertEqual((mate["over"], mate["done"], mate["lines"]), ("0-1", True, []))
+        for bad in ("", None, "8/8/8/8/8/8/8/8 w - - 0 1"):
+            with self.assertRaises(ValueError):
+                live.request("a", bad, "sf", start=True)
+        self.assertEqual(self.engines, [])
+
+
 if __name__ == "__main__":
     unittest.main()

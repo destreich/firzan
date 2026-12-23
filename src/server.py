@@ -270,6 +270,7 @@ class AppState:
         self._missed_new_ids = set()  # cards added since the app started ("Newly synced")
         self.grader = engine_mod.Grader()
         # The evaluation graph after guess the move: every position of a game, in the background
+        self.live = engine_mod.LiveEngine()
         self.analyzer = engine_mod.GameAnalyzer(
             os.path.join(os.path.dirname(os.path.abspath(self.guess_history_path)), "game_analysis.json")
         )
@@ -1302,6 +1303,12 @@ class AppState:
             options = engine_mod.Options.from_settings(self.cfg)
         return self.analyzer.request(game_id, fens, self.engine_path(), options)
 
+    def live_engine(self, client, fen, start=False):
+        """The Explorer's engine: start thinking about `fen`, or see how far it got."""
+        with self.lock:
+            options = engine_mod.Options.from_settings(self.cfg)
+        return self.live.request(client, fen, self.engine_path(), options, start=start)
+
     def stop_game_analysis(self, game_id=None):
         return self.analyzer.stop(game_id or None)
 
@@ -2159,6 +2166,19 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                         self._send_json(res)
                     return
 
+                if path in ("/api/engine/live", "/api/engine/live/stop"):
+                    client = str(body.get("client") or "")[:40]
+                    if path.endswith("stop"):
+                        self._send_json({"stopped": app_state.live.stop(client)})
+                        return
+                    try:
+                        res = app_state.live_engine(client, body.get("fen"), start=body.get("start") is True)
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                        return
+                    self._send_json(res)
+                    return
+
                 if path == "/api/game/analysis/stop":
                     self._send_json({"stopped": app_state.stop_game_analysis(body.get("game_id"))})
                     return
@@ -2319,6 +2339,7 @@ class DrillsServer:
         self.httpd.server_close()
         # No engine or background fetch left running behind the app
         self.app_state.grader.close()
+        self.app_state.live.stop(wait=5.0)
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
         self.app_state.lichess.stop(timeout=2)

@@ -42,6 +42,7 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Open in Explorer** is in the right-click menu of an opening line or a game, and next to the moves while you drill one.
 - **Move around** by playing on the board, clicking a move, or with `←` `→` `Home` `End` and the scroll wheel. `→` at the end of your line plays the most popular move. `F` switches sides. **Copy line** copies the moves as PGN.
 - **Type or paste moves** in the field under the board: a move, a line or a whole PGN. They carry on from the board, or go where their move number says (`3. Bc4` replaces move 3 and what follows it).
+- **Live engine:** the switch under the board (`L`) has your Stockfish think about the position: an evaluation bar, the three best lines and a green arrow for the best move. Click a move in a line to play up to it. It thinks for up to a minute per position with the thread count in `Settings → Stockfish`, and closes when you switch it off, leave the page, hide the window or quit.
 - **Clear** removes every move, `Backspace` takes back the last one, and the ✕ after the current move removes the ones that follow it.
 - **Games** open where they reached your position. **Explore this position** carries on from any move of a game, and `Esc` goes back.
 - **Rare positions** (one or two games) are found by searching the whole database, which takes up to a couple of seconds.

@@ -6780,9 +6780,11 @@ input.queue-search {
   padding: 0.85rem 1rem 0.75rem;
   min-height: 0;
 }
-/* The board takes what the controls and three rows of moves leave (cq units: of .xp-left's inside) */
-.xp-left > * { --board-size: round(down, min(100cqw - 4px, 100cqh - 8.6rem), 8px); flex-shrink: 0; }
-[data-coords="outside"] .xp-left > * { --board-size: round(down, min(100cqw - 2.2rem, 100cqh - 10.6rem), 8px); }
+/* The board takes what the controls, three rows of moves and the engine leave (cq units: of .xp-left's inside) */
+.xp-left { --under: 11.2rem; }
+.xp-left.has-engine { --under: 16.2rem; }
+.xp-left > * { --board-size: round(down, min(100cqw - 4px, 100cqh - var(--under)), 8px); flex-shrink: 0; }
+[data-coords="outside"] .xp-left > * { --board-size: round(down, min(100cqw - 2.2rem, 100cqh - var(--under) - 2rem), 8px); }
 .xp-under {
   width: var(--board-size);
   display: flex;
@@ -6808,6 +6810,24 @@ input.queue-search {
 .xp-line:focus-within { box-shadow: inset 0 0 0 1px var(--accent-border); }
 #xp-type-error { color: var(--bad); font-size: var(--fs-sm); }
 .xp-pair { white-space: nowrap; }
+.xp-board-wrap { position: relative; display: flex; }
+/* In the margin next to the board, so switching the engine on moves nothing */
+.xp-evalbar { position: absolute; top: 0; bottom: 0; left: calc(100% + 4px); width: 7px; background: var(--xp-b); display: flex; flex-direction: column-reverse; }
+.xp-evalbar.is-flipped { flex-direction: column; }
+.xp-evalbar i { background: var(--xp-w); height: 50%; transition: height 300ms ease; }
+.xp-engine { width: var(--board-size); background: var(--surface); border-radius: var(--radius); font-size: var(--fs-md); }
+.xp-engine-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.6rem; min-height: 2rem; color: var(--text-strong); }
+.xp-engine-info { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; }
+.xp-engine-info > span { overflow: hidden; text-overflow: ellipsis; }
+.xp-engine-eval { color: var(--good); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.has-engine .xp-engine-lines { min-height: 5rem; }
+.has-engine + .xp-right .xp-moves .c-move { width: 7.2rem; }
+.xp-pv { height: 1.65rem; line-height: 1.65rem; padding: 0 0.6rem; border-top: 1px solid var(--border-subtle); white-space: nowrap; overflow: hidden; }
+.xp-pv > b { display: inline-block; width: 2.9rem; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.xp-pv button, .xp-pv-move { background: none; border: 0; border-radius: var(--radius-sm); padding: 0 0.2rem; color: var(--text); font: inherit; }
+.xp-pv button { cursor: pointer; }
+.xp-pv button:hover { background: var(--surface-hi); color: var(--text-strong); }
+.xp-ev { margin-left: 0.4rem; color: var(--good); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .xp-hint { color: var(--text-muted); }
 .xp-no { color: var(--text-muted); margin-left: 0.3rem; font-variant-numeric: tabular-nums; }
 :is(.xp-line, .xp-score) button {
@@ -7007,7 +7027,8 @@ input.queue-search {
 @media (max-width: 700px) {
   .xp-charts { grid-template-columns: 1fr 1fr; }
   .xp-rating, .xp-moves :is(.c-own, tr > :nth-child(7)) { display: none; }
-  .xp-moves .c-move { width: 4rem; }
+  .xp-moves .c-move, .has-engine + .xp-right .xp-moves .c-move { width: 4rem; }
+  .xp-ev { display: none; }
   .xp-moves .c-book { width: 4.4rem; }
   .xp-book > span:last-child { display: none; }
   .xp-moves .xp-wdl { font-size: 0; }

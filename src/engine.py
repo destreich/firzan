@@ -510,3 +510,185 @@ class GameAnalyzer:
                 # Only the latest stopped analysis is kept, to resume
                 if not job["done"] and not job["error"] and job["evals"]:
                     self._partial = {job["game_id"]: job["evals"]}
+
+# ------------------------------------------------------------------ live analysis (Explorer page)
+LIVE_SECONDS = 60.0      # how long one position is thought about
+LIVE_IDLE_STOP = 10.0    # seconds without the page asking before the engine closes
+LIVE_LINES = 3
+LIVE_PV_PLIES = 12       # moves of each line sent to the page
+LIVE_HASH_MB = 64
+LIVE_KEPT = 200          # positions whose result is remembered
+LIVE_TICK = 0.1          # how often the running search is looked at
+
+
+class LiveEngine:
+    """The Explorer's engine: thinks about the position on the board until it's told to stop.
+
+    The page says which position it wants and then keeps asking how far it got. There is one engine
+    process at most, whoever asks: the newest window or device to choose a position has it, and the
+    others are told so. The process closes when the page stops it, when nobody has asked for
+    `idle_stop` seconds (a closed laptop), and when a position has had its `seconds`; results stay,
+    so coming back to a position shows what was found.
+    """
+
+    def __init__(self, open_engine=_open_engine, seconds=LIVE_SECONDS, idle_stop=LIVE_IDLE_STOP):
+        self._open = open_engine
+        self._seconds = seconds
+        self._idle_stop = idle_stop
+        self._cond = threading.Condition()
+        self._thread = None
+        self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
+        self._asked = 0.0
+        self._found = OrderedDict()     # (path, fen) -> {"depth", "lines", "done"}
+        self._names = {}                # path -> what the engine calls itself
+        self._error = None              # (path, message) of an engine that failed
+
+    def request(self, client, fen, path, options=None, start=False):
+        """How far the engine got with `fen`. `start` (a position was chosen, or the engine turned
+        on) starts the engine, or takes it over. Without it nothing starts, so a question that
+        arrives late, after the page has gone, can't bring the engine back."""
+        try:
+            board = chess.Board(fen)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"Bad position: {exc}") from exc
+        if not board.is_valid():
+            raise ValueError("Bad position")
+        if not path:
+            return {"available": False, "error": "Stockfish wasn't found"}
+        fen, options = board.fen(), options or Options()
+        name = self._names.get(path, "Stockfish")
+        if board.is_checkmate() or board.is_stalemate() or board.is_insufficient_material():
+            self.stop(client)
+            return {"available": True, "name": name, "done": True, "depth": 0, "lines": [], **position_eval(board)}
+        with self._cond:
+            want = self._want
+            if want and want["client"] != client and not start:
+                return {"available": True, "name": name, "elsewhere": True}
+            if start:
+                self._error = None
+            if self._error and self._error[0] == path:
+                return {"available": False, "error": self._error[1]}
+            self._asked = time.monotonic()
+            found = self._found.get((path, fen))
+            if found:
+                self._found.move_to_end((path, fen))
+            if found and found["done"]:
+                self._want = None
+            elif not start and (not want or want["fen"] != fen):
+                return {"available": True, "name": name, "stopped": True}
+            elif not want or (want["fen"], want["path"], want["options"]) != (fen, path, options):
+                self._want = {"client": client, "fen": fen, "path": path, "options": options}
+                if not self._thread:
+                    self._thread = threading.Thread(target=self._run, daemon=True, name="live-engine")
+                    self._thread.start()
+            elif want["client"] != client:
+                want["client"] = client
+            self._cond.notify_all()
+            return {"available": True, "name": name, "done": bool(found and found["done"]),
+                    "depth": found["depth"] if found else 0, "lines": found["lines"] if found else []}
+
+    def stop(self, client=None, wait=0.0):
+        """Close the engine (only if it's `client`'s, when given); `wait` seconds for it to be gone."""
+        with self._cond:
+            if client is not None and self._want and self._want["client"] != client:
+                return False
+            self._want = None
+            self._cond.notify_all()
+            thread = self._thread
+        if wait and thread:
+            thread.join(wait)
+        return True
+
+    def running(self):
+        with self._cond:
+            return self._thread is not None
+
+    def _run(self):
+        """The engine's thread: one process at a time, from the first position until nothing is wanted."""
+        eng = opened = want = None
+        try:
+            while True:
+                with self._cond:
+                    want = self._current()
+                    if not want and eng is None:
+                        # Decided under the lock, so a request from now on starts a new thread
+                        self._thread = None
+                        return
+                cfg = want and (want["path"], want["options"].threads)
+                if eng is not None and opened != cfg:
+                    # Gone before the thread is, so there are never two
+                    old, eng = eng, None
+                    self._shut(old)
+                    continue
+                if eng is None:
+                    eng, opened = self._open(want["path"]), cfg
+                    self._names[want["path"]] = eng.id.get("name", "Stockfish")
+                    try:
+                        eng.configure({"Threads": want["options"].threads, "Hash": LIVE_HASH_MB})
+                    except chess.engine.EngineError:
+                        pass
+                self._think(eng, want)
+        except Exception as exc:
+            if eng is not None:
+                self._shut(eng)
+            with self._cond:
+                if want:
+                    self._error = (want["path"], f"Stockfish stopped working ({str(exc) or type(exc).__name__})")
+                self._want = self._thread = None
+
+    def _current(self):
+        """What to think about, or None once the page has stopped asking (the lock is held)."""
+        if self._want and time.monotonic() - self._asked > self._idle_stop:
+            self._want = None
+        return self._want
+
+    @staticmethod
+    def _shut(eng):
+        try:
+            eng.quit()
+        except ANALYSIS_ERRORS:
+            pass
+        eng.close()
+
+    def _think(self, eng, want):
+        board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
+        until = time.monotonic() + self._seconds
+        with eng.analysis(board, multipv=LIVE_LINES) as analysis:
+            while True:
+                with self._cond:
+                    if self._current() is want:
+                        self._cond.wait(LIVE_TICK)
+                    mine = self._current() is want
+                ended = False
+                while not analysis.would_block():     # read what it says, so none of it piles up
+                    if analysis.next() is None:       # raises if the engine died
+                        ended = True                  # it stopped by itself: nothing left to find
+                        break
+                done = ended or time.monotonic() > until
+                self._keep(key, board, analysis.multipv, done)
+                if done or not mine:
+                    with self._cond:
+                        if done and self._want is want:
+                            self._want = None
+                    return
+
+    def _keep(self, key, board, infos, done):
+        infos = [i for i in infos if i.get("pv") and i.get("score")]
+        depth = infos[0].get("depth", 0) if infos else 0
+        with self._cond:
+            old = self._found.get(key)
+            if not old or (depth >= old["depth"] and infos):
+                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": False}
+            old["done"] = done
+            self._found[key] = old
+            self._found.move_to_end(key)
+            while len(self._found) > LIVE_KEPT:
+                self._found.popitem(last=False)
+
+    @staticmethod
+    def _line(board, info):
+        white, board, pv = info["score"].white(), board.copy(stack=False), []
+        for move in info["pv"][:LIVE_PV_PLIES]:
+            pv.append({"uci": move.uci(), "san": board.san(move)})
+            board.push(move)
+        return {"cp": white.score(), "mate": white.mate(), "pv": pv}
