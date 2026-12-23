@@ -354,9 +354,9 @@ def load_repertoire_pgn_file(pgn_path, db_name=None, issues=None, side=""):
 
 # --------------------------------------------------------------------------- progress carry-over
 #
-# Line IDs hash the leaf position, so editing a repertoire in SCID (adding moves to the end of a
+# Line IDs hash the leaf position, so editing a repertoire (adding moves to the end of a
 # line, trimming it, or inserting an earlier line that ends in the same position) changes IDs and
-# would orphan FSRS progress. Each sync records every line's full move path; the planner below
+# would orphan FSRS progress. Reading the books records every line's full move path; the planner below
 # matches lines that disappeared to lines that appeared so their progress can follow them.
 
 MIGRATION_RENUMBERED = "renumbered"  # identical moves, different ID (occurrence order shifted)
@@ -379,7 +379,7 @@ def _split_path_key(key):
 def plan_line_migrations(old_paths, new_paths, has_progress, priority=None, new_order=None):
     """Decide which studied lines' progress should move to which new line IDs.
 
-    old_paths / new_paths: {line_id: path_key} from the previous and current sync of ONE database.
+    old_paths / new_paths: {line_id: path_key} from the last time and this time ONE book was read.
     has_progress(line_id): True if that ID currently holds FSRS progress.
     priority: optional {old_id: number}; higher wins ties (e.g. review count).
     new_order: optional {new_id: order_index}; lower wins ties (main branch before sidelines).

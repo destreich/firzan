@@ -78,8 +78,8 @@
             <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="btn-label">Settings</span>
           </button>
-          <button class="btn btn-ghost btn-icon" id="btn-sync-side" title="Sync now: your SCID databases (read-only) and Lichess games. The rest is on the Library page." aria-label="Sync now">
-            <svg class="icon sync-icon" id="sync-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <button class="btn btn-ghost btn-icon" id="btn-fetch-side" title="Fetch new Lichess games" aria-label="Fetch new Lichess games">
+            <svg class="icon sync-icon" id="fetch-icon-side" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           </button>
         </div>
 
@@ -233,7 +233,7 @@
             <!-- Coach Pane -->
             <div class="card coach-card">
               <div class="coach-head">
-                <div class="coach-breadcrumb" id="coach-breadcrumb">Select or sync a SCID database</div>
+                <div class="coach-breadcrumb" id="coach-breadcrumb">Choose an exercise</div>
                 <div class="side-pill hidden" id="side-pill">
                   <span class="side-swatch" id="side-swatch"></span>
                   <span id="side-label">White to move</span>
@@ -268,7 +268,7 @@
 
               <!-- Feedback Banner -->
               <div class="feedback-box neutral" id="feedback-box">
-                Syncing your selected SCID databases…
+                Reading your books…
               </div>
 
               <!-- Grades, Calculate and the thinking clock, next to the result they belong to -->
@@ -459,7 +459,7 @@
                   <option value="due">Due</option>
                   <option value="new">New only</option>
                   <option value="started">Started</option>
-                  <option value="added">Newly synced</option>
+                  <option value="added">Newly added</option>
                   <option value="failed">Last failed</option>
                   <option value="struggling">Struggling</option>
                   <option value="leeches">Leeches</option>
@@ -830,6 +830,8 @@
                     <button type="button" class="scope-btn" data-lc-filter="you" title="Show games where you left your repertoire first.">You left</button>
                     <button type="button" class="scope-btn" data-lc-filter="opp" title="Show games where your opponent left your repertoire first.">They left</button>
                     <button type="button" class="scope-btn" data-lc-filter="offbook" title="Show games outside your repertoire.">Not in book</button>
+                    <button type="button" class="scope-btn" data-lc-filter="rapid" title="Show your rapid games.">Rapid</button>
+                    <button type="button" class="scope-btn" data-lc-filter="classical" title="Show your classical games.">Classical</button>
                   </div>
                 </div>
                 <div class="stats-table-wrap">
@@ -1008,7 +1010,6 @@
           </div>
           <div class="topbar-right">
             <button class="btn btn-ghost btn-sm local-only" id="btn-lib-folder" title="Your books are ordinary PGN files in this folder.">Open folder</button>
-            <button class="btn btn-ghost btn-sm" id="btn-sync-dbs" title="Copy what changed in SCID, and fetch new Lichess games. SCID's own files are only read.">Sync now</button>
             <button class="btn btn-primary btn-sm" id="btn-lib-add">Add to library…</button>
           </div>
         </header>
@@ -1041,7 +1042,6 @@
 <span class="settings-category">Sources</span>
 <button type="button" class="modal-tab" data-settings-tab="lichess" id="tab-lichess" aria-controls="prefs-lichess" role="tab" title="Configure game imports and blunder cards.">Lichess</button>
 <button type="button" class="modal-tab" data-settings-tab="engine" id="tab-engine" aria-controls="prefs-engine" role="tab" title="Choose the Stockfish executable and analysis settings.">Stockfish</button>
-<button type="button" class="modal-tab" data-settings-tab="scid" id="tab-scid" aria-controls="prefs-scid" role="tab" title="Set SCID paths, source folders and import options.">SCID &amp; sync</button>
 <span class="settings-category">System</span>
 <button type="button" class="modal-tab" data-settings-tab="devices" id="tab-devices" aria-controls="prefs-devices" role="tab" title="Manage app preferences and access from other devices.">App &amp; devices</button>
 </div>
@@ -1050,7 +1050,7 @@
 <div class="settings-group"><div class="settings-group-head">New cards per study day</div>
 <div class="pref-setting"><div><label for="set-opening-new-cap">Opening lines</label><small>From your repertoire</small></div>                <input type="number" id="set-opening-new-cap" min="0" max="200" step="1" value="15">
 </div>
-<div class="pref-setting"><div><label for="set-new-cap">Book exercises</label><small>From your imported exercise databases</small></div>                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
+<div class="pref-setting"><div><label for="set-new-cap">Book exercises</label><small>From your exercise books</small></div>                <input type="number" id="set-new-cap" min="0" max="200" step="1" value="15">
 </div>
 <label class="pref-setting"><span>Game mistakes<small>From your Lichess blunders and moves missed in guess-the-move</small></span><input type="number" data-pref="personal" min="0" max="200"></label>
 <label class="pref-setting"><span>Apply suggested limits<small>Reduce new material on heavy days. Due reviews stay available.</small></span><input type="checkbox" data-pref="adaptive" ></label>
@@ -1081,6 +1081,18 @@
 </dl>
  <input type="search" id="book-search" placeholder="Find a book" aria-label="Find a book">
  <div id="training-options"></div></div>
+          <div class="settings-group">
+            <details class="settings-advanced">
+              <summary>Advanced</summary>
+              <div class="form-row">
+                <label for="set-marker">What marks where an exercise starts, in books with several to a game (a regular expression)</label>
+                <div class="input-with-btn">
+                  <input type="text" id="set-marker">
+                  <button class="btn btn-ghost btn-sm" id="btn-reset-marker" title="Restore the default pattern for detecting exercise markers.">Default</button>
+                </div>
+              </div>
+            </details>
+          </div>
 </div>
 <div class="settings-panel" data-settings-panel="appearance" role="tabpanel" id="prefs-appearance" aria-labelledby="tab-appearance"><h2>Board &amp; replies</h2>
 <div class="settings-group"><div class="settings-group-head">Opponent replies</div>
@@ -1210,7 +1222,7 @@
               <label class="checkbox-row"><input type="checkbox" data-lichess-blunder-speed="classical"><span>Classical</span></label>
             </div>
 <label class="pref-setting"><span>Minimum win probability drop<small>Percentage points lost on a move to count as a blunder. Stockfish then picks the ones with a clear winning reply or a clear win you missed; only those become cards.</small></span><input type="number" data-pref="drop" min="5" max="100"></label>
-            <div class="field-hint" id="lichess-hint">Your games are fetched with each sync (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
+            <div class="field-hint" id="lichess-hint">New games are fetched when the app starts (public games only; no password or token). The Openings and Stats pages then show which lines you reach.</div>
           </div>
 </div>
 <div class="settings-panel" data-settings-panel="engine" role="tabpanel" id="prefs-engine" aria-labelledby="tab-engine"><h2>Stockfish</h2>
@@ -1257,70 +1269,6 @@
               </div>
             </div>
             <div class="field-hint">Stockfish always searches to a fixed depth. Two more takes about twice as long. You wait for move checks; game analysis and scans run in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
-          </div>
-</div>
-<div class="settings-panel" data-settings-panel="scid" role="tabpanel" id="prefs-scid" aria-labelledby="tab-scid"><h2>SCID &amp; sync</h2>
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Folders</span>
-            </div>
-            <div class="form-row">
-              <label for="set-scid-dir">SCID 5.2 folder</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-scid-dir" placeholder="SCID install folder">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-scid" title="Choose the SCID installation on this computer.">Browse…</button>
-              </div>
-              <div class="field-hint" id="scid-exe-hint"></div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-ex-dir">SCID Exercises folder</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-ex-dir" placeholder="Folder with exercise .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-ex" title="Choose the exercise folder on this computer.">Browse…</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-rep-dir">SCID Repertoire folder (Openings)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-rep-dir" placeholder="Folder with repertoire .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-rep" title="Choose the repertoire folder on this computer.">Browse…</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="set-games-dir">SCID Master games folder (Guess the Move)</label>
-              <div class="input-with-btn">
-                <input type="text" id="set-games-dir" placeholder="Folder with master game .si5 databases">
-                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-games" title="Choose the master games folder on this computer.">Browse…</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-group">
-            <div class="settings-group-head">
-              <span>Sync &amp; Parsing</span>
-            </div>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-auto-sync">
-              <span>Sync on startup</span>
-            </label>
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-auto-import">
-              <span>Add new databases in the exercises folder automatically</span>
-            </label>
-            <details class="settings-advanced">
-              <summary>Advanced</summary>
-              <div class="form-row">
-                <label for="set-marker">Position marker regex (for multi-diagram games)</label>
-                <div class="input-with-btn">
-                  <input type="text" id="set-marker">
-                  <button class="btn btn-ghost btn-sm" id="btn-reset-marker" title="Restore the default pattern for detecting exercise markers.">Default</button>
-                </div>
-              </div>
-            </details>
-            <div class="field-hint">Progress is backed up daily to <code>data/backups/</code> (last 10 days).</div>
           </div>
 </div>
 <div class="settings-panel" data-settings-panel="devices" role="tabpanel" id="prefs-devices" aria-labelledby="tab-devices"><h2>App &amp; devices</h2>

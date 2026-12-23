@@ -7,7 +7,7 @@ again. What you learned stays with them:
 - Before the first change to an exercise book, the id of every exercise is written in its file
   (exercises.set_own_id), so an exercise is the same card whatever its position and moves become.
 - A repertoire's lines are the ends of a tree, so they come and go with its moves. A line that got
-  longer or shorter takes its memory along, as after a sync (repertoire.plan_line_migrations).
+  longer or shorter takes its memory along, as when the books are read (repertoire.plan_line_migrations).
 """
 
 import io
@@ -18,11 +18,11 @@ import uuid
 import chess
 import chess.pgn
 
+import books
 import exercises
 import gameedit
 import games
 import repertoire
-import scid_sync
 import srs
 
 
@@ -199,7 +199,7 @@ def _at(cards, index, removed, new):
 def edit(app, kind, name, index, base, op):
     """Make one change to a book and save it. {"moved"}: it isn't the version the page has."""
     with app.lock:
-        if app.syncing:
+        if app.loading:
             return {"busy": True}
         what, book_only = op.get("type"), ("new", "insert", "remove", "move")
         if kind not in ("exercise", "repertoire") and what not in book_only:
@@ -242,9 +242,9 @@ def edit(app, kind, name, index, base, op):
             others = [c.id for c in cards if c.game_index != index]
             cards = _at(cards, index, 1, _parse(app, kind, name, raw, index, used=others))
 
-        left_scid = app.library.change(kind, name, text)
+        app.library.change(kind, name, text)
         effect = _keep(app, kind, name, cards, counts, before, len(gameedit.spans(text)))
-        out = {"path": path, "left_scid": left_scid, "effect": effect}
+        out = {"path": path, "effect": effect}
         if kind in ("exercise", "repertoire"):
             return {**_book_out(app, kind, name, text, cards), **_game_out(app, kind, name, text, cards, index), **out}
         here = next((c.id for c in cards if c.game_index == index), "")
@@ -262,7 +262,7 @@ class _Before:
 
 
 def _keep(app, kind, name, cards, counts, before, game_count):
-    """Put a book's changed cards in place, and tell the next sync. Returns what became of them."""
+    """Put a book's changed cards in place, and note them for the next start. Returns what became of them."""
     label = counts.get("display_name") or name
     if kind == "repertoire":
         repertoire.number_lines(cards)
@@ -309,8 +309,8 @@ def _keep(app, kind, name, cards, counts, before, game_count):
     app.mistakes_stale = True   # which mistakes get a card depends on your books
     state_path = {"exercise": app.sync_state_path, "repertoire": app.rep_sync_state_path,
                   "game": app.games_sync_state_path, "mine": app.my_games_sync_state_path}[kind]
-    scid_sync.note_change(state_path, name, app.library.path(kind, name), [c.id for c in cards], game_count,
-                          extra={"line_paths": paths} if kind == "repertoire" else None)
+    books.note_change(state_path, name, [c.id for c in cards], game_count,
+                      **({"line_paths": paths} if kind == "repertoire" else {}))
     now = {c.id for c in cards}
     lost = before.started - now - {m["from"] for m in moved}
     return {"more": len(now) - len(before.ids), "kept": len(moved), "lost_started": len(lost)}

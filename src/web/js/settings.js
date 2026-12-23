@@ -40,7 +40,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
           if (bits.length) blPart = ` · ${bits.join(", ")}`;
         }
       }
-      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · synced ${escapeHtml(when)}</span>`;
+      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · checked ${escapeHtml(when)}</span>`;
     }
     const bl = lc.blunders || {};
     const scanning = bl.state === "scanning" || bl.state === "checking";
@@ -113,19 +113,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const modal = document.getElementById("settings-modal");
     if (modal.classList.contains("hidden")) this._settingsOpener = document.activeElement;
     this.setSettingsTab(initialTab);
-    const pathDefaults = this.state?.path_defaults || {};
-    for (const [id, key] of [
-      ["set-scid-dir", "scid_dir"], ["set-ex-dir", "exercises_dir"], ["set-rep-dir", "repertoire_dir"],
-      ["set-games-dir", "games_dir"],
-    ]) {
-      const inp = document.getElementById(id);
-      if (inp && pathDefaults[key]) inp.placeholder = `Default: ${pathDefaults[key]}`;
-    }
-    document.getElementById("set-scid-dir").value = cfg.scid_dir || "";
-    document.getElementById("set-ex-dir").value = cfg.exercises_dir || "";
-    const repInp = document.getElementById("set-rep-dir");
-    if (repInp) repInp.value = cfg.repertoire_dir || "";
-    document.getElementById("set-games-dir").value = cfg.games_dir || "";
     const engineInp = document.getElementById("set-engine-path");
     engineInp.value = cfg.engine_path || "";
     const detected = this.state?.engine?.detected;
@@ -164,8 +151,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     document.getElementById("set-fsrs-relearn").value = cfg.fsrs_relearn_minutes ?? 10;
     document.getElementById("set-fsrs-fuzz").checked = cfg.fsrs_enable_fuzz !== false;
     document.getElementById("set-marker").value = cfg.marker_pattern || DEFAULT_MARKER_PATTERN;
-    document.getElementById("set-auto-sync").checked = cfg.auto_sync_on_startup !== false;
-    document.getElementById("set-auto-import").checked = cfg.auto_import_new_dbs !== false;
     document.getElementById("set-lichess-user").value = cfg.lichess_username || "";
     document.getElementById("set-lichess-months").value = String(cfg.lichess_months ?? 12);
     const speeds = cfg.lichess_speeds || ["blitz", "rapid", "classical"];
@@ -209,14 +194,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       scaleSel.value = String(curScale);
     }
 
-    const hint = document.getElementById("scid-exe-hint");
-    if (this.state?.scid_exe_found) {
-      hint.innerHTML = `<span class="hint-inline">${ICONS.resGood}<span>scid.exe detected</span></span>`;
-      hint.className = "field-hint ok";
-    } else {
-      hint.innerHTML = `<span class="hint-inline">${ICONS.resBad}<span>scid.exe not found in this folder</span></span>`;
-      hint.className = "field-hint err";
-    }
     const engineHint = document.getElementById("engine-hint");
     const enginePath = this.state?.engine?.path;
     if (enginePath) {
@@ -366,10 +343,11 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
 
   // Under the Lichess fields: what was fetched, or what went wrong
   _renderLichessHint() {
+    this._renderFetchButton();
     const hint = document.getElementById("lichess-hint");
     if (!hint) return;
     const lc = this.state?.lichess || {};
-    const base = "Your games are fetched with each sync (public games only; no password or token). " +
+    const base = "New games are fetched when the app starts (public games only; no password or token). " +
       "The Openings and Stats pages then show which lines you reach.";
     hint.className = "field-hint";
     if (!lc.enabled) {
@@ -431,10 +409,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     const prev = this.state?.settings || {};
     const payload = {
       training:this._readTrainingSettings(),
-      scid_dir: document.getElementById("set-scid-dir").value.trim(),
-      exercises_dir: document.getElementById("set-ex-dir").value.trim(),
-      repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
-      games_dir: document.getElementById("set-games-dir").value.trim(),
       engine_path: document.getElementById("set-engine-path").value.trim(),
       ...Object.fromEntries(ENGINE_DEPTHS.map(([id, key]) => [key, Number(document.getElementById(id).value)])),
       engine_threads: parseInt(document.getElementById("set-engine-threads").value, 10) || 1,
@@ -459,8 +433,6 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       fsrs_relearn_minutes: Number.isNaN(rawRelearn) ? 10 : rawRelearn,
       fsrs_enable_fuzz: document.getElementById("set-fsrs-fuzz").checked,
       marker_pattern: document.getElementById("set-marker").value.trim() || DEFAULT_MARKER_PATTERN,
-      auto_sync_on_startup: document.getElementById("set-auto-sync").checked,
-      auto_import_new_dbs: document.getElementById("set-auto-import").checked,
       lichess_username: document.getElementById("set-lichess-user").value.trim(),
       lichess_months: parseInt(document.getElementById("set-lichess-months").value, 10) || 0,
       lichess_speeds: [...document.querySelectorAll("[data-lichess-speed]")]
@@ -483,28 +455,17 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       });
     }
     const remoteTurnedOn = !!payload.remote_access && !prev.remote_access;
-    const needsSync = (
-      payload.scid_dir !== (prev.scid_dir || "") ||
-      payload.exercises_dir !== (prev.exercises_dir || "") ||
-      payload.repertoire_dir !== (prev.repertoire_dir || "") ||
-      payload.games_dir !== (prev.games_dir || "") ||
-      payload.marker_pattern !== (prev.marker_pattern || DEFAULT_MARKER_PATTERN) ||
-      payload.auto_import_new_dbs !== (prev.auto_import_new_dbs !== false)
-    );
     this.closeSettings();
-    if (needsSync) this.setSyncBusy(true);
     try {
       const st = await apiPost("/api/settings", payload);
       this.applyServerState(st);
       this.rebuildQueueAndSelect();
       if (this.activePage === "stats") this.loadStats();
       this._watchLichessFetch();
-      this.showToast(needsSync ? "Settings saved & databases synced." : "Settings saved.", "good");
+      this.showToast("Settings saved.", "good");
       if (remoteTurnedOn) this._announceRemote();
     } catch (err) {
       this.showToast(`Failed to save settings: ${err.message}`, "bad");
-    } finally {
-      if (needsSync) this.setSyncBusy(false);
     }
   }
 });

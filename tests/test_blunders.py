@@ -327,7 +327,6 @@ class TestBlunderCardsAndStore(unittest.TestCase):
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync.json"),
-            cache_dir=os.path.join(self.tmp.name, "cache"),
         )
         state.cfg["engine_path"] = os.path.join(self.tmp.name, "no_engine")
         state.cfg["lichess_username"] = "Me"

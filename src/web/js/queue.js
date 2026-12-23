@@ -914,7 +914,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (!this.filtered.length && this._browsing && !query) {
       const noun = isOp ? "opening lines" : "exercises";
       const any = (isOp ? this.state?.openings : this.state?.exercises)?.length;
-      const message = any ? "No " + noun + " match these filters." : "No " + noun + " available. Check your databases or sync SCID.";
+      const message = any ? "No " + noun + " match these filters." : "No " + noun + " available. Add a book on the Library page, or switch one on.";
       tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">${message}</td></tr>`;
     } else if (!this.filtered.length && query) {
       tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
@@ -1472,7 +1472,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
           } else if (act === "remove") {
             const msg = `Remove ${ex.players || ex.event} (${ex.ref}) from Game mistakes?\n\n` +
               "The card and its SRS history will be deleted" +
-              (isBlunderCard ? ", and future syncs won't re-add it." : ". This can't be undone.");
+              (isBlunderCard ? ", and it won't come back." : ". This can't be undone.");
             const ok = window.confirm(msg);
             if (!ok) return;
           }

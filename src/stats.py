@@ -28,7 +28,7 @@ def game_stats_payload(games, games_by_id, guess_history):
 
     def label(gid):
         g = games_by_id.get(gid)
-        return (g.players or g.event or f"Game {g.game_index}") if g else "A game no longer synced"
+        return (g.players or g.event or f"Game {g.game_index}") if g else "A deleted game"
 
     scored = []
     phases = {k: {"moves": 0, "points": 0.0, "first": 0} for k in ("opening", "middlegame", "endgame")}
@@ -295,7 +295,10 @@ def build_stats_payload(app_state, scope="all", now=None):
                 for b in app_state.blunders:
                     by_game.setdefault(b.game["id"], []).append(b)
                 enriched = []
+                saved = games_mod.lichess_ids(g for g in app_state.games if g.mine)
                 for row in an["recent"]:
+                    if row["id"] in saved:
+                        row = {**row, "saved": saved[row["id"]].id}
                     found = by_game.get(row["id"])
                     if found:
                         seen = {b.phase for b in found}

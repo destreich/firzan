@@ -182,12 +182,12 @@ class ScidDrillsApp {
       this.gvBoard.setPieceSvgs(pieces);
 
       let initial = await apiGet("/api/state");
-      // The app syncs once when it starts (on the server); a window that opens meanwhile waits for it
-      if (initial.syncing) {
-        status.textContent = "Syncing SCID databases…";
-        initial = await this._waitForServerSync();
+      // The app reads the books once when it starts; a window that opens meanwhile waits for it
+      if (initial.loading) {
+        status.textContent = "Reading your books…";
+        initial = await this._waitForBooks();
         this.applyServerState(initial);
-        this._reportSync(initial.sync, true);
+        this._reportBookProblems(initial.book_problems);
       } else {
         this.applyServerState(initial);
       }
@@ -312,8 +312,8 @@ class ScidDrillsApp {
       sideVol.addEventListener("change", () => this.commitSidebarVolume(sideVol.value));
     }
 
-    // Sync buttons
-    document.getElementById("btn-sync-side").addEventListener("click", () => this.triggerSync(false, false));
+    // New Lichess games
+    document.getElementById("btn-fetch-side").addEventListener("click", () => this.triggerLichessFetch());
     this._bindLibrary();
 
     // Filters (persisted to settings per mode so restart restores your exact set/filters)
@@ -508,10 +508,6 @@ class ScidDrillsApp {
       document.getElementById("set-marker").value = DEFAULT_MARKER_PATTERN;
     });
     document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
-    document.getElementById("btn-browse-scid").addEventListener("click", () => this.browseFolder("set-scid-dir"));
-    document.getElementById("btn-browse-ex").addEventListener("click", () => this.browseFolder("set-ex-dir"));
-    document.getElementById("btn-browse-rep")?.addEventListener("click", () => this.browseFolder("set-rep-dir"));
-    document.getElementById("btn-browse-games").addEventListener("click", () => this.browseFolder("set-games-dir"));
     document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
@@ -1228,74 +1224,29 @@ class ScidDrillsApp {
     this._updateBoardFooter();
   }
 
-  // ------------------------------------------------------------- sync & state
-  setSyncBusy(busy) {
-    const icon = document.getElementById("sync-icon-side");
-    icon.classList.toggle("spinning", busy);
-    document.getElementById("btn-sync-side").setAttribute("aria-label", busy ? "Syncing…" : "Sync now");
-    for (const id of ["btn-sync-side", "btn-sync-dbs"]) {
-      document.getElementById(id).disabled = busy;
-    }
-  }
-
-  async triggerSync(force = false, startup = false) {
-    this.setSyncBusy(true);
-    try {
-      const st = await apiPost("/api/sync", { force });
-      this.applyServerState(st);
-      // Startup selects the landing page after sync. Today needs no active exercise.
-      if (!startup) this.rebuildQueueAndSelect();
-      this._reportSync(st.sync, startup);
-    } catch (err) {
-      this.showToast(`Sync failed: ${err.message}`, "bad", 6000);
-    } finally {
-      this.setSyncBusy(false);
-    }
-  }
-
-  async _waitForServerSync() {
+  // ------------------------------------------------------------- books & state
+  async _waitForBooks() {
     for (;;) {
       await new Promise((r) => setTimeout(r, 400));
-      const { syncing } = await apiGet("/api/revision");
-      if (!syncing) return apiGet("/api/state");
+      const { loading } = await apiGet("/api/revision");
+      if (!loading) return apiGet("/api/state");
     }
   }
 
-  // Toasts for a finished sync: problems always, news (new databases, exercises, lines) always,
-  // and an "all up to date" note only for a sync you asked for
-  _reportSync(sync, startup) {
-    if (!sync) return;
-    if (sync.parse_issues && sync.parse_issues.length) {
-      const detail = sync.parse_issues
-        .map((p) => `${p.db}: ${p.count} game${p.count === 1 ? "" : "s"}`)
-        .join(", ");
+  // What couldn't be read when the app started
+  _reportBookProblems(problems) {
+    const { errors = [], unreadable = [] } = problems || {};
+    if (unreadable.length) {
+      const detail = unreadable.map((p) => `${p.book}: ${many(p.count, "game")}`).join(", ");
       this.showToast(`Some games had unreadable moves and were partly skipped (${detail}). Details on the Library page.`, "bad", 9000);
     }
-    if (sync.errors && sync.errors.length) {
-      const msg = sync.errors.map((e) => `${e.db}: ${e.error}`).join("; ");
-      this.showToast(`Sync warning: ${msg}`, "bad", 7000);
-    } else if ((sync.new_dbs && sync.new_dbs.length > 0) || sync.new_count > 0 || (sync.new_opening_count || 0) > 0 || (sync.migrated_opening_count || 0) > 0) {
-      const parts = [`Synced ${sync.db_count} databases`];
-      if (sync.new_dbs && sync.new_dbs.length > 0) {
-        parts.push(`+${sync.new_dbs.length} new DB (${sync.new_dbs.join(", ")})`);
-      }
-      if (sync.new_count > 0) {
-        parts.push(`+${sync.new_count} new exercise${sync.new_count === 1 ? "" : "s"}`);
-      }
-      if ((sync.new_opening_count || 0) > 0) {
-        parts.push(`+${sync.new_opening_count} new opening line${sync.new_opening_count === 1 ? "" : "s"}`);
-      }
-      const migrated = sync.migrated_opening_count || 0;
-      if (migrated > 0) {
-        parts.push(`${migrated} edited opening line${migrated === 1 ? "" : "s"} kept ${migrated === 1 ? "its" : "their"} progress`);
-      }
-      this.showToast(parts.join(" · "), "good", 6000);
-    } else if (!startup) {
-      const note = sync.exported_dbs.length ? `${sync.exported_dbs.length} updated` : "all up to date";
-      const opPart = sync.opening_count ? ` · ${sync.opening_count} opening lines` : "";
-      const gamePart = sync.game_count ? ` · ${sync.game_count} master game${sync.game_count === 1 ? "" : "s"}` : "";
-      this.showToast(`Synced ${sync.db_count} databases · ${sync.exercise_count} exercises${opPart}${gamePart} (${note})`, "info", 3800);
-    }
+    if (errors.length) this.showToast(errors.map((e) => `${e.book}: ${e.error}`).join("; "), "bad", 9000);
+  }
+
+  _renderFetchButton() {
+    const fetching = this.state?.lichess?.state === "fetching";
+    document.getElementById("fetch-icon-side").classList.toggle("spinning", fetching);
+    document.getElementById("btn-fetch-side").disabled = fetching;
   }
 
   async triggerLichessFetch() {
@@ -1576,6 +1527,7 @@ class ScidDrillsApp {
     const relink = this.state && this.state.links_version !== st.links_version;
     this.state = st;
     if (relink) this._xpLinksChanged();
+    this._renderFetchButton();
     this._watchLichessFetch();  // this window may have opened, or caught up, while one is running
     const cfg = st.settings;
 

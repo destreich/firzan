@@ -40,7 +40,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
         <div class="kpi-value ${dim(gm.best_pct)}">${pct(gm.best_pct)}</div>
         <div class="kpi-sub">${gm.moves_guessed || 0} moves guessed in all</div>
       </div>
-      <div class="kpi-card" title="Games you've played at least once, of the games synced">
+      <div class="kpi-card" title="Games you've played at least once, of the games in your library">
         <div class="kpi-label">Games played</div>
         <div class="kpi-value ${gm.games_played ? "" : "is-dim"}">${gm.games_played || 0} <span class="kpi-unit">of ${gm.games_total || 0}</span></div>
         <div class="kpi-sub">${attempts} ${attempts === 1 ? "attempt" : "attempts"}</div>
@@ -111,7 +111,7 @@ mixinMethods(ScidDrillsApp, class StatsGamesMethods {
 
     // Tables: each game played, and the latest attempts; a row opens the game in Guess the Move
     const gameRow = (cells, r) => `<tr${r.synced ? ` data-game-id="${escapeHtml(r.game_id)}"` : ""}` +
-      `${r.synced ? "" : ' title="This game is no longer synced"'}>${cells}</tr>`;
+      `${r.synced ? "" : ' title="This game is no longer in your library"'}>${cells}</tr>`;
     const byGame = gm.by_game || [];
     this._setStatsAccPill("games_played", byGame.length ? `${byGame.length}` : "");
     document.getElementById("stats-gm-games-body").innerHTML = byGame.length

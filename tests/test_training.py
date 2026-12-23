@@ -1,5 +1,4 @@
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -8,30 +7,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import lichess
-import scid_sync
 import training
 
 
 class RecoveryTests(unittest.TestCase):
-    def test_retry_after_failed_export(self):
-        with tempfile.TemporaryDirectory() as folder:
-            db = dict(name="sample", display_name="Sample", fingerprint="1", si5_path="sample")
-
-            def sync():
-                return scid_sync.sync_databases(
-                    [db], cache_dir=folder, sync_state_path=os.path.join(folder, "state.json")
-                )
-
-            def export(_, target, **kwargs):
-                shutil.copyfile(Path(__file__).parent / "e2e/fixtures/Endgames.pgn", target)
-
-            with patch.object(scid_sync, "export_scid_to_pgn", side_effect=export):
-                sync()
-                db["fingerprint"] = "2"
-                with patch.object(scid_sync, "export_scid_to_pgn", side_effect=OSError()):
-                    self.assertTrue(sync()["db_stats"]["sample"]["stale"])
-                self.assertEqual(sync()["exported_dbs"], ["sample"])
-
     def test_interrupt_and_analysis_update(self):
         with tempfile.TemporaryDirectory() as folder:
             f = lichess.Fetcher(os.path.join(folder, "games.json"))
@@ -60,7 +39,6 @@ class RecoveryTests(unittest.TestCase):
                     settings_path=folder + "/settings.json",
                     progress_path=folder + "/progress.json",
                     sync_state_path=folder + "/state.json",
-                    cache_dir=folder + "/cache",
                 )
                 a.exercises = exercises.load_pgn_file(str(Path(__file__).parent / "e2e/fixtures/Endgames.pgn"))[0]
                 a.exercises_by_id = {x.id: x for x in a.exercises}
@@ -117,7 +95,7 @@ class RecoveryTests(unittest.TestCase):
             def start():
                 return server.AppState(
                     settings_path=folder + "/settings.json", progress_path=folder + "/progress.json",
-                    sync_state_path=folder + "/state.json", cache_dir=folder + "/cache",
+                    sync_state_path=folder + "/state.json",
                 )
 
             solved = dict(last="solved", seen=stamp(1, 19), due=stamp(4, 16, 12),

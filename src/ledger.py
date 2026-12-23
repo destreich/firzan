@@ -28,7 +28,7 @@ class Ledger:
         self.busy = False
         self.meta = {}
         self.extra = {}
-        self.moves = []  # (time, {old id: new id}) for each sync that found edited lines
+        self.moves = []  # (time, {old id: new id}) for each time edited lines were found
         self.log = Path(app.review_log_path)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS documents(name TEXT PRIMARY KEY, body TEXT NOT NULL)")

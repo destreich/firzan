@@ -494,12 +494,11 @@ class TestServerLichess(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         with open(os.path.join(self.tmp.name, "settings.json"), "w", encoding="utf-8") as f:
-            json.dump({"games_dir": os.path.join(self.tmp.name, "no_games")}, f)
+            json.dump({}, f)
         self.state = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         self.api = FakeAPI([api_record("g1", "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6", white="Me", created=NOW)])
         self.state.lichess._stream = self.api  # never the real Lichess

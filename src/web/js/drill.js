@@ -1222,7 +1222,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       return;
     }
     this._missAt("miss",uci);
-    // Wrong move in opening line -> check if it's an annotated SCID trap!
+    // Wrong move in opening line -> check if it's a trap the book explains
     const trap = (this.currentNode.children || []).find((c) => c.uci === uci && !c.is_mainline);
     this.sound.wrong();
     // Graded by where the slip was: the first slip away from the line's branch move gets another

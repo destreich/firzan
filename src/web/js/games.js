@@ -350,7 +350,7 @@ mixinMethods(ScidDrillsApp, class GameMethods {
     const repBtn = document.getElementById("game-start-rep");
     repBtn.disabled = !rep?.node;
     repBtn.title = !rep
-      ? `No ${p.side} repertoire is synced`
+      ? `No ${p.side} repertoire is in your library`
       : !rep.node
         ? "This game stays in your repertoire to the end"
         : `Your repertoire covers this game up to move ${rep.node.fullmove}: start guessing there`;

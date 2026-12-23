@@ -1598,6 +1598,29 @@ test("lichess: your games count per chapter and line, sort by most played, and s
   await page.click('[data-lc-filter="all"]');
   await expect(page.locator("#stats-lc-recent .lc-drill-btn")).toHaveCount(5);
 
+  await page.click('[data-lc-filter="rapid"]');
+  await expect(page.locator("#stats-lc-recent")).toContainText("No rapid games in this period.");
+  await page.click('[data-lc-filter="classical"]');
+  await expect(page.locator("#stats-lc-recent")).toContainText("No classical games in this period.");
+  await page.click('[data-lc-filter="all"]');
+
+  // The plus puts a game among your Online games, once; Undo takes it out, the tick opens it
+  const saveBtn = page.locator('#stats-lc-recent tr[data-lc-recent]').first().locator("[data-save]");
+  await saveBtn.click();
+  await expect(page.locator(".toast.good")).toContainText("Your game against Opponent was added to your Online games database.");
+  await expect(saveBtn).toHaveClass(/is-saved/);
+  expect(await page.evaluate(() => window.app.state.my_games.map((d) => [d.display_name, d.game_count]))).toEqual([["Online", 1]]);
+  await page.locator(".toast.good button").click();
+  await expect(saveBtn).not.toHaveClass(/is-saved/);
+  expect(await page.evaluate(() => window.app.state.my_games.map((d) => d.game_count))).toEqual([0]);
+  await saveBtn.click();
+  await expect(saveBtn).toHaveClass(/is-saved/);
+  await saveBtn.click();
+  await expect(page.locator("#page-viewer")).toBeVisible();
+  await expect(page.locator("#page-viewer")).toContainText("tester");
+  await page.click("#nav-stats");
+  await expect(page.locator("#stats-lc-recent .lc-save-btn.is-saved")).toHaveCount(1);
+
   // Clicking a row opens the game on Lichess at the divergence move; clicking Drill jumps to Openings
   await page.click('[data-lc-filter="you"]');
   const opened = [];
@@ -1905,8 +1928,8 @@ test("devices: keep running, start with Windows and your other devices, on this 
   await expect(page.locator("#set-remote-port")).toHaveValue("8765");
   await expect(page.locator("#set-remote-port")).toBeDisabled();
   await expect(page.locator("#remote-hint")).toContainText("Tailscale address only");
-  await page.click('[data-settings-tab="scid"]');
-  await expect(page.locator("#btn-browse-scid")).toBeVisible();
+  await page.click('[data-settings-tab="engine"]');
+  await expect(page.locator("#btn-browse-engine")).toBeVisible();
   await page.click('[data-settings-tab="devices"]');
 
   await page.check("#set-remote");
@@ -1947,8 +1970,8 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
 
   await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="devices"]');
-  await page.click('[data-settings-tab="scid"]');
-  await expect(page.locator("#btn-browse-scid")).toBeHidden();
+  await page.click('[data-settings-tab="engine"]');
+  await expect(page.locator("#btn-browse-engine")).toBeHidden();
   await page.click('[data-settings-tab="devices"]');
   for (const id of ["#set-run-bg", "#set-autostart", "#set-remote", "#set-remote-port"]) {
     await expect(page.locator(id)).toBeDisabled();

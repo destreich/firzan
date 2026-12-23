@@ -751,7 +751,6 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       before.after = res.path;
       const here = note ? this._gvPath(open.node) : res.path;
       this._gvTake(open, res, here);
-      if (res.left_scid) this.showToast(`${open.book?.display_name || res.game.db_label} is now edited here, so SCID no longer updates it.`, "info", 6000);
       if (open.book) this._bkSaved(open, res);
       else if (res.game.mine && !note) this._xpForgetYours();
       if (open !== this.gv.open) return res;

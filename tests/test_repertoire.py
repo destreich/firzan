@@ -1,15 +1,12 @@
 """Tests for repertoire.py: side detection, line expansion, branch_ply alignment,
-trap sideline attachment, stable IDs, and real SCID repertoire smoke sync."""
+trap sideline attachment and stable IDs."""
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import common
 import repertoire
-import scid_sync
 
 WHITE_REP_PGN = """
 [Event "W1 Ruy Lopez"]
@@ -128,28 +125,6 @@ class TestRepertoireParsing(unittest.TestCase):
         self.assertEqual(by_ref["5.Nxc6"].branch_ply, 9)
         # Nested sideline 6.Qd2 starts right after 6.Qd2 (ply 11) -> covers 6...dxc6
         self.assertEqual(by_ref["5.Nxc6 / 6.Qd2"].branch_ply, 11)
-
-    def test_real_scid_repertoires_readonly_sync(self):
-        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_REPERTOIRE_DIR):
-            self.skipTest("SCID 5.2 or repertoire directory not present on this machine")
-
-        dbs = scid_sync.discover_databases(common.DEFAULT_REPERTOIRE_DIR)
-        if not dbs:
-            self.skipTest("No SCID repertoire databases found")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            res = scid_sync.sync_repertoires(
-                dbs,
-                scid_dir=common.DEFAULT_SCID_DIR,
-                cache_dir=os.path.join(tmp, "rep_cache"),
-                sync_state_path=os.path.join(tmp, "rep_sync.json"),
-                force=True,
-            )
-            self.assertEqual(res["errors"], [])
-            self.assertGreater(len(res["lines"]), 50)
-            sides = {ln.side for ln in res["lines"]}
-            self.assertIn("White", sides)
-            self.assertIn("Black", sides)
 
 
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"

@@ -15,7 +15,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
   }
 
   setLichessFilter(filter) {
-    if (!["all", "you", "opp", "offbook"].includes(filter)) return;
+    if (!["all", "you", "opp", "offbook", "rapid", "classical"].includes(filter)) return;
     this.lcFilter = filter;
     this._lcRecentLimit = 20;
     document.querySelectorAll(".scope-btn[data-lc-filter]").forEach((b) => {
@@ -96,6 +96,7 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
       if (filter === "you") return r.outcome === "you";
       if (filter === "opp") return r.outcome === "opp";
       if (filter === "offbook") return !r.in_book;
+      if (filter === "rapid" || filter === "classical") return r.speed === filter;
       return true;
     });
 
@@ -104,7 +105,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         ? `No games ${side === "all" ? "" : `as ${side} `}in this period.`
         : filter === "you" ? "No games where you left book."
           : filter === "opp" ? "No games where opponents left book."
-            : "Every game matched your repertoire.";
+            : filter === "rapid" || filter === "classical" ? `No ${filter} games in this period.`
+              : "Every game matched your repertoire.";
       body.innerHTML = `<tr><td colspan="3" class="stats-empty">${emptyMsg}</td></tr>`;
       return;
     }
@@ -112,6 +114,8 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
     const drillIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`;
     const extIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/>` +
       `<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`;
+    const addIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
+    const savedIcon = `<svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
     const resLabel = { w: "W", d: "D", l: "L" };
     const resWord = { w: "Won", d: "Drawn", l: "Lost" };
 
@@ -193,7 +197,9 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           <div class="lc-div-top">${divTop}</div>
           ${divSub}
         </td>
-        <td class="col-link">${actionHtml}</td>
+        <td class="col-link">${r.saved
+    ? `<button type="button" class="lc-save-btn is-saved" data-save title="In your Online games database. Click to open it on the Games page." aria-label="Open it on the Games page">${savedIcon}</button>`
+    : `<button type="button" class="lc-save-btn" data-save title="Add to your Online games database" aria-label="Add to your Online games database">${addIcon}</button>`}${actionHtml}</td>
       </tr>`;
     }).join("");
 
@@ -231,6 +237,13 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
           }
           return;
         }
+        const saveBtn = e.target.closest("[data-save]");
+        if (saveBtn) {
+          e.stopPropagation();
+          if (r.saved) this._openSavedGame(r.saved);
+          else this._saveLichessGame(r, saveBtn);
+          return;
+        }
         const blBtn = e.target.closest(".lc-blunder-btn");
         if (blBtn) {
           e.stopPropagation();
@@ -245,6 +258,37 @@ mixinMethods(ScidDrillsApp, class StatsLichessMethods {
         }
       });
     });
+  }
+
+  async _openSavedGame(id) {
+    this.showPage("viewer");
+    await this.openGame(id);
+  }
+
+  // Put one of your Lichess games among your Online games
+  async _saveLichessGame(row, btn) {
+    btn.disabled = true;
+    const changed = async (id) => {
+      this._xpForgetYours();
+      this.applyServerState(await apiGet("/api/state"));
+      const now = this.statsData?.lichess?.analysis?.recent?.find((r) => r.id === row.id);
+      if (now) now.saved = id;
+      if (this.activePage === "stats" && this.statsScope === "lichess") this._renderLichessStats();
+    };
+    try {
+      const res = await apiPost("/api/lichess/add", { id: row.id });
+      if (res.error) throw new Error(res.error);
+      await changed(res.id);
+      const book = /games/i.test(res.label) ? res.label : `${res.label} games`;
+      this.showToast(`Your game${row.opp ? ` against ${row.opp}` : ""} was added to your ${book} database.`, "good", 7000, async () => {
+        const gone = await apiPost("/api/book/edit", { kind: "mine", name: res.book, index: res.index, base: res.base, op: { type: "remove" } });
+        if (gone.error || gone.moved || gone.busy) this.showToast("It was changed meanwhile. Delete it on the Games page.", "bad", 6000);
+        else await changed("");
+      });
+    } catch (err) {
+      btn.disabled = false;
+      this.showToast(`Not added: ${err.message}.`, "bad", 7000);
+    }
   }
 
   // Won, drawn and lost, with a bar of their shares

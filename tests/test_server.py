@@ -12,25 +12,20 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import common
 import engine as engine_mod
 import exercises as exercises_mod
 import repertoire as repertoire_mod
-import scid_sync
+import sample_books
 import server
 
 
 class TestServerAPI(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        # Keep sync away from the real SCID_Data folders
-        with open(os.path.join(self.tmp.name, "settings.json"), "w", encoding="utf-8") as f:
-            json.dump({"games_dir": os.path.join(self.tmp.name, "no_games")}, f)
         self.state = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         self.srv = server.DrillsServer(app_state=self.state, port=0)
         self.url = self.srv.start()
@@ -218,52 +213,12 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual((op["kind"], op["event"], op["side"]), ("opening", lines[0].chapter, "White"))
         self.assertEqual([u["id"] for u in self.state.get_stats_payload("openings")["upcoming"]], [lines[0].id])
 
-    def test_auto_import_new_db_respects_excluded(self):
-        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
-            self.skipTest("SCID 5.2 or exercises directory not present on this machine")
-
-        import shutil
-        # Create an isolated exercises folder with 2 real SCID DBs copied read-only
-        ex_dir = os.path.join(self.tmp.name, "ex_folder")
-        os.makedirs(ex_dir, exist_ok=True)
-        real_dbs = scid_sync.discover_databases(common.DEFAULT_EXERCISES_DIR)
-        if len(real_dbs) < 3:
-            self.skipTest("Need at least 3 SCID DBs for auto-import test")
-
-        for db in real_dbs[:2]:
-            for f in db["files"]:
-                shutil.copy2(f, os.path.join(ex_dir, os.path.basename(f)))
-
-        # Point server to isolated folder & sync
-        st1 = self._post_json("/api/settings", {"exercises_dir": ex_dir, "resync": True}, token=self.srv.api_token)
-        names_1 = {d["name"] for d in st1["databases"] if d["selected"]}
-        self.assertEqual(names_1, {real_dbs[0]["name"], real_dbs[1]["name"]})
-
-        # Explicitly disable the second database
-        disabled_name = real_dbs[1]["name"]
-        st2 = self._post_json("/api/databases", {"action": "toggle", "name": disabled_name}, token=self.srv.api_token)
-        self.assertIn(disabled_name, st2["settings"]["excluded_dbs"])
-        self.assertEqual({d["name"] for d in st2["databases"] if d["selected"]}, {real_dbs[0]["name"]})
-
-        # Now drop a brand-new 3rd .si5 database into the exercises folder and sync!
-        new_db = real_dbs[2]
-        for f in new_db["files"]:
-            shutil.copy2(f, os.path.join(ex_dir, os.path.basename(f)))
-
-        st3 = self._post_json("/api/sync", {"force": False}, token=self.srv.api_token)
-        selected_3 = {d["name"] for d in st3["databases"] if d["selected"]}
-        # New DB auto-imported, previously disabled DB stays disabled!
-        self.assertEqual(selected_3, {real_dbs[0]["name"], new_db["name"]})
-        self.assertEqual(st3["sync"]["new_dbs"], [new_db["name"]])
-        self.assertGreater(st3["sync"]["new_count"], 0)
-
-    def test_end_to_end_sync_exercise_detail_and_srs_record(self):
-        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_EXERCISES_DIR):
-            self.skipTest("SCID 5.2 or exercises directory not present on this machine")
-
-        st = self._post_json("/api/sync", {"force": False}, token=self.srv.api_token)
-        self.assertGreater(len(st["exercises"]), 100)
-        self.assertEqual(st["sync"]["errors"], [])
+    def test_end_to_end_exercise_detail_and_srs_record(self):
+        sample_books.put(self.tmp.name, "exercise", "Endgames")
+        self.state.load_books()
+        st = self._get_json("/api/state")
+        self.assertGreaterEqual(len(st["exercises"]), 4)
+        self.assertEqual(st["book_problems"], {"errors": [], "unreadable": []})
 
         ex_row = st["exercises"][0]
         detail = self._get_json(f"/api/exercise/{ex_row['id']}")
@@ -325,11 +280,10 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(ex_reset["state"], "new")
 
     def test_openings_api_and_scoped_stats(self):
-        if not common.find_scid_exe(common.DEFAULT_SCID_DIR) or not os.path.isdir(common.DEFAULT_REPERTOIRE_DIR):
-            self.skipTest("SCID 5.2 or repertoire directory not present on this machine")
-
-        st = self._post_json("/api/sync", {"force": False}, token=self.srv.api_token)
-        self.assertGreater(len(st["openings"]), 50)
+        sample_books.put(self.tmp.name, "repertoire", "White_Repertoire")
+        self.state.load_books()
+        st = self._get_json("/api/state")
+        self.assertGreater(len(st["openings"]), 1)
         self.assertIn("opening_summary", st)
         self.assertIn("repertoires", st)
 
@@ -342,7 +296,7 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(st_mode["settings"]["opening_start_mode"], "start")
         self.assertEqual(st_mode["settings"]["new_per_day"], 10)
         self.assertEqual(st_mode["settings"]["opening_new_per_day"], 6)
-        self.assertEqual(st_mode["opening_summary"]["new_left"], 6)
+        self.assertEqual(st_mode["opening_summary"]["new_left"], min(6, len(st["openings"])))
         st_mode2 = self._post_json("/api/settings", {"opening_start_mode": "branch"}, token=self.srv.api_token)
         self.assertEqual(st_mode2["settings"]["opening_start_mode"], "branch")
 
@@ -409,29 +363,15 @@ class TestServerAPI(unittest.TestCase):
 
 
 class _TempServerBase(unittest.TestCase):
-    """Temp data dir with exercises/book.si5 + other/book.si5, no scid.exe, live server."""
+    """A live server whose library has one exercise book, "book"."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.ex_dir = os.path.join(self.tmp.name, "exercises")
-        self.other_dir = os.path.join(self.tmp.name, "other")
-        os.makedirs(self.ex_dir)
-        os.makedirs(self.other_dir)
-        open(os.path.join(self.ex_dir, "book.si5"), "wb").close()
-        open(os.path.join(self.other_dir, "book.si5"), "wb").close()
-        settings_path = os.path.join(self.tmp.name, "settings.json")
-        with open(settings_path, "w", encoding="utf-8") as f:
-            json.dump({
-                "exercises_dir": self.ex_dir,
-                "repertoire_dir": os.path.join(self.tmp.name, "no_repertoire"),
-                "games_dir": os.path.join(self.tmp.name, "no_games"),
-                "scid_dir": os.path.join(self.tmp.name, "no_scid"),
-            }, f)
+        sample_books.put(self.tmp.name, "exercise", "book", EXERCISE_PGN)
         self.state = server.AppState(
-            settings_path=settings_path,
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         self.srv = server.DrillsServer(app_state=self.state, port=0)
         self.url = self.srv.start()
@@ -482,18 +422,6 @@ class TestServerHardening(_TempServerBase):
             self.assertEqual(status, 200, host)
             self.assertIn(self.srv.api_token, body)
 
-    def test_add_external_db_with_duplicate_filename_selects_unique_name(self):
-        extra = os.path.join(self.other_dir, "book.si5")
-        st = self.state.update_databases({"action": "add_external", "path": extra})
-        names = [d["name"] for d in st["databases"]]
-        self.assertEqual(len(names), 2)
-        self.assertEqual(len(set(names)), 2)
-        dup = next(d for d in st["databases"]
-                   if os.path.normcase(d["si5_path"]) == os.path.normcase(extra))
-        self.assertNotEqual(dup["name"], "book")
-        self.assertTrue(dup["selected"])
-        self.assertIn(dup["name"], self.state.cfg["selected_dbs"])
-
     def test_rename_database_sets_and_restores_display_name(self):
         default = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")["display_name"]
         self.state.cfg["filter_db"] = default
@@ -506,12 +434,11 @@ class TestServerHardening(_TempServerBase):
         # The saved Book filter follows the rename
         self.assertEqual(st["settings"]["filter_db"], "My Endgames")
 
-        # The name survives a restart (re-discovery reads it from settings)
+        # The name survives a restart
         reloaded = server.AppState(
             settings_path=self.state.settings_path,
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         names = {d["name"]: d["display_name"] for d in reloaded.get_state_payload()["databases"]}
         self.assertEqual(names["book"], "My Endgames")
@@ -535,7 +462,6 @@ class TestServerHardening(_TempServerBase):
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=bad,
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         self.srv = server.DrillsServer(app_state=self.state, port=0)
         self.srv.start()
@@ -554,46 +480,38 @@ OPENING_PGN_V1 = """
 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... Nf6 4. d3 Bc5 5. c3) 4. Ba4 Nf6 5. O-O *
 """
 
-# Same repertoire after editing in SCID: the Berlin sideline gained two more moves
+# Same repertoire after an edit: the Berlin sideline gained two more moves
 OPENING_PGN_V2 = OPENING_PGN_V1.replace("5. c3)", "5. c3 O-O 6. O-O)")
 
 
 class TestOpeningProgressCarryOver(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        rep_dir = os.path.join(self.tmp.name, "repertoire")
-        os.makedirs(rep_dir)
-        open(os.path.join(rep_dir, "white_rep.si5"), "wb").close()
-        settings_path = os.path.join(self.tmp.name, "settings.json")
-        with open(settings_path, "w", encoding="utf-8") as f:
-            json.dump({
-                "exercises_dir": os.path.join(self.tmp.name, "no_exercises"),
-                "repertoire_dir": rep_dir,
-                "games_dir": os.path.join(self.tmp.name, "no_games"),
-                "scid_dir": os.path.join(self.tmp.name, "no_scid"),  # export fails -> cached PGN used
-            }, f)
+        self._write(OPENING_PGN_V1)
         self.state = server.AppState(
-            settings_path=settings_path,
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
-        self.rep_cache = self.state.rep_cache_dir  # as if edited in the library
-        os.makedirs(self.rep_cache, exist_ok=True)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _write_cache(self, text):
-        with open(os.path.join(self.rep_cache, "white_rep.pgn"), "w", encoding="utf-8") as f:
-            f.write(text)
+    def _write(self, text):
+        sample_books.put(self.tmp.name, "repertoire", "white_rep", text)
+
+    def _migrated(self):
+        try:
+            with open(self.state.rep_migration_log_path, encoding="utf-8") as f:
+                return [json.loads(line) for line in f if line.strip()]
+        except FileNotFoundError:
+            return []
 
     def _berlin(self):
         return next(ln for ln in self.state.openings if "Nf6" in ln.ref)
 
     def test_studied_line_keeps_progress_after_being_extended(self):
-        self._write_cache(OPENING_PGN_V1)
-        self.state.run_sync()
+        self.state.load_books()
         old_id = self._berlin().id
         main_id = next(ln.id for ln in self.state.openings if ln.id != old_id)
         self.state.record_opening_result(old_id, solved=True)
@@ -601,13 +519,11 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
         old_entry = self.state.rep_progress.snapshot(old_id)
         main_entry = self.state.rep_progress.snapshot(main_id)
 
-        self._write_cache(OPENING_PGN_V2)
-        summary = self.state.run_sync()
+        self._write(OPENING_PGN_V2)
+        self.state.load_books()
         new_line = self._berlin()
         self.assertNotEqual(new_line.id, old_id)
-        self.assertEqual(summary["migrated_opening_count"], 1)
-        self.assertEqual(summary["new_opening_count"], 0)
-        self.assertFalse(new_line.is_new)
+        self.assertFalse(any(ln.is_new for ln in self.state.openings))
 
         prog = self.state.rep_progress
         self.assertIsNone(prog.snapshot(old_id))
@@ -617,9 +533,7 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
             self.assertEqual(moved[k], old_entry[k])
         self.assertEqual(prog.snapshot(main_id), main_entry)  # untouched line unchanged
 
-        with open(self.state.rep_migration_log_path, encoding="utf-8") as f:
-            logged = [json.loads(line) for line in f if line.strip()]
-        self.assertEqual([(m["from"], m["to"], m["kind"]) for m in logged], [(old_id, new_line.id, "extended")])
+        self.assertEqual([(m["from"], m["to"], m["kind"]) for m in self._migrated()], [(old_id, new_line.id, "extended")])
 
         # Its review history follows it, also after a restart; a later review is added to it
         self.assertEqual(self.state.ledger.recent_ratings(new_line.id), [3])
@@ -638,13 +552,13 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
         self.assertEqual(recall["groups"]["Openings"]["current"]["total"], 1)
         self.assertEqual([(s["chapter"], s["current"]["total"]) for s in recall["sources"]], [(new_line.chapter, 1)])
 
-        # A further sync with no edits moves nothing
-        self.assertEqual(self.state.run_sync()["migrated_opening_count"], 0)
+        # Reading the books again with no edits moves nothing
+        self.state.load_books()
+        self.assertEqual(len(self._migrated()), 1)
 
-    def test_first_sync_with_path_history_does_not_guess(self):
+    def test_first_time_with_path_history_does_not_guess(self):
         # Progress recorded under an ID before path history existed stays put
-        self._write_cache(OPENING_PGN_V1)
-        self.state.run_sync()
+        self.state.load_books()
         old_id = self._berlin().id
         self.state.record_opening_result(old_id, solved=True)
         state_path = self.state.rep_sync_state_path
@@ -655,9 +569,9 @@ class TestOpeningProgressCarryOver(unittest.TestCase):
         with open(state_path, "w", encoding="utf-8") as f:
             json.dump(data, f)
 
-        self._write_cache(OPENING_PGN_V2)
-        summary = self.state.run_sync()
-        self.assertEqual(summary["migrated_opening_count"], 0)
+        self._write(OPENING_PGN_V2)
+        self.state.load_books()
+        self.assertEqual(self._migrated(), [])
         self.assertIsNotNone(self.state.rep_progress.snapshot(old_id))
 
 
@@ -677,15 +591,7 @@ PARSE_ISSUE_PGN = """[Event "Broken"]
 """
 
 
-class TestSettingsPathsAndParseIssues(_TempServerBase):
-
-    def test_emptied_path_field_falls_back_to_default(self):
-        st = self.state.update_settings({"repertoire_dir": "   "})
-        self.assertEqual(st["settings"]["repertoire_dir"], common.DEFAULT_REPERTOIRE_DIR)
-        self.assertEqual(st["path_defaults"]["exercises_dir"], common.DEFAULT_EXERCISES_DIR)
-        st = self.state.update_settings({"repertoire_dir": "D:/Chess/rep"})
-        self.assertEqual(st["settings"]["repertoire_dir"], "D:/Chess/rep")
-
+class TestSettingsAndParseIssues(_TempServerBase):
     def test_opening_learn_step_setting_defaults_on_and_saves_as_bool(self):
         self.assertIs(self.state.cfg["opening_learn_new"], True)
         st = self.state.update_settings({"opening_learn_new": 0})
@@ -765,34 +671,20 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
             (22, engine_mod.MAX_THREADS, "lenient"),
         )
 
-    def test_sync_reports_games_with_unreadable_moves(self):
-        os.makedirs(self.state.cache_dir, exist_ok=True)
-        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
-            f.write(PARSE_ISSUE_PGN)
-        summary = self.state.run_sync()  # export fails (no scid.exe) -> cached PGN is parsed
-        self.assertEqual(len(summary["parse_issues"]), 1)
-        self.assertEqual(summary["parse_issues"][0]["count"], 1)
-        self.assertEqual(summary["parse_issues"][0]["samples"][0]["label"], "Broken / 7")
+    def _put_book(self, text):
+        sample_books.put(self.tmp.name, "exercise", "book", text)
+        self.state.load_books()
+
+    def test_games_with_unreadable_moves_are_reported(self):
+        self._put_book(PARSE_ISSUE_PGN)
+        self.assertEqual(self.state.book_problems["unreadable"], [{"book": "book", "count": 1}])
+        self.assertEqual(self.state.db_stats["book"]["parse_issues"][0]["label"], "Broken / 7")
         row = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")
         self.assertEqual(row["parse_issue_count"], 1)
 
     def test_rename_game_collection_remove_missed_card_and_clear_game_history(self):
-        os.makedirs(self.state.cache_dir, exist_ok=True)
-        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
-            f.write(
-                '[Event "Endgames"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n'
-            )
-        games_dir = os.path.join(self.tmp.name, "collections")
-        os.makedirs(games_dir, exist_ok=True)
-        with open(os.path.join(games_dir, "Classics.si5"), "wb") as f:
-            f.write(b"")
-        os.makedirs(self.state.games_cache_dir, exist_ok=True)
-        with open(os.path.join(self.state.games_cache_dir, "Classics.pgn"), "w", encoding="utf-8") as f:
-            f.write(
-                '[Event "Match"]\n[White "Morphy, Paul"]\n[Black "Anderssen, Adolf"]\n'
-                '[Date "1858.12.20"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n'
-            )
-        self.state.update_settings({"games_dir": games_dir})
+        sample_books.put(self.tmp.name, "game", "Classics", GAMES_PGN)
+        self.state.load_books()
         self.assertEqual(len(self.state.games), 1)
         g = self.state.games[0]
 
@@ -824,13 +716,9 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.assertIsNone(st["games"][0]["best_pct"])
 
     def test_regrade_last_record_easy_updates_fsrs_without_double_counting(self):
-        os.makedirs(self.state.cache_dir, exist_ok=True)
-        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
-            f.write(
-                '[Event "Endgames"]\n[Round "1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n\n'
-                '[Event "Endgames"]\n[Round "2"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/3K4 w - - 0 1"]\n\n1. Ke1 *\n'
-            )
-        self.state.run_sync()
+        self._put_book(
+            '[Event "Endgames"]\n[Round "1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n\n'
+            '[Event "Endgames"]\n[Round "2"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/3K4 w - - 0 1"]\n\n1. Ke1 *\n')
         ex_id = self.state.exercises[0].id
         good = self.state.record_result(ex_id, solved=True, hinted=False)
         self.assertAlmostEqual(good["difficulty"], 5.28, places=1)
@@ -873,10 +761,7 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         return self.state.regrade_last_record_easy(ex_id, request={"rating": rating})
 
     def test_a_missed_review_can_be_regraded_only_to_again_or_hard(self):
-        os.makedirs(self.state.cache_dir, exist_ok=True)
-        with open(os.path.join(self.state.cache_dir, "book.pgn"), "w", encoding="utf-8") as f:
-            f.write('[Event "Endgames"]\n[Round "1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/4K3 w - - 0 1"]\n\n1. Kf1 *\n')
-        self.state.run_sync()
+        self._put_book(EXERCISE_PGN)
         ex_id = self.state.exercises[0].id
         self.state.record_result(ex_id, solved=False, hinted=False)
         with self.assertRaisesRegex(ValueError, "Again or Hard"):
@@ -894,16 +779,6 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.assertEqual(self._regrade_to(ex_id, 4)["rating"], 4)
         self.assertEqual(self._regrade_to(ex_id, 1)["rating"], 1)
         self.assertEqual(self._regrade_to(ex_id, 3)["rating"], 3)
-
-    def test_startup_sync_runs_once_in_the_background(self):
-        self.state.cfg["auto_sync_on_startup"] = True
-        self.assertTrue(self.state.start_startup_sync())
-        for _ in range(200):
-            if not self.state.get_state_payload()["syncing"]:
-                break
-            time.sleep(0.05)
-        self.assertFalse(self.state.get_state_payload()["syncing"])
-        self.assertIsNotNone(self.state.last_sync_summary)
 
 
 EXERCISE_PGN = """[Event "Endgames"]
@@ -931,105 +806,68 @@ GAMES_PGN = """[Event "Match"]
 """
 
 
-class TestStartupWithSyncOff(unittest.TestCase):
-    """With "Sync on startup" off, the app opens with what the last sync saved."""
+class TestStart(unittest.TestCase):
+    """The app reads its books when it starts, in the background."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.pgn = {"book": EXERCISE_PGN, "white_rep": OPENING_PGN_V1, "classics": GAMES_PGN}
-        self.si5 = {}
-        cfg = {"scid_dir": self._path("no_scid"), "auto_sync_on_startup": False}
-        for key, name in (("exercises_dir", "book"), ("repertoire_dir", "white_rep"), ("games_dir", "classics")):
-            cfg[key] = self._path(key)
-            os.makedirs(cfg[key])
-            self.si5[name] = os.path.join(cfg[key], f"{name}.si5")
-            open(self.si5[name], "wb").close()
-        with open(self._path("settings.json"), "w", encoding="utf-8") as f:
-            json.dump(cfg, f)
-        patcher = mock.patch.object(scid_sync, "export_scid_to_pgn", side_effect=self._export)
-        self.export = patcher.start()
-        self.addCleanup(patcher.stop)
+        self.put("exercise", "book", EXERCISE_PGN)
+        self.put("repertoire", "white_rep", OPENING_PGN_V1)
+        self.put("game", "classics", GAMES_PGN)
 
-    def _path(self, name):
-        return os.path.join(self.tmp.name, name)
+    def put(self, *book):
+        return sample_books.put(self.tmp.name, *book)
 
-    def _export(self, si5_path, out_pgn_path, **_kwargs):
-        with open(out_pgn_path, "w", encoding="utf-8") as f:
-            f.write(self.pgn[os.path.splitext(os.path.basename(si5_path))[0]])
-
-    def _app(self):
-        state = server.AppState(
-            settings_path=self._path("settings.json"),
-            progress_path=self._path("progress.json"),
-            sync_state_path=self._path("sync_state.json"),
-            cache_dir=self._path("pgn_cache"),
-        )
-        state.lichess.start = mock.Mock(return_value=False)
-        return state
-
-    def _start(self):
+    def start(self):
         """Open the app as src/app.py does, and wait until it has loaded."""
-        state = self._app()
+        path = lambda name: os.path.join(self.tmp.name, name)  # noqa: E731
+        state = server.AppState(settings_path=path("settings.json"), progress_path=path("progress.json"),
+                                sync_state_path=path("sync_state.json"))
         state.cfg["lichess_username"] = "someone"
-        self.export.reset_mock()
-        self.assertFalse(state.start_startup_sync())
+        state.lichess.start = mock.Mock(return_value=False)
+        state.start_loading()
         deadline = time.time() + 10
-        while state.get_state_payload()["syncing"]:
-            self.assertLess(time.time(), deadline, "the startup load never finished")
+        while state.get_state_payload()["loading"]:
+            self.assertLess(time.time(), deadline, "the books were never read")
             time.sleep(0.02)
-        self.export.assert_not_called()
-        state.lichess.start.assert_not_called()
         return state
 
-    def _sync_files(self, state):
-        out = {}
-        for path in (state.sync_state_path, state.rep_sync_state_path, state.games_sync_state_path):
-            with open(path, encoding="utf-8") as f:
-                out[path] = f.read()
-        return out
-
-    def test_books_load_from_the_last_sync_without_syncing(self):
-        first = self._app()
-        first.run_sync()
-        before = self._sync_files(first)
-        synced = first.db_stats["book"]["last_synced"]
-
-        state = self._start()
+    def test_books_are_read_and_lichess_is_asked_for_new_games(self):
+        state = self.start()
         self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (1, 2, 1))
-        self.assertEqual(state.sync_errors, [])
-        self.assertIsNone(state.last_sync_summary)  # it loaded; it didn't sync
-        self.assertEqual(state.db_stats["book"]["last_synced"], synced)
-        self.assertEqual(self._sync_files(state), before)
-
-    def test_changes_wait_for_the_next_real_sync(self):
-        first = self._app()
-        first.run_sync()
-        berlin = next(ln.id for ln in first.openings if "Nf6" in ln.ref)
-        first.record_opening_result(berlin, solved=True)
-
-        # Both databases are edited in SCID while the app is closed
-        self.pgn.update(book=EXERCISE_PGN_ADDED, white_rep=OPENING_PGN_V2)
-        for name in ("book", "white_rep"):
-            with open(self.si5[name], "wb") as f:
-                f.write(b"edited")
-
-        state = self._start()
-        self.assertEqual(len(state.exercises), 1)
-        self.assertTrue(state.db_stats["book"]["stale"])
-        self.assertIsNotNone(state.rep_progress.snapshot(berlin))
-
-        summary = state.run_sync()
-        self.assertEqual(sorted(summary["exported_dbs"]), ["book", "white_rep"])
-        self.assertEqual((len(state.exercises), summary["new_count"]), (2, 1))
-        self.assertEqual(summary["migrated_opening_count"], 1)
+        self.assertFalse(any(c.is_new for c in (*state.exercises, *state.openings)))
         state.lichess.start.assert_called_once()
 
-    def test_a_first_start_with_nothing_saved_is_empty_without_errors(self):
-        state = self._start()
-        self.assertEqual((state.exercises, state.openings, state.games, state.sync_errors), ([], [], [], []))
-        state.run_sync()
-        self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (1, 2, 1))
+    def test_changes_made_to_the_files_are_noticed(self):
+        first = self.start()
+        berlin = next(ln.id for ln in first.openings if "Nf6" in ln.ref)
+        first.record_opening_result(berlin, solved=True)
+        self.put("exercise", "book", EXERCISE_PGN_ADDED)
+        self.put("repertoire", "white_rep", OPENING_PGN_V2)
+        self.put("exercise", "extra", EXERCISE_PGN)
+        state = self.start()
+        self.assertEqual([(e.db_name, e.is_new) for e in state.exercises], [("book", False), ("book", True), ("extra", False)])
+        line = next(ln for ln in state.openings if "Nf6" in ln.ref)
+        self.assertEqual((line.is_new, state.rep_progress.attempts(line.id)), (False, 1))
+
+    def test_a_missing_or_unreadable_book_leaves_the_others(self):
+        self.start()
+        os.remove(self.put("exercise", "book", ""))
+        real = exercises_mod.load_pgn_file
+        with mock.patch.object(exercises_mod, "load_pgn_file", side_effect=lambda *a, **k: real(*a, **k)), \
+                mock.patch.object(repertoire_mod, "load_repertoire_pgn_file", side_effect=ValueError("odd")):
+            state = self.start()
+        self.assertEqual((len(state.exercises), len(state.openings), len(state.games)), (0, 0, 1))
+        problems = {p["book"]: p["error"] for p in state.book_problems["errors"]}
+        self.assertEqual(sorted(problems), ["book", "white rep"])
+        self.assertIn("gone", problems["book"])
+
+    def test_an_empty_app_starts_without_errors(self):
+        self.tmp.cleanup()
+        state = self.start()
+        self.assertEqual((state.exercises, state.openings, state.games), ([], [], []))
+        self.assertEqual(state.book_problems, {"errors": [], "unreadable": []})
 
 
 NEW_LINES_PGN = """[Event "A1 Ruy Lopez"]
@@ -1063,19 +901,14 @@ class TestNewLineOrder(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         path = lambda *parts: os.path.join(self.tmp.name, *parts)  # noqa: E731
-        os.makedirs(path("rep"))
-        os.makedirs(path("repertoire_cache"))
-        open(path("rep", "white_rep.si5"), "wb").close()
-        with open(path("repertoire_cache", "white_rep.pgn"), "w", encoding="utf-8") as f:
-            f.write(NEW_LINES_PGN)
+        sample_books.put(self.tmp.name, "repertoire", "white_rep", NEW_LINES_PGN)
         with open(path("settings.json"), "w", encoding="utf-8") as f:
-            json.dump({"exercises_dir": path("none"), "repertoire_dir": path("rep"), "games_dir": path("none"),
-                       "scid_dir": path("none"), "lichess_username": "tester"}, f)
+            json.dump({"lichess_username": "tester"}, f)
         self.app = server.AppState(settings_path=path("settings.json"), progress_path=path("progress.json"),
-                                   sync_state_path=path("sync_state.json"), cache_dir=path("pgn_cache"))
+                                   sync_state_path=path("sync_state.json"))
         self.games = []
         self.app.lichess.games = lambda *_: self.games
-        self.app.run_sync(cached_only=True)
+        self.app.load_books()
 
     def _play(self, *games):
         self.games = [{"id": str(i), "t": int((time.time() - 86400) * 1000), "c": "w", "s": "rapid", "m": m}

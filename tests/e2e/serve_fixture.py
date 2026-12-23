@@ -1,14 +1,12 @@
-"""Serve SCID Drills on fixed sample data for the browser tests (no SCID install needed).
+"""Serve SCID Drills on fixed sample data for the browser tests (nothing to install).
 
 Usage: python tests/e2e/serve_fixture.py [port]   (default 0 = any free port)
 
 Prints the server URL on its first line, then serves until stdin closes (the browser tests close it
 to stop the server cleanly, which also removes the data folder) or Ctrl+C.
 
-Creates a throwaway data folder with empty stand-in .si5 files and replaces the SCID export with a
-copy of the matching PGN from tests/e2e/fixtures, so syncing works anywhere. The daily new-exercise
-limit is 2 so the tests can reach it quickly. The games folder holds Master_Games (two short games).
-Lichess is never contacted: the account "tester" has the games in LICHESS_GAMES, served by a fake API.
+Creates a throwaway data folder whose library holds the PGNs from tests/e2e/fixtures. The daily
+new-exercise limit is 2 so the tests can reach it quickly. Master_Games has two short games. Lichess is never contacted: the account "tester" has the games in LICHESS_GAMES, served by a fake API.
 """
 import atexit
 import json
@@ -23,11 +21,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
+import lichess  # noqa: E402
+import sample_books  # noqa: E402
 import scid5_sample  # noqa: E402
-import scid_sync  # noqa: E402
 import server  # noqa: E402
-
-FIXTURES = os.path.join(HERE, "fixtures")
 
 # (id, moves, tester's colour, days ago) for the fake Lichess account "tester"
 LICHESS_GAMES = [
@@ -116,9 +113,14 @@ def fake_lichess(username, params):
     return iter(sorted(out, key=lambda r: r["createdAt"]))
 
 
-def fake_export(si5_path, out_pgn_path, scid_dir=None, timeout=None):
-    stem = os.path.splitext(os.path.basename(si5_path))[0]
-    shutil.copyfile(os.path.join(FIXTURES, f"{stem}.pgn"), out_pgn_path)
+def fake_game(game_id):
+    """A game of LICHESS_GAMES as Lichess exports it."""
+    moves, colour = next((m, c) for gid, m, c, _ in LICHESS_GAMES if gid == game_id)
+    white, black = ("tester", "Opponent") if colour == "white" else ("Opponent", "tester")
+    result = "1-0" if colour == "white" else "0-1"
+    san = " ".join(f"{i // 2 + 1}. {m}" if i % 2 == 0 else m for i, m in enumerate(moves.split()))
+    return (f'[Event "rated blitz game"]\n[Site "https://lichess.org/{game_id}"]\n[Date "2026.12.01"]\n'
+            f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n[WhiteElo "1700"]\n\n{san} {result}\n\n\n')
 
 
 class FilePicker:
@@ -136,15 +138,9 @@ def main():
     tmp = tempfile.mkdtemp(prefix="scid-drills-e2e-")
     atexit.register(shutil.rmtree, tmp, True)
 
-    ex_dir = os.path.join(tmp, "exercises")
-    rep_dir = os.path.join(tmp, "repertoire")
-    games_dir = os.path.join(tmp, "collections")
-    os.makedirs(ex_dir)
-    os.makedirs(rep_dir)
-    os.makedirs(games_dir)
-    open(os.path.join(ex_dir, "Endgames.si5"), "wb").close()
-    open(os.path.join(rep_dir, "White_Repertoire.si5"), "wb").close()
-    open(os.path.join(games_dir, "Master_Games.si5"), "wb").close()
+    sample_books.put(tmp, "exercise", "Endgames")
+    sample_books.put(tmp, "repertoire", "White_Repertoire")
+    sample_books.put(tmp, "game", "Master_Games")
 
     # A small database to import as a reference database
     sample = os.path.join(tmp, "Sample_Games")
@@ -155,34 +151,28 @@ def main():
     with open(settings_path, "w", encoding="utf-8") as f:
         json.dump({
             "training": {"full": 0},
-            "exercises_dir": ex_dir,
-            "repertoire_dir": rep_dir,
-            "games_dir": games_dir,
-            "scid_dir": os.path.join(tmp, "no_scid"),
             # No engine, so results don't depend on what's installed (tests fake its verdicts)
             "engine_path": os.path.join(tmp, "no_engine"),
             "new_per_day": 2,
             "opening_new_per_day": 5,
             "opponent_delay_ms": 50,
             "sound_enabled": False,
-            "auto_sync_on_startup": False,
         }, f)
 
     with open(os.path.join(tmp, "lichess_blunders.json"), "w", encoding="utf-8") as f:
         json.dump({"version": 1, "scanned": {}, "dismissed": [], "checks": BLUNDER_CHECKS}, f)
 
-    scid_sync.export_scid_to_pgn = fake_export
+    lichess.fetch_pgn = fake_game
     state = server.AppState(
         settings_path=settings_path,
         progress_path=os.path.join(tmp, "progress.json"),
         sync_state_path=os.path.join(tmp, "sync_state.json"),
-        cache_dir=os.path.join(tmp, "pgn_cache"),
         dialog_provider=FilePicker(sample),
     )
     state.lichess._stream = fake_lichess
-    summary = state.run_sync()
-    if summary.get("errors"):
-        raise SystemExit(f"fixture sync failed: {summary['errors']}")
+    state.load_books()
+    if any(state.book_problems.values()):
+        raise SystemExit(f"The sample books can't be read: {state.book_problems}")
 
     # Tailscale is never asked here, and the PC's sleep is never touched
     srv = server.DrillsServer(app_state=state, port=port, remote_options={

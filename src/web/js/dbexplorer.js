@@ -376,7 +376,7 @@ mixinMethods(ScidDrillsApp, class DbExplorerMethods {
     this.xp.data = null;
   }
 
-  // A sync, a settings change or new Lichess games: what's remembered about your lines is out of date
+  // Changed books, a settings change or new Lichess games: what's remembered about your lines is out of date
   _xpLinksChanged() {
     const xp = this.xp;
     xp.seen.clear();

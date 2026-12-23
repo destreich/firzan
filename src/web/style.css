@@ -2839,6 +2839,11 @@ input.queue-search {
   color: var(--accent-fg);
 }
 .lc-drill-btn:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+.lc-save-btn { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.5rem; margin-right: 0.25rem; border: none; border-radius: var(--radius); background: none; color: var(--text-muted); cursor: pointer; }
+.lc-save-btn:hover { background: var(--surface-hi); color: var(--text-strong); }
+.lc-save-btn.is-saved { color: var(--accent-text); }
+.lc-save-btn:disabled { opacity: 0.4; cursor: default; }
+.lc-save-btn:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
 .lc-ext-hint {
   display: inline-flex;
   align-items: center;
@@ -5609,7 +5614,7 @@ input.queue-search {
 #page-stats .stats-table :is(th, td):last-child { padding-right: 0.72rem; }
 #page-stats .stats-table .stats-ch-row.in-fam td:first-child { padding-left: 1.9rem; }
 #page-stats .stats-table-lcrecent .col-link {
-  width: 2.85rem;
+  width: 4.8rem;
   padding-left: 0.25rem;
   padding-right: 0.65rem;
   text-align: right;

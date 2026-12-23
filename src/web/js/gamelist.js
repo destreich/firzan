@@ -310,7 +310,6 @@ mixinMethods(ScidDrillsApp, class GameListMethods {
     if (kind === "mine") this._xpForgetYours();
     this.applyServerState(await apiGet("/api/state"));
     this._renderViewerList();
-    if (res.left_scid) this.showToast(`${res.games[0]?.db_label || name} is now edited here, so SCID no longer updates it.`, "info", 6000);
     if (op.type !== "remove") await this.openGame(res.id);
     else if (this._viewerGame(next)) await this.openGame(next);
     else await this._openFirstGame();

@@ -29,7 +29,6 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
   _bindLibrary() {
     document.getElementById("btn-lib-folder").addEventListener("click", () => apiPost("/api/open-cache"));
     document.getElementById("btn-lib-add").addEventListener("click", () => this._addToLibrary());
-    document.getElementById("btn-sync-dbs").addEventListener("click", () => this.triggerSync(false, false));
     const page = document.getElementById("library");
     page.addEventListener("click", (e) => this._onLibraryClick(e));
     page.addEventListener("keydown", (e) => {
@@ -97,11 +96,10 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
 
   _bookRowHtml(b, drilled) {
     const name = escapeHtml(b.display_name);
-    const from = b.follow ? `Updated from SCID: ${b.origin}` : b.origin ? "Came from SCID; no longer updated from there" : "";
     const tags = (b.added_count > 0 ? `<span class="db-delta">+${b.added_count} new</span>` : "") +
       (b.parse_issue_count > 0 ? `<span class="db-issues" title="${escapeHtml(parseIssueTitle(b.parse_issue_count, b.parse_issues))}">⚠ ${b.parse_issue_count} unreadable</span>` : "");
     const chapters = b.kind === "repertoire" ? `<span class="lib-sub">${many(b.game_count, "chapter")}</span>` : "";
-    const nameCell = `<td class="lib-name" title="${escapeHtml(from)}"><strong>${name}</strong>${chapters}${tags}</td>`;
+    const nameCell = `<td class="lib-name"><strong>${name}</strong>${chapters}${tags}</td>`;
     const zero = (n) => (n ? "" : " is-zero");
     let cells;
     if (drilled) {
@@ -173,7 +171,6 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       ["Add games from a PGN…", () => this._appendGames(book)],
       SCID_REMOTE ? ["Download PGN", () => this._downloadBook(book)] : ["Show PGN file", () => apiPost("/api/open-cache", { kind, name })],
       ["History…", () => this._historyDialog(book)],
-      book.origin && [book.follow ? "Stop updating from SCID" : "Update from SCID again", () => this._followScid(book)],
       null,
       ["Delete", () => this._deleteBook(book), true],
     ].filter((x) => x === null || x);
@@ -200,7 +197,6 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
 
   // A change to the library. Returns whether it worked; `quiet`: throw instead of a message.
   async _libraryAction(payload, done, quiet = false) {
-    this.setSyncBusy(true);
     try {
       const st = await apiPost("/api/library", payload);
       if (st.error) throw new Error(st.error);
@@ -213,14 +209,7 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       if (quiet) throw err;
       this.showToast(err.message, "bad", 7000);
       return false;
-    } finally {
-      this.setSyncBusy(false);
     }
-  }
-
-  // SCID would put its own version back at the next sync, so a book changed here goes its own way
-  _leaveScidNote(book) {
-    return book.follow ? "\n\nFrom then on, syncing with SCID no longer changes this book." : "";
   }
 
   async _appendGames(book) {
@@ -231,7 +220,7 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       input.click();
     });
     if (!file) return;
-    if (!window.confirm(`Add the games in ${file.name} to ${book.display_name}?${this._leaveScidNote(book)}`)) return;
+    if (!window.confirm(`Add the games in ${file.name} to ${book.display_name}?`)) return;
     try {
       const text = await readPgnFile(file);
       await this._libraryAction({ action: "append", kind: book.kind, name: book.name, text }, `Added to ${book.display_name}.`);
@@ -246,15 +235,6 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     const url = URL.createObjectURL(new Blob([res.pgn], { type: "application/x-chess-pgn" }));
     Object.assign(document.createElement("a"), { href: url, download: res.name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
-
-  _followScid(book) {
-    const { kind, name, display_name: title } = book;
-    const ask = book.follow
-      ? `Stop updating ${title} from SCID?\n\nThe book stays as it is now, whatever changes in SCID.`
-      : `Update ${title} from SCID again?\n\nSCID's version replaces the one here. This one stays in the book's History.`;
-    if (!window.confirm(ask)) return;
-    this._libraryAction({ action: "follow", kind, name, on: !book.follow }, book.follow ? `${title} no longer follows SCID.` : `${title} follows SCID again.`);
   }
 
   _deleteBook(book) {
@@ -373,13 +353,12 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
       : `<p>No earlier versions yet. The app keeps one from before the first change of each day.</p>`);
     dlg.addEventListener("click", (e) => {
       const version = e.target.closest("[data-version]")?.dataset.version;
-      if (!version || !window.confirm(`Go back to ${book.display_name} as it was on ${when(version)}?\n\nToday's version is kept in History too.${this._leaveScidNote(book)}`)) return;
+      if (!version || !window.confirm(`Go back to ${book.display_name} as it was on ${when(version)}?\n\nToday's version is kept in History too.`)) return;
       run(() => this._libraryAction({ action: "restore", kind: book.kind, name: book.name, version }, `${book.display_name} is back to its earlier version.`, true));
     });
   }
 
   async updateDatabases(payload) {
-    this.setSyncBusy(true);
     try {
       const st = await apiPost("/api/databases", payload);
       this.applyServerState(st);
@@ -387,8 +366,6 @@ mixinMethods(ScidDrillsApp, class LibraryMethods {
     } catch (err) {
       this.showToast(`Could not change that: ${err.message}`, "bad");
       this.renderDatabases();
-    } finally {
-      this.setSyncBusy(false);
     }
   }
 });

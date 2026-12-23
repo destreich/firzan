@@ -510,7 +510,6 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     this._bkRowsSoon();
     if (book !== this.gv.book || this.gv.page !== "book") return res;
     this._gvStatus("Saved");
-    if (res.left_scid) this.showToast(`${book.display_name} is now edited here, so SCID no longer updates it.`, "info", 6000);
     this.gv.open = null;
     this._bkTake(res);
     return res;

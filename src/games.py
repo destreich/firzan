@@ -31,7 +31,7 @@ NAMED_PLIES = 36   # no opening in the list has more
 
 # Lichess/ChessBase-style embedded commands such as [%cal Gf3e5] or [%csl Rd7]
 COMMAND_RE = re.compile(r"\[%[^\]]*\]")
-_LICHESS_GAME_RE = re.compile(r"lichess\.org/([A-Za-z0-9]{8})")
+_LICHESS_GAME_RE = re.compile(r"lichess\.org/(?:game/)?([A-Za-z0-9]{8})")
 
 
 def clean_comment(text):
@@ -210,7 +210,7 @@ MASTER_CHAPTER = "Master games"  # their chapter in the Game mistakes book
 
 
 def missed_card_id(game_id, ply):
-    """Stable card id for the game move at `ply`, so review history survives re-syncs."""
+    """Stable card id for the game move at `ply`, so review history survives the books being read again."""
     return "missed:" + hashlib.sha1(f"{game_id}|{ply}".encode()).hexdigest()[:12]
 
 
@@ -416,6 +416,12 @@ def mark_my_sides(games, username=""):
     for g in games:
         white, black = _name_key(g.white) in me, _name_key(g.black) in me
         g.my_side = "White" if white and not black else "Black" if black and not white else ""
+
+
+def lichess_ids(games):
+    """{the id on Lichess: the game} for the games that are from there."""
+    found = ((_LICHESS_GAME_RE.search(g.pgn), g) for g in games)
+    return {link.group(1): g for link, g in found if link}
 
 
 def played_records(games, known=()):

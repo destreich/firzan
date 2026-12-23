@@ -1,7 +1,6 @@
 """Tests for games.py (master game parsing and guess history) and the Games API endpoints."""
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -12,7 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import games  # noqa: E402
 import repertoire  # noqa: E402
-import scid_sync  # noqa: E402
+import sample_books  # noqa: E402
 import server  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e", "fixtures", "Master_Games.pgn")
@@ -304,36 +303,21 @@ class TestMissedMoves(unittest.TestCase):
 
 
 class TestGamesApi(unittest.TestCase):
-    """A live server whose games folder holds the fixture collection (export faked by a copy)."""
+    """A live server whose games folder holds the fixture collection."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        games_dir = os.path.join(self.tmp.name, "collections")
-        os.makedirs(games_dir)
-        open(os.path.join(games_dir, "Master_Games.si5"), "wb").close()
-        settings_path = os.path.join(self.tmp.name, "settings.json")
-        with open(settings_path, "w", encoding="utf-8") as f:
-            json.dump({
-                "exercises_dir": os.path.join(self.tmp.name, "no_exercises"),
-                "repertoire_dir": os.path.join(self.tmp.name, "no_repertoire"),
-                "games_dir": games_dir,
-                "scid_dir": os.path.join(self.tmp.name, "no_scid"),
-            }, f)
-
-        self._real_export = scid_sync.export_scid_to_pgn
-        scid_sync.export_scid_to_pgn = lambda si5, out, scid_dir=None, timeout=None: shutil.copyfile(FIXTURE, out)
+        sample_books.put(self.tmp.name, "game", "Master_Games")
         self.state = server.AppState(
-            settings_path=settings_path,
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
-        self.summary = self.state.run_sync()
+        self.state.load_books()
         self.srv = server.DrillsServer(app_state=self.state, port=0)
         self.url = self.srv.start().rstrip("/")
 
     def tearDown(self):
-        scid_sync.export_scid_to_pgn = self._real_export
         self.srv.stop()
         self.tmp.cleanup()
 
@@ -348,7 +332,7 @@ class TestGamesApi(unittest.TestCase):
             return json.loads(resp.read().decode("utf-8"))
 
     def test_state_detail_and_record(self):
-        self.assertEqual(self.summary["game_count"], 2)
+        self.assertEqual(self.state.book_problems, {"errors": [], "unreadable": []})
         st = self._get("/api/state")
         self.assertEqual(len(st["games"]), 2)
         row = st["games"][0]
@@ -358,7 +342,6 @@ class TestGamesApi(unittest.TestCase):
         self.assertIsNone(row["best_pct"])
         col = st["game_collections"][0]
         self.assertEqual((col["name"], col["game_count"], col["played"], col["annotated"]), ("Master_Games", 2, 0, 1))
-        self.assertIn("games_dir", st["path_defaults"])
 
         detail = self._get(f"/api/game/{row['id']}")
         self.assertEqual(detail["tree"]["children"][0]["san"], "e4")
@@ -432,15 +415,14 @@ class TestGamesApi(unittest.TestCase):
             "game_id": row["id"], "side": "White", "start_ply": 30, "results": [{"ply": 31, "result": "missed"}],
         })
         self.assertEqual(res2["missed_cards"], [])
-        self.state.run_sync(force=True)
+        self.state.load_books()
         self.assertIn(card["id"], self.state.exercises_by_id)
         restarted = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
-        restarted.run_sync()
+        restarted.load_books()
         self.assertIn(card["id"], restarted.exercises_by_id)
         self.assertEqual(restarted.progress.attempts(card["id"]), 1)
 

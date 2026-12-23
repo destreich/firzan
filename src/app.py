@@ -382,11 +382,6 @@ class _WebviewDialogProvider:
         res = self.window.create_file_dialog(webview.FileDialog.FOLDER, directory=directory)
         return os.path.normpath(res[0]) if res else None
 
-    def pick_si5_file(self, initial=None):
-        if self.window is None:
-            return server._tk_pick_si5_file(initial)
-        return self._pick_file(initial, "SCID 5 Database (*.si5)")
-
     def pick_games_file(self, initial=None):
         if self.window is None:
             return server._tk_pick_games_file(initial)
@@ -405,7 +400,7 @@ class _WebviewDialogProvider:
 
 def main(argv=None):
     _configure_windows_shell()
-    parser = argparse.ArgumentParser(description="SCID Drills — Spaced-repetition SCID chess exercise trainer")
+    parser = argparse.ArgumentParser(description="SCID Drills — Spaced-repetition chess trainer")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native window")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: ephemeral)")
     parser.add_argument("--background", action="store_true",
@@ -427,7 +422,7 @@ def _run(args):
     state = server.AppState(dialog_provider=dialog_provider, autostart=desktop.Autostart())
     srv = server.DrillsServer(app_state=state, port=args.port)
     url = srv.start()
-    state.start_startup_sync()
+    state.start_loading()
     state.apply_desktop_settings()  # brings the "start with Windows" entry in line with the settings
     desktop.write_instance(srv.port, srv.api_token)
 

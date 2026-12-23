@@ -226,7 +226,7 @@ class TestExplorer(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         state = server.AppState(
-            settings_path=os.path.join(folder.name, "settings.json"), cache_dir=os.path.join(folder.name, "pgn"),
+            settings_path=os.path.join(folder.name, "settings.json"),
             progress_path=os.path.join(folder.name, "progress.json"),
             sync_state_path=os.path.join(folder.name, "sync.json"))
         state.refdb = self.library

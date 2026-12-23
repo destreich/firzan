@@ -242,30 +242,27 @@ test("Stats compares matching periods and carries the Game mistakes filter into 
 });
 
 
-test("Startup sync finishes behind the launch screen and opens Drills in browse mode", async ({app:page})=>{
-  // The app syncs once when it starts, on the server; a window opened meanwhile waits for it
+test("Reading the books finishes behind the launch screen and opens Drills in browse mode", async ({app:page})=>{
+  // The app reads its books once when it starts; a window opened meanwhile waits for it
   const state=await page.evaluate(()=>window.app.state);
   const cards=[];
-  let syncRequests=0;
   page.on("request",r=>{
     if (/\/api\/(exercise|opening)\//.test(r.url())) cards.push(r.url());
-    if (/\/api\/sync$/.test(r.url())) syncRequests++;
   });
-  let syncing=true;
-  await page.route("**/api/state",route=>route.fulfill({json:{...state,syncing}}));
-  await page.route("**/api/revision",route=>route.fulfill({json:{revision:state.revision,study_day:state.study_day,syncing}}));
+  let loading=true;
+  await page.route("**/api/state",route=>route.fulfill({json:{...state,loading}}));
+  await page.route("**/api/revision",route=>route.fulfill({json:{revision:state.revision,study_day:state.study_day,loading}}));
   await page.reload();
   try {
-    await expect(page.locator("#launch-status")).toHaveText("Syncing SCID databases…");
+    await expect(page.locator("#launch-status")).toHaveText("Reading your books…");
     await expect(page.locator("#page-drills")).toBeHidden();
     await page.keyboard.press("Space");
   } finally {
-    syncing=false;
+    loading=false;
   }
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
   await expect(page.locator("#launch")).toHaveCount(0);
   expect(cards).toEqual([]);
-  expect(syncRequests).toBe(0);
   await page.click("#nav-openings");
   await expect(page.locator("#page-drills.browsing")).toBeVisible();
 });

@@ -1,5 +1,4 @@
 """Changing an exercise book or a repertoire in the book editor (bookedit.py)."""
-import json
 import os
 import sys
 import tempfile
@@ -25,14 +24,8 @@ class BookEdit(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
-        # Empty folders, so that no SCID databases on this computer are read
-        folders = {f"{kind}_dir": os.path.join(self.dir, "scid", kind) for kind in ("exercises", "repertoire", "games", "my_games")}
-        for folder in folders.values():
-            os.makedirs(folder)
-        with open(os.path.join(self.dir, "settings.json"), "w", encoding="utf-8") as f:
-            json.dump(folders, f)
         self.app = self.start()
-        self.app.run_sync()
+        self.app.load_books()
         for kind, title, text in (("exercise", "Mates", MATE + GAME), ("repertoire", "White", LINES),
                                   ("mine", "Otb", '[White "A"]\n[Black "B"]\n\n1. d4 *\n')):
             self.app.library_action({"action": "add", "kind": kind, "title": title, "text": text, "side": "White"})
@@ -40,7 +33,7 @@ class BookEdit(unittest.TestCase):
     def start(self):
         return server.AppState(
             settings_path=os.path.join(self.dir, "settings.json"), progress_path=os.path.join(self.dir, "progress.json"),
-            sync_state_path=os.path.join(self.dir, "sync_state.json"), cache_dir=os.path.join(self.dir, "cache"))
+            sync_state_path=os.path.join(self.dir, "sync_state.json"))
 
     def text(self, kind="exercise", name="Mates"):
         return self.app.library.read(kind, name)
@@ -64,7 +57,7 @@ class BookEdit(unittest.TestCase):
     def assertSameAfterRestart(self):
         now = [(e.id, e.fen, e.ref, e.prompt) for e in self.app.exercises], self.lines()
         again = self.start()
-        again.run_sync()
+        again.load_books()
         self.assertEqual(([(e.id, e.fen, e.ref, e.prompt) for e in again.exercises],
                           {ln.id: ln.mainline_san() for ln in again.openings}), now)
         self.assertFalse(any(c.is_new for c in (*again.exercises, *again.openings) if c.id in self.old))
@@ -179,7 +172,7 @@ class BookEdit(unittest.TestCase):
         with self.assertRaises(ValueError):    # its moves are changed on the Games page
             self.do("mine", "play", index=2, book="Otb", moves=["e2e4"])
         again = self.start()
-        again.run_sync()
+        again.load_books()
         self.assertIn(res["id"], again.games_by_id)
         base = gameedit.stamp(self.text("mine", "Otb")[slice(*gameedit.spans(self.text("mine", "Otb"))[1])])
         self.do("mine", "remove", index=2, book="Otb", base=base)

@@ -178,6 +178,7 @@ test("library: start an empty book in the editor", async ({ app: page }) => {
   await page.click("#bk-new");
   await page.click('[data-act="start"]');
   await page.click('[data-act="use"]');
+  await page.waitForFunction(() => window.app.gv.book?.items.length === 1 && window.app.gv.open);
   await play(page, "e2e4", "e7e5");
   await expect(page.locator("#bk-foot")).toContainText("Not started yet");
   await page.click("#bk-back");

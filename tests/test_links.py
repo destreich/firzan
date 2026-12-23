@@ -135,7 +135,7 @@ class TestApp(unittest.TestCase):
             return os.path.join(folder.name, name)
         with open(path("lichess_games.json"), "w", encoding="utf-8") as f:
             json.dump({"version": 0, "games": []}, f)
-        self.state = server.AppState(settings_path=path("settings.json"), cache_dir=path("pgn"),
+        self.state = server.AppState(settings_path=path("settings.json"),
                                      progress_path=path("progress.json"), sync_state_path=path("sync.json"))
         self.state.openings = lines()
         self.state.openings_by_id = {ln.id: ln for ln in self.state.openings}

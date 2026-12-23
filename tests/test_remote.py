@@ -93,12 +93,11 @@ class ServerCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         with open(os.path.join(self.tmp.name, "settings.json"), "w", encoding="utf-8") as f:
-            json.dump({"games_dir": os.path.join(self.tmp.name, "no_games"), "auto_sync_on_startup": False}, f)
+            json.dump({}, f)
         self.state = server.AppState(
             settings_path=os.path.join(self.tmp.name, "settings.json"),
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
-            cache_dir=os.path.join(self.tmp.name, "pgn_cache"),
         )
         self.me = {"state": "running", "ip": "127.0.0.1", "dns": "home-pc.tail1234.ts.net", "name": "home-pc",
                    "user": ME}

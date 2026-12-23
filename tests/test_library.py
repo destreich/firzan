@@ -1,16 +1,20 @@
-"""The library: books as PGN files, taken over from SCID once, with earlier versions kept."""
+"""The library: books as PGN files, with earlier versions kept."""
+import io
 import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+import bookedit  # noqa: E402
 import games as games_mod  # noqa: E402
 import library  # noqa: E402
-import scid_sync  # noqa: E402
+import lichess  # noqa: E402
+import sample_books  # noqa: E402
 import server  # noqa: E402
 
 BOOK = '[Event "Ch 1"]\n[SetUp "1"]\n[FEN "8/8/8/8/8/4k3/4P3/3QK3 w - - 0 1"]\n\n1. Qd3+ Kf4 2. Qf3+ *\n'
@@ -91,104 +95,62 @@ class LibraryFiles(unittest.TestCase):
 
 
 class LibraryInTheApp(unittest.TestCase):
-    """SCID's exports are faked: `self.scid` holds the PGN each database exports."""
-
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
-        self.scid = {"yusupov_boost": BOOK, "White_Rep": LINES, "Classics": MINE, "otb": MINE}
-        for folder, name in (("exercises", "yusupov_boost"), ("repertoire", "White_Rep"),
-                             ("collections", "Classics"), ("games", "otb")):
-            os.makedirs(os.path.join(self.dir, folder))
-            self.touch(folder, name)
-        self.exports = []
-        patcher = mock.patch.object(scid_sync, "export_scid_to_pgn", self.export)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        with open(os.path.join(self.dir, "settings.json"), "w", encoding="utf-8") as f:
-            json.dump({"exercises_dir": self.path("exercises"), "repertoire_dir": self.path("repertoire"),
-                       "games_dir": self.path("collections")}, f)
+        for kind, name, text in (("exercise", "yusupov_boost", BOOK), ("repertoire", "White_Rep", LINES),
+                                 ("game", "Classics", MINE), ("mine", "otb", MINE)):
+            sample_books.put(self.dir, kind, name, text)
         self.app = self.start()
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
 
-    def touch(self, folder, name, text="1"):
-        with open(self.path(folder, f"{name}.si5"), "w", encoding="utf-8") as f:
-            f.write(text)
-
-    def export(self, si5, target, scid_dir=None):
-        name = os.path.splitext(os.path.basename(si5))[0]
-        self.exports.append(name)
-        with open(target, "w", encoding="utf-8") as f:
-            f.write(self.scid[name])
-        return target
-
     def start(self):
         return server.AppState(settings_path=self.path("settings.json"), progress_path=self.path("progress.json"),
-                               sync_state_path=self.path("sync_state.json"), cache_dir=self.path("pgn_cache"))
+                               sync_state_path=self.path("sync_state.json"))
 
     def act(self, action, kind, name="", **more):
         return self.app.library_action({"action": action, "kind": kind, "name": name, **more})
 
-    def test_old_copies_are_taken_over_with_ids_and_progress(self):
-        # What the version before the library left: its copy of the book, and the sync state
-        os.makedirs(self.path("pgn_cache"))
-        with open(self.path("pgn_cache", "yusupov_boost.pgn"), "w", encoding="utf-8") as f:
-            f.write(BOOK)
-        db, = scid_sync.discover_databases(self.path("exercises"))
-        state = scid_sync.SyncState(self.path("sync_state.json"))
-        state.update("yusupov_boost", db["fingerprint"], "x", ["yusupov_boost:1"], 1)
-        state.save()
-        self.app = self.start()
-        self.app.run_sync()
-        self.assertNotIn("yusupov_boost", self.exports)  # it hasn't changed, so it isn't exported again
-        self.assertTrue(self.app.exercises[0].id.startswith("yusupov_boost:"))
-        self.assertEqual(self.app.exercises[0].db_label, "Yusupov: Boost Your Chess")
-        self.assertTrue(os.path.isfile(self.path("library", "Exercise books", "yusupov_boost.pgn")))
-        self.assertTrue(os.path.isfile(self.path("pgn_cache", "yusupov_boost.pgn")))
-
-    def test_books_follow_scid_until_told_otherwise(self):
-        self.app.run_sync()
-        self.scid["yusupov_boost"] = BOOK + "\n" + MORE
-        self.touch("exercises", "yusupov_boost", "22")
-        self.app.run_sync()
-        self.assertEqual(len(self.app.exercises), 2)
+    def test_going_back_to_an_earlier_version(self):
+        self.app.load_books()
+        self.app.library.append("exercise", "yusupov_boost", MORE)
+        self.app.load_books()
+        self.assertEqual([e.is_new for e in self.app.exercises], [False, True])
         version, = self.app.library.versions("exercise", "yusupov_boost")
-
-        # Going back to an earlier version is a change of yours: SCID doesn't undo it
         st = self.act("restore", "exercise", "yusupov_boost", version=version["id"])
         self.assertEqual(len(st["exercises"]), 1)
-        self.assertFalse(st["databases"][0]["follow"])
-        self.touch("exercises", "yusupov_boost", "333")
-        self.app.run_sync(force=True)
-        self.assertEqual(len(self.app.exercises), 1)
-        self.act("follow", "exercise", "yusupov_boost", on=True)
-        self.assertEqual(len(self.app.exercises), 2)
 
-    def test_a_book_stays_without_its_scid_file(self):
-        self.app.run_sync()
-        ids = [e.id for e in self.app.exercises]
-        os.remove(self.path("exercises", "yusupov_boost.si5"))
+    def test_books_that_came_from_scid_are_now_like_any_other(self):
+        self.app.load_books()
+        index = self.app.library.index_path
+        with open(index, encoding="utf-8") as f:
+            data = json.load(f)
+        books = data["books"].values() if isinstance(data["books"], dict) else data["books"]
+        for book in books:
+            book.update(origin="C:/SCID/x.si5", follow=True)
+        with open(index, "w", encoding="utf-8") as f:
+            json.dump(data, f)
         self.app = self.start()
-        self.app.run_sync()
-        self.assertEqual([e.id for e in self.app.exercises], ids)
-        self.assertEqual(self.app.sync_errors, [])
+        self.app.load_books()
+        self.assertEqual((len(self.app.exercises), self.app.exercises[0].db_label), (1, "Yusupov: Boost Your Chess"))
+        self.assertEqual({(b["origin"], "follow" in b) for b in self.app.library.books.values()}, {("C:/SCID/x.si5", False)})
 
-    def test_deleting_keeps_the_history_and_sync_does_not_bring_it_back(self):
-        self.app.run_sync()
+    def test_deleting_keeps_the_history(self):
+        self.app.load_books()
         card = self.app.exercises[0].id
         self.app.record_result(card, solved=True)
         st = self.act("delete", "exercise", "yusupov_boost")
         self.assertEqual(st["exercises"], [])
-        self.app.run_sync(force=True)
+        self.app.load_books()
         self.assertEqual(self.app.exercises, [])
         st = self.act("undelete", "exercise", "yusupov_boost")
         self.assertEqual([(e["id"], e["attempts"]) for e in st["exercises"]], [(card, 1)])
 
-    def test_switched_off_books_are_copied_but_not_drilled(self):
-        self.app.run_sync()
+    def test_switched_off_books_are_not_drilled(self):
+        self.app.load_books()
         line = self.app.openings[0].id
         for payload in ({"action": "toggle", "kind": "repertoire", "name": "White_Rep"},
                         {"action": "toggle", "kind": "exercise", "name": "yusupov_boost"}):
@@ -197,30 +159,30 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertEqual((st["repertoires"][0]["off"], st["repertoires"][0]["line_count"]), (True, 1))
         self.assertEqual((st["databases"][0]["selected"], st["databases"][0]["exercise_count"]), (False, 1))
 
-        # A change in SCID still arrives, and its lines keep their progress when it's switched on
-        self.scid["yusupov_boost"] = BOOK + "\n" + MORE
-        self.touch("exercises", "yusupov_boost", "22")
-        self.app.run_sync()
+        # A changed file is still noticed, and a book's lines keep their progress when it's switched on
+        path = sample_books.put(self.dir, "exercise", "yusupov_boost", BOOK + "\n" + MORE)
+        os.utime(path, (time.time() + 5, time.time() + 5))
+        self.app.load_books()
         self.assertEqual((self.app.exercises, self.app.db_stats["yusupov_boost"]["exercise_count"]), ([], 2))
         st = self.app.update_databases({"action": "toggle", "kind": "repertoire", "name": "White_Rep"})
         self.assertEqual([ln["id"] for ln in st["openings"]], [line])
+        st = self.app.update_databases({"action": "toggle", "kind": "exercise", "name": "yusupov_boost"})
+        self.assertEqual(len(st["exercises"]), 2)
 
     def test_a_line_keeps_its_progress_when_its_book_goes_back_a_version(self):
-        self.app.run_sync()
-        self.scid["White_Rep"] = LONGER
-        self.touch("repertoire", "White_Rep", "22")
-        self.app.run_sync()
+        self.app.load_books()
+        self.app.library.change("repertoire", "White_Rep", LONGER)
+        self.app.load_books()
         self.app.record_opening_result(self.app.openings[0].id, solved=True)
         version, = self.app.library.versions("repertoire", "White_Rep")
         st = self.act("restore", "repertoire", "White_Rep", version=version["id"])
         self.assertEqual([ln["attempts"] for ln in st["openings"]], [1])
 
     def test_adding_a_book(self):
-        self.app.run_sync()
+        self.app.load_books()
         st = self.act("add", "repertoire", title="Caro: my way", side="Black", text="\ufeff" + LINES)
         added = next(r for r in st["repertoires"] if r["display_name"] == "Caro: my way")
         self.assertEqual({ln["side"] for ln in st["openings"] if ln["db_name"] == added["name"]}, {"Black"})
-        self.assertFalse(added["follow"])
         st = self.act("add", "exercise", title="Mine", text=BOOK)
         self.assertTrue(next(d for d in st["databases"] if d["name"] == "Mine")["selected"])
         self.assertEqual(len(st["exercises"]), 2)
@@ -236,19 +198,8 @@ class LibraryInTheApp(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act("delete", "exercise", "../settings")
 
-    def test_a_scid_database_with_the_name_of_your_own_book(self):
-        self.app.run_sync()
-        self.act("add", "exercise", title="New one", text=BOOK)
-        self.scid["New_one"] = MORE
-        self.touch("exercises", "New_one")
-        self.app.run_sync()
-        self.app.run_sync()
-        self.assertEqual(sorted(d["display_name"] for d in self.app.discovered_dbs),
-                         ["New one", "New one (SCID)", "Yusupov: Boost Your Chess"])
-        self.assertEqual(len(self.app.exercises), 3)
-
     def test_your_own_games(self):
-        self.app.run_sync()
+        self.app.load_books()
         st = self.app.get_state_payload()
         self.assertEqual([(c["name"], c["game_count"]) for c in st["my_games"]], [("otb", 3)])
         self.assertEqual([c["name"] for c in st["game_collections"]], ["Classics"])
@@ -261,8 +212,9 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertEqual(len(games_mod.played_records(mine, known=[{"id": "other", "m": "d2d4 d7d5"}])), 2)
 
     def test_editing_a_game_keeps_its_history_and_its_missed_moves(self):
-        self.scid["White_Rep"] = '[Event "d4"]\n\n1. d4 d5 *\n'  # a move in the repertoire needs no card
-        self.app.run_sync()
+        # A move in the repertoire needs no card
+        sample_books.put(self.dir, "repertoire", "White_Rep", '[Event "d4"]\n\n1. d4 d5 *\n')
+        self.app.load_books()
         g = next(g for g in self.app.games if not g.mine and g.mainline_plies == 3)
         misses = [{"ply": 1, "result": "first"}, {"ply": 3, "result": "missed"}]
         self.app.record_game_attempt(g.id, "White", 0, misses)
@@ -276,9 +228,8 @@ class LibraryInTheApp(unittest.TestCase):
 
         first = view["text"]
         res = edit({"type": "note", "path": [0], "text": "King's pawn"})
-        self.assertTrue(res["left_scid"])
         self.assertEqual((res["game"]["id"], res["game"]["comment_count"], res["game"]["attempts"]), (g.id, 1, 1))
-        self.assertFalse(edit({"type": "note", "path": [0], "text": ""})["left_scid"])
+        edit({"type": "note", "path": [0], "text": ""})
         self.assertTrue(self.app.get_game_detail(g.id)["last_attempt"])
 
         # Another third move: the card about the old one waits, and so does the review of that attempt
@@ -288,10 +239,9 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertNotIn(card, self.app.exercises_by_id)
         self.assertIsNone(self.app.get_game_detail(g.id)["last_attempt"])
 
-        # A sync and a restart later it's the same game, and nothing came back from SCID
-        self.touch("collections", "Classics", "22")
+        # A restart later it's the same game
         self.app = self.start()
-        self.app.run_sync(force=True)
+        self.app.load_books()
         self.assertEqual(self.app.games_by_id[g.id].root.mainline_child.mainline_child.mainline_child.san, "Bc4")
         self.assertEqual(self.app.guess_history.summary(g.id)["attempts"], 1)
         edit({"type": "text", "text": first, "path": []}, base=self.app.game_view(g.id)["base"])
@@ -300,7 +250,7 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertEqual(self.app.edit_game(g.id, "old", {"type": "delete", "path": [0]}), {"moved": True})
 
     def test_a_games_details(self):
-        self.app.run_sync()
+        self.app.load_books()
         g = next(g for g in self.app.games if g.mine and g.my_side == "Black")
         row = next(r for r in self.app.get_state_payload()["games"] if r["id"] == g.id)
         self.assertEqual((row["side"], row["eco"], row["opening"], row["tags"]), ("Black", "D00", "Queen's Pawn Game", {}))
@@ -315,8 +265,45 @@ class LibraryInTheApp(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "isn't a date"):
             self.app.edit_game(g.id, res["base"], {"type": "tags", "tags": [["Date", "x"]]})
 
+    def test_a_lichess_game_goes_to_the_online_games_once(self):
+        self.app.load_books()
+        text = ('[Event "rated rapid game"]\n[Site "https://lichess.org/newgame1"]\n[White "Just Me"]\n[Black "Di"]\n'
+                '[Result "1-0"]\n\n1. e4 c5 2. Nf3 1-0\n\n\n')
+        with mock.patch.object(lichess, "fetch_pgn", return_value=text) as fetch:
+            added = self.app.add_lichess_game("newgame1")
+            self.assertEqual(self.app.add_lichess_game("newgame1")["id"], added["id"])
+            fetch.assert_called_once()
+            # One that is already in any book of yours isn't fetched either
+            self.assertEqual(self.app.add_lichess_game("abcdefgh")["book"], "otb")
+            fetch.assert_called_once()
+        self.assertEqual((added["book"], added["index"]), ("Online", 1))
+        self.assertEqual(games_mod.lichess_ids(self.app.games)["newgame1"].white, "Just Me")
+        gone = bookedit.edit(self.app, "mine", "Online", added["index"], added["base"], {"type": "remove"})
+        self.assertNotIn("error", gone)
+        self.assertNotIn("newgame1", games_mod.lichess_ids(self.app.games))
+
+        # Another one goes to the book that's there, whatever the case of its name
+        self.app.rename_database("mine", "Online", "My web games")
+        with mock.patch.object(lichess, "fetch_pgn", return_value=text.replace("newgame1", "newgame2")):
+            self.assertEqual(self.app.add_lichess_game("newgame2")["label"], "My web games")
+        with mock.patch.object(lichess, "fetch_pgn", return_value="Not a game"), self.assertRaises(ValueError):
+            self.app.add_lichess_game("newgame3")
+        with self.assertRaisesRegex(lichess.LichessError, "isn't a Lichess game"):
+            lichess.fetch_pgn("../../x")
+
+    def test_a_single_game_from_lichess(self):
+        def answer(text):
+            return mock.patch.object(lichess.urllib.request, "urlopen", return_value=io.BytesIO(text.encode()))
+
+        with answer('[Site "https://lichess.org/game/newgame1"]\n\n1. e4 *\n') as asked:
+            self.assertIn('[Site "https://lichess.org/newgame1"]', lichess.fetch_pgn("newgame1"))
+        self.assertEqual(asked.call_args.args[0].full_url,
+                         "https://lichess.org/game/export/newgame1?clocks=false&evals=false")
+        with answer("<html>"), self.assertRaisesRegex(lichess.LichessError, "something else"):
+            lichess.fetch_pgn("newgame1")
+
     def test_my_games_open_from_my_side(self):
-        self.app.run_sync()
+        self.app.load_books()
         sides = [self.app.game_view(g.id)["side"] for g in self.app.games if g.mine]
         self.assertEqual(sides, ["White", "Black", "White"])
 

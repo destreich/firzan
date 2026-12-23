@@ -6,22 +6,14 @@ import common
 DEFAULT_MARKER_PATTERN = r"\b(?:DIAGRAM|EVALUATION|EXERCISE|TEST|PUZZLE)\s+POSITION\b"
 
 DEFAULTS = {
-    "scid_dir": common.DEFAULT_SCID_DIR,
-    "exercises_dir": common.DEFAULT_EXERCISES_DIR,
-    "repertoire_dir": common.DEFAULT_REPERTOIRE_DIR,
-    "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
-    "my_games_dir": "",            # Your own games; "" = the "games" folder next to the exercises folder
     "engine_path": "",             # Stockfish (file or folder) for grading guesses; "" = detect it
     "engine_check_depth": 16,      # how deep Stockfish looks: move checks in drills and games,
     "engine_depth": 18,            # whole games and blunder scans,
     "engine_live_depth": 26,       # and the engine under the board (see engine.Options)
     "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
-    "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
-    "excluded_dbs": [],            # Databases explicitly toggled off by the user
+    "excluded_dbs": [],            # Exercise books kept in the library but not drilled
     "excluded_repertoires": [],    # Repertoires kept in the library but not drilled
-    "auto_import_new_dbs": True,   # Automatically import new .si5 DBs unless explicitly excluded
-    "extra_dbs": [],               # Optional list of extra .si5 file paths outside exercises_dir
     # Names the user gave databases on the Databases page: {"exercise": {name: label}, "repertoire": {...}}
     "db_display_names": {},
     "theme": "slate",
@@ -43,7 +35,6 @@ DEFAULTS = {
     "opening_start_mode": "branch",     # "branch" (start at branch point) | "start" (from move 1)
     "training": {},
     "opening_learn_new": True,          # Walk through a never-drilled opening line once before testing it
-    "auto_sync_on_startup": True,
     "sound_enabled": True,
     "sound_volume": 50,                # Master sound volume (0 - 100); 50% is calibrated studio default
     "marker_pattern": DEFAULT_MARKER_PATTERN,

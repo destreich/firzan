@@ -23,6 +23,7 @@ import chess
 import common
 
 API_URL = "https://lichess.org/api/games/user/{}"
+GAME_URL = "https://lichess.org/game/export/{}?clocks=false&evals=false"
 SPEEDS = ("bullet", "blitz", "rapid", "classical")
 DEFAULT_SPEEDS = ("blitz", "rapid", "classical")
 DEFAULT_BLUNDER_SPEEDS = ("rapid", "classical")
@@ -37,7 +38,7 @@ REQUEST_TIMEOUT_S = 30
 MONTH_MS = int(30.44 * 86400 * 1000)
 LOOKAHEAD_PLIES = 8  # a move out of book that returns to it within this many plies is a transposition
 TOP_ROWS = 40  # rows kept in each "left book" table
-RECENT_MAX = 500  # most recent games kept in the per-game breakdown
+RECENT_MAX = 1000  # most recent games kept in the per-game breakdown
 CARRY_DAYS = 30  # book moves in your games: this many days against as many before
 _MATE_CP = 10_000
 # "E1 Ruy Lopez - Main Line" -> "Ruy Lopez" (canonical definition in common.py)
@@ -309,6 +310,28 @@ def http_stream(username, params, timeout=REQUEST_TIMEOUT_S):
             line = raw.strip()
             if line:
                 yield json.loads(line)
+
+
+def fetch_pgn(game_id, timeout=REQUEST_TIMEOUT_S):
+    """One game as Lichess exports it, with its details but without clock times and evaluations."""
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", str(game_id or "")):
+        raise LichessError("That isn't a Lichess game")
+    req = urllib.request.Request(GAME_URL.format(game_id),
+                                 headers={"Accept": "application/x-chess-pgn", "User-Agent": "scid-drills"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
+            text = resp.read(1_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        known = {404: "Lichess doesn't have that game any more",
+                 429: "Lichess asks to wait a minute before the next game"}
+        raise LichessError(known.get(exc.code, f"Lichess answered with error {exc.code}")) from exc
+    except OSError as exc:
+        raise LichessError("Lichess can't be reached right now") from exc
+    # Exported one at a time, a game's link has "/game" in it; the rest of the time it hasn't
+    text = text.replace(f"lichess.org/game/{game_id}", f"lichess.org/{game_id}")
+    if f"lichess.org/{game_id}" not in text:
+        raise LichessError("Lichess sent something else than that game")
+    return text
 
 
 class Fetcher:

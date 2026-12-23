@@ -104,7 +104,7 @@ function parseIssueTitle(count, samples) {
     lines.push(`• Game ${s.game}${s.label ? ` (${s.label})` : ""}: ${s.error}`);
   }
   if (count > (samples || []).length) lines.push(`…and ${count - samples.length} more.`);
-  lines.push("Fix the moves in SCID, then sync again.");
+  lines.push("Correct them in the book's PGN file (Library, ⋯), then restart the app.");
   return lines.join("\n");
 }
 

@@ -803,7 +803,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const booksBody = document.getElementById("stats-books-body");
     const rows = st.breakdown || st.books || [];
     if (!rows.length) {
-      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No synced sources yet.</td></tr>`;
+      booksBody.innerHTML = `<tr><td colspan="6" class="stats-empty">No books yet.</td></tr>`;
     } else if (scope === "openings") {
       this._renderGroupedOpeningChapters(booksBody, rows);
     } else {
