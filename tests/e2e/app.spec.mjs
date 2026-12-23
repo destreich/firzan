@@ -276,17 +276,18 @@ test("settings: out-of-range numbers are refused, unsaved edits ask before closi
   await expect(page.locator("#settings-modal")).toBeVisible();
 
   await page.fill("#set-new-cap", "3");
-  // Stockfish: thinking time, threads (1 up to half the cores) and strictness (Engine & Lichess tab)
+  // Stockfish: depths, threads (1 up to half the cores) and strictness (Engine & Lichess tab)
   await page.click('[data-settings-tab="engine"]');
-  await expect(page.locator("#set-engine-think")).toHaveValue("normal");
+  await expect(page.locator("#set-engine-depth")).toHaveValue("18");
+  await expect(page.locator("#set-engine-check-depth option:checked")).toHaveText("Depth 16");
   await expect(page.locator("#set-engine-threads option").first()).toHaveText("1");
-  await page.selectOption("#set-engine-think", "deep");
+  await page.selectOption("#set-engine-depth", "22");
   await page.selectOption("#set-engine-strictness", "strict");
   await page.click("#btn-save-settings");
   await expect(page.locator("#settings-modal")).toBeHidden();
   await page.waitForFunction(() => {
     const s = window.app.state.settings;
-    return s.new_per_day === 3 && s.engine_think === "deep" && s.engine_strictness === "strict" && s.engine_threads === 1;
+    return s.new_per_day === 3 && s.engine_depth === 22 && s.engine_live_depth === 26 && s.engine_strictness === "strict" && s.engine_threads === 1;
   });
 });
 
@@ -3161,6 +3162,7 @@ test("explorer: the live engine follows the board and stops with the page", asyn
   await expect(page.locator("#settings-modal")).toBeHidden();
   await page.click("#xp-engine .switch");
   await expect(page.locator("#xp-evalbar")).toBeHidden();
+  await expect(page.locator("#xp-right th.xp-ev-col")).toBeHidden(); // no Engine column without the engine
 
   // One that answers what we tell it to
   const asked = [];
@@ -3171,9 +3173,12 @@ test("explorer: the live engine follows the board and stops with the page", asyn
     asked.push(route.request().url().endsWith("stop") ? "stop" : `${body.start ? "start" : "ask"} ${body.fen.split(" ")[1]}`);
     return route.fulfill({ json: answer });
   });
-  answer = { available: true, name: "Stockfish 99", done: false, depth: 21, lines: [{ cp: 34, mate: null, pv: e4 }, { cp: null, mate: -3, pv: [{ uci: "a2a3", san: "a3" }] }] };
+  answer = { available: true, name: "Stockfish 99", done: false, depth: 21, target: 26, lines: [{ cp: 34, mate: null, pv: e4 }, { cp: null, mate: -3, pv: [{ uci: "a2a3", san: "a3" }] }] };
   await page.keyboard.press("l"); // also with the switch focused
-  await expect(page.locator("#xp-engine-info")).toHaveText("+0.3Stockfish 99 · depth 21");
+  await expect(page.locator("#xp-engine-info")).toHaveText("+0.3Stockfish 99 · depth 21 of 26");
+  // Its three best moves have their evaluation in the table's Engine column
+  await expect(page.locator("#xp-right th.xp-ev-col")).toBeVisible();
+  await expect(page.locator('#xp-right td[data-ev="e2e4"]')).toHaveText("+0.3");
   await expect(page.locator("#xp-engine .xp-pv").nth(1)).toContainText("#−3");
   await expect(page.locator("#xp-evalbar")).toBeVisible();
   await expect.poll(() => asked.filter((a) => a === "ask w").length).toBeGreaterThan(1);
@@ -3228,6 +3233,7 @@ test("explorer: opened from a drill, it doesn't give the rest of the line away",
 });
 
 test("explorer: a finished drill opens there, and goes on where you left it", async ({ app: page }) => {
+  test.slow(); // an import and two drills
   await page.click("#nav-databases");
   await importReference(page);
   await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
@@ -3308,6 +3314,8 @@ test("games: play through, add moves, notes and marks, undo, and find it all aga
   await expect(page.locator("#gv-saved")).toHaveText("Saved");
   await expect(page.locator("#gv-moves .sl-row").first()).toContainText("2.Bc4");
   await expect(page.locator(".toast").last()).toContainText("side line");
+  // Two marks, the second while the first is still being saved
+  await page.route("**/api/games/edit", async (route) => { await new Promise((ok) => setTimeout(ok, 600)); await route.continue(); }, { times: 1 });
   await page.click('#gv-marks [data-mark="1"]');
   await page.click('#gv-marks [data-mark="14"]');
   await expect(page.locator("#gv-moves .mv-btn.active")).toHaveText("2.Bc4 ! ⩲");
@@ -3425,6 +3433,12 @@ test("games: sort and filter by any field, and choose which fields show", async 
   await rows.first().click();
   await page.keyboard.press("ArrowDown");
   await expect(rows.nth(1)).toHaveClass(/is-open/);
+  // There and back before the other one has loaded: the last choice counts
+  await page.route("**/api/games/view/**", async (route) => { await new Promise((ok) => setTimeout(ok, 500)); await route.continue(); }, { times: 1 });
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(900);
+  await expect(rows.nth(1)).toHaveClass(/is-open/);
 });
 
 test("games: what is typed in a filter", async ({ app: page }) => {
@@ -3537,6 +3551,7 @@ test("games: the lines between the panes move, and stay where you put them", asy
 test("games: the engine's look at a game is kept, and its lines can be added", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await page.locator(".gv-game").nth(1).click();
+  await expect(page.locator("#gv-title")).toContainText("Patzer");
   await page.click("#gv-analyze");
   await expect(page.locator("#gv-analysis-info")).toContainText("No engine found");
 
@@ -3554,11 +3569,11 @@ test("games: the engine's look at a game is kept, and its lines can be added", a
     return route.fulfill({ json: { available: true, done: count === 5, total: 5, count, evals: all.map((ev, i) => (i < count ? ev : null)) } });
   });
   await page.click("#gv-analyze");
-  await expect(page.locator("#gv-analysis-info")).toContainText("Analyzing… 2/5");
+  await expect(page.locator("#gv-analysis-info")).toContainText("Analyzing to depth 18… 2/5");
   await expect(page.locator("#gv-analyze")).toHaveText("Stop");
   count = 5;
-  await expect(page.locator("#gv-analyze")).toHaveText("Analyze deeper");
-  expect(asked[0]).toMatchObject({ lines: true, deep: false, start: true });
+  await expect(page.locator("#gv-analyze")).toHaveText("Analyze to depth 24");
+  expect(asked[0]).toMatchObject({ lines: true, depth: 18, start: true });
   await expect(page.locator("#gv-analysis-info")).toHaveText("White 1 blunder, 1 inaccuracyBlack no slips");
   await expect(page.locator("#gv-moves .mv-eval.is-blunder")).toHaveText("#−1");
   await expect(page.locator("#gv-graph .eg-mark.missed")).toHaveCount(1);
@@ -3572,8 +3587,16 @@ test("games: the engine's look at a game is kept, and its lines can be added", a
   await expect(page.locator("#gv-moves .sl-row")).toHaveText("2.e4d5");
   expect(await shownMove(page)).toBe("d5");
 
-  // Leaving stops an analysis under way
+  // So does the live engine: there's one Stockfish at a time
   count = 3;
+  await page.click("#gv-analyze");
+  await expect(page.locator("#gv-analyze")).toHaveText("Stop");
+  await page.click("#gv-engine .switch");
+  await expect(page.locator("#gv-analyze")).toHaveText("Analyze the rest");
+  await expect.poll(() => asked.at(-1)).toBe("stop");
+  await page.click("#gv-engine .switch");
+
+  // Leaving stops an analysis under way
   await page.click("#gv-analyze");
   await expect(page.locator("#gv-analyze")).toHaveText("Stop");
   await page.click("#nav-stats");

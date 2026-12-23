@@ -35,18 +35,12 @@ DECENT_LOSS = 10.0         # up to this is "a decent alternative"; more is a mis
 MATE_CP = 100_000
 CACHE_SIZE = 512
 
-# Settings (Settings > Engine & Lichess > Stockfish).
-# Per preset: (search_seconds, hash_mb, scan_seconds, analysis_seconds)
-# - search_seconds: checking a move in a drill or a guess (always the preset engine_check_think, so
-#   a thorough scan setting doesn't make every off-book move in a drill wait)
-# - scan_seconds: per-ply time during local Lichess blunder game scans
-# - analysis_seconds: per-ply time for whole-game eval graphs
-THINK_TIMES = {
-    "quick":    (0.2,  16,  0.10, 0.15),
-    "normal":   (0.35, 16,  0.15, 0.25),
-    "deep":     (1.0,  64,  0.30, 0.40),
-    "thorough": (2.5,  128, 0.50, 0.65),
-}
+# How deep Stockfish looks (Settings > Engine & Lichess > Stockfish), in half-moves. Always a depth and
+# never a time, so every move of a game is judged by the same search, on a fast computer or a slow one.
+CHECK_DEPTH = 16       # a move in a drill or a guess that isn't the expected one: you wait for it
+GAME_DEPTH = 18        # whole games, and Lichess blunder scans and checks: in the background
+LIVE_DEPTH = 26        # the engine under the board, which shows how far it is
+DEPTHS = range(8, 61)  # what a setting or a request may ask for
 # Strictness: the win-% points a move may give up and still count as "as good" / "decent"
 STRICTNESS = {
     "strict": (2.0, 6.0),
@@ -58,50 +52,48 @@ MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
 THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
 
 
+def clean_depth(value, default=None):
+    """A depth from a setting or the page, or `default` if it isn't one."""
+    try:
+        depth = int(value)
+    except (TypeError, ValueError):
+        return default
+    return depth if depth in DEPTHS and not isinstance(value, bool) else default
+
+
+def hash_mb(depth):
+    """Memory for the positions the engine has seen: more for a deeper search."""
+    return 16 if depth <= 16 else 64 if depth <= 20 else 128
+
+
 @dataclass(frozen=True)
 class Options:
-    """How hard Stockfish looks at a guess, and how close a move must be to count."""
-    think: str = "normal"
+    """How deep Stockfish looks, and how close a move must be to count."""
+    depth: int = GAME_DEPTH
+    check_depth: int = CHECK_DEPTH
+    live_depth: int = LIVE_DEPTH
     threads: int = 1
     strictness: str = "normal"
-    check_think: str = "normal"
 
     @classmethod
     def from_settings(cls, cfg):
-        think = cfg.get("engine_think")
-        check = cfg.get("engine_check_think")
         strictness = cfg.get("engine_strictness")
         try:
             threads = int(cfg.get("engine_threads", 1))
         except (TypeError, ValueError):
             threads = 1
         return cls(
-            think=think if think in THINK_TIMES else "normal",
+            depth=clean_depth(cfg.get("engine_depth"), GAME_DEPTH),
+            check_depth=clean_depth(cfg.get("engine_check_depth"), CHECK_DEPTH),
+            live_depth=clean_depth(cfg.get("engine_live_depth"), LIVE_DEPTH),
             threads=max(1, min(MAX_THREADS, threads)),
             strictness=strictness if strictness in STRICTNESS else "normal",
-            check_think=check if check in THINK_TIMES else "normal",
         )
-
-    @property
-    def check_seconds(self):
-        """Per search when checking a move in a drill or a guess in a game."""
-        return THINK_TIMES[self.check_think][0]
-
-    @property
-    def hash_mb(self):
-        return THINK_TIMES[self.think][1]
-
-    @property
-    def scan_seconds(self):
-        return THINK_TIMES[self.think][2]
-
-    @property
-    def analysis_seconds(self):
-        return THINK_TIMES[self.think][3]
 
     @property
     def limits(self):
         return STRICTNESS[self.strictness]
+
 
 # A tampered setting must not be able to start an arbitrary program: only files named like
 # Stockfish are run
@@ -208,6 +200,26 @@ def _open_engine(path):
     return chess.engine.SimpleEngine.popen_uci(path, **kwargs)
 
 
+SEARCH_TICK = 0.02     # how often a running search is looked at
+
+
+class Stopped(Exception):
+    """The search was no longer wanted."""
+
+
+def search(eng, board, depth, stopped=None, **kwargs):
+    """Look at `board` to `depth`: python-chess's info for each line, best first. A depth can take long in
+    a difficult position, so `stopped()` is asked all along; once it's true, the search ends with Stopped."""
+    with eng.analysis(board, chess.engine.Limit(depth=depth), **kwargs) as analysis:
+        while True:
+            while not analysis.would_block():
+                if analysis.next() is None:      # raises if the engine died
+                    return analysis.multipv
+            if stopped and stopped():
+                raise Stopped
+            time.sleep(SEARCH_TICK)
+
+
 class Grader:
     """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
@@ -215,6 +227,7 @@ class Grader:
         self._open = open_engine
         self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
         self._lock = threading.Lock()
+        self._closing = threading.Event()  # set while close() waits for a search to give up
         self._cache = OrderedDict()
         self._eng = None
         self._eng_cfg = None   # (engine_path, threads, hash_mb)
@@ -264,18 +277,21 @@ class Grader:
                 self._close_locked()
 
     def close(self):
-        """Close the warm engine process immediately (e.g. on app shutdown)."""
+        """Close the warm engine process immediately (e.g. on app shutdown), also during a search."""
+        self._closing.set()
         with self._lock:
+            self._closing.clear()
             self._close_locked()
 
     def _get_engine_locked(self, engine_path, options):
-        cfg = (engine_path, options.threads, options.hash_mb)
+        memory = hash_mb(options.check_depth)
+        cfg = (engine_path, options.threads, memory)
         if self._eng is not None and self._eng_cfg != cfg:
             self._close_locked()
         if self._eng is None:
             eng = self._open(engine_path)
             try:
-                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+                eng.configure({"Threads": options.threads, "Hash": memory})
             except chess.engine.EngineError:
                 pass
             self._eng = eng
@@ -305,7 +321,7 @@ class Grader:
         if not engine_path:
             return {"available": False, "error": "No engine found"}
 
-        key = (engine_path, board.fen(), move.uci(), game.uci(), options.check_think, options.threads)
+        key = (engine_path, board.fen(), move.uci(), game.uci(), options.check_depth, options.threads)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
@@ -317,6 +333,9 @@ class Grader:
                 except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
                     self._close_locked()
                     return {"available": False, "error": f"The engine failed: {exc}"}
+                except Stopped:
+                    self._close_locked()
+                    return {"available": False, "error": "The engine was closed"}
                 self._arm_idle_locked()
                 self._cache[key] = (result, loss, gain)
                 while len(self._cache) > CACHE_SIZE:
@@ -326,10 +345,10 @@ class Grader:
     def _run_locked(self, engine_path, board, move, game, options):
         """The two searches: (the result without its verdict, win % lost, win % gained)."""
         turn = board.turn
-        limit = chess.engine.Limit(time=options.check_seconds)
         eng = self._get_engine_locked(engine_path, options)
-        pair = eng.analyse(board, limit, multipv=2, root_moves=[move, game])
-        best = eng.analyse(board, limit)
+        stopped = self._closing.is_set
+        pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
+        best = search(eng, board, options.check_depth, stopped)[0]
 
         scores = {info["pv"][0]: info["score"] for info in pair if info.get("pv")}
         if move not in scores or game not in scores:
@@ -351,8 +370,8 @@ class Grader:
         best_out = None
         if best_move is not None:
             cand = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
-            # Keep `best` consistent with the pair comparison: two timed searches can reach
-            # slightly different depths and otherwise claim a lower-scored move is the engine's pick.
+            # Keep `best` consistent with the pair comparison: the two searches can
+            # differ slightly and otherwise claim a lower-scored move is the engine's pick.
             if best_move not in (move, game) and cand["mover_cp"] > pair_best["mover_cp"]:
                 best_out = cand
             else:
@@ -369,8 +388,6 @@ class Grader:
 
 # ------------------------------------------------------------------ whole-game analysis
 ANALYSIS_IDLE_STOP = 15.0                         # seconds without a progress request before an analysis gives up
-ANALYSIS_MAX_SECONDS = THINK_TIMES["thorough"][3] # per-ply ceiling across presets for whole-game eval graphs
-DEEPER = 6             # how many times as long "Analyze deeper" thinks about each position
 SAVED_PV_PLIES = 10    # moves of the best line kept with an evaluation
 ANALYSIS_ERRORS = (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError)
 
@@ -399,7 +416,7 @@ def eval_key(fen):
 
 class EvalStore:
     """What the engine found about positions, kept between sessions: {"cp", "mate", "depth",
-    "seconds", "pv": [{"uci", "san"}, ...]}. By position rather than by game, so changing a game loses
+    "pv": [{"uci", "san"}, ...]}. By position rather than by game, so changing a game loses
     nothing, and the same position in another game is already known."""
 
     def __init__(self, path=None):
@@ -423,6 +440,8 @@ class EvalStore:
         self._memory = {}
 
     def _read(self, keys):
+        """Results from when searches were timed ("seconds") count as depth 0: each went as deep as it got,
+        so the next analysis replaces them."""
         if self._memory is None:
             try:
                 with closing(self._connect()) as db:
@@ -431,7 +450,10 @@ class EvalStore:
                         part = keys[i:i + 500]
                         marks = ",".join("?" * len(part))
                         for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
-                            out[pos] = json.loads(body)
+                            ev = json.loads(body)
+                            if ev.pop("seconds", None) is not None:
+                                ev["depth"] = 0
+                            out[pos] = ev
                     return out
             except (sqlite3.Error, OSError, ValueError) as exc:
                 self._give_up(exc)
@@ -454,7 +476,7 @@ class EvalStore:
                 key = eval_key(fen)
                 old = new.get(key) or known.get(key)
                 if old and "pv" in old and ("pv" not in ev or old.get("depth", 0) > ev.get("depth", 0)):
-                    ev = {**old, "seconds": max(old.get("seconds", 0), ev.get("seconds", 0))}
+                    ev = old
                 new[key] = ev
             if self._memory is None:
                 try:
@@ -516,15 +538,16 @@ class GameAnalyzer:
         self._lock = threading.Lock()
         self._job = None
 
-    def request(self, game_id, fens, engine_path, options=None, lines=False, deep=False, start=False):
+    def request(self, game_id, fens, engine_path, options=None, lines=False, depth=None, start=False):
         """Progress of `game_id`'s analysis, starting (or resuming) it if it isn't running: {"available",
         "done", "total", "count", "evals" (by ply, from White's side; None where not known yet), "error"?}.
 
-        `lines`: with the best line for each position, which older evaluations don't have. `deep`:
-        think DEEPER times as long. `start`: try again after an engine that failed."""
+        `lines`: with the best line for each position, which older evaluations don't have. `depth`:
+        how deep to look, instead of what `options` says; a position that was looked at less deeply
+        before is looked at again. `start`: try again after an engine that failed."""
         options = options or Options()
-        seconds = options.analysis_seconds * (DEEPER if deep else 1)
-        wanted = (game_id, tuple(fens), lines, seconds)
+        depth = depth or options.depth
+        wanted = (game_id, tuple(fens), lines, depth)
         with self._lock:
             job = self._job
             # Still running, or failed (asking again doesn't retry a broken engine)
@@ -537,7 +560,7 @@ class GameAnalyzer:
                 board, ev = chess.Board(fen), known.get(eval_key(fen))
                 if ended(board):
                     ev = position_eval(board)
-                elif not ev or (lines and "pv" not in ev) or (deep and ev.get("seconds", 0) < seconds):
+                elif not ev or (lines and "pv" not in ev) or ev.get("depth", 0) < depth:
                     todo.append(ply)
                 evals.append(ev)
             if todo and not engine_path:
@@ -547,7 +570,7 @@ class GameAnalyzer:
                 job["stop"].set()
             job = {
                 "game_id": game_id, "wanted": wanted, "evals": evals, "todo": todo, "error": None,
-                "seconds": seconds, "stop": threading.Event(), "last_request": time.monotonic(),
+                "depth": depth, "stop": threading.Event(), "last_request": time.monotonic(),
             }
             if not todo:
                 return self._progress(job)
@@ -584,25 +607,30 @@ class GameAnalyzer:
         return out
 
     def _run(self, job, fens, engine_path, options):
-        eng = None
+        eng, depth = None, job["depth"]
+
+        def stopped():
+            return job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop
+
         try:
             eng = self._open(engine_path)
             try:
-                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+                eng.configure({"Threads": options.threads, "Hash": hash_mb(depth)})
             except chess.engine.EngineError:
                 pass
-            limit = chess.engine.Limit(time=job["seconds"])
             for ply in list(job["todo"]):
-                if job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop:
+                if stopped():
                     return
                 board = chess.Board(fens[ply])
-                info = eng.analyse(board, limit)
-                ev = {**position_eval(board, info), "depth": info.get("depth", 0), "seconds": job["seconds"],
+                info = search(eng, board, depth, stopped)[0]
+                ev = {**position_eval(board, info), "depth": depth,
                       "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
                 self.evals.put(fens[ply], ev)
                 with self._lock:
                     job["evals"][ply] = ev
                     job["todo"].remove(ply)
+        except Stopped:
+            pass
         except (*ANALYSIS_ERRORS, ValueError) as exc:
             with self._lock:
                 job["error"] = f"The engine failed: {exc}"
@@ -616,12 +644,11 @@ class GameAnalyzer:
             job["stop"].set()
 
 
-# ------------------------------------------------------------------ live analysis (Explorer page)
-LIVE_SECONDS = 60.0      # how long one position is thought about
+# ------------------------------------------------------------------ live analysis (Explorer and Games)
 LIVE_IDLE_STOP = 10.0    # seconds without the page asking before the engine closes
 LIVE_LINES = 3
 LIVE_PV_PLIES = 12       # moves of each line sent to the page
-LIVE_HASH_MB = 64
+LIVE_HASH_MB = 128
 LIVE_SAVED_DEPTH = 12    # a shallower look isn't worth keeping between sessions
 LIVE_KEPT = 200          # positions whose result is remembered
 LIVE_TICK = 0.1          # how often the running search is looked at
@@ -633,20 +660,19 @@ class LiveEngine:
     The page says which position it wants and then keeps asking how far it got. There is one engine
     process at most, whoever asks: the newest window or device to choose a position has it, and the
     others are told so. The process closes when the page stops it, when nobody has asked for
-    `idle_stop` seconds (a closed laptop), and when a position has had its `seconds`; results stay,
+    `idle_stop` seconds (a closed laptop), and when it has reached the depth in Settings; results stay,
     so coming back to a position shows what was found.
     """
 
-    def __init__(self, open_engine=_open_engine, seconds=LIVE_SECONDS, idle_stop=LIVE_IDLE_STOP, evals=None):
+    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None):
         self._open = open_engine
-        self._seconds = seconds
         self._idle_stop = idle_stop
         self._evals = evals             # where the best line found is kept for the Games page
         self._cond = threading.Condition()
         self._thread = None
         self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
         self._asked = 0.0
-        self._found = OrderedDict()     # (path, fen) -> {"depth", "lines", "done"}
+        self._found = OrderedDict()     # (path, fen) -> {"depth", "lines", "done": the depth it finished}
         self._names = {}                # path -> what the engine calls itself
         self._error = None              # (path, message) of an engine that failed
 
@@ -679,7 +705,8 @@ class LiveEngine:
             found = self._found.get((path, fen))
             if found:
                 self._found.move_to_end((path, fen))
-            if found and found["done"]:
+            done = bool(found) and found["done"] >= options.live_depth
+            if done:
                 self._want = None
             elif not start and (not want or want["fen"] != fen):
                 return {"available": True, "name": name, "stopped": True}
@@ -691,7 +718,7 @@ class LiveEngine:
             elif want["client"] != client:
                 want["client"] = client
             self._cond.notify_all()
-            return {"available": True, "name": name, "done": bool(found and found["done"]),
+            return {"available": True, "name": name, "done": done, "target": options.live_depth,
                     "depth": found["depth"] if found else 0, "lines": found["lines"] if found else []}
 
     def stop(self, client=None, wait=0.0):
@@ -759,29 +786,26 @@ class LiveEngine:
 
     def _think(self, eng, want):
         board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
-        began = time.monotonic()
-        until = began + self._seconds
-        with eng.analysis(board, multipv=LIVE_LINES) as analysis:
+        depth = want["options"].live_depth
+        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
             while True:
                 with self._cond:
                     if self._current() is want:
                         self._cond.wait(LIVE_TICK)
                     mine = self._current() is want
-                ended = False
+                done = False
                 while not analysis.would_block():     # read what it says, so none of it piles up
                     if analysis.next() is None:       # raises if the engine died
-                        ended = True                  # it stopped by itself: nothing left to find
+                        done = True                   # it got to its depth
                         break
-                done = ended or time.monotonic() > until
-                self._keep(key, board, analysis.multipv, done)
+                self._keep(key, board, analysis.multipv, depth if done else 0)
                 if done or not mine:
                     with self._cond:
                         if done and self._want is want:
                             self._want = None
                         found = self._found.get(key)
                     if self._evals and found and found["lines"] and found["depth"] >= LIVE_SAVED_DEPTH:
-                        self._evals.put(want["fen"], {**found["lines"][0], "depth": found["depth"],
-                                                      "seconds": round(time.monotonic() - began, 2)})
+                        self._evals.put(want["fen"], {**found["lines"][0], "depth": found["depth"]})
                     return
 
     def _keep(self, key, board, infos, done):
@@ -790,8 +814,8 @@ class LiveEngine:
         with self._cond:
             old = self._found.get(key)
             if not old or (depth >= old["depth"] and infos):
-                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": False}
-            old["done"] = done
+                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": 0}
+            old["done"] = max(old["done"], done)
             self._found[key] = old
             self._found.move_to_end(key)
             while len(self._found) > LIVE_KEPT:

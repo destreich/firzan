@@ -464,13 +464,14 @@ class TestGamesApi(unittest.TestCase):
         import chess.engine
 
         import engine
+        from test_engine import Done
 
         class Fake:
             def configure(self, options):
                 pass
 
-            def analyse(self, board, limit):
-                return {"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE)}
+            def analysis(self, board, limit):
+                return Done([{"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE)}])
 
             def quit(self):
                 pass

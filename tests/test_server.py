@@ -738,21 +738,31 @@ class TestSettingsPathsAndParseIssues(_TempServerBase):
         self.assertEqual(st["settings"]["opening_new_per_day"], server.NEW_PER_DAY_MAX)
         self.assertEqual(st["settings"]["opponent_delay_ms"], 3000)
 
+    def test_engine_presets_become_depths(self):
+        path = os.path.join(self.tmp.name, "old-settings.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"engine_think": "thorough", "engine_check_think": "normal"}, f)
+        cfg = server.settings_mod.load(path)
+        self.assertEqual((cfg["engine_depth"], cfg["engine_check_depth"]), (20, engine_mod.CHECK_DEPTH))
+        cfg["engine_depth"] = 24
+        server.settings_mod.save(cfg, path)
+        self.assertEqual(server.settings_mod.load(path)["engine_depth"], 24)
+
     def test_engine_settings_are_checked(self):
         self.assertEqual(
-            (self.state.cfg["engine_think"], self.state.cfg["engine_threads"], self.state.cfg["engine_strictness"]),
-            ("normal", 1, "normal"),
+            (self.state.cfg["engine_depth"], self.state.cfg["engine_threads"], self.state.cfg["engine_strictness"]),
+            (engine_mod.GAME_DEPTH, 1, "normal"),
         )
-        st = self.state.update_settings({"engine_think": "deep", "engine_threads": 10_000, "engine_strictness": "lenient"})
-        self.assertEqual(st["settings"]["engine_think"], "deep")
+        st = self.state.update_settings({"engine_depth": "22", "engine_check_depth": 14, "engine_live_depth": 30, "engine_threads": 10_000, "engine_strictness": "lenient"})
+        self.assertEqual([st["settings"][k] for k in ("engine_depth", "engine_check_depth", "engine_live_depth")], [22, 14, 30])
         self.assertEqual(st["settings"]["engine_threads"], engine_mod.MAX_THREADS)
         self.assertEqual(st["settings"]["engine_strictness"], "lenient")
         self.assertEqual(st["engine"]["thread_choices"], engine_mod.THREAD_CHOICES)
         # Unknown values are ignored
-        st = self.state.update_settings({"engine_think": "forever", "engine_threads": "x", "engine_strictness": "?"})
+        st = self.state.update_settings({"engine_depth": 1000, "engine_live_depth": "deep", "engine_threads": "x", "engine_strictness": "?"})
         self.assertEqual(
-            (st["settings"]["engine_think"], st["settings"]["engine_threads"], st["settings"]["engine_strictness"]),
-            ("deep", engine_mod.MAX_THREADS, "lenient"),
+            (st["settings"]["engine_depth"], st["settings"]["engine_threads"], st["settings"]["engine_strictness"]),
+            (22, engine_mod.MAX_THREADS, "lenient"),
         )
 
     def test_sync_reports_games_with_unreadable_moves(self):

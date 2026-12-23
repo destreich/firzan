@@ -16,6 +16,7 @@ import games as games_mod
 import lichess
 import repertoire
 import server
+from test_engine import Done
 
 NOW = 1_800_000_000_000
 DAY = 86400 * 1000
@@ -38,23 +39,23 @@ class FakeEngine:
     def configure(self, _opts):
         pass
 
-    def analyse(self, board, limit, multipv=None):
+    def analysis(self, board, limit, multipv=None):
+        self.limits.append(limit)
         key = " ".join(board.fen().split()[:4])
         if multipv:  # check_blunder: [(cp for the side to move, mate, pv), ...]
             self.checked.append(key)
-            return [
+            return Done([
                 {
                     "score": chess.engine.PovScore(chess.engine.Mate(mate) if mate else chess.engine.Cp(cp), board.turn),
                     "pv": [chess.Move.from_uci(u) for u in pv],
                 }
                 for cp, mate, pv in self.lines[key]
-            ]
-        self.limits.append(limit.time)
+            ])
         cp, pv_ucis = self.responses.get(key, (0, [next(iter(board.legal_moves)).uci()]))
-        return {
+        return Done([{
             "score": _score(cp),
             "pv": [chess.Move.from_uci(u) for u in pv_ucis],
-        }
+        }])
 
     def quit(self):
         self.closed = True
@@ -301,7 +302,7 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         changes = []
         scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: eng, on_change=lambda: changes.append(1))
         self.assertEqual(len(blunders.unanalyzed_games([g], self.store, ["rapid"], 12, now_ms=NOW)), 1)
-        deep = engine_mod.Options(think="deep")
+        deep = engine_mod.Options(depth=20)
 
         def pending():
             return blunders.unchecked(self._find([g]), self.store)
@@ -309,7 +310,7 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         self.assertTrue(scanner.start([g], "fake-sf", options=deep, pending=pending))
         scanner._thread.join(5)
         self.assertTrue(eng.closed)
-        self.assertTrue(eng.limits and all(t == deep.scan_seconds for t in eng.limits))
+        self.assertTrue(eng.limits and all(x == chess.engine.Limit(depth=20) for x in eng.limits))
         self.assertEqual(eng.checked, [fen_after(10), fen_after(11)])
         self.assertEqual(blunders.unanalyzed_games([g], self.store, ["rapid"], 12, now_ms=NOW), [])
         self.assertEqual([(b["ply"], b["played"], b["best"]) for b in self.store.scanned_blunders("scan0001")],

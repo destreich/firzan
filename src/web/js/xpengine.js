@@ -2,7 +2,7 @@
  * SCID Drills: the live engine, on the Explorer and Games pages.
  *
  * While its switch is on, Stockfish (on the PC, see engine.LiveEngine) thinks about the position on
- * the board: the evaluation bar, its three best lines, their evaluations next to the Explorer's moves,
+ * the board: the evaluation bar, its three best lines, their evaluations in the Explorer's Engine column,
  * and an arrow for the best one. The page asks how far it got a few times a second. Leaving the page or
  * hiding the window stops it, and the server closes it by itself when nobody asks any more.
  */
@@ -18,6 +18,17 @@ const XP_ENGINE_POLL_MS = 350;
  *   changed(evals) the engine said something: {uci: evaluation} of its lines' first moves
  *   saved()       optional: the evaluation kept from before, shown while the engine is off or starting */
 class EnginePanel {
+  // The Explorer table's Engine column, there while the engine is on
+  static column(host, on, evals) {
+    host.classList.toggle("shows-engine", on);
+    for (const el of host.querySelectorAll("td.xp-ev")) {
+      const ev = on && evals.get(el.dataset.ev);
+      el.textContent = ev || "·";
+      el.classList.toggle("is-muted", !ev);
+      el.title = ev || !evals.size ? "" : "Not one of Stockfish's three best moves here";
+    }
+  }
+
   constructor(app, id, host) {
     Object.assign(this, {
       app, id, host,
@@ -120,7 +131,7 @@ class EnginePanel {
     const note = !on || !found ? "" : !found.available ? escapeHtml(`${found.error}.`)
       : found.elsewhere ? "In use in another window or on another device."
         : found.over ? "The game is over here"
-          : found.lines.length ? `${escapeHtml(found.name)} · depth ${found.depth}${found.done ? " · finished" : ""}` : `${escapeHtml(found.name)} is starting…`;
+          : found.lines.length ? `${escapeHtml(found.name)} · depth ${found.depth}${found.done ? " · finished" : found.target ? ` of ${found.target}` : ""}` : `${escapeHtml(found.name)} is starting…`;
     const action = !on || !found ? "" : !found.available && !SCID_REMOTE ? `<button type="button" class="xp-link" data-engine-settings>Engine settings</button>`
       : found.elsewhere ? `<button type="button" class="xp-link" data-engine-take>Use it here</button>` : "";
     const from = kept && !note ? (kept.over ? "The game is over here" : kept.depth ? `Saved · depth ${kept.depth}` : "Saved") : note;
@@ -157,7 +168,7 @@ mixinMethods(ScidDrillsApp, class ExplorerEngineMethods {
       playable: () => !xp.game,
       play: (moves) => this._xpPlay(moves),
       changed: (evals) => {
-        for (const el of document.querySelectorAll("#xp-right .xp-ev")) el.textContent = evals.get(el.dataset.ev) || "";
+        EnginePanel.column(document.getElementById("xp-right"), this.xpEngine?.on || false, evals);
         this._xpArrows();
       },
     });

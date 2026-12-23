@@ -1204,7 +1204,7 @@
 <div class="settings-panel" data-settings-panel="engine" role="tabpanel" id="prefs-engine" aria-labelledby="tab-engine"><h2>Stockfish</h2>
           <div class="settings-group">
             <div class="settings-group-head">
-              <span>Stockfish (Guess the Move &amp; Missed Moves)</span>
+              <span>Engine</span>
             </div>
             <div class="form-row">
               <label for="set-engine-path">Stockfish folder or executable</label>
@@ -1216,29 +1216,25 @@
             </div>
             <div class="form-row two-col">
               <div>
-                <label for="set-engine-check-think" title="How long Stockfish takes to judge a move that isn't the expected one, in drills and in guess-the-move games. You wait for it.">Move checks</label>
-                <select id="set-engine-check-think">
-                  <option value="quick">Quick (~0.7 s)</option>
-                  <option value="normal">Normal (~1 s)</option>
-                  <option value="deep">Deep (~2.5 s)</option>
-                  <option value="thorough">Thorough (~5.5 s)</option>
-                </select>
+                <label for="set-engine-check-depth" title="How deep Stockfish looks at a move that isn't the expected one, in drills and in guess-the-move games. You wait for it.">Move checks</label>
+                <select id="set-engine-check-depth"></select>
               </div>
               <div>
-                <label for="set-engine-think" title="How hard Stockfish looks at each position in Lichess blunder scans and game graphs. These run in the background.">Scans and graphs</label>
-                <select id="set-engine-think">
-                  <option value="quick">Quick</option>
-                  <option value="normal">Normal</option>
-                  <option value="deep">Deep</option>
-                  <option value="thorough">Thorough</option>
-                </select>
+                <label for="set-engine-depth" title="How deep Stockfish looks at each position when it analyzes a whole game or goes through your Lichess games for blunders. This runs in the background.">Game analysis and scans</label>
+                <select id="set-engine-depth"></select>
               </div>
             </div>
             <div class="form-row two-col">
               <div>
-                <label for="set-engine-threads">Threads</label>
+                <label for="set-engine-live-depth" title="Where the engine under the board stops, on the Explorer and Games pages. It shows what it has found on the way.">Live engine</label>
+                <select id="set-engine-live-depth"></select>
+              </div>
+              <div>
+                <label for="set-engine-threads" title="More threads reach the same depth sooner.">Threads</label>
                 <select id="set-engine-threads"></select>
               </div>
+            </div>
+            <div class="form-row two-col">
               <div>
                 <label for="set-engine-strictness">Strictness</label>
                 <select id="set-engine-strictness">
@@ -1248,7 +1244,7 @@
                 </select>
               </div>
             </div>
-            <div class="field-hint">Move checks: how long you wait when a move isn't the expected one. Scans and graphs: blunder scans and checks, and game graphs, in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
+            <div class="field-hint">Stockfish always searches to a fixed depth. Two more takes about twice as long. You wait for move checks; game analysis and scans run in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
           </div>
 </div>
 <div class="settings-panel" data-settings-panel="scid" role="tabpanel" id="prefs-scid" aria-labelledby="tab-scid"><h2>SCID &amp; sync</h2>

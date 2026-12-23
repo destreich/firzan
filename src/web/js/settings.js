@@ -2,6 +2,13 @@
  * SCID Drills: the Settings modal, and the Library page's Lichess section.
  */
 
+// How deep Stockfish looks: [the box, the setting, the choices]
+const ENGINE_DEPTHS = [
+  ["set-engine-check-depth", "engine_check_depth", [12, 14, 16, 18, 20, 22]],
+  ["set-engine-depth", "engine_depth", [14, 16, 18, 20, 22, 24]],
+  ["set-engine-live-depth", "engine_live_depth", [20, 22, 24, 26, 28, 30, 35]],
+];
+
 mixinMethods(ScidDrillsApp, class SettingsMethods {
   _lichessDbSectionHtml() {
     const lc = this.state?.lichess || {};
@@ -123,8 +130,12 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     engineInp.value = cfg.engine_path || "";
     const detected = this.state?.engine?.detected;
     engineInp.placeholder = detected ? `Found: ${detected}` : "Stockfish folder or .exe";
-    document.getElementById("set-engine-think").value = cfg.engine_think || "normal";
-    document.getElementById("set-engine-check-think").value = cfg.engine_check_think || "normal";
+    for (const [id, key, depths] of ENGINE_DEPTHS) {
+      const all = depths.includes(cfg[key]) ? depths : [...depths, cfg[key]].sort((a, b) => a - b);
+      const sel = document.getElementById(id);
+      sel.innerHTML = all.map((n) => `<option value="${n}">Depth ${n}</option>`).join("");
+      sel.value = String(cfg[key]);
+    }
     const choices = this.state?.engine?.thread_choices || [1];
     const threadSel = document.getElementById("set-engine-threads");
     threadSel.innerHTML = choices.map((n) => `<option value="${n}">${n}</option>`).join("");
@@ -425,8 +436,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       repertoire_dir: document.getElementById("set-rep-dir")?.value.trim() || "",
       games_dir: document.getElementById("set-games-dir").value.trim(),
       engine_path: document.getElementById("set-engine-path").value.trim(),
-      engine_think: document.getElementById("set-engine-think").value || "normal",
-      engine_check_think: document.getElementById("set-engine-check-think").value || "normal",
+      ...Object.fromEntries(ENGINE_DEPTHS.map(([id, key]) => [key, Number(document.getElementById(id).value)])),
       engine_threads: parseInt(document.getElementById("set-engine-threads").value, 10) || 1,
       engine_strictness: document.getElementById("set-engine-strictness").value || "normal",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),

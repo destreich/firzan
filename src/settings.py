@@ -12,8 +12,9 @@ DEFAULTS = {
     "games_dir": common.DEFAULT_GAMES_DIR,       # Master game collections for guess-the-move
     "my_games_dir": "",            # Your own games; "" = the "games" folder next to the exercises folder
     "engine_path": "",             # Stockfish (file or folder) for grading guesses; "" = detect it
-    "engine_check_think": "normal", # move checks in drills and games (see engine.THINK_TIMES)
-    "engine_think": "normal",      # "quick" | "normal" | "deep" | "thorough" (see engine.THINK_TIMES)
+    "engine_check_depth": 16,      # how deep Stockfish looks: move checks in drills and games,
+    "engine_depth": 18,            # whole games and blunder scans,
+    "engine_live_depth": 26,       # and the engine under the board (see engine.Options)
     "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
     "selected_dbs": None,          # None on first run -> auto-select discovered .si5 DBs
@@ -83,9 +84,14 @@ DEFAULTS = {
 }
 
 
+# About the depth the old presets reached ("normal", which most people never chose, is the new default)
+THINK_DEPTHS = {"quick": 14, "deep": 18, "thorough": 20}
+
+
 def load(path=None):
     path = path or common.SETTINGS_PATH
     data = dict(DEFAULTS)
+    raw = None
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -95,6 +101,11 @@ def load(path=None):
                     data[k] = raw[k]
     except (OSError, ValueError):
         pass
+    # Stockfish's searches used to be set by their time
+    if isinstance(raw, dict):
+        for old, key in (("engine_check_think", "engine_check_depth"), ("engine_think", "engine_depth")):
+            if key not in raw and raw.get(old) in THINK_DEPTHS:
+                data[key] = THINK_DEPTHS[raw[old]]
     # Books that became "Game mistakes"
     if data["filter_db"] in ("Lichess blunders", "Missed game moves"):
         data["filter_db"] = "Game mistakes"

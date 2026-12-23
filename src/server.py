@@ -1729,7 +1729,7 @@ class AppState:
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
                 "scid_dir", "exercises_dir", "repertoire_dir", "games_dir", "engine_path",
-                "engine_think", "engine_check_think", "engine_threads", "engine_strictness",
+                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_threads", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1864,8 +1864,10 @@ class AppState:
                     continue
                 elif key == "engine_path":
                     val = str(val or "").strip()  # empty: use the detected engine
-                elif key in ("engine_think", "engine_check_think") and val not in engine_mod.THINK_TIMES:
-                    continue
+                elif key in ("engine_depth", "engine_check_depth", "engine_live_depth"):
+                    val = engine_mod.clean_depth(val)
+                    if val is None:
+                        continue
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue
                 elif key == "engine_threads":
@@ -2400,7 +2402,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
                 if path == "/api/game/analysis":
                     res = app_state.game_analysis(
-                        body.get("game_id"), **{k: body.get(k) is True for k in ("lines", "deep", "start")})
+                        body.get("game_id"), depth=engine_mod.clean_depth(body.get("depth")),
+                        **{k: body.get(k) is True for k in ("lines", "start")})
                     if res is None:
                         self._send_json({"error": "Game not found"}, HTTPStatus.NOT_FOUND)
                     else:

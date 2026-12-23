@@ -28,7 +28,6 @@ import lichess as lichess_mod
 
 BLUNDER_WIN_DROP = 20.0  # win-% drop required to flag a blunder (matches Lichess's threshold)
 MIN_BEST_EVAL_CP = -300  # skip positions already dead lost (worse than -3.0 before your move)
-SCAN_SECONDS = engine_mod.THINK_TIMES["normal"][2]  # default per-ply Stockfish search time for blunder scans
 MAX_PV_PLIES = 6
 STORE_VERSION = 1
 
@@ -40,7 +39,6 @@ CARD_PLIES = 5           # within this many plies: three moves by the side to mo
 CARD_FORCED_PLIES = 7    # one move more when each of them is a check or a capture
 CARD_MATE = 4            # or mate in this many moves
 CHECK_PLIES = 8          # plies kept of each engine line, to see that the material stays won
-CHECK_SECONDS = 0.6      # per position, whatever the Analysis setting: only a big gap counts here
 PIECE_POINTS = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 
 PHASE_ORDER = ("Opening", "Middlegame", "Endgame")
@@ -304,8 +302,8 @@ class BlunderStore:
 
 
 # ----------------------------------------------------------------- local Stockfish scanner
-def _eval_position(eng, board, limit, turn):
-    info = eng.analyse(board, limit)
+def _eval_position(eng, board, depth, turn, stopped=None):
+    info = engine_mod.search(eng, board, depth, stopped)[0]
     score = info["score"]
     white = score.white()
     ev = {"cp": white.score(), "mate": white.mate()}
@@ -314,16 +312,17 @@ def _eval_position(eng, board, limit, turn):
     return ev, mover_cp, pv
 
 
-def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, stop_event=None,
+def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, stop_event=None,
                        threshold=BLUNDER_WIN_DROP):
-    """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped)."""
+    """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped;
+    during a search, that's engine.Stopped)."""
     ucis = (game.get("m") or "").split()
     if not ucis:
         return []
     color = game.get("c")
     side = "White" if color == "w" else "Black"
     turn_bool = chess.WHITE if color == "w" else chess.BLACK
-    limit = chess.engine.Limit(time=search_seconds)
+    stopped = stop_event.is_set if stop_event is not None else None
     board = chess.Board()
     found = []
     # Cache White-POV + mover-POV eval by ply so consecutive moves don't double-evaluate when adjacent
@@ -342,14 +341,14 @@ def scan_game_blunders(eng, game, rep_index=None, search_seconds=SCAN_SECONDS, s
             if i in eval_cache:
                 eb, cp_b, pv = eval_cache[i]
             else:
-                eb, cp_b, pv = _eval_position(eng, board, limit, turn_bool)
+                eb, cp_b, pv = _eval_position(eng, board, depth, turn_bool, stopped)
                 eval_cache[i] = (eb, cp_b, pv)
             best_uci = pv[0] if pv else ""
             board.push(mv)
             if stop_event is not None and stop_event.is_set():
                 return None
             if best_uci and uci != best_uci and cp_b >= MIN_BEST_EVAL_CP:
-                ea, cp_a, _pv_after = _eval_position(eng, board, limit, turn_bool)
+                ea, cp_a, _pv_after = _eval_position(eng, board, depth, turn_bool, stopped)
                 eval_cache[i + 1] = (ea, cp_a, _pv_after)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
                 if drop >= threshold:
@@ -374,14 +373,14 @@ def unanalyzed_games(games, store, speeds, months, now_ms=None):
     return [g for g in elig if not g.get("analyzed") and not store.is_scanned(g.get("id", ""))]
 
 
-def check_blunder(eng, board, played, search_seconds=CHECK_SECONDS):
+def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None):
     """Stockfish's two best lines before and after the move played, each scored for the side to
     move: {"before": [{"cp", "mate", "pv"}, ...], "after": [...]} (empty once the game is over)."""
 
     def look(pos):
         if pos.is_game_over():
             return []
-        infos = eng.analyse(pos, chess.engine.Limit(time=search_seconds), multipv=2)
+        infos = engine_mod.search(eng, pos, depth, stopped, multipv=2)
         lines = []
         for info in infos:
             score = info["score"].pov(pos.turn)
@@ -402,11 +401,10 @@ class BlunderScanner:
     blunders Stockfish hasn't looked at yet (`check_blunder`). Everything is saved as it goes, and
     the engine is closed when the thread ends."""
 
-    def __init__(self, store, open_engine=engine_mod._open_engine, on_change=None, search_seconds=None):
+    def __init__(self, store, open_engine=engine_mod._open_engine, on_change=None):
         self.store = store
         self._open = open_engine
         self.on_change = on_change  # called when new blunders or checks are saved
-        self._search_seconds = search_seconds  # None -> scale from options.scan_seconds
         self._lock = threading.Lock()
         self._thread = None
         self._stop = threading.Event()
@@ -459,7 +457,7 @@ class BlunderScanner:
         try:
             eng = self._open(engine_path)
             try:
-                eng.configure({"Threads": options.threads, "Hash": options.hash_mb})
+                eng.configure({"Threads": options.threads, "Hash": engine_mod.hash_mb(options.depth)})
             except chess.engine.EngineError:
                 pass
             for g in games:
@@ -470,10 +468,9 @@ class BlunderScanner:
                     with self._lock:
                         self._status["done"] += 1
                     continue
-                secs = self._search_seconds if self._search_seconds is not None else options.scan_seconds
                 blunders = scan_game_blunders(
                     eng, g, rep_index=rep_index,
-                    search_seconds=secs, stop_event=self._stop, threshold=5,
+                    depth=options.depth, stop_event=self._stop, threshold=5,
                 )
                 if blunders is None:
                     break  # stopped mid-game: don't record partial scan
@@ -484,7 +481,10 @@ class BlunderScanner:
                 if blunders and self.on_change:
                     self.on_change()
             if pending:
-                self._check(eng, pending)
+                self._check(eng, pending, options.depth)
+            with self._lock:
+                self._status["state"] = "idle"
+        except engine_mod.Stopped:
             with self._lock:
                 self._status["state"] = "idle"
         except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
@@ -499,7 +499,7 @@ class BlunderScanner:
                 eng.close()
 
 
-    def _check(self, eng, pending):
+    def _check(self, eng, pending, depth):
         tried = set()
         while not self._stop.is_set():
             # Asked again after each round: a Lichess fetch may have brought new blunders meanwhile
@@ -512,7 +512,7 @@ class BlunderScanner:
                 if self._stop.is_set():
                     break
                 tried.add(bl.id)
-                self.store.record_check(bl.id, check_blunder(eng, bl.board, bl.played))
+                self.store.record_check(bl.id, check_blunder(eng, bl.board, bl.played, depth, self._stop.is_set))
                 with self._lock:
                     self._status["done"] = i
                 if self.on_change and i % 10 == 0:

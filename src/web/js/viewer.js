@@ -8,6 +8,7 @@
 
 const GV_NOTE_DELAY_MS = 900;
 const GV_POLL_MS = 700;
+const GV_DEEPER = 4; // how much deeper an analysis can go once every move has the depth in Settings
 const GV_UNDO_KEPT = 200;
 const GV_QUALITY = [[3, "Brilliant"], [1, "Good"], [5, "Interesting"], [6, "Dubious"], [2, "Mistake"], [4, "Blunder"]];
 const GV_BALANCE = [[18, "White is winning"], [16, "White is better"], [14, "White is slightly better"], [10, "Equal"],
@@ -103,10 +104,16 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       playable: () => true,
       play: (moves) => this._gvPlay(moves.map((m) => m.uci)),
       saved: () => this.gv.open && this._gvEval(this.gv.open.node),
-      toggled: (on) => on && this._gvStopAnalysis(), // one Stockfish at a time
+      toggled: (on) => { // one Stockfish at a time
+        if (!on || !this.gv.analysis) return;
+        this._gvStopAnalysis();
+        this._gvMoves();
+        this._gvAnalysisHead();
+        this._gvGraph();
+      },
       changed: (evals) => {
         this._gvKeepLive();
-        for (const el of document.querySelectorAll("#gv-tree-body .xp-ev")) el.textContent = evals.get(el.dataset.ev) || "";
+        EnginePanel.column(document.getElementById("gv-tree-body"), this.gvEngine?.on || false, evals);
         this._gvDrawArrows();
       },
     });
@@ -150,7 +157,8 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   async openGame(id, again = false) {
     const { gv } = this;
     const was = gv.open;
-    if (was?.id === id && !again) return;
+    if ((gv.opening ?? was?.id) === id && !again) return; // `opening`: chosen, but not here yet
+    gv.opening = id;
     this._gvSaveNote();
     if (was && was.id !== id) this._gvStopAnalysis();
     const request = (this._gvRequest = (this._gvRequest || 0) + 1);
@@ -159,10 +167,13 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       await was?.saving;
       view = await apiGet(`/api/games/view/${encodeURIComponent(id)}`);
     } catch (err) {
-      if (request === this._gvRequest) this.showToast(`Could not open the game: ${err.message}`, "bad");
+      if (request !== this._gvRequest) return;
+      gv.opening = null;
+      this.showToast(`Could not open the game: ${err.message}`, "bad");
       return;
     }
     if (request !== this._gvRequest) return;
+    gv.opening = null;
     if (gv.open?.id === id) {
       const open = gv.open;
       if (open.base === view.base) Object.assign(open.evals, view.evals);
@@ -712,7 +723,13 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
 
   // One mark of each kind: pressing it again takes it off
   _gvMark(mark) {
-    const { node } = this.gv.open;
+    const { open } = this.gv;
+    const { node } = open;
+    const path = this._gvPath(node);
+    if (open.busy) { // still saving the one before: this one comes after it
+      open.saving.then(() => open === this.gv.open && String(this._gvPath(open.node)) === String(path) && this._gvMark(mark));
+      return;
+    }
     const group = (GV_QUALITY.some(([n]) => n === mark) ? GV_QUALITY : GV_BALANCE).map(([n]) => n);
     const nags = node.nags.filter((n) => !group.includes(n));
     if (!node.nags.includes(mark)) nags.push(mark);
@@ -758,13 +775,21 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     return known === evals.length ? "all" : known > Math.min(24, evals.length / 2) ? "part" : "none";
   }
 
+  // How deep the next analysis goes: as in Settings, and once every move has that, GV_DEEPER more
+  _gvNextDepth() {
+    const base = this.state.settings.engine_depth;
+    const least = Math.min(...this._gvLine().map((n) => this._gvEval(n)).map((ev) => (ev?.over ? Infinity : ev?.pv ? ev.depth || 0 : 0)));
+    return least < base || least === Infinity ? base : least + GV_DEEPER;
+  }
+
   _gvAnalysisHead() {
     const { analysis, open } = this.gv;
     const btn = document.getElementById("gv-analyze");
     const state = this._gvAnalysed();
-    btn.textContent = analysis ? "Stop" : state === "all" ? "Analyze deeper" : state === "part" ? "Analyze the rest" : "Analyze game";
-    btn.title = analysis ? "Stop. What it found so far is kept." : state === "all" ? "Let Stockfish think longer about every move"
-      : "Let Stockfish evaluate every move of the game. The result is saved with the game.";
+    const depth = open ? this._gvNextDepth() : 0;
+    btn.textContent = analysis ? "Stop" : state === "all" ? `Analyze to depth ${depth}` : state === "part" ? "Analyze the rest" : "Analyze game";
+    btn.title = analysis ? "Stop. What it found so far is kept." : state === "all" ? `Look at the moves again that haven't been analyzed to depth ${depth}. That takes longer.`
+      : `Let Stockfish evaluate every move of the game, to depth ${depth}. The result is saved.`;
     const line = this._gvLine();
     const count = { w: {}, b: {} };
     this._gvSlips = new Map();
@@ -778,7 +803,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
     const side = (name, c) => `<span><b>${name}</b> ${["blunder", "mistake", "inaccuracy"].filter((k) => c[k])
       .map((k) => `<i class="is-${k}">${many(c[k], k).replace("inaccuracys", "inaccuracies")}</i>`).join(", ") || "no slips"}</span>`;
     document.getElementById("gv-analysis-info").innerHTML = analysis?.error ? `<span class="gv-error">${escapeHtml(analysis.error)}</span>`
-      : analysis ? `<span role="status">${analysis.deep ? "Looking deeper" : "Analyzing"}… ${analysis.count}/${line.length}</span>`
+      : analysis ? `<span role="status">Analyzing to depth ${analysis.depth}… ${analysis.count}/${line.length}</span>`
         : open && state !== "none" ? side("White", count.w) + side("Black", count.b) : "<span>Not analyzed yet</span>";
   }
 
@@ -814,7 +839,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       return;
     }
     if (this.gvEngine.on) this.gvEngine.toggle(false); // one Stockfish at a time
-    gv.analysis = { id: gv.open.id, deep: this._gvAnalysed() === "all", count: 0, timer: 0 };
+    gv.analysis = { id: gv.open.id, depth: this._gvNextDepth(), count: 0, timer: 0 };
     this._gvAnalysisHead();
     this._gvPoll(gv.analysis, true);
   }
@@ -822,7 +847,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
   async _gvPoll(analysis, start = false) {
     let res;
     try {
-      res = await apiPost("/api/game/analysis", { game_id: analysis.id, lines: true, deep: analysis.deep, start });
+      res = await apiPost("/api/game/analysis", { game_id: analysis.id, lines: true, depth: analysis.depth, start });
     } catch (err) {
       res = { available: false, error: err.message };
     }

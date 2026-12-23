@@ -55,7 +55,7 @@ You can change any of these.
 
 - It uses the Stockfish path and thread count already in Settings.
 - It starts when you turn the switch on, and follows you from position to position.
-- It stops thinking after 60 seconds on one position, closes, and keeps the result on screen.
+- It stops at the depth in Settings (first built as 60 seconds on one position), closes, and keeps the result on screen.
 - It closes when you turn it off, leave the page, hide the window or quit the app. It also closes 10 seconds after the page stops asking for results, for example when a laptop goes to sleep.
 - Only one copy runs, even with two devices open: the last one to choose a position has it, and the other says so.
 
