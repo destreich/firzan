@@ -264,7 +264,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
       const on = index === open?.index && (!card || card.id === now || (book.byGame.get(index) || []).length === 1);
       const fill = !card?.status ? "new" : card.status === "failed" ? "failed" : card.mastered ? "mastered" : "later";
       const colour = fill === "later" ? ` style="--tile:${memoryColor(card)}"` : "";
-      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" title="${card ? "" : "No solution yet"}">${escapeHtml(ref.replace(/\s*\(.*\)$/, ""))}</button>`;
+      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" ${card ? `data-hud="@bookcard"` : `title="No solution yet"`}>${escapeHtml(ref.replace(/\s*\(.*\)$/, ""))}</button>`;
     };
     list.innerHTML = [...chapters].filter(([, tiles]) => tiles.length).map(([event, tiles]) =>
       `<h3>${escapeHtml(event)}<small>${tiles.length}</small></h3><div class="qg-tiles">${tiles.map(tile).join("")}</div>`).join("") || this._bkNothing(words);
@@ -312,6 +312,16 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     return node._parent ? "Add a note to this move" : "Add an introduction to the chapter";
   }
 
+  // The popup of a card in the editor, as on the Drills and Openings pages
+  _bkCardHud(el) {
+    const card = this.gv.book?.cards.get(el.dataset.card);
+    if (!card) return null;
+    const row = this._findRow(card.id);
+    if (row) return { ...this._cardHudFigures(row, row.kind === "opening", this._queueTileState(row)), footRight: "" };
+    // Just added, or in a book that is switched off
+    return { title: card.ref, badge: card.status ? "" : "New", badgeCls: "new", rows: card.status ? [{ k: "Memory", v: card.stability_text }] : [], note: card.status ? "" : "Not started yet" };
+  }
+
   // At the end of a line you drill: how long you'll remember it
   _bkLineEnd(node) {
     const { open } = this.gv;
@@ -324,7 +334,7 @@ mixinMethods(ScidDrillsApp, class BookEditorMethods {
     for (let n = node; n._parent; n = n._parent) ucis.unshift(n.uci);
     const card = open.book.cards.get(open.ends.get(ucis.join(" ")));
     if (!card) return "";
-    return card.status ? `<span class="heat-chip${card.stability < 1.5 && card.status !== "failed" ? " is-weak" : ""}" style="--tile:${memoryColor(card)}" title="How long you'll remember this line">${escapeHtml(card.stability_text || "")}</span>`
+    return card.status ? `<span class="heat-chip${card.stability < 1.5 && card.status !== "failed" ? " is-weak" : ""}" style="--tile:${memoryColor(card)}" data-card="${escapeHtml(card.id)}" title="How long you'll remember this line" data-hud="@bookcard" data-hud-wait>${escapeHtml(card.stability_text || "")}</span>`
       : `<span class="bk-new" title="A line you haven't started yet">new</span>`;
   }
 

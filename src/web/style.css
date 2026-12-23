@@ -827,16 +827,22 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
 .eval-graph-status { margin-left: auto; font-family: inherit; }
 .eval-graph-status.is-error { color: var(--bad); font-family: inherit; }
 .eval-graph-key { display: inline-flex; align-items: center; gap: 0.3rem; }
-.eval-graph-svg { display: block; width: 100%; cursor: crosshair; }
-.eg-bg { fill: var(--field); }
-.eg-area { fill: var(--text); }
-.eg-line { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linejoin: round; }
-.eg-zero { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; }
+.eval-graph-svg { display: block; width: 100%; height: 84px; cursor: crosshair; }
+.eg-bg { fill: #2e3238; }
+.eg-area.is-w { fill: #d3d7dc; }
+.eg-area.is-b { fill: #0f1113; }
+.eg-line { fill: none; stroke: #8b929c; stroke-width: 1.25; stroke-linejoin: round; }
+.eg-zero { stroke: #6b727c; stroke-width: 1; shape-rendering: crispEdges; }
+.eg-tick { stroke: #8b929c; stroke-width: 1; opacity: 0.22; shape-rendering: crispEdges; }
+.eg-no { fill: var(--text-muted); font-size: 10px; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .eg-cursor { stroke: var(--accent-text); stroke-width: 2; }
 .eg-hover { stroke: var(--accent-text); stroke-width: 1; opacity: 0.55; }
-.eg-mark { stroke: var(--field); stroke-width: 2; }
+.eg-mark { stroke: #0f1113; stroke-width: 1.5; }
 .eg-mark.missed, .eg-swatch.missed { fill: var(--bad); background: var(--bad); }
 .eg-mark.decent, .eg-swatch.decent { fill: var(--warn); background: var(--warn); }
+.eg-mark.blunder { fill: var(--nag-blunder); }
+.eg-mark.mistake { fill: var(--nag-mistake); }
+.eg-mark.inaccuracy { fill: var(--nag-dubious); }
 .eg-swatch { width: 8px; height: 8px; display: inline-block; }
 .eg-swatch.missed { border-radius: 50%; }
 .eg-swatch.decent { border-radius: var(--radius); }
@@ -6033,9 +6039,12 @@ input.queue-search {
 /* Hover popup (#hover-hud) */
 .hover-hud {
   position: fixed;
+  inset: auto;
+  margin: 0;
   z-index: 10050;
   pointer-events: none;
-  min-width: 12.5rem;
+  /* As wide as its title and figures. A note wraps to that width. */
+  width: max-content;
   max-width: min(21rem, calc(100vw - 24px));
   background: var(--field);
   border: 1px solid var(--border);
@@ -6046,21 +6055,28 @@ input.queue-search {
   font-size: var(--fs-xs);
   line-height: 1.35;
 }
+/* A plain title: just its text */
+.hover-hud:has(.hud-note) { min-width: 11.5rem; }
+.hover-hud:has(.hud-top + .hud-note) { min-width: 14rem; }
+.hover-hud.is-tip { max-width: min(19rem, calc(100vw - 24px)); padding: 0.32rem 0.55rem; }
+.hud-tip { display: flex; align-items: baseline; gap: 0.6rem; white-space: pre-line; overflow-wrap: anywhere; }
+.hud-tip span { text-wrap: pretty; }
+.hud-tip kbd { flex: none; color: var(--text-muted); font: inherit; font-weight: 600; }
 .hud-top {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.65rem;
-  margin-bottom: 0.28rem;
 }
+.hud-top:not(:last-child) { margin-bottom: 0.2rem; }
 .hud-title {
   font-family: inherit;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-strong);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 12.5rem;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .hud-badge {
   font-family: inherit;
@@ -6150,7 +6166,8 @@ input.queue-search {
   box-shadow: 0 0 0 1px var(--border);
 }
 .hud-note {
-  max-width: 17rem;
+  width: 0;
+  min-width: 100%;
   text-wrap: pretty;
   margin-top: 0.24rem;
   color: var(--text-muted);
@@ -7019,7 +7036,7 @@ input.queue-search {
 .gv-saved { color: var(--text-muted); font-size: var(--fs-sm); }
 /* The board with the engine under it; the games over the moves and the Explorer. Dragging the lines
    between them sets --gv-left, --gv-list, --gv-moves and --gv-note. */
-.gv-grid { --under: 18.6rem; flex: 1; min-height: 0; display: flex; container-type: size; }
+.gv-grid { --graph: 128px; --under: calc(13.35rem + var(--graph)); flex: 1; min-height: 0; display: flex; container-type: size; }
 .gv-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .gv-lower { flex: 1; min-height: 0; display: flex; }
 .gv-split { position: relative; z-index: 2; flex: 0 0 2px; background: var(--seam); cursor: col-resize; touch-action: none; }
@@ -7078,13 +7095,30 @@ input.queue-search {
 [data-coords="outside"] .gv-left { flex-basis: var(--gv-left, min(46%, 100cqh - var(--under) + 2.4rem)); }
 /* On a low screen the engine takes its three lines only while it's on */
 @media (max-height: 860px) and (min-width: 1001px) {
-  .gv-grid { --under: 15.2rem; }
-  .gv-grid:has(.has-engine) { --under: 18.6rem; }
+  .gv-grid { --graph: 100px; --under: calc(9.95rem + var(--graph)); }
+  .gv-grid:has(.has-engine) { --under: calc(13.35rem + var(--graph)); }
   .gv-left:not(.has-engine) .xp-engine-lines { min-height: 1.65rem; max-height: 1.65rem; overflow: hidden; }
 }
-.gv-analysis { width: var(--board-size); min-height: 7.9rem; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.gv-analysis { width: var(--board-size); min-height: calc(2.65rem + var(--graph)); background: var(--surface); border-radius: var(--radius); overflow: hidden; }
 .gv-analysis .gv-head { background: none; }
-.gv-analysis .eval-graph-svg { display: block; width: calc(100% - 1.2rem); margin: 0 0.6rem 0.45rem; }
+.gv-analysis .eval-graph-svg { width: calc(100% - 1.2rem); height: var(--graph); margin: 0 0.6rem 0.45rem; }
+/* The two sides' blunders, mistakes and inaccuracies, in the colours of their marks on the graph */
+.gv-slips, .gv-slips > div { display: flex; align-items: center; }
+.gv-slips { gap: 0 1.1rem; }
+#gv-analysis-info:empty { display: none; }
+.gv-slips b { margin-right: 0.35rem; color: var(--text); font-weight: 600; }
+.gv-dot { width: 9px; height: 9px; margin-right: 0.4rem; border-radius: 50%; box-shadow: 0 0 0 1px #8b929c; background: #d3d7dc; }
+.gv-dot.is-b { background: #0f1113; }
+.gv-slips button { min-width: 2.3rem; padding: 0.1rem 0.3rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-strong); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.gv-slips button i { margin-right: 0.25rem; font-style: normal; font-weight: 700; color: var(--slip); }
+.gv-slips .is-blunder { --slip: var(--nag-blunder); }
+.gv-slips .is-mistake { --slip: var(--nag-mistake); }
+.gv-slips .is-inaccuracy { --slip: var(--nag-dubious); }
+.gv-slips button:hover:enabled { background: var(--surface-hi); }
+.gv-slips button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.gv-slips button:disabled { color: var(--text-muted); font-weight: 500; cursor: default; opacity: 0.55; }
+.gv-slips button:disabled i { color: inherit; }
+@container (max-width: 560px) { .gv-slips { gap: 0 0.5rem; } .gv-slips b { display: none; } .gv-slips button { min-width: 0; } }
 
 @container (max-width: 400px) { .gv-title h2 { font-size: var(--fs-base); } }
 .gv-text { container-type: inline-size; flex: 0 0 var(--gv-moves, 50%); min-width: 0; display: flex; flex-direction: column; gap: 2px; background: var(--seam); }
@@ -7149,11 +7183,6 @@ input.queue-search {
 .gv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; min-height: 2.2rem; padding: 0.25rem 0.85rem; background: var(--sidebar); color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-head h2 { margin: 0; color: var(--text-strong); font-size: var(--fs-sm); font-weight: 600; }
 .gv-head > .btn, #gv-tools { margin-left: auto; }
-.gv-head #gv-readout:not(:empty) { margin-left: auto; color: var(--text-strong); font-family: var(--mono); white-space: pre; }
-.gv-head #gv-readout:not(:empty) + .btn { margin-left: 0; }
-#gv-analysis-info { display: inline-flex; flex-wrap: wrap; gap: 0 0.9rem; }
-#gv-analysis-info b { color: var(--text); font-weight: 600; }
-#gv-analysis-info i { font-style: normal; }
 .gv-error { color: var(--bad); }
 .gv-moves { flex: 1 1 0; min-height: 8rem; overflow-y: auto; background: var(--surface); outline: none; }
 .gv-moves .mv-crow, .gv-intro { white-space: pre-line; color: var(--note-text); font-style: normal; line-height: 1.5; }
@@ -7162,9 +7191,9 @@ input.queue-search {
 .gv-intro { padding: 0.5rem 0.85rem; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-md); cursor: pointer; }
 .gv-intro.active { background: var(--accent-soft); }
 .mv-eval { float: right; margin-left: 0.4rem; color: var(--text-muted); font-size: var(--fs-xs); line-height: inherit; padding-top: 0.15em; font-weight: 500; font-variant-numeric: tabular-nums; }
-.mv-eval.is-inaccuracy, #gv-analysis-info .is-inaccuracy { color: var(--nag-dubious); }
-.mv-eval.is-mistake, #gv-analysis-info .is-mistake { color: var(--nag-mistake); }
-.mv-eval.is-blunder, #gv-analysis-info .is-blunder { color: var(--nag-blunder); }
+.mv-eval.is-inaccuracy { color: var(--nag-dubious); }
+.mv-eval.is-mistake { color: var(--nag-mistake); }
+.mv-eval.is-blunder { color: var(--nag-blunder); }
 .mv-btn.active .mv-eval { color: inherit; }
 
 /* The details of a game */

@@ -206,8 +206,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
                   bar.push({ pct: gmPct, color: "var(--due-now)" });
                   rows.push({ k: "Games", v: `${gm}`, cls: "due" });
                 }
-              } else if (day.count === 0) {
-                rows.push({ k: "Activity", v: `No ${unit(0)}`, cls: "is-dim" });
               }
               const isPeak = day.count > 0 && day.count === bestDayCnt;
               hudAttr = ` data-hud="${encodeHud({
@@ -216,7 +214,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
                 badgeCls: day.count > 0 ? "due" : "",
                 bar,
                 rows,
-                footLeft: day.today ? "Today" : day.date,
+                footLeft: day.today ? "Today" : "",
                 footRight: isPeak ? "Peak day" : "",
                 footRightCls: isPeak ? "mastered" : "",
               })}"`;

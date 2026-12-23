@@ -1151,7 +1151,7 @@ test("games: after a game, the evaluation graph fills in, marks the misses and m
 
   await expect(graph).toBeVisible();
   await expect(page.locator("#eval-graph-status")).toHaveText("");
-  await expect(graph.locator(".eg-area")).toHaveCount(1);
+  await expect(graph.locator(".eg-area")).toHaveCount(2); // White's half and Black's
   // Both misses (1.f3 and 2.g4) are marked
   await expect(graph.locator("circle.eg-mark.missed")).toHaveCount(2);
   // The board is on the last move: the line is at the right end, and the readout has the result
@@ -2675,6 +2675,38 @@ test("telemetry polish: 5-review HIST pips in queue & Stats, and 0ms floating ho
   await expect(hud).toBeHidden();
 });
 
+test("every plain title shows in the popup, over dialogs too, with its key set apart", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await page.locator(".gv-game").first().click();
+  const hud = page.locator("#hover-hud");
+  const forward = page.locator("#gv-fwd");
+  await forward.hover();
+  await expect(hud).toBeHidden(); // not at once
+  await expect(forward).toHaveAttribute("title", "");
+  await expect(hud.locator("kbd")).toHaveText("→");
+  await expect(hud.locator(".hud-tip span")).toHaveText("Forward");
+  // A click puts it away and it stays away; leaving gives the title back
+  await forward.click();
+  await page.waitForTimeout(600);
+  await expect(hud).toBeHidden();
+  await page.locator("#gv-back").hover();
+  await expect(hud).toContainText("Back");
+  await expect(forward).toHaveAttribute("title", "Forward (→)");
+  // A disabled button says what it is as well
+  await page.locator("#gv-undo").hover({ force: true });
+  await expect(hud.locator("kbd")).toHaveText("Ctrl+Z");
+
+  // The tiles of the book editor show the card, as those of the Drills page do
+  await page.evaluate(() => {
+    const ex = window.app.state.exercises[0];
+    window.app.openBookEditor("exercise", ex.db_name, { card: ex.id });
+  });
+  const tile = page.locator('.qg-tile[data-hud="@bookcard"]').first();
+  await tile.hover();
+  await expect(hud).toContainText("not started");
+  await expect(hud).not.toContainText("undefined");
+});
+
 test("popups that wait: a passing pointer opens none, resting does, and the plain title comes back", async ({ app: page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 }); // wide enough for the list's Memory column
   const hud = page.locator("#hover-hud");
@@ -3589,9 +3621,22 @@ test("games: the engine's look at a game is kept, and its lines can be added", a
   count = 5;
   await expect(page.locator("#gv-analyze")).toHaveText("Analyze to depth 24");
   expect(asked[0]).toMatchObject({ lines: true, depth: 18, start: true });
-  await expect(page.locator("#gv-analysis-info")).toHaveText("White 1 blunder, 1 inaccuracyBlack no slips");
+  const slips = page.locator("#gv-slips");
+  await expect(slips).toHaveText("White??1?0?!1Black??0?0?!0");
+  await expect(slips.locator("button:disabled")).toHaveCount(4);
+  await expect(page.locator("#gv-graph .eg-mark.inaccuracy")).toHaveCount(1);
   await expect(page.locator("#gv-moves .mv-eval.is-blunder")).toHaveText("#−1");
-  await expect(page.locator("#gv-graph .eg-mark.missed")).toHaveCount(1);
+  await expect(page.locator("#gv-graph .eg-mark.blunder")).toHaveCount(1);
+
+  // A count goes to its move. The graph shows the move under the pointer over itself
+  const hud = page.locator("#hover-hud");
+  await slips.getByRole("button", { name: "1 blunder by White" }).click();
+  await expect(page.locator("#gv-moves .mv-btn.active")).toContainText("g4");
+  await page.locator("#gv-graph").hover();
+  await expect(hud).toContainText("−0.6");
+  expect(await hud.evaluate((el) => el.offsetWidth)).toBeLessThan(150); // no wider than what it says
+  expect(await hud.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan((await page.locator("#gv-graph").boundingBox()).y);
+  await page.keyboard.press("Home");
 
   // The kept evaluation shows without the engine; clicking its line puts it in the game
   await page.keyboard.press("ArrowRight");

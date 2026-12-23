@@ -391,8 +391,11 @@ function recentPipsHtml(ratings, { withTitle = true } = {}) {
 // ------------------------------------------------------------- Hover popup
 // An element with data-hud shows its figures in the popup in place of its title. Chart marks and grid
 // tiles open it at once. data-hud-wait holds it back a moment, for anything the pointer often crosses
-// on its way elsewhere. "@name" in place of the figures asks a provider for them when it opens.
+// on its way elsewhere; data-hud-above keeps it off the chart. "@name" in place of the figures asks a provider for them when it opens.
+// Every other title shows in the popup too, as plain text, with a key at its end ("Undo (Ctrl+Z)") set apart.
 const HUD_WAIT_MS = 350;
+const TIP_WAIT_MS = 500;
+const HUD_FOR = '[data-hud], [title]:not([title=""]), [data-_saved-title]';
 
 function encodeHud(payload) {
   return escapeHtml(typeof payload === "string" ? payload : JSON.stringify(payload));
@@ -444,22 +447,38 @@ function initHoverHud(providers = {}) {
   let waitedUntil = 0; // when a popup that had waited was last open: the next one then opens at once
   let pointer = [0, 0];
 
+  // In the top layer, so that it shows over an open dialog as well
+  hud.popover = "manual";
+
   const restoreTitle = (el) => {
     if (el && el.dataset && "_savedTitle" in el.dataset) {
-      if (el.dataset._savedTitle) el.setAttribute("title", el.dataset._savedTitle);
+      if (el.title) { /* it was given a new one meanwhile */ }
+      else if (el.dataset._savedTitle) el.setAttribute("title", el.dataset._savedTitle);
       else el.removeAttribute("title");
       delete el.dataset._savedTitle;
     }
   };
 
-  const hide = () => {
+  const waits = (el) => !el.dataset.hud || el.hasAttribute("data-hud-wait");
+
+  const close = () => {
     clearTimeout(timer);
-    waitedUntil = shown && activeEl?.hasAttribute("data-hud-wait") ? performance.now() : 0;
-    if (activeEl) restoreTitle(activeEl);
-    activeEl = null;
+    waitedUntil = shown && activeEl && waits(activeEl) ? performance.now() : 0;
     shown = false;
     hud.classList.add("hidden");
     hud.setAttribute("aria-hidden", "true");
+    if (hud.matches(":popover-open")) hud.hidePopover();
+  };
+
+  const hide = () => {
+    close();
+    if (activeEl) restoreTitle(activeEl);
+    activeEl = null;
+  };
+
+  const tipHtml = (text) => {
+    const [, words, key] = text.match(/^(.*?)\s*\(((?:Ctrl\+)?(?:[A-Z]|Home|End|Delete|Esc|Space|[←→↑↓/]))\)$/s) || [null, text, ""];
+    return `<div class="hud-tip"><span>${escapeHtml(words)}</span>${key ? `<kbd>${escapeHtml(key)}</kbd>` : ""}</div>`;
   };
 
   const position = (x, y) => {
@@ -470,6 +489,10 @@ function initHoverHud(providers = {}) {
     const rect = hud.getBoundingClientRect();
     let left = x + gap;
     let top = y + gap;
+    if (activeEl.hasAttribute("data-hud-above")) { // over the whole of a chart, so as not to cover it
+      left = x - rect.width / 2;
+      top = Math.max(pad, activeEl.getBoundingClientRect().top - rect.height - 6);
+    }
     if (left + rect.width + pad > vw) left = Math.max(pad, x - rect.width - gap);
     if (top + rect.height + pad > vh) top = Math.max(pad, y - rect.height - gap);
     hud.style.left = `${Math.round(left)}px`;
@@ -478,16 +501,24 @@ function initHoverHud(providers = {}) {
 
   const renderHud = (el) => {
     const raw = el.dataset.hud;
+    hud.classList.toggle("is-tip", !raw);
+    if (!raw) {
+      const text = (el.dataset._savedTitle || "").trim();
+      // The whole of a text that is cut off, but not one that's there to read already
+      if (!text || (text === el.textContent.trim() && el.scrollWidth <= el.clientWidth)) return false;
+      hud.innerHTML = tipHtml(text);
+      return true;
+    }
     let data;
     try {
-      data = raw.startsWith("@") ? providers[raw.slice(1)]?.(el) : JSON.parse(raw);
+      data = raw.startsWith("@") ? providers[raw.slice(1).split(" ")[0]]?.(el) : JSON.parse(raw);
     } catch (_) {
       return false;
     }
     if (!data || !data.title) return false;
     const badgeHtml = data.badge
       ? `<span class="hud-badge${data.badgeCls ? ` is-${escapeHtml(data.badgeCls)}` : ""}">${escapeHtml(data.badge)}</span>`
-      : "";
+      : data.value ? `<span class="hud-v">${escapeHtml(data.value)}</span>` : "";
     const barHtml = Array.isArray(data.bar) && data.bar.length
       ? `<div class="hud-bar">${data.bar.map((seg) => `<i style="width:${Number(seg.pct) || 0}%;background:${seg.color}"></i>`).join("")}</div>`
       : "";
@@ -509,18 +540,24 @@ function initHoverHud(providers = {}) {
   };
 
   const show = () => {
-    if (!document.contains(activeEl) || !renderHud(activeEl)) {
+    if (!document.contains(activeEl)) {
       hide();
+      return;
+    }
+    if (!renderHud(activeEl)) {
+      close();
       return;
     }
     shown = true;
     hud.classList.remove("hidden");
+    if (!hud.matches(":popover-open")) hud.showPopover();
     hud.setAttribute("aria-hidden", "false");
     position(...pointer);
   };
 
   document.addEventListener("pointerover", (e) => {
-    const el = e.target.closest?.("[data-hud]");
+    let el = e.target.closest?.(HUD_FOR);
+    if (el && !el.dataset.hud && e.pointerType === "touch") el = null;
     pointer = [e.clientX, e.clientY];
     if (el === activeEl) return;
     if (activeEl) hide();
@@ -529,33 +566,39 @@ function initHoverHud(providers = {}) {
     // An empty title rather than none, or the browser would show a parent's
     el.dataset._savedTitle = el.getAttribute("title") || "";
     el.setAttribute("title", "");
-    if (el.hasAttribute("data-hud-wait") && performance.now() - waitedUntil > 250) timer = setTimeout(show, HUD_WAIT_MS);
+    if (waits(el) && performance.now() - waitedUntil > 250) timer = setTimeout(show, el.dataset.hud ? HUD_WAIT_MS : TIP_WAIT_MS);
     else show();
   });
 
   document.addEventListener("pointermove", (e) => {
     pointer = [e.clientX, e.clientY];
-    if (!shown) return;
+    if (activeEl?.title) { // it was given a new one while the pointer is on it
+      activeEl.dataset._savedTitle = activeEl.title;
+      activeEl.title = "";
+      if (shown) renderHud(activeEl);
+    }
+    if (!shown && !activeEl?.dataset.hud?.startsWith("@graph")) return;
     if (!document.contains(activeEl)) {
       hide();
       return;
     }
-    if (activeEl.dataset.hud !== shownRaw) show();
+    if (activeEl.dataset.hud && activeEl.dataset.hud !== shownRaw) show();
     else position(...pointer);
   });
 
   document.addEventListener("pointerout", (e) => {
     if (!activeEl) return;
-    const to = e.relatedTarget?.closest?.("[data-hud]");
+    const to = e.relatedTarget?.closest?.(HUD_FOR);
     if (to !== activeEl) hide();
   });
 
+  // Until the pointer has left it, and without the browser showing the title instead
   const dismiss = () => {
-    hide();
+    close();
     waitedUntil = 0;
   };
   document.addEventListener("pointerdown", dismiss, true);
   document.addEventListener("scroll", dismiss, true);
-  window.addEventListener("blur", dismiss);
+  window.addEventListener("blur", hide);
   document.addEventListener("keydown", dismiss, true);
 }

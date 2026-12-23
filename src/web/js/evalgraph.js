@@ -11,6 +11,7 @@
 
 const EVAL_GRAPH_POLL_MS = 700;
 const EVAL_GRAPH_HEIGHT = 84;
+const EVAL_GRAPH_AXIS = 15; // px for the move numbers
 const EVAL_GRAPH_YMAX = 1.05; // Lichess's: room above a mate (about 0.95)
 const EVAL_GRAPH_CP_CAP = 1000;
 
@@ -33,44 +34,62 @@ function evalText(ev) {
   return `${pawns > 0 ? "+" : pawns < 0 ? "−" : ""}${Math.abs(pawns).toFixed(1)}`;
 }
 
-// Draw the graph into `svg`. `evals` by ply (null: not known); `marks`: ply -> "missed" (a circle) or
-// "decent" (a square); `cur`, `hover`: the plies with a line on them, or null.
-function evalGraphDraw(svg, { evals, total, marks, cur, hover }) {
-  const W = Math.max(120, Math.round(svg.getBoundingClientRect().width || 300));
-  const H = EVAL_GRAPH_HEIGHT;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("height", String(H));
+// Draw the graph into `svg`, as large as it is on the page: White's advantage light above the middle,
+// Black's dark below it. `evals` by ply (null: not known); `marks`: ply -> "blunder", "mistake",
+// "inaccuracy", or in Guess the Move "missed" (circles) and "decent" (a square); `cur`, `hover`: the
+// plies with a line on them, or null. `moveNo(ply)`: the number of White's move there, else 0; with it
+// the move numbers go along the bottom.
+function evalGraphDraw(svg, { evals, total, marks, cur, hover, moveNo = null }) {
+  const box = svg.getBoundingClientRect();
+  const W = Math.max(120, Math.round(box.width || 300));
+  const all = Math.max(48, Math.round(box.height || EVAL_GRAPH_HEIGHT));
+  const H = moveNo ? all - EVAL_GRAPH_AXIS : all;
+  svg.setAttribute("viewBox", `0 0 ${W} ${all}`);
   const last = Math.max(1, total - 1);
   const pad = 4;
+  const n = (v) => v.toFixed(1);
   const x = (ply) => pad + (ply / last) * (W - 2 * pad);
   const y = (wc) => H / 2 - (wc / EVAL_GRAPH_YMAX) * (H / 2);
+  const mid = H / 2;
   const pts = [];
   evals.forEach((ev, ply) => {
     const wc = evalWinningChances(ev);
     if (wc !== null) pts.push([x(ply), y(wc), ply]);
   });
-  let s = `<rect class="eg-bg" x="0" y="0" width="${W}" height="${H}" rx="3"/>`;
+  let s = `<rect class="eg-bg" x="0" y="0" width="${W}" height="${H}"/>`;
+  if (moveNo) {
+    // Every 5th move, or 10th, 20th... where there's less room
+    let step = 5;
+    while (((W - 2 * pad) / last) * 2 * step < 34) step *= 2;
+    for (let ply = 0; ply <= last; ply++) {
+      const no = moveNo(ply);
+      if (!no || no % step) continue;
+      const at = n(x(ply));
+      s += `<line class="eg-tick" x1="${at}" x2="${at}" y1="0" y2="${H + 3}"/>`;
+      if (x(ply) > 8 && x(ply) < W - 8) s += `<text class="eg-no" x="${at}" y="${all - 2}">${no}</text>`;
+    }
+  }
   if (pts.length) {
-    const line = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
-    const lastX = pts[pts.length - 1][0];
-    s += `<polygon class="eg-area" points="${pts[0][0].toFixed(1)},${H} ${line} ${lastX.toFixed(1)},${H}"/>`;
-    s += `<polyline class="eg-line" points="${line}"/>`;
-  }
-  s += `<line class="eg-zero" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>`;
-  for (const [ply, kind] of marks) {
+    const line = pts.map(([px, py]) => `${n(px)},${n(py)}`).join(" ");
+    const id = `${svg.id}-half`;
+    const area = `${n(pts[0][0])},${mid} ${line} ${n(pts[pts.length - 1][0])},${mid}`;
+    s += `<clipPath id="${id}-w"><rect width="${W}" height="${mid}"/></clipPath><clipPath id="${id}-b"><rect y="${mid}" width="${W}" height="${mid}"/></clipPath>
+      <polygon class="eg-area is-w" clip-path="url(#${id}-w)" points="${area}"/><polygon class="eg-area is-b" clip-path="url(#${id}-b)" points="${area}"/>
+      <line class="eg-zero" x1="0" x2="${W}" y1="${mid}" y2="${mid}"/><polyline class="eg-line" points="${line}"/>`;
+  } else s += `<line class="eg-zero" x1="0" x2="${W}" y1="${mid}" y2="${mid}"/>`;
+  const upright = (cls, ply) => `<line class="${cls}" x1="${n(x(ply))}" x2="${n(x(ply))}" y1="0" y2="${H}"/>`;
+  if (hover !== null && hover !== cur) s += upright("eg-hover", hover);
+  if (cur !== null) s += upright("eg-cursor", cur);
+  const place = (ply) => {
     const wc = evalWinningChances(evals[ply]);
-    if (wc === null) continue;
-    const cx = x(ply);
-    const cy = Math.max(6, Math.min(H - 6, y(wc)));
-    s += kind === "missed"
-      ? `<circle class="eg-mark missed" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5"/>`
-      : `<rect class="eg-mark decent" x="${(cx - 4).toFixed(1)}" y="${(cy - 4).toFixed(1)}" width="8" height="8" rx="1.5"/>`;
-  }
-  if (cur !== null) {
-    s += `<line class="eg-cursor" x1="${x(cur).toFixed(1)}" x2="${x(cur).toFixed(1)}" y1="0" y2="${H}"/>`;
-  }
-  if (hover !== null && hover !== cur) {
-    s += `<line class="eg-hover" x1="${x(hover).toFixed(1)}" x2="${x(hover).toFixed(1)}" y1="0" y2="${H}"/>`;
+    return wc === null ? null : [x(ply), Math.max(6, Math.min(H - 6, y(wc)))];
+  };
+  for (const [ply, kind] of marks) {
+    const at = place(ply);
+    if (!at) continue;
+    s += kind === "decent"
+      ? `<rect class="eg-mark decent" x="${n(at[0] - 4)}" y="${n(at[1] - 4)}" width="8" height="8" rx="1.5"/>`
+      : `<circle class="eg-mark ${kind}" cx="${n(at[0])}" cy="${n(at[1])}" r="${kind === "inaccuracy" ? 3.5 : 4.5}"/>`;
   }
   svg.innerHTML = s;
 }

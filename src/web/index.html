@@ -219,7 +219,7 @@
                 <span class="eval-graph-title">Evaluation</span>
                 <span class="eval-graph-readout" id="eval-graph-readout"></span>
               </div>
-              <svg class="eval-graph-svg" id="eval-graph-svg" role="img" aria-label="Evaluation graph" height="84"></svg>
+              <svg class="eval-graph-svg" id="eval-graph-svg" role="img" aria-label="Evaluation graph"></svg>
               <div class="eval-graph-foot">
                 <span class="eval-graph-key"><span class="eg-swatch missed"></span>Missed</span>
                 <span class="eval-graph-key"><span class="eg-swatch decent"></span>Decent</span>
@@ -949,9 +949,9 @@
               <div id="gv-engine-lines" class="xp-engine-lines" title="Click a move to add the line up to it to the game"></div>
             </div>
             <div class="gv-analysis">
-              <div class="gv-head"><h2>Analysis</h2><span id="gv-analysis-info"></span><span id="gv-readout"></span>
+              <div class="gv-head"><h2 id="gv-analysis-title">Analysis</h2><span id="gv-analysis-info"></span><div class="gv-slips hidden" id="gv-slips"></div>
                 <button type="button" class="btn btn-secondary btn-xs" id="gv-analyze"></button></div>
-              <svg class="eval-graph-svg hidden" id="gv-graph" role="img" aria-label="Evaluation graph" height="84"></svg>
+              <svg class="eval-graph-svg hidden" id="gv-graph" role="img" aria-label="Evaluation graph" data-hud="@graph" data-hud-above></svg>
             </div>
           </div>
           <div class="gv-split" data-split="left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>

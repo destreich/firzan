@@ -20,6 +20,7 @@ const GV_ARROWS = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", yellow: "
 const GV_SPLITS = { left: [44, 25, 65], list: [33, 12, 75], moves: [50, 25, 75], note: [80, 25, 88] }; // %: usual, least, most
 const GV_TREE_WIDE = 560; // px: room for four moves next to each other in the tree
 const GV_SLIPS = [[0.3, "blunder"], [0.2, "mistake"], [0.1, "inaccuracy"]];
+const GV_SLIP_GLYPHS = { blunder: "??", mistake: "?", inaccuracy: "?!" };
 
 // "blunder", "mistake", "inaccuracy" or "" for a move, from the evaluations before and after it
 function slipOf(before, after, move) {
@@ -94,8 +95,12 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       this._gvStopAnalysis();
     });
     const svg = document.getElementById("gv-graph");
-    svg.addEventListener("mousemove", (e) => this._gvHover(evalGraphPlyAt(svg, this._gvLine().length, e)));
-    svg.addEventListener("mouseleave", () => this._gvHover(null));
+    svg.addEventListener("pointermove", (e) => this._gvHover(evalGraphPlyAt(svg, this._gvLine().length, e)));
+    svg.addEventListener("pointerleave", () => this._gvHover(null));
+    on("gv-slips", "click", (e) => {
+      const btn = e.target.closest("[data-slip]");
+      if (btn) this._gvNextSlip(btn.dataset.slip, btn.dataset.turn);
+    });
     svg.addEventListener("click", (e) => this._gvShow(this._gvLine()[evalGraphPlyAt(svg, this._gvLine().length, e)], true));
     new ResizeObserver(() => this._gvGraph()).observe(svg);
 
@@ -293,12 +298,7 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
         const ev = isMain ? this._gvEval(node) : null;
         if (!ev || ev.over) return {};
         const slip = slipOf(this._gvEval(node._parent), ev, node);
-        const best = this._gvEval(node._parent)?.pv?.[0]?.san;
-        const hud = !slip ? "" : hudAttrs({
-          title: `${xpMoveNo(2 * (node._parent.fullmove - 1) + (node._parent.turn === "b" ? 1 : 0))} ${node.san}`,
-          badge: slip[0].toUpperCase() + slip.slice(1),
-          rows: [{ k: "Evaluation", v: `${evalText(this._gvEval(node._parent))} → ${evalText(ev)}` }, ...(best ? [{ k: "Better was", v: best }] : [])],
-        }, "");
+        const hud = slip ? hudAttrs(this._gvEvalHud(node), "") : "";
         return { tail: `<span class="mv-eval${slip ? ` is-${slip}` : ""}" ${hud}>${evalText(ev)}</span>` };
       },
     });
@@ -862,32 +862,65 @@ mixinMethods(ScidDrillsApp, class ViewerMethods {
       const side = count[node._parent.turn];
       side[slip] = (side[slip] || 0) + 1;
     });
-    const side = (name, c) => `<span><b>${name}</b> ${["blunder", "mistake", "inaccuracy"].filter((k) => c[k])
-      .map((k) => `<i class="is-${k}">${many(c[k], k).replace("inaccuracys", "inaccuracies")}</i>`).join(", ") || "no slips"}</span>`;
     document.getElementById("gv-analysis-info").innerHTML = analysis?.error ? `<span class="gv-error">${escapeHtml(analysis.error)}</span>`
       : analysis ? `<span role="status">Analyzing to depth ${analysis.depth}… ${analysis.count}/${line.length}</span>`
-        : open && state !== "none" ? side("White", count.w) + side("Black", count.b) : "<span>Not analyzed yet</span>";
+        : state === "none" ? "<span>Not analyzed yet</span>" : "";
+    const side = (turn, name) => `<div role="group" aria-label="${name}"><i class="gv-dot is-${turn}"></i><b>${name}</b>${GV_SLIPS.map(([, slip]) => {
+      const n = count[turn][slip] || 0;
+      const what = `${many(n, slip).replace("inaccuracys", "inaccuracies")} by ${name}`;
+      return `<button type="button" class="is-${slip}" data-slip="${slip}" data-turn="${turn}"${n ? "" : " disabled"} aria-label="${what}" title="${what}${n ? `. Click to go to ${n === 1 ? "it" : "the next one"}.` : ""}"><i>${GV_SLIP_GLYPHS[slip]}</i>${n}</button>`;
+    }).join("")}</div>`;
+    const slips = document.getElementById("gv-slips");
+    const counted = Boolean(open) && state !== "none" && !analysis;
+    slips.classList.toggle("hidden", !counted);
+    document.getElementById("gv-analysis-title").classList.toggle("sr-only", counted);
+    const html = side("w", "White") + side("b", "Black");
+    if (this._gvSlipsHtml !== html) slips.innerHTML = this._gvSlipsHtml = html;
+  }
+
+  // The next blunder, mistake or inaccuracy of one side after the move on the board, then round again
+  _gvNextSlip(slip, turn) {
+    const line = this._gvLine();
+    let cur = this.gv.open.node;
+    while (!cur.is_mainline && cur._parent) cur = cur._parent;
+    const plies = [...this._gvSlips].filter(([ply, s]) => s === slip && line[ply]._parent.turn === turn).map(([ply]) => ply);
+    const next = plies.find((ply) => ply > cur.ply) ?? plies[0];
+    if (next) this._gvShow(line[next], true);
   }
 
   _gvGraph() {
     const { open, hover } = this.gv;
     if (!open || open.book || this.activePage !== "viewer") return;
     const line = this._gvLine();
-    const evals = line.map((n) => this._gvEval(n));
     const svg = document.getElementById("gv-graph");
     svg.classList.toggle("hidden", !this.gv.analysis && this._gvAnalysed() === "none");
     let cur = open.node;
     while (!cur.is_mainline) cur = cur._parent;
-    const marks = new Map([...(this._gvSlips || [])].filter(([, slip]) => slip !== "inaccuracy").map(([ply, slip]) => [ply, slip === "blunder" ? "missed" : "decent"]));
-    evalGraphDraw(svg, { evals, total: line.length, marks, cur: cur.ply, hover });
-    const ply = hover ?? cur.ply;
-    document.getElementById("gv-readout").textContent = evals[ply] && !svg.classList.contains("hidden")
-      ? `${ply ? this._gvLabel(line[ply]) : "Start"}  ${evalText(evals[ply])}` : "";
+    evalGraphDraw(svg, {
+      evals: line.map((n) => this._gvEval(n)), total: line.length, marks: this._gvSlips || new Map(), cur: cur.ply, hover,
+      moveNo: (ply) => (ply && line[ply]?._parent.turn === "w" ? line[ply]._parent.fullmove : 0),
+    });
+  }
+
+  // The popup of a move's evaluation, in the list of moves and on the graph
+  _gvEvalHud(node) {
+    const ev = this._gvEval(node);
+    if (!ev) return null;
+    if (!node._parent) return { title: "Start", value: evalText(ev) };
+    const before = this._gvEval(node._parent);
+    const slip = slipOf(before, ev, node);
+    if (!slip) return { title: this._gvLabel(node), value: evalText(ev) };
+    const best = before.pv?.slice(0, 4).map((m) => m.san).join(" ");
+    return {
+      title: this._gvLabel(node), badge: slip[0].toUpperCase() + slip.slice(1), badgeCls: slip === "blunder" ? "bad" : "warn",
+      rows: [{ k: "Evaluation", v: `${evalText(before)} → ${evalText(ev)}` }, ...(best ? [{ k: "Better was", v: best }] : [])],
+    };
   }
 
   _gvHover(ply) {
     if (ply === this.gv.hover) return;
     this.gv.hover = ply;
+    document.getElementById("gv-graph").dataset.hud = `@graph ${ply}`; // changed, so the popup is too
     this._gvGraph();
   }
 

@@ -213,6 +213,8 @@ class ScidDrillsApp {
     // Sidebar navigation
     initHoverHud({
       card: (el) => this._cardHud(el),
+      bookcard: (el) => this._bkCardHud(el),
+      graph: () => (this.gv.open && this.gv.hover !== null ? this._gvEvalHud(this._gvLine()[this.gv.hover]) : null),
       game: (el) => this._gameHud((this.state?.games || []).find((g) => g.id === el.closest("[data-id]")?.dataset.id)),
     });
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
