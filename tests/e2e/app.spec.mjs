@@ -2310,6 +2310,7 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
 
 test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hidden after miss or hint", async ({ app: page }) => {
   const easyBtn = page.locator("#btn-mark-easy");
+  const difficulty = () => page.evaluate(() => window.app.currentRow.difficulty.toFixed(1));
   await expect(easyBtn).toBeHidden();
 
   // Clean solve reveals Easy right beside Next; pressing E upgrades Good -> Easy
@@ -2317,11 +2318,11 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   await solveCurrent(page);
   await expect(easyBtn).toBeVisible();
   await expect(easyBtn).toBeEnabled();
-  await expect(page.locator("#srs-pill")).toContainText("Difficulty 5.3");
+  await expect.poll(difficulty).toBe("5.3");
 
   await page.keyboard.press("e");
   await expect(page.locator("#feedback-box")).toContainText("Marked Easy");
-  await expect(page.locator("#srs-pill")).toContainText("Difficulty 3.2");
+  await expect.poll(difficulty).toBe("3.2");
   await expect(easyBtn).toBeEnabled();
   await expect(easyBtn).toHaveAttribute("aria-pressed", "true");
   await expect(easyBtn).toContainText("Marked Easy");
@@ -2330,7 +2331,7 @@ test("easy button: optional post-solve Easy lowers FSRS difficulty and stays hid
   // Clicking Marked Easy (or pressing E again) reverts cleanly back to Good
   await easyBtn.click();
   await expect(page.locator("#feedback-box")).toContainText("Reverted to Good");
-  await expect(page.locator("#srs-pill")).toContainText("Difficulty 5.3");
+  await expect.poll(difficulty).toBe("5.3");
   await expect(easyBtn).toHaveAttribute("aria-pressed", "false");
   await expect(easyBtn).toContainText("Easy");
   expect(await page.evaluate((id) => window.app.state.exercises.find((e) => e.id === id).attempts, first)).toBe(1);
@@ -2576,9 +2577,16 @@ test("telemetry polish: 5-review HIST pips in queue & Stats, and 0ms floating ho
   await expect(hud).toBeHidden();
   await expect(tile).toHaveAttribute("title", /passed/);
 
-  // Stats page: Trouble Cards has Last 5 pips, and Heatmap + Forecast pop #hover-hud
+  // Stats page: Trouble Cards has Last 5 pips, and Heatmap + Forecast pop #hover-hud. The card just
+  // solved cleanly is no trouble, so list it by hand.
   await page.click("#nav-stats");
   await page.waitForFunction(() => Boolean(window.app?.statsData));
+  await expect(page.locator("#stats-trouble-body")).toContainText("last five reviews include an Again or a Hard");
+  await page.evaluate((x) => {
+    const a = window.app;
+    a.statsData.hardest = [a.state.exercises.find((e) => e.id === x)];
+    a.renderStats();
+  }, id);
   await expect(page.locator("#stats-trouble-body tr").first().locator(".col-hist .pip-sq")).toHaveCount(5);
 
   const todayCell = page.locator("#stats-activity-heatmap .hm-cell.today").first();

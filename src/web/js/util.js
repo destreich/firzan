@@ -346,13 +346,6 @@ function dcScoreClass(score, games = 3) {
   return "";
 }
 
-function dcDiffClass(diff) {
-  if (diff === null || diff === undefined) return "is-dim";
-  if (diff >= 9.0) return "bad";
-  if (diff >= 8.0) return "warn";
-  return "";
-}
-
 function dcLapseClass(laps) {
   if (!laps) return "is-dim";
   if (laps >= 4) return "bad";

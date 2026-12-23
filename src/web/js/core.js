@@ -1179,7 +1179,7 @@ class ScidDrillsApp {
     }
 
     this._updateSidebarDueBadges();
-    if (!this.isGamesMode()) this.filtered = this._computeFilteredQueue();
+    if (!this.isGamesMode()) this._refreshFiltered();
     this.renderSummary();
     this.renderQueueTable();
     this._updateBoardFooter();
@@ -1499,7 +1499,7 @@ class ScidDrillsApp {
       return;
     }
     if (freshRow) this.currentRow = freshRow;
-    this.filtered = this._computeFilteredQueue();
+    this._refreshFiltered();
     this.renderSummary();
     this.renderQueueTable();
     if (this.currentRow) this._highlightQueueRow(this.currentRow.id);

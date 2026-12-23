@@ -638,12 +638,12 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       for (let i = 0; i < 4; i++) out += `<span class="srs-pip${i < n ? ` on ${cls}` : ""}"></span>`;
       return `${out}</span>`;
     };
-    const dTxt = row.difficulty?.toFixed(1) ?? "—";
+    const missed = row.lapses ? ` · Missed ${row.lapses}×` : "";
     if (row.stability === null || row.stability === undefined) {
       srsEl.innerHTML = `${pipHtml(0)}<span>New</span>`;
       setHud(srsEl, "@card", "New: finish it once to start its review schedule");
     } else if (row.status === "failed") {
-      srsEl.innerHTML = `${pipHtml(1, "bad")}<span>Relearning · Difficulty ${dTxt} · ${escapeHtml(duePart)}</span>`;
+      srsEl.innerHTML = `${pipHtml(1, "bad")}<span>Relearning${missed} · ${escapeHtml(duePart)}</span>`;
       setHud(srsEl, "@card", `Missed last time, so it comes back soon. Memory: ${row.stability_text} · Difficulty: ${row.difficulty}/10 · Lapses: ${row.lapses}`);
     } else {
       const stab = Number(row.stability) || 0;
@@ -653,7 +653,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
         ? `${Math.round(row.retrievability * 100)}%`
         : "—";
       const tail = this.drillState === "completed" ? "" : ` · ${escapeHtml(duePart)}`;
-      srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>Memory ${escapeHtml(row.stability_text)} · Difficulty ${dTxt}${tail}</span>`;
+      srsEl.innerHTML = `${pipHtml(lvl, cls)}<span>Memory ${escapeHtml(row.stability_text)}${missed}${tail}</span>`;
       setHud(srsEl, "@card", `Memory ${row.stability_text}: how long until your chance of recalling it falls to 90%.\nDifficulty ${row.difficulty ?? "—"} of 10 · Recall now: ${rPct} · Lapses: ${row.lapses}`);
     }
   }

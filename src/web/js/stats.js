@@ -307,8 +307,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       }
       return { cell: fit.cell, excess: overflow() };
     };
-    // In a short window, or with the recall totals open above, the forecast and difficulty
-    // bands pack tighter (is-tight) before the squares get tiny or the column has to scroll
+    // In a short window, or with the recall totals open above, the forecast and recent-form
+    // bars pack tighter (is-tight) before the squares get tiny or the column has to scroll
     const TIGHT_BELOW = 9;
     const TIGHT_MAX = 12;
     pane?.classList.remove("is-tight");
@@ -487,20 +487,18 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
       note: "Mastered: memory of 21 days or more.",
     };
 
-    // 3. Avg Stability (Mean + Median + Avg Difficulty)
+    // 3. Avg Stability (Mean + Median + cards struggling lately)
     const hasStab = st.avg_stability_text && st.avg_stability_text !== "—";
     const medStabTxt = st.median_stability_text && st.median_stability_text !== "—" ? st.median_stability_text : "—";
-    const diffPart = st.avg_difficulty !== null && st.avg_difficulty !== undefined
-      ? `difficulty ${st.avg_difficulty.toFixed(1)}`
-      : "no reviews yet";
-    const stabSub = hasStab ? `median ${medStabTxt} · ${diffPart}` : diffPart;
+    const struggling = st.recent_form?.struggling || 0;
+    const stabSub = hasStab ? `median ${medStabTxt} · ${struggling} struggling` : "no reviews yet";
 
     const stabHud = {
       title: "Memory",
       rows: hasStab ? [
         { k: "Average", v: st.avg_stability_text },
         { k: "Median", v: medStabTxt },
-        { k: "Average difficulty", v: st.avg_difficulty != null ? `${st.avg_difficulty.toFixed(1)} of 10` : "—" },
+        { k: "Struggling lately", v: String(struggling) },
       ] : [],
       note: "How long until your chance of recalling a card falls to 90%, over every card you have studied.",
     };
@@ -691,9 +689,8 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     }).join("");
     this._fitForecastLabels();
 
-    // Memory & Maturity panel (Maturity Funnel + 4-band FSRS Difficulty Spread)
+    // Memory & Maturity panel (maturity funnel + recent form)
     const mat = st.maturity || { mastered: 0, young: 0, learning: 0, unseen: 0, total: 0 };
-    const dbands = st.difficulty_bands || { easy: 0, medium: 0, hard: 0, leech: 0, total: 0 };
     const memMeta = document.getElementById("stats-memory-meta");
     if (memMeta) {
       const studied = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
@@ -735,31 +732,29 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         })
         .join("");
 
-      const dMax = Math.max(1, dbands.easy || 0, dbands.medium || 0, dbands.hard || 0, dbands.leech || 0);
-      const dTot = Math.max(1, dbands.total || 0);
-      const dItems = [
-        { key: "easy", label: "Easy", range: "D < 5", val: dbands.easy || 0 },
-        { key: "medium", label: "Med", range: "D 5–7", val: dbands.medium || 0 },
-        { key: "hard", label: "Hard", range: "D 7+", val: dbands.hard || 0 },
-        { key: "leech", label: "Leech", range: "2+ lapses, or 1 with D ≥ 8.2", val: dbands.leech || 0, clickable: true },
-      ];
-      const dBarsHtml = dItems.map((b) => {
-        const wPct = b.val > 0 ? Math.max(2, Math.round((b.val / dMax) * 100)) : 0;
-        const barEl = b.val > 0 ? `<div class="diff-bar ${b.key}" style="width:${wPct}%"></div>` : "";
-        const jump = b.clickable && b.val > 0;
-        const dHud = encodeHud({
-          title: `${b.label} cards`,
-          badge: `${b.val} · ${Math.round((100 * b.val) / dTot)}%`,
-          badgeCls: b.key === "leech" && b.val > 0 ? "bad" : "",
-          rows: [{ k: "Criteria", v: b.range }],
-          footLeft: `${dbands.total || 0} active cards`,
+      // Recent form: how each studied card's last three reviews went (srs.recent_form)
+      const form = st.recent_form || {};
+      const forms = [
+        { key: "struggling", label: "Struggling", rule: "missed last time, or 2 of the last 3 were Again or Hard" },
+        { key: "settling", label: "Settling", rule: "in between, or fewer than 3 reviews so far" },
+        { key: "steady", label: "Steady", rule: "the last 3 were all Good or Easy" },
+      ].map((f) => ({ ...f, val: form[f.key] || 0 }));
+      const formTotal = forms.reduce((n, f) => n + f.val, 0);
+      const formMax = Math.max(1, ...forms.map((f) => f.val));
+      const formBarsHtml = forms.map((f) => {
+        const jump = f.key === "struggling" && f.val > 0;
+        const hud = {
+          title: `${f.label} cards`,
+          badge: `${f.val} · ${Math.round((100 * f.val) / Math.max(1, formTotal))}%`,
+          note: `${f.rule[0].toUpperCase()}${f.rule.slice(1)}.`,
+          footLeft: `${formTotal} studied cards`,
           footRight: jump ? "Click to drill" : "",
-          footRightCls: jump ? "bad" : "",
-        });
-        return `<div class="diff-row ${jump ? "clickable" : ""}" ${jump ? 'data-jump-leeches="1"' : ""} title="${b.label} (${b.range}): ${b.val}${jump ? " · click to drill them" : ""}" data-hud="${dHud}">
-          <span class="diff-lbl">${b.label}</span>
-          <div class="diff-track">${barEl}</div>
-          <span class="diff-val ${b.val > 0 ? b.key : "is-dim"}">${b.val}</span>
+          footRightCls: jump ? "due" : "",
+        };
+        return `<div class="diff-row ${jump ? "clickable" : ""}" data-form="${f.key}" ${hudAttrs(hud, `${f.label}: ${f.val} (${f.rule})${jump ? " · click to drill them" : ""}`)}>
+          <span class="diff-lbl">${f.label}</span>
+          <div class="diff-track">${f.val ? `<div class="diff-bar ${f.key}" style="width:${Math.max(2, Math.round((100 * f.val) / formMax))}%"></div>` : ""}</div>
+          <span class="diff-val ${f.val ? "" : "is-dim"}">${f.val}</span>
         </div>`;
       }).join("");
 
@@ -776,16 +771,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         </div>
         <div class="diff-block">
           <div class="diff-head">
-            <span class="diff-title">Difficulty</span>
-            <span class="diff-meta">${dbands.total || 0} active</span>
+            <span class="diff-title">Recent form</span>
+            <span class="diff-meta">last 3 reviews</span>
           </div>
-          <div class="diff-chart">${dBarsHtml}</div>
+          <div class="diff-chart">${formBarsHtml}</div>
         </div>
       `;
-      const leechCol = memBody.querySelector('[data-jump-leeches="1"]');
-      if (leechCol) {
-        leechCol.addEventListener("click", () => this._drillRanked("leeches"));
-      }
+      memBody.querySelector('.clickable[data-form="struggling"]')
+        ?.addEventListener("click", () => this._drillStruggling(inScope));
     }
 
     // Breakdown table (Books + Repertoires | Books | Opening Chapters)
@@ -867,14 +860,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
 
     this._setStatsAccPill("progress", s.total ? `${s.tried || 0} / ${s.total}` : "");
     this._troubleLists = {
-      hardest: { items: st.hardest || [], count: (st.hardest || []).length },
+      hardest: { items: st.hardest || [], count: st.hardest_count ?? (st.hardest || []).length },
       leeches: { items: st.leeches || [], count: leechCnt },
     };
     this._renderTroubleCards(scope);
     this._renderUpNext(st, scope);
   }
 
-  // Trouble cards: the hardest cards (highest difficulty) or the leeches (most lapses), one list
+  // Trouble cards: the hardest cards (most Again and Hard lately) or the leeches (most lapses), one list
   // with a switch between the two; "Drill these" opens the shown list in order
   setTroubleList(ranking) {
     if (!["hardest", "leeches"].includes(ranking)) return;
@@ -897,17 +890,14 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     const body = document.getElementById("stats-trouble-body");
     const empty = ranking === "leeches"
       ? "No leeches. A card qualifies after two lapses, or one with D ≥ 8.2."
-      : "Complete some drills to track difficulty.";
+      : "None. A card is listed while its last five reviews include an Again or a Hard.";
     document.getElementById("btn-drill-trouble").disabled = !items.length;
     this._setStatsAccPill("trouble", count > items.length ? `Top ${items.length} of ${count}` : String(count));
     if (!items.length) {
-      body.innerHTML = `<tr><td colspan="6" class="stats-empty">${empty}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" class="stats-empty">${empty}</td></tr>`;
       return;
     }
     body.innerHTML = items.map((item, idx) => {
-      const hasDiff = item.difficulty !== null && item.difficulty !== undefined;
-      const dTxt = hasDiff ? item.difficulty.toFixed(1) : "·";
-      const diffCls = dcDiffClass(item.difficulty);
       const sub = [item.event, item.ref].filter(Boolean).join(" · ");
       const posHtml = this._statsItemPosHtml(item, scope);
       const laps = item.lapses || 0;
@@ -923,7 +913,6 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
         <td title="${escapeHtml(item.db_label + " / " + sub)}">${posHtml}</td>
         <td class="num col-hist" ${card}>${histHtml}</td>
         <td class="num ${lapCls}" ${card}>${laps > 0 ? laps : "·"}</td>
-        <td class="num ${diffCls}" ${card}>${dTxt}</td>
         <td class="num ${stabCls}" ${card}>${escapeHtml(stabTxt)}</td>
         <td class="num ${dueSoon ? "due-now" : (dueTxt === "·" ? "is-dim" : "")}">${escapeHtml(dueTxt)}</td>
       </tr>`;
@@ -950,6 +939,13 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     return `${dot}${many}<span class="src-name">${escapeHtml(item.db_label)}</span> <span class="stats-row-sub">${escapeHtml(sub)}</span>`;
   }
 
+  // From the Struggling bar: those cards in Hardest first order, starting with the hardest. Under All
+  // that opens the page the hardest one is on.
+  _drillStruggling(rows) {
+    const cards = rows.filter((r) => r.form === "struggling" && r.state !== "retired");
+    this._openStatsItem(this._sortQueue(cards, "hardest")[0], "struggling");
+  }
+
   // Open a card from a Stats table on its trainer page, with the filters cleared so it is in the list
   _openStatsItem(item, ranking = null) {
     if (!item) return;
@@ -965,7 +961,7 @@ mixinMethods(ScidDrillsApp, class StatsMethods {
     document.getElementById("filter-status").value = "all";
     if (ranking) {
       document.getElementById("filter-hide-retired").checked = true;
-      document.getElementById("filter-status").value = ranking === "leeches" ? "leeches" : "all";
+      document.getElementById("filter-status").value = ranking === "hardest" ? "all" : ranking;
       document.getElementById("filter-order").value = "hardest";
     }
     this._statsReturn = true;

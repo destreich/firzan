@@ -78,6 +78,22 @@ def next_interval(stability, retention=DEFAULT_RETENTION, max_interval=DEFAULT_M
     return _clamp(raw, 1.0, float(max_interval))
 
 
+def recent_trouble(ratings):
+    """How much trouble a card has given lately, from its last few ratings: 2 for each Again, 1 for
+    each Hard. Unlike FSRS difficulty, which Good leaves almost unchanged, it falls once you know it."""
+    return sum(2 if r == AGAIN else 1 if r == HARD else 0 for r in ratings)
+
+
+def recent_form(ratings):
+    """'struggling', 'settling' or 'steady', from a studied card's last three ratings. Struggling:
+    missed last time, or at least two of them Again or Hard. Steady: three, all Good or Easy."""
+    last = ratings[-3:]
+    rough = sum(r < GOOD for r in last)
+    if last and (last[-1] == AGAIN or rough >= 2):
+        return "struggling"
+    return "steady" if len(last) == 3 and not rough else "settling"
+
+
 def init_stability(rating, w=DEFAULT_FSRS_WEIGHTS):
     return max(0.1, float(w[rating - 1]))
 

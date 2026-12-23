@@ -22,6 +22,15 @@ class TestFSRS(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_recent_form_reads_the_last_three_ratings(self):
+        for form, cases in {
+            "struggling": [[1], [3, 3, 1], [3, 3, 3, 2, 2], [1, 3, 2], [2, 2]],
+            "settling": [[], [3], [2], [3, 3], [1, 3], [3, 3, 2], [1, 3, 3]],
+            "steady": [[3, 3, 3], [1, 1, 3, 4, 3]],
+        }.items():
+            for ratings in cases:
+                self.assertEqual(srs.recent_form(ratings), form, ratings)
+
     def test_first_solve_good_vs_hard_and_progression(self):
         t0 = 1_700_000_000.0
         # Clean solve on new card -> Good (~3.17d stability -> 3d interval at 90% retention)

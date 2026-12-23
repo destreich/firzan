@@ -2266,7 +2266,6 @@ input.queue-search {
   min-width: 1.6rem;
   font-variant-numeric: tabular-nums;
 }
-.diff-val.leech { color: var(--bad); font-weight: 600; }
 .diff-val.is-dim { color: var(--text-muted); opacity: 0.45; }
 
 .diff-track {
@@ -2281,10 +2280,9 @@ input.queue-search {
   border-radius: var(--radius);
   transition: width 180ms ease;
 }
-.diff-bar.easy { background: var(--diff-easy); }
-.diff-bar.medium { background: var(--diff-medium); }
-.diff-bar.hard { background: var(--diff-hard); }
-.diff-bar.leech { background: var(--bad); }
+.diff-bar.steady { background: var(--diff-easy); }
+.diff-bar.settling { background: var(--diff-medium); }
+.diff-bar.struggling { background: var(--diff-hard); }
 
 .diff-lbl {
   font-family: inherit;
@@ -2754,7 +2752,6 @@ input.queue-search {
 
 .stats-table-hardest .col-pos { width: auto; }
 .stats-table-hardest .col-laps { width: 4.1rem; }
-.stats-table-hardest .col-diff { width: 3.3rem; }
 .stats-table-hardest .col-stab { width: 3.7rem; }
 .stats-table-hardest .col-due { width: 4.3rem; }
 
@@ -5531,8 +5528,8 @@ input.queue-search {
   flex: 1 1 0;
   min-height: 8.2rem;
 }
-/* Short windows (set by _fitActivityHeatmap): the forecast may get shorter and the four
-   difficulty bands sit two to a row, so the whole column still fits without scrolling */
+/* Short windows (set by _fitActivityHeatmap): the forecast may get shorter and the three
+   recent-form bars share a row, so the whole column still fits without scrolling */
 .stats-graphs-pane.is-tight .stats-ribbon-forecast:not(.hidden):not(.is-collapsed) {
   min-height: 6.6rem;
 }
@@ -5544,10 +5541,10 @@ input.queue-search {
   gap: 0.25rem;
 }
 .stats-graphs-pane.is-tight .diff-chart {
-  grid-template-columns: auto minmax(0, 1fr) auto auto minmax(0, 1fr) auto;
+  grid-template-columns: repeat(3, auto minmax(0, 1fr) auto);
   row-gap: 0.25rem;
 }
-.stats-graphs-pane.is-tight .diff-row:nth-child(odd) .diff-val {
+.stats-graphs-pane.is-tight .diff-row:not(:last-child) .diff-val {
   margin-right: 1.1rem;
 }
 .stats-graphs-pane.is-tight .memory-panel {

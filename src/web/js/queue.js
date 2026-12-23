@@ -49,6 +49,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (statusVal === "started" && !ex.status) return false;
     if (statusVal === "added" && !ex.is_new) return false;
     if (statusVal === "failed" && ex.status !== "failed") return false;
+    if (statusVal === "struggling" && ex.form !== "struggling") return false;
     if (statusVal === "leeches" && !ex.leech) return false;
     if (statusVal === "mastered" && !ex.mastered) return false;
     if (statusVal === "retired" && ex.state !== "retired") return false;
@@ -59,15 +60,13 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     if (orderVal === "book") {
       list.sort((a, b) => a.db_name.localeCompare(b.db_name) || a.order_index - b.order_index);
     } else if (orderVal === "hardest") {
-      // Highest difficulty first; with Status on Leeches, most lapses first
-      const lapsesFirst = statusVal === "leeches";
-      list.sort((a, b) => {
-        const difficulty = (b.difficulty ?? 0) - (a.difficulty ?? 0);
-        const lapses = (b.lapses || 0) - (a.lapses || 0);
-        return Number(Boolean(b.status)) - Number(Boolean(a.status)) ||
-          (lapsesFirst ? lapses || difficulty : difficulty || lapses) ||
-          (a.stability ?? 1e9) - (b.stability ?? 1e9);
-      });
+      // Most trouble in the last five reviews first (see srs.recent_trouble); with Status on
+      // Leeches, most lapses first. The Trouble cards on Stats rank the same way.
+      const trouble = statusVal === "leeches"
+        ? (a, b) => (b.lapses || 0) - (a.lapses || 0) || (b.difficulty ?? 0) - (a.difficulty ?? 0)
+        : (a, b) => (b.trouble || 0) - (a.trouble || 0);
+      list.sort((a, b) => Number(Boolean(b.status)) - Number(Boolean(a.status)) || trouble(a, b) ||
+        (a.stability ?? 1e9) - (b.stability ?? 1e9));
     } else if (orderVal === "played" && isOp) {
       // Most reached in your Lichess games first, the most recent breaking ties
       list.sort((a, b) => (b.played || 0) - (a.played || 0) || (b.played_last || 0) - (a.played_last || 0) ||
@@ -136,7 +135,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
         ? "Due lines first: ones you just failed, then lines your Lichess games left the repertoire on, then the ones you're most likely to have forgotten. New lines are mixed in, up to your daily limit, starting with the ones your Lichess games reach most. In the list, lines you've started come next, soonest review first, then the rest of the new ones."
         : "Due items first: ones you just failed, then the ones you're most likely to have forgotten. New items follow, up to your daily limit. In the list, ones you've started come next, soonest review first, then the rest of the new ones.",
       book: "In book and chapter order.",
-      hardest: status === "leeches" ? "Most lapses first, then highest difficulty." : "Highest difficulty first, then most lapses.",
+      hardest: status === "leeches" ? "Most lapses first, then highest difficulty." : "Most Again and Hard ratings in the last five reviews first, then the weakest memory.",
       played: "Lines reached most often in your Lichess games first.",
       random: "Shuffled. The order holds while you work through it.",
     };
@@ -200,6 +199,16 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
     this.renderQueueTable();
     if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
     this._updateActionButtons();
+  }
+
+  // The list again after a change that isn't yours. While you drill Hardest first, rows keep their
+  // places: the item you just passed ranks lower now, and Next would skip the ones it moved past.
+  _refreshFiltered() {
+    const places = new Map(this.filtered.map((e, i) => [e.id, i]));
+    this.filtered = this._computeFilteredQueue();
+    if (this._browsing || !this.currentRow || document.getElementById("filter-order").value !== "hardest") return;
+    const place = (e) => places.get(e.id) ?? places.size;
+    this.filtered.sort((a, b) => place(a) - place(b));
   }
 
   clearQueueSearch() {
@@ -288,7 +297,7 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
 
   // The daily queue (due first, then new up to the cap, then stop) applies to the FSRS review
   // order with the scheduling-oriented status filters. Explicit orders (book, random, hardest)
-  // and targeted filters (failed, leeches, mastered, retired) keep plain list browsing.
+  // and targeted filters (failed, struggling, leeches, mastered, retired) keep plain list browsing.
   _usesDailyQueue() {
     if (this.isGamesMode()) return false;
     const order = document.getElementById("filter-order").value;
@@ -999,9 +1008,9 @@ mixinMethods(ScidDrillsApp, class QueueMethods {
       const dTxt = ex.difficulty != null ? `D ${ex.difficulty.toFixed(1)}` : "D —";
       const sTxt = ex.stability_text && ex.stability_text !== "—" ? ex.stability_text : "—";
       rows.push({
-        k: "Difficulty / Memory",
-        v: `${dTxt} · ${sTxt}`,
-        cls: dcDiffClass(ex.difficulty) || dcStabClass(ex.stability, ex.mastered),
+        k: "Memory / Difficulty",
+        v: `${sTxt} · ${dTxt}`,
+        cls: dcStabClass(ex.stability, ex.mastered),
       });
       if (ex.retrievability != null) {
         const pct = Math.round(ex.retrievability * 100);

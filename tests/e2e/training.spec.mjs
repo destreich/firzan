@@ -285,8 +285,28 @@ test("A failed library load offers retry", async ({app:page})=>{
 });
 
 
+test("Recent form counts the cards by their last three reviews, and Struggling drills those",async({app:page})=>{
+  const move=await wrongMove(page);
+  await clickMove(page,move);
+  await page.click("#btn-answer");
+  await page.waitForFunction(()=>window.app.drillState==="completed");
+  await page.evaluate(()=>window.app._pendingSave);
+  const missed=await page.evaluate(()=>window.app.currentRow.id);
+  await page.click("#nav-stats");
+  const row=form=>page.locator(`[data-form="${form}"]`);
+  await expect(row("struggling").locator(".diff-val")).toHaveText("1");
+  await expect(row("settling").locator(".diff-val")).toHaveText("0");
+  await expect(page.locator("#page-stats")).toContainText("1 struggling");
+  await expect(row("settling")).not.toHaveClass(/clickable/);
+  await row("struggling").click();
+  await page.waitForFunction(id=>window.app.activePage==="drills" && window.app.currentDetail?.id===id,missed);
+  await expect(page.locator("#filter-status")).toHaveValue("struggling");
+  await expect(page.locator("#filter-order")).toHaveValue("hardest");
+  expect(await page.evaluate(()=>window.app.filtered.map(r=>r.id))).toEqual([missed]);
+});
+
 for (const view of ["list","grid"]) {
-  test(`Stats opens the exact highest D and most lapsed leech in ${view} view`,async({app:page})=>{
+  test(`Stats opens the card with the most recent trouble and the most lapsed leech in ${view} view`,async({app:page})=>{
     await page.click("#nav-openings");
     await page.fill("#queue-search","no results");
     await page.click("#nav-stats");
@@ -297,14 +317,15 @@ for (const view of ["list","grid"]) {
       const a=window.app;
       a.state.settings.opening_queue_view=view;
       const [first,second]=a.state.openings;
-      Object.assign(first,{difficulty:6,lapses:4,leech:true,status:"failed",state:"later"});
-      Object.assign(second,{difficulty:9,lapses:0,leech:false,status:"solved",state:"later"});
-      Object.assign(a.statsData,{hardest:[second,first],leeches:[first],leech_count:1});
+      Object.assign(first,{difficulty:9,lapses:4,leech:true,status:"solved",state:"later",recent_ratings:[2,3,3],trouble:1,stability:2});
+      Object.assign(second,{difficulty:6,lapses:1,leech:false,status:"solved",state:"later",recent_ratings:[1,2,3],trouble:3,stability:5});
+      Object.assign(a.statsData,{hardest:[second,first],hardest_count:14,leeches:[first],leech_count:1});
       a.renderStats();
       return [first.id,second.id];
     },view);
     // Trouble cards: Hardest first, Leeches one click away
-    await expect(page.locator("#stats-trouble-body tr").first()).toContainText("9.0");
+    await expect(page.locator("#stats-trouble-body tr").first()).toHaveAttribute("data-card-id",ids[1]);
+    await expect(page.locator("#stats-acc-pill-trouble")).toHaveText("Top 2 of 14");
     await page.click('#stats-trouble-sort [data-trouble="leeches"]');
     await expect(page.locator("#stats-trouble-body tr")).toHaveCount(1);
     await page.click('#stats-trouble-sort [data-trouble="hardest"]');
@@ -313,6 +334,16 @@ for (const view of ["list","grid"]) {
     await expect(page.locator("#queue-search")).toHaveValue("");
     await expect(page.locator("#filter-order")).toHaveValue("hardest");
     expect(await page.evaluate(()=>window.app._neighbour(1)?.id)).toBe(ids[0]);
+    await expect(page.locator("#srs-pill")).toContainText("Missed 1×");
+    // Once it goes well it ranks lower, but a refresh of the list doesn't make Next skip the others
+    expect(await page.evaluate(()=>{
+      const a=window.app;
+      Object.assign(a.currentRow,{trouble:0});
+      a._refreshFiltered();
+      const next=a._neighbour(1)?.id;
+      a.filtered=a._computeFilteredQueue();
+      return [next,a.filtered.map(r=>r.id)];
+    })).toEqual([ids[0],ids]);
     await page.click("#nav-stats");
     await page.waitForFunction(()=>window.app.statsData?.scope==="openings" && !window.app.statsData.hardest.length);
     await page.evaluate(()=>{

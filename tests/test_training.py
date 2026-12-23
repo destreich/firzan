@@ -151,7 +151,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(app.progress.data["retry"], retry)
             self.assertEqual(app.ledger.events, [])
 
-    def test_rankings_use_full_difficulty_then_lapses_then_low_stability(self):
+    def test_hardest_ranks_recent_trouble_and_leeches_rank_lapses(self):
         from types import SimpleNamespace
 
         import srs
@@ -166,9 +166,13 @@ class RecoveryTests(unittest.TestCase):
                 p.data[key] = dict(last="solved", algo="fsrs5", difficulty=difficulty,
                                    lapses=lapses, stability=stability, due=0, seen=0)
             pairs = [(SimpleNamespace(id=key), p, None) for key in p.data]
-            self.assertEqual([x.id for x, _, _ in stats.ranked_cards(pairs)],
-                             ["highest", "fragile", "stable", "high", "single", "frequent"])
-            self.assertEqual([x.id for x, _, _ in stats.ranked_cards(pairs, leeches=True)],
+            # An Again counts twice a Hard, the weaker memory goes first on a tie, and a card whose
+            # last five reviews all went well is left out, however high its difficulty
+            recent = {"frequent": [3, 2], "highest": [3, 3, 3, 3, 3], "high": [1, 2, 3],
+                      "stable": [3, 1, 3], "fragile": [2, 2, 3], "single": []}
+            self.assertEqual([x.id for x, _, _ in stats.hardest_cards(pairs, recent)],
+                             ["high", "fragile", "stable", "frequent"])
+            self.assertEqual([x.id for x, _, _ in stats.leech_cards(pairs)],
                              ["frequent", "fragile", "stable", "high"])
 
     def test_stats_windows_keep_personal_cards_and_delayed_attempts_distinct(self):

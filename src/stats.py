@@ -198,20 +198,30 @@ def review_insights(app, scope, now):
     return windows
 
 
-def ranked_cards(tried_pairs, leeches=False):
-    """Only studied, active cards reach here. Rank at stored FSRS precision."""
+def _weakest_first(progress, item_id):
+    stability = progress.stability(item_id)
+    return stability if stability is not None else float("inf")
+
+
+def hardest_cards(tried_pairs, recent_map):
+    """Cards with an Again or Hard among their last few ratings: most trouble first, then weakest
+    memory. Only studied, active cards reach here."""
+    ranked = []
+    for pair in tried_pairs:
+        obj, progress, _ = pair
+        trouble = srs.recent_trouble(recent_map.get(obj.id, []))
+        if trouble:
+            ranked.append(((-trouble, _weakest_first(progress, obj.id)), pair))
+    return [pair for _, pair in sorted(ranked, key=lambda r: r[0])]
+
+
+def leech_cards(tried_pairs):
+    """Leeches: most lapses first, then highest difficulty (at stored FSRS precision), then weakest memory."""
     def rank(pair):
         obj, progress, _ = pair
-        difficulty = progress.difficulty(obj.id) or 0.0
-        lapses = progress.lapses(obj.id)
-        stability = progress.stability(obj.id)
-        primary = (-lapses, -difficulty) if leeches else (-difficulty, -lapses)
-        return (*primary, stability if stability is not None else float("inf"))
+        return (-progress.lapses(obj.id), -(progress.difficulty(obj.id) or 0.0), _weakest_first(progress, obj.id))
 
-    return sorted(
-        (pair for pair in tried_pairs if not leeches or pair[1].is_leech(pair[0].id)),
-        key=rank,
-    )
+    return sorted((pair for pair in tried_pairs if pair[1].is_leech(pair[0].id)), key=rank)
 
 
 def _blunder_phase_summary(blunders, progress, now_ts):
@@ -407,9 +417,7 @@ def build_stats_payload(app_state, scope="all", now=None):
         total_passed = sum(p.solved_count(obj.id) for obj, p, _ in item_pairs)
         total_lapses = sum(p.lapses(obj.id) for obj, p, _ in item_pairs)
         stabs = [p.stability(obj.id) for obj, p, _ in item_pairs if p.stability(obj.id) is not None]
-        diffs = [p.difficulty(obj.id) for obj, p, _ in item_pairs if p.difficulty(obj.id) is not None]
         avg_stab = (sum(stabs) / len(stabs)) if stabs else None
-        avg_diff = (sum(diffs) / len(diffs)) if diffs else None
         if stabs:
             stabs_sorted = sorted(stabs)
             mid = len(stabs_sorted) // 2
@@ -435,8 +443,9 @@ def build_stats_payload(app_state, scope="all", now=None):
         total_items = summary.get("total") or 0
         coverage_pct = round(100.0 * (summary.get("tried") or 0) / total_items, 1) if total_items > 0 else 0.0
 
-        hardest_sorted = ranked_cards(tried_pairs)[:12]
-        leeches = ranked_cards(tried_pairs, leeches=True)
+        recent_map = app_state.ledger.recent_ratings_map(5)
+        hardest = hardest_cards(tried_pairs, recent_map)
+        leeches = leech_cards(tried_pairs)
 
         study_today = app_state.progress.date(now_ts)
         upcoming = sorted(
@@ -487,27 +496,8 @@ def build_stats_payload(app_state, scope="all", now=None):
             "total": mat_mastered + mat_young + mat_learning + mat_unseen,
         }
 
-        diff_easy = diff_medium = diff_hard = diff_leech = 0
-        for obj, p, _ in tried_pairs:
-            if p.is_leech(obj.id):
-                diff_leech += 1
-            else:
-                d_val = p.difficulty(obj.id)
-                if d_val is None or d_val < 5.0:
-                    diff_easy += 1
-                elif d_val < 7.0:
-                    diff_medium += 1
-                else:
-                    diff_hard += 1
-        difficulty_bands = {
-            "easy": diff_easy,
-            "medium": diff_medium,
-            "hard": diff_hard,
-            "leech": diff_leech,
-            "total": diff_easy + diff_medium + diff_hard + diff_leech,
-        }
+        form = Counter(srs.recent_form(recent_map.get(obj.id, [])) for obj, _, _ in tried_pairs)
 
-        recent_map = app_state.ledger.recent_ratings_map(5)
         return {
             "scope": scope,
             "insights": review_insights(app_state, scope, now_ts),
@@ -515,10 +505,11 @@ def build_stats_payload(app_state, scope="all", now=None):
             "forecast": forecast,
             "activity": activity,
             "maturity": maturity,
-            "difficulty_bands": difficulty_bands,
+            "recent_form": {k: form[k] for k in ("struggling", "settling", "steady")},
             "breakdown": breakdown,
             "books": ex_books,
-            "hardest": [ser(obj, now_ts, recent_map) for obj, _, ser in hardest_sorted],
+            "hardest_count": len(hardest),
+            "hardest": [ser(obj, now_ts, recent_map) for obj, _, ser in hardest[:12]],
             "upcoming": upcoming,
             "total_attempts": total_attempts,
             "total_passed": total_passed,
@@ -530,7 +521,6 @@ def build_stats_payload(app_state, scope="all", now=None):
             "avg_stability_text": srs.format_stability(avg_stab) if avg_stab is not None else "—",
             "median_stability": round(med_stab, 1) if med_stab is not None else None,
             "median_stability_text": srs.format_stability(med_stab) if med_stab is not None else "—",
-            "avg_difficulty": round(avg_diff, 1) if avg_diff is not None else None,
             "next_7d_due": next_7d_due,
             "total_lapses": total_lapses,
             "leech_count": len(leeches),

@@ -839,6 +839,8 @@ class AppState:
             "attempts": attempts,
             "solved_count": self.progress.solved_count(ex.id),
             "recent_ratings": recent,
+            "trouble": srs.recent_trouble(recent),
+            "form": srs.recent_form(recent) if attempts else None,
         }
 
     def _serialize_opening_row(self, ln, now, recent_map=None):
@@ -896,6 +898,8 @@ class AppState:
             "attempts": attempts,
             "solved_count": self.rep_progress.solved_count(ln.id),
             "recent_ratings": recent,
+            "trouble": srs.recent_trouble(recent),
+            "form": srs.recent_form(recent) if attempts else None,
         }
 
     def _serialize_game_row(self, g):

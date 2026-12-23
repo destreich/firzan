@@ -443,6 +443,7 @@
                   <option value="started">Started</option>
                   <option value="added">Newly synced</option>
                   <option value="failed">Last failed</option>
+                  <option value="struggling">Struggling</option>
                   <option value="leeches">Leeches</option>
                   <option value="mastered">Mastered (21d+)</option>
                   <option value="retired">Retired</option>
@@ -689,7 +690,7 @@
                       </button>
                       <div class="stats-sheet-head-right">
                         <div class="scope-switcher scope-sm" id="stats-trouble-sort" role="group" aria-label="Which trouble cards">
-                          <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="The hardest cards: highest difficulty first.">Hardest</button>
+                          <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="Cards with an Again or Hard in their last five reviews: the most first, then the weakest memory.">Hardest</button>
                           <button type="button" class="scope-btn" data-trouble="leeches" aria-pressed="false" title="Leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Leeches</button>
                         </div>
                         <button class="btn btn-secondary btn-xs" id="btn-drill-trouble" title="Drill this list in order, even cards that aren't due.">Drill these</button>
@@ -702,7 +703,6 @@
                             <th class="col-pos">Position</th>
                             <th class="num col-hist" title="Last 5 reviews (oldest to newest)">Last 5</th>
                             <th class="num col-laps" title="Lapses: times rated Again">Lapses</th>
-                            <th class="num col-diff" title="Difficulty, 1 (easy) to 10 (hard)">Diff</th>
                             <th class="num col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                             <th class="num col-due">Due</th>
                           </tr>
