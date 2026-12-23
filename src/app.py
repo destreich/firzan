@@ -385,12 +385,20 @@ class _WebviewDialogProvider:
     def pick_si5_file(self, initial=None):
         if self.window is None:
             return server._tk_pick_si5_file(initial)
+        return self._pick_file(initial, "SCID 5 Database (*.si5)")
+
+    def pick_games_file(self, initial=None):
+        if self.window is None:
+            return server._tk_pick_games_file(initial)
+        return self._pick_file(initial, "PGN files and SCID 5 databases (*.pgn;*.si5)")
+
+    def _pick_file(self, initial, kind):
         import webview
         directory = initial if initial and os.path.isdir(initial) else ""
         res = self.window.create_file_dialog(
             webview.FileDialog.OPEN,
             directory=directory,
-            file_types=("SCID 5 Database (*.si5)", "All files (*.*)"),
+            file_types=(kind, "All files (*.*)"),
         )
         return os.path.normpath(res[0]) if res else None
 

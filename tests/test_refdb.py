@@ -158,6 +158,100 @@ class TestImport(unittest.TestCase):
         # A game without a result is kept, but not counted
         self.assertEqual((reader.game_count, reader.position(chess.Board())["games"]), (7, 6))
 
+    def import_pgn(self, text, name="games"):
+        """(database, its games) for a PGN file with this text."""
+        path = os.path.join(self.tmp.name, f"{name}.pgn")
+        with open(path, "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode())
+        library = self.new_library()
+        library.start(path)
+        self.assertEqual(wait(library)["error"], None)
+        reader = library.reader(name)
+        return library.databases()[0], [reader.game(i) for i in range(reader.game_count)]
+
+    def test_pgn_gives_the_same_database(self):
+        scid5_sample.write_pgn(self.source + ".pgn", self.games)
+        library = self.new_library()
+        library.start(self.source + ".pgn")
+        self.assertEqual(wait(library)["error"], None)
+        self.assertEqual(library.status()["unit"], "bytes")
+        self.assertFalse(library.databases()[0]["source_changed"])
+        a, b = (os.path.join(lib.root, "sample-games") for lib in (self.library, library))
+        for name in ("games", "moves", "keys", "offsets", "tree", "players", "events", "sites", "rounds"):
+            with open(os.path.join(a, f"{name}.bin"), "rb") as f, open(os.path.join(b, f"{name}.bin"), "rb") as g:
+                self.assertEqual(f.read(), g.read(), name)
+        with open(self.source + ".pgn", "a", encoding="utf-8") as f:
+            f.write("\n")
+        self.assertTrue(library.databases()[0]["source_changed"])
+
+    TAGS = '[Event "E"]\n[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n'
+
+    def test_pgn_as_people_write_it(self):
+        t = self.TAGS
+        cases = {
+            "Mac lines": ((t + "1. e4 {hi\r there} e5 ; note\r2. Nf3 1-0\n\n" + t + "1. d4 *").replace("\n", "\r"),
+                          ["e2e4 e7e5 g1f3", "d2d4"]),
+            "Windows lines": ((t + "1. e4\ne5 1-0\n\n" + t + "1. d4 1-0\n").replace("\n", "\r\n"), ["e2e4 e7e5", "d2d4"]),
+            "byte order mark": ("\ufeff" + t + "1.e4 1-0", ["e2e4"]),
+            "variations and signs": (t + "1. e4! $1 N e5?! += 2. Nf3 (2. f4 exf4 (2... d5 3. exd5) 3. Bc4) 2... Nc6 +/- "
+                                         "3. Bb5 a6 1-0", ["e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"]),
+            "en passant": (t + "1. e4 a6 2. e5 d5 3. exd6e.p. h6 4. dxc7 1-0", ["e2e4 a7a6 e4e5 d7d5 e5d6 h7h6 d6c7"]),
+            "zeros, long moves": (t + "1. Ng1-f3 d5 2. g3 Nc6 3. Bg2 Bg4 4. 0-0 Qd7 5. d3 0-0-0 1-0",
+                                  ["g1f3 d7d5 g2g3 b8c6 f1g2 c8g4 e1g1 d8d7 d2d3 e8c8"]),
+            "a null move ends the moves": (t + "1. e4 -- 2. d4 1-0", ["e2e4"]),
+            "no result": ('[Event "x"]\n[White "A"]\n\n1. e4 e5\n\n' + t + "1. c4 1-0", ["e2e4 e7e5", "c2c4"]),
+            "text after the games": (t + "1. e4 1-0\n\nsome notes\n% a line to skip\n", ["e2e4"]),
+        }
+        for name, (text, want) in cases.items():
+            with self.subTest(name):
+                self.assertEqual([" ".join(g["moves"]) for g in self.import_pgn(text)[1]], want)
+
+    def test_pgn_tags(self):
+        text = ('[Event "The "Big" Open"] [White "O\\"Neil"] [Black "Müller Ł"]\n[UTCDate "2020.01.02"]\n[Round ""]\n'
+                '[WhiteElo "2400"]\n[BlackElo "?"]\n\n1. e4 1/2-1/2\n')
+        (game,) = self.import_pgn(text)[1]
+        self.assertEqual({k: game[k] for k in ("event", "white", "black", "site", "round", "result")}, {
+            "event": 'The "Big" Open', "white": 'O"Neil', "black": "Müller Ł", "site": "?", "round": "", "result": "1/2-1/2"})
+        self.assertEqual([game[k] for k in ("year", "month", "day", "white_elo", "black_elo")], [2020, 1, 2, 2400, 0])
+        old = self.TAGS.replace('"A"', '"M\xfcller"').encode("cp1252") + b"1. e4 1-0"
+        self.assertEqual(self.import_pgn(old)[1][0]["white"], "Müller")
+
+    def test_pgn_games_left_out(self):
+        t, moves = self.TAGS, "1. e4 e5 1-0\n\n"
+        tag = lambda extra: t.replace("[White", extra + "\n[White") + moves  # noqa: E731
+        refused = ["1. e5", "1. Nd2", "1. e4 e5 2. Bb5 a6 3. Bxd7 Ke7 4. Bc8+ Kd7", "1. O-O", "1. d4 e6 2. Nc3 Bb4 3. Nb5",
+                   "1. e4 {never closed"]
+        db, games = self.import_pgn(
+            tag('[FEN "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"]') + tag('[Variant "Chess960"]')
+            + tag('[WhiteTitle "BOT"]') + t.replace('"A"', '"Stockfish 15"') + moves
+            + t + "1-0\n\n" + "".join(f"{t}{m} 1-0\n\n" for m in refused)
+            + tag('[Variant "Standard"]') + tag(f'[FEN "{chess.STARTING_FEN}"]'))
+        self.assertEqual(db["skipped"], {"engine": 2, "custom_start": 2, "deleted": 0, "empty": 1, "unreadable": 6})
+        self.assertEqual(len(games), 2)
+
+    def test_pgn_cut_into_blocks(self):
+        """A game's first tag at each place around the end of a block of the file (8 MB)."""
+        t, block = self.TAGS, 1 << 23
+        for at in (-10, -8, -1, 0, 1):
+            first = t + "1. e4 {"
+            first += "x" * (block + at - len(first) - 8) + "} e5 1-0"[:7] + "\n"
+            self.assertEqual(len(first), block + at)
+            got = self.import_pgn(first + t + "1. d4 1-0\n" + t + "1. c4 1-0")[1]
+            self.assertEqual([g["moves"][0] for g in got], ["e2e4", "d2d4", "c2c4"], at)
+
+    def test_what_can_be_imported(self):
+        library = self.new_library()
+        for name, why in (("games.zip", "Unpack"), ("nothing.pgn", "isn't there"), ("nothing.si5", "same folder")):
+            with self.assertRaisesRegex(ValueError, why):
+                library.start(os.path.join(self.tmp.name, name))
+        for text, why in (("", "empty"), ("just some text", "No readable games")):
+            path = os.path.join(self.tmp.name, "bad.pgn")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            library.start(path)
+            self.assertRegex(wait(library)["error"], why)
+        self.assertEqual(library.databases(), [])
+
     def test_update_replaces_only_when_complete(self):
         library = self.new_library()
         base = os.path.join(self.tmp.name, "growing")

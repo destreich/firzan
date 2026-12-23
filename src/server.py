@@ -1766,6 +1766,12 @@ class AppState:
             return self.dialog_provider.pick_folder(initial)
         return _tk_pick_folder(initial)
 
+    def pick_games_file(self, initial=None):
+        """A database of games to import: PGN or SCID."""
+        if self.dialog_provider and hasattr(self.dialog_provider, "pick_games_file"):
+            return self.dialog_provider.pick_games_file(initial)
+        return _tk_pick_games_file(initial)
+
     def pick_si5_file(self, initial=None):
         if self.dialog_provider and hasattr(self.dialog_provider, "pick_si5_file"):
             return self.dialog_provider.pick_si5_file(initial)
@@ -1798,6 +1804,15 @@ def _tk_pick_folder(initial=None):
 
 
 def _tk_pick_si5_file(initial=None):
+    return _tk_pick_file(initial, "Select SCID 5 Database (.si5)", [("SCID 5 Database", "*.si5"), ("All files", "*.*")])
+
+
+def _tk_pick_games_file(initial=None):
+    return _tk_pick_file(initial, "Select a PGN file or SCID 5 database",
+                         [("PGN files and SCID 5 databases", "*.pgn *.si5"), ("All files", "*.*")])
+
+
+def _tk_pick_file(initial, title, types):
     import tkinter as tk
     from tkinter import filedialog
     root = tk.Tk()
@@ -1807,9 +1822,9 @@ def _tk_pick_si5_file(initial=None):
     except tk.TclError:
         pass
     chosen = filedialog.askopenfilename(
-        title="Select SCID 5 Database (.si5)",
+        title=title,
         initialdir=initial if initial and os.path.isdir(initial) else None,
-        filetypes=[("SCID 5 Database", "*.si5"), ("All files", "*.*")],
+        filetypes=types,
     )
     root.destroy()
     return os.path.normpath(chosen) if chosen else None
@@ -2267,7 +2282,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 if path == "/api/dialog/file":
-                    chosen = app_state.pick_si5_file(body.get("initial"))
+                    pick = app_state.pick_games_file if body.get("kind") == "games" else app_state.pick_si5_file
+                    chosen = pick(body.get("initial"))
                     self._send_json({"path": chosen})
                     return
 

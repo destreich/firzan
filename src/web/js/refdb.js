@@ -98,7 +98,7 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
           <div class="stats-sheet-head">
             <span class="stats-sheet-title">Reference databases</span>
             <span class="stats-sheet-meta">${dbs.length ? `${dbs.length} imported` : "Big game collections, such as Lumbra's Gigabase"}</span>
-            <button type="button" class="btn btn-secondary btn-xs local-only refdb-add" data-refdb-add ${running ? "disabled" : ""} title="Import a SCID 5 database into the app. The original is only read.">Add database…</button>
+            <button type="button" class="btn btn-secondary btn-xs local-only refdb-add" data-refdb-add ${running ? "disabled" : ""} title="Import a PGN file or a SCID 5 database into the app. The original is only read.">Add database…</button>
           </div>
           ${running ? this._importHtml(job) : ""}
           ${dbs.length ? `<div class="stats-table-wrap db-table-wrap"><table class="stats-table db-table refdb-table">
@@ -111,8 +111,9 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
   _importHtml(job) {
     const pct = Math.floor(job.fraction * 100);
     const count = (n) => n.toLocaleString("en-US");
+    const gb = (n) => (n / 1e9).toFixed(job.total < 1e8 ? 3 : 2);
     const stage = job.cancelling ? "Cancelling…"
-      : job.stage === "read" ? `Reading games: ${count(job.done)} of ${count(job.total)}`
+      : job.stage === "read" ? `Reading games: ${job.unit === "bytes" ? `${gb(job.done)} of ${gb(job.total)} GB` : `${count(job.done)} of ${count(job.total)}`}`
         : job.stage === "index" ? "Building the position index" : "Getting ready…";
     const left = job.remaining == null ? "" : ` · about ${formatDuration(Math.max(1, job.remaining))} left`;
     return `<div class="refdb-import" role="status">
@@ -141,7 +142,7 @@ mixinMethods(ScidDrillsApp, class RefDbMethods {
         let source = db?.source_changed ? db.source : null;
         if (!source) {
           const from = db?.source || this.refdb?.databases[0]?.source;
-          source = (await apiPost("/api/dialog/file", { initial: from ? from.replace(/[\\/][^\\/]*$/, "") : null })).path;
+          source = (await apiPost("/api/dialog/file", { kind: "games", initial: from ? from.replace(/[\\/][^\\/]*$/, "") : null })).path;
         }
         if (!source) return;
         this.refdb = await apiPost("/api/refdb/import", { source, replace: db?.id ?? null });

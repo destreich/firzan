@@ -2890,6 +2890,17 @@ test("sources: import a reference database, update it when it changes, and remov
   await expect(section.locator(".refdb-import")).toHaveCount(0, { timeout: 20_000 });
   await expect(row).toHaveCount(1);
 
+  // A PGN file goes the same way
+  await page.route("**/api/dialog/file", (route) => {
+    expect(route.request().postDataJSON().kind).toBe("games");
+    return route.continue({ postData: JSON.stringify({ kind: "games", initial: "pgn" }) });
+  });
+  await row.locator("[data-refdb-update]").click();
+  await expect(row.locator("td").nth(1)).toHaveText("75", { timeout: 20_000 });
+  const reading = await page.evaluate(() => window.app._importHtml({ stage: "read", unit: "bytes", done: 1.25e9, total: 5e9, fraction: 0.1, elapsed: 9, remaining: 80, name: "x" }));
+  expect(reading).toContain("Reading games: 1.25 of 5.00 GB");
+  expect(reading).toContain("about 1 min 20 s left");
+
   page.once("dialog", (d) => d.accept());
   await row.locator("[data-refdb-remove]").click();
   await expect(section).toContainText("Nothing imported yet");

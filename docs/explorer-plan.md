@@ -70,7 +70,7 @@ Each step ends with something that works, and gets its own commit when you say s
 | **3. The Explorer page** (built) | The mockup's design, with a board of its own so a drill in progress isn't disturbed | You can use it on the Gigabase on both your PC and your laptop |
 | **4. Links to your training** (built) | Repertoire marks, coverage, memory, your results, Drill these lines, Open in Explorer | The marks agree with the Openings page. A move counts as yours whenever it reaches a position in your lines, whatever the move order |
 | **5. Live engine** (built) | The switch, evaluation bar, lines and arrow | No Stockfish process is left after any way of stopping it |
-| **6. PGN import** | A PGN reader for the same importer | The same games give the same database from PGN and from `.si5` |
+| **6. PGN import** (built) | A PGN reader for the same importer | The same games give the same database from PGN and from `.si5` (they do, byte for byte). A PGN file with 3.2 million games takes 26 seconds |
 
 After step 3 you'd have an Explorer worth using. PGN comes last because the Gigabase already works through `.si5`, and the page doesn't depend on it.
 

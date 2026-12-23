@@ -40,7 +40,8 @@ FORMAT = 1                 # bump when the files change: older databases then as
 MIN_GAMES = 3              # importer.cs: Program.MinGames
 TOP_FROM = 5000            # importer.cs: Program.TopFrom
 MEMORY_MB = 640            # what the importer sorts at a time; more makes fewer passes
-READ_SHARE = 0.05          # of an import's time goes into reading; the rest builds the index
+# How much of an import's time goes into reading; the rest builds the index. PGN is text to work through.
+READ_SHARE = {".si5": 0.05, ".pgn": 0.4}
 DATABASES_DIR = os.path.join(common.DATA_DIR, "databases")
 BIN_DIR = os.path.join(common.DATA_DIR, "bin")
 IMPORTER_SOURCE = os.path.join(common.SRC_DIR, "importer.cs")
@@ -94,9 +95,10 @@ def write_keys(path):
 
 def source_stamp(path):
     """Size and time of a database's files, to notice a newer version; None if it's gone."""
-    base = os.path.splitext(path)[0]
+    base, ext = os.path.splitext(path)
+    files = [path] if ext.lower() == ".pgn" else [base + e for e in (".si5", ".sg5", ".sn5")]
     try:
-        stats = [os.stat(base + ext) for ext in (".si5", ".sg5", ".sn5")]
+        stats = [os.stat(f) for f in files]
     except OSError:
         return None
     return {"size": sum(s.st_size for s in stats), "mtime": max(s.st_mtime for s in stats)}
@@ -365,14 +367,16 @@ class Library:
     # ------------------------------------------------------------------ importing
 
     def start(self, source, replace=None):
-        """Import a SCID 5 database in the background; `replace`: the database it's a new version of,
+        """Import a PGN file or SCID 5 database in the background; `replace`: the database it's a new version of,
         which stays in use until the new one is complete."""
         source = os.path.abspath(source or "")
-        if not source.lower().endswith(".si5"):
-            raise ValueError("Choose a SCID 5 database (.si5)")
+        kind = os.path.splitext(source)[1].lower()
+        if kind not in READ_SHARE:
+            raise ValueError("Choose a PGN file (.pgn) or a SCID 5 database (.si5). Unpack a .zip or .7z first")
         stamp = source_stamp(source)
         if stamp is None:
-            raise ValueError("The .si5, .sg5 and .sn5 files must be in the same folder")
+            raise ValueError("That file isn't there" if kind == ".pgn"
+                             else "The .si5, .sg5 and .sn5 files must be in the same folder")
         with self._lock:
             if self._job and self._job["state"] == "running":
                 raise ValueError("Another import is running")
@@ -389,6 +393,7 @@ class Library:
                 db_id, n = f"{slug}-{n}", n + 1
             job = self._job = {
                 "state": "running", "id": db_id, "replace": replace, "name": name.replace("_", " "), "source": source,
+                "kind": kind,
                 "stamp": stamp, "stage": "prepare", "done": 0, "total": 0, "started": time.time(),
                 "index_started": None, "finished": None, "error": None, "process": None, "cancel": False,
             }
@@ -466,13 +471,17 @@ class Library:
                 return None
             now = job["finished"] or time.time()
             part = job["done"] / job["total"] if job["total"] else 0.0
-            done = {"read": READ_SHARE * part, "index": READ_SHARE + (1 - READ_SHARE) * part}.get(job["stage"], 0.0)
+            share = READ_SHARE[job["kind"]]
+            done = {"read": share * part, "index": share + (1 - share) * part}.get(job["stage"], 0.0)
             left = None
             if job["state"] == "running" and job["index_started"] and part > 0.03:
                 left = (now - job["index_started"]) * (1 - part) / part
+            elif job["state"] == "running" and job["kind"] == ".pgn" and done > 0.04:
+                left = (now - job["started"]) * (1 - done) / done      # reading takes long enough to go by
             return {
                 "state": job["state"], "id": job["id"], "replace": job["replace"], "name": job["name"],
                 "stage": job["stage"], "done": job["done"], "total": job["total"],
+                "unit": "bytes" if job["kind"] == ".pgn" else "games",
                 "fraction": 1.0 if job["state"] == "done" else round(done, 4),
                 "elapsed": round(now - job["started"], 1), "remaining": None if left is None else round(left, 1),
                 "error": job["error"],

@@ -116,6 +116,13 @@ def write(base, games):
             f.write(raw)
 
 
+def write_pgn(path, games):
+    """The same games as a PGN file, with their variations and comments."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        for game in games:
+            f.write(f"{game}\n\n")
+
+
 def random_games(count, seed=1, variations=True):
     """Legal random games that share openings, with some variations, comments and every kind of move."""
     rnd, out = random.Random(seed), []

@@ -27,10 +27,10 @@ Use **Settings → Daily limits** for new material and study-day rollover. Use *
 - **Unreadable games are reported.** If a game contains an illegal or unreadable move, the sync message says so, and the Sources page marks the database with a ⚠ count. Hover it to see which games to fix in SCID.
 
 ### Reference databases (Sources page)
-- **Add database…** imports a big SCID 5 game collection, such as Lumbra's Gigabase, into the app's own indexed files in `data/databases/`. The original is only read, and the app doesn't need it afterwards.
-- **Progress** shows the stage, time so far, time left and a Cancel button; the Sources entry in the sidebar shows the percentage. 13 million games take about 2 minutes and 4 GB. An import carries on while you use the app, and stops if you quit.
+- **Add database…** imports a big game collection, such as Lumbra's Gigabase, from a PGN file or a SCID 5 database into the app's own indexed files in `data/databases/`. The original is only read, and the app doesn't need it afterwards.
+- **Progress** shows the stage, time so far, time left and a Cancel button; the Sources entry in the sidebar shows the percentage. 13 million games take about 2 minutes and 4 GB, a little longer from PGN. An import carries on while you use the app, and stops if you quit.
 - **Update** imports a newer version. The old copy stays in use until the new one is complete, so cancelling changes nothing. **Remove** deletes only the app's copy.
-- **Left out:** games by chess engines, deleted games, and games from a custom starting position. Hover the game count to see how many.
+- **Left out:** games by chess engines, deleted games, games from a custom starting position, and games with a move that can't be played. Hover the game count to see how many.
 - Imports can be watched and cancelled from another device, but only started on the PC. The importer (`src/importer.cs`) is built into `data/bin/` with Windows' C# compiler the first time.
 
 ### Explorer (Explorer page)

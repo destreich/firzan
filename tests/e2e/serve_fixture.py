@@ -122,13 +122,13 @@ def fake_export(si5_path, out_pgn_path, scid_dir=None, timeout=None):
 
 
 class FilePicker:
-    """Stands in for Windows' file dialog: always picks the sample reference database."""
+    """Stands in for Windows' file dialog: always picks the sample reference database, or its PGN."""
 
     def __init__(self, path):
         self.path = path
 
-    def pick_si5_file(self, initial=None):
-        return self.path + ".si5"
+    def pick_games_file(self, initial=None):
+        return self.path + (".pgn" if initial == "pgn" else ".si5")
 
 
 def main():
@@ -149,6 +149,7 @@ def main():
     # A small database to import as a reference database
     sample = os.path.join(tmp, "Sample_Games")
     scid5_sample.write(sample, scid5_sample.random_games(60))
+    scid5_sample.write_pgn(sample + ".pgn", scid5_sample.random_games(75, seed=2))
 
     settings_path = os.path.join(tmp, "settings.json")
     with open(settings_path, "w", encoding="utf-8") as f:

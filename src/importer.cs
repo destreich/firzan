@@ -1,6 +1,6 @@
 // SCID Drills database importer: reads a chess database once and writes the app's own indexed copy.
 //
-//   importer.exe <database.si5> <output folder> <keys file> [threads] [memory MB]
+//   importer.exe <database.si5 or games.pgn> <output folder> <keys file> [threads] [memory MB]
 //   importer.exe --find <database folder> <keys file> <position key> <pieces> <castling rights> <threads>
 //
 // refdb.py compiles this with Windows' built-in C# compiler (so C# 5 only), runs it, and reads the
@@ -37,13 +37,14 @@ static class Program {
                 Progress.Line("{\"done\":true,\"games\":[" + string.Join(",", found) + "]}");
                 return 0;
             }
-            if (args.Length < 3) throw new ArgumentException("usage: importer <database.si5> <output folder> <keys file> [threads] [memory MB]");
+            if (args.Length < 3) throw new ArgumentException("usage: importer <database.si5 or games.pgn> <output folder> <keys file> [threads] [memory MB]");
             int threads = args.Length > 3 ? int.Parse(args[3]) : Math.Max(1, Environment.ProcessorCount / 2);
             int memory = args.Length > 4 ? int.Parse(args[4]) : 640;
             try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
             Keys.Load(args[2]);
             var clock = Stopwatch.StartNew();
-            var reader = new ScidReader(args[0], args[1], threads);
+            GameSource reader = args[0].EndsWith(".pgn", StringComparison.OrdinalIgnoreCase)
+                ? (GameSource)new PgnReader(args[0], args[1], threads) : new ScidReader(args[0], args[1], threads);
             reader.Run();
             double readSeconds = clock.Elapsed.TotalSeconds;
             var index = new IndexBuilder(args[1], reader.Games, reader.Plies, threads, memory);
@@ -183,26 +184,135 @@ static class EngineNames {
     public static bool Is(byte kind, int year) { return kind == 1 || kind == 2 && year >= 1975; }
 }
 
-/// Reads a SCID 5 database: .si5 (56 bytes a game), .sg5 (the moves) and .sn5 (the names)
-unsafe class ScidReader {
+/// What a source has in common: its games go out in the order they're in, whichever thread read them
+abstract unsafe class GameSource {
     public readonly GameTable Games = new GameTable();
     public long Plies, Engine, CustomStart, Deleted, Empty, Unreadable;
 
-    const int Block = 8192, IndexBytes = 56, RecordBytes = 40;
-    readonly string basePath, outDir;
-    readonly int threads;
+    protected const int RecordBytes = 40;
+    protected readonly string OutDir;
+    protected readonly int Threads;
+    protected long NextBlock;
+    readonly object gate = new object();
+    long writeBlock;
+    FileStream gamesOut, movesOut;
+
+    /// The games of one block, on their way to the files
+    protected class Batch {
+        public byte[] Records = new byte[RecordBytes << 11], Cells = new byte[1 << 11];
+        public ushort[] Moves = new ushort[1 << 20], Sums = new ushort[1 << 11], Plies = new ushort[1 << 11];
+        public int Kept, Used;
+        public long Engine, CustomStart, Deleted, Empty, Unreadable;
+
+        public void Clear() {
+            Kept = Used = 0;
+            Engine = CustomStart = Deleted = Empty = Unreadable = 0;
+        }
+
+        /// Room for one more game
+        public void Reserve() {
+            if (Used + 65536 > Moves.Length) Array.Resize(ref Moves, Moves.Length * 2);
+            if (Kept < Cells.Length) return;
+            int size = Kept * 2;
+            Array.Resize(ref Records, size * RecordBytes);
+            Array.Resize(ref Cells, size);
+            Array.Resize(ref Sums, size);
+            Array.Resize(ref Plies, size);
+        }
+
+        /// The game whose `n` moves were just put at the end of Moves. `date`: year << 9 | month << 5 | day
+        public void Add(int n, uint white, uint black, uint evnt, uint site, uint round, uint date, int we, int be, int result) {
+            fixed (byte* R = Records) {
+                byte* r = R + Kept * RecordBytes;
+                *(ulong*)r = (ulong)Used;            // made absolute when the block is written
+                *(uint*)(r + 8) = white;
+                *(uint*)(r + 12) = black;
+                *(uint*)(r + 16) = evnt;
+                *(uint*)(r + 20) = site;
+                *(uint*)(r + 24) = date;
+                *(ushort*)(r + 28) = (ushort)we;
+                *(ushort*)(r + 30) = (ushort)be;
+                *(ushort*)(r + 32) = (ushort)n;
+                r[34] = (byte)result;
+                r[35] = 0;
+                *(uint*)(r + 36) = round;
+            }
+            Cells[Kept] = GameTable.CellOf(we, be, (int)(date >> 9), result);
+            Sums[Kept] = (ushort)(we > 0 && be > 0 ? we + be : 0);
+            Plies[Kept++] = (ushort)n;
+            Used += n;
+        }
+    }
+
+    protected GameSource(string outDir, int threads) { OutDir = outDir; Threads = threads; }
+
+    protected abstract void Begin();
+    protected abstract void Work();
+    protected virtual void End() { }
+    /// Called for each block in order, just before it's written
+    protected virtual void Finish(Batch batch) { }
+
+    public void Run() {
+        Begin();
+        using (gamesOut = Create("games.bin"))
+        using (movesOut = Create("moves.bin"))
+            Program.Parallel(Threads, delegate { Work(); });
+        End();
+        if (Games.Count == 0) throw new InvalidDataException("No readable games were found in it");
+    }
+
+    protected FileStream Create(string name) {
+        return new FileStream(Path.Combine(OutDir, name), FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+    }
+
+    /// Writes a block once the ones before it are; false if another thread failed
+    protected bool Commit(long block, Batch b) {
+        lock (gate) {
+            while (writeBlock != block) {
+                if (Program.Failed) return false;
+                Monitor.Wait(gate, 200);
+            }
+            if ((long)Games.Count + b.Kept > int.MaxValue / 2) throw new InvalidDataException("The database has too many games");
+            Finish(b);
+            fixed (byte* R = b.Records)
+                for (int i = 0; i < b.Kept; i++) *(ulong*)(R + i * RecordBytes) += (ulong)Plies;
+            gamesOut.Write(b.Records, 0, b.Kept * RecordBytes);
+            var bytes = new byte[b.Used * 2];
+            Buffer.BlockCopy(b.Moves, 0, bytes, 0, bytes.Length);
+            movesOut.Write(bytes, 0, bytes.Length);
+            for (int i = 0; i < b.Kept; i++) Games.Add(b.Plies[i], b.Cells[i], b.Sums[i]);
+            Plies += b.Used;
+            Engine += b.Engine; CustomStart += b.CustomStart; Deleted += b.Deleted; Empty += b.Empty; Unreadable += b.Unreadable;
+            writeBlock++;
+            Monitor.PulseAll(gate);
+            return true;
+        }
+    }
+
+    protected static FileStream OpenSource(string path) {
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+    }
+
+    protected static void ReadFully(FileStream f, byte[] buffer, int at, int count) {
+        int end = at + count;
+        while (at < end) {
+            int n = f.Read(buffer, at, end - at);
+            if (n <= 0) throw new EndOfStreamException("The database ends early: is it still being copied?");
+            at += n;
+        }
+    }
+}
+
+/// Reads a SCID 5 database: .si5 (56 bytes a game), .sg5 (the moves) and .sn5 (the names)
+unsafe class ScidReader : GameSource {
+    const int Block = 8192, IndexBytes = 56;
+    readonly string basePath;
     readonly long total;
     byte[] playerKind;
     int[] nameCounts;
-    // Blocks are decoded in parallel and written in order
-    readonly object gate = new object();
-    long nextBlock, writeBlock;
-    FileStream gamesOut, movesOut;
 
-    public ScidReader(string si5, string outDir, int threads) {
+    public ScidReader(string si5, string outDir, int threads) : base(outDir, threads) {
         basePath = si5.EndsWith(".si5", StringComparison.OrdinalIgnoreCase) ? si5.Substring(0, si5.Length - 4) : si5;
-        this.outDir = outDir;
-        this.threads = threads;
         foreach (var ext in new[] { ".si5", ".sg5", ".sn5" })
             if (!File.Exists(basePath + ext)) throw new FileNotFoundException("Missing " + Path.GetFileName(basePath) + ext);
         long size = new FileInfo(basePath + ".si5").Length;
@@ -212,26 +322,9 @@ unsafe class ScidReader {
         if (total > int.MaxValue) throw new InvalidDataException("The database has too many games");
     }
 
-    static FileStream OpenSource(string path) {
-        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
-    }
-
-    static void ReadFully(FileStream f, byte[] buffer, int count) {
-        int at = 0;
-        while (at < count) {
-            int n = f.Read(buffer, at, count - at);
-            if (n <= 0) throw new EndOfStreamException("The database ends early: is it still being copied?");
-            at += n;
-        }
-    }
-
-    public void Run() {
+    protected override void Begin() {
         Progress.Report("read", 0, total);
         Names();
-        using (gamesOut = new FileStream(Path.Combine(outDir, "games.bin"), FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-        using (movesOut = new FileStream(Path.Combine(outDir, "moves.bin"), FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-            Program.Parallel(threads, delegate { Work(); });
-        if (Games.Count == 0) throw new InvalidDataException("No readable games in this database");
     }
 
     /// Names are numbered per kind in the order they appear: players, events, sites, rounds
@@ -261,7 +354,7 @@ unsafe class ScidReader {
         playerKind = new byte[spans[0].Count];
         for (int k = 0; k < 4; k++) {
             nameCounts[k] = spans[k].Count;
-            using (var w = new BinaryWriter(new FileStream(Path.Combine(outDir, files[k]), FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))) {
+            using (var w = new BinaryWriter(Create(files[k]))) {
                 w.Write((uint)spans[k].Count);
                 uint at = 0;
                 foreach (long s in spans[k]) { w.Write(at); at += (uint)(s & 0xffffff); }
@@ -275,27 +368,22 @@ unsafe class ScidReader {
         }
     }
 
-    void Work() {
+    protected override void Work() {
         var idx = new byte[Block * IndexBytes];
-        var rec = new byte[Block * RecordBytes];
-        var moves = new ushort[1 << 20];
         var data = new byte[1 << 20];
-        var cells = new byte[Block];
-        var sums = new ushort[Block];
-        var plies = new ushort[Block];
+        var batch = new Batch();
         var decoder = new ScidMoves();
         using (var si = OpenSource(basePath + ".si5"))
         using (var sg = OpenSource(basePath + ".sg5")) {
             long sgSize = sg.Length;
             while (!Program.Failed) {
-                long block = Interlocked.Increment(ref nextBlock) - 1;
+                long block = Interlocked.Increment(ref NextBlock) - 1;
                 long first = block * Block;
                 if (first >= total) return;
                 int count = (int)Math.Min(Block, total - first);
                 si.Position = first * IndexBytes;
-                ReadFully(si, idx, count * IndexBytes);
-                int kept = 0, used = 0;
-                long engine = 0, custom = 0, deleted = 0, empty = 0, unreadable = 0;
+                ReadFully(si, idx, 0, count * IndexBytes);
+                batch.Clear();
                 fixed (byte* I = idx) {
                     // A block's games usually sit together in the .sg5: read them in one go if they do
                     long lo = long.MaxValue, hi = 0;
@@ -311,61 +399,27 @@ unsafe class ScidReader {
                         uint* w = (uint*)(I + g * IndexBytes);
                         int year = (int)((w[5] & 0xfffff) >> 9);
                         uint white = w[0] & 0xfffffff, black = w[1] & 0xfffffff;
-                        if ((w[7] & 8) != 0) { deleted++; continue; }
+                        if ((w[7] & 8) != 0) { batch.Deleted++; continue; }
                         if (white < playerKind.Length && EngineNames.Is(playerKind[white], year)
-                            || black < playerKind.Length && EngineNames.Is(playerKind[black], year)) { engine++; continue; }
+                            || black < playerKind.Length && EngineNames.Is(playerKind[black], year)) { batch.Engine++; continue; }
                         long off = Offset(w);
                         int length = (int)(w[8] >> 15);
-                        if (off + length > sgSize) { unreadable++; continue; }
+                        if (off + length > sgSize) { batch.Unreadable++; continue; }
                         if (!together) Fill(sg, ref data, off, length);
                         int from = together ? (int)(off - lo) : 0;
-                        if (used + 65536 > moves.Length) Array.Resize(ref moves, moves.Length * 2);
+                        batch.Reserve();
                         int n;
                         fixed (byte* D = data)
-                        fixed (ushort* M = moves)
-                            n = decoder.Decode(D + from, D + from + length, M + used, 65000);
-                        if (n == ScidMoves.Custom) { custom++; continue; }
-                        if (n == ScidMoves.Bad) { unreadable++; continue; }
-                        if (n == 0) { empty++; continue; }
-                        int we = (int)(w[5] >> 20), be = (int)(w[6] >> 20), result = (int)((w[11] >> 16) & 3);
-                        fixed (byte* R = rec) {
-                            byte* r = R + kept * RecordBytes;
-                            *(ulong*)r = (ulong)used;            // made absolute when the block is written
-                            *(uint*)(r + 8) = Name(white, 0);
-                            *(uint*)(r + 12) = Name(black, 0);
-                            *(uint*)(r + 16) = Name(w[2] & 0xfffffff, 1);
-                            *(uint*)(r + 20) = Name(w[3], 2);
-                            *(uint*)(r + 24) = w[5] & 0xfffff;   // year << 9 | month << 5 | day
-                            *(ushort*)(r + 28) = (ushort)we;
-                            *(ushort*)(r + 30) = (ushort)be;
-                            *(ushort*)(r + 32) = (ushort)n;
-                            r[34] = (byte)result;
-                            r[35] = 0;
-                            *(uint*)(r + 36) = Name(w[4] & 0x7fffffff, 3);
-                        }
-                        cells[kept] = GameTable.CellOf(we, be, year, result);
-                        sums[kept] = (ushort)(we > 0 && be > 0 ? we + be : 0);
-                        plies[kept++] = (ushort)n;
-                        used += n;
+                        fixed (ushort* M = batch.Moves)
+                            n = decoder.Decode(D + from, D + from + length, M + batch.Used, 65000);
+                        if (n == ScidMoves.Custom) { batch.CustomStart++; continue; }
+                        if (n == ScidMoves.Bad) { batch.Unreadable++; continue; }
+                        if (n == 0) { batch.Empty++; continue; }
+                        batch.Add(n, Name(white, 0), Name(black, 0), Name(w[2] & 0xfffffff, 1), Name(w[3], 2), Name(w[4] & 0x7fffffff, 3),
+                                  w[5] & 0xfffff, (int)(w[5] >> 20), (int)(w[6] >> 20), (int)((w[11] >> 16) & 3));
                     }
                 }
-                lock (gate) {
-                    while (writeBlock != block) {
-                        if (Program.Failed) return;
-                        Monitor.Wait(gate, 200);
-                    }
-                    fixed (byte* R = rec)
-                        for (int i = 0; i < kept; i++) *(ulong*)(R + i * RecordBytes) += (ulong)Plies;
-                    gamesOut.Write(rec, 0, kept * RecordBytes);
-                    var bytes = new byte[used * 2];
-                    Buffer.BlockCopy(moves, 0, bytes, 0, bytes.Length);
-                    movesOut.Write(bytes, 0, bytes.Length);
-                    for (int i = 0; i < kept; i++) Games.Add(plies[i], cells[i], sums[i]);
-                    Plies += used;
-                    Engine += engine; CustomStart += custom; Deleted += deleted; Empty += empty; Unreadable += unreadable;
-                    writeBlock++;
-                    Monitor.PulseAll(gate);
-                }
+                if (!Commit(block, batch)) return;
                 Progress.Report("read", Math.Min(total, first + count), total);
             }
         }
@@ -378,8 +432,580 @@ unsafe class ScidReader {
     static void Fill(FileStream f, ref byte[] data, long from, int length) {
         if (data.Length < length + 64) data = new byte[length + length / 4 + 64];
         f.Position = from;
-        ReadFully(f, data, length);
+        ReadFully(f, data, 0, length);
         Array.Clear(data, length, 64);
+    }
+}
+
+/// Names as UTF-8, each once, numbered in the order they come
+unsafe class NameTable {
+    public int Count;
+    byte[] text = new byte[1 << 12];
+    int[] start = new int[257];
+    uint[] hashes = new uint[256];
+    int[] slots = new int[512];     // name number + 1, 0 for free
+
+    public void Clear() {
+        Count = 0;
+        Array.Clear(slots, 0, slots.Length);
+    }
+
+    public int Length(int i) { return start[i + 1] - start[i]; }
+
+    public string Text(int i) { return Encoding.UTF8.GetString(text, start[i], Length(i)); }
+
+    public int Add(byte* p, int length) {
+        uint h = 2166136261;
+        for (int i = 0; i < length; i++) h = (h ^ p[i]) * 16777619;
+        h ^= h >> 15;
+        int mask = slots.Length - 1, at = (int)h & mask;
+        for (; slots[at] != 0; at = (at + 1) & mask) {
+            int i = slots[at] - 1;
+            if (hashes[i] == h && Length(i) == length && Same(p, start[i], length)) return i;
+        }
+        if (Count == hashes.Length) {
+            Array.Resize(ref hashes, Count * 2);
+            Array.Resize(ref start, Count * 2 + 1);
+        }
+        int from = start[Count];
+        if (from + (long)length > text.Length) Array.Resize(ref text, Math.Max(checked(text.Length * 2), from + length));
+        for (int i = 0; i < length; i++) text[from + i] = p[i];
+        hashes[Count] = h;
+        start[Count + 1] = from + length;
+        slots[at] = ++Count;
+        if (Count * 2 > slots.Length) {
+            slots = new int[slots.Length * 2];
+            mask = slots.Length - 1;
+            for (int i = 0; i < Count; i++) {
+                for (at = (int)hashes[i] & mask; slots[at] != 0; ) at = (at + 1) & mask;
+                slots[at] = i + 1;
+            }
+        }
+        return Count - 1;
+    }
+
+    bool Same(byte* p, int from, int length) {
+        for (int i = 0; i < length; i++) if (text[from + i] != p[i]) return false;
+        return true;
+    }
+
+    public int AddFrom(NameTable other, int i) {
+        if (other.Length(i) == 0) { byte none; return Add(&none, 0); }
+        fixed (byte* p = other.text) return Add(p + other.start[i], other.Length(i));
+    }
+
+    public void Save(FileStream file) {
+        using (var w = new BinaryWriter(file)) {
+            w.Write((uint)Count);
+            for (int i = 0; i <= Count; i++) w.Write((uint)start[i]);
+            w.Write(text, 0, start[Count]);
+        }
+    }
+}
+
+/// Reads a PGN file. Each thread takes the next few megabytes: the games that begin there. Comments and
+/// variations are read past; a game with a move that can't be played is left out.
+unsafe class PgnReader : GameSource {
+    const int Block = 1 << 23;
+    static readonly byte[] EventTag = Encoding.ASCII.GetBytes("[Event \"");
+
+    readonly string path;
+    readonly long size;
+    readonly NameTable[] names = new NameTable[4];      // players, events, sites, rounds
+
+    public PgnReader(string path, string outDir, int threads) : base(outDir, threads) {
+        this.path = path;
+        size = new FileInfo(path).Length;
+        if (size == 0) throw new InvalidDataException("The file is empty");
+        for (int i = 0; i < 4; i++) names[i] = new NameTable();
+    }
+
+    protected override void Begin() { Progress.Report("read", 0, size); }
+
+    protected override void End() {
+        var files = new[] { "players.bin", "events.bin", "sites.bin", "rounds.bin" };
+        for (int i = 0; i < 4; i++) names[i].Save(Create(files[i]));
+    }
+
+    class PgnBatch : Batch {
+        public readonly NameTable[] Names = { new NameTable(), new NameTable(), new NameTable(), new NameTable() };
+        public byte[] Program = new byte[64];   // EngineNames.Kind of each player, plus one; 0: not looked at yet
+    }
+
+    /// Name numbers so far were the block's own
+    protected override void Finish(Batch batch) {
+        var own = ((PgnBatch)batch).Names;
+        var ids = new uint[4][];
+        for (int k = 0; k < 4; k++) {
+            ids[k] = new uint[own[k].Count];
+            for (int i = 0; i < ids[k].Length; i++) ids[k][i] = (uint)names[k].AddFrom(own[k], i);
+        }
+        fixed (byte* R = batch.Records)
+            for (int i = 0; i < batch.Kept; i++) {
+                uint* r = (uint*)(R + i * RecordBytes);
+                r[2] = ids[0][r[2]];
+                r[3] = ids[0][r[3]];
+                r[4] = ids[1][r[4]];
+                r[5] = ids[2][r[5]];
+                r[9] = ids[3][r[9]];
+            }
+    }
+
+    protected override void Work() {
+        var data = new byte[Block + (1 << 20) + 1];
+        var batch = new PgnBatch();
+        var board = new PgnBoard();
+        using (var file = OpenSource(path))
+            while (!Program.Failed) {
+                long block = Interlocked.Increment(ref NextBlock) - 1, first = block * Block;
+                if (first >= size) return;
+                // One byte more at the front, to see whether the block begins with a new line
+                long lo = Math.Max(0, first - 1);
+                int own = (int)(Math.Min(size, first + Block) - lo), have = (int)Math.Min(size - lo, own + (1 << 16));
+                file.Position = lo;
+                ReadFully(file, data, 0, have);
+                int from = first == 0 ? 0 : NextGame(data, 1, own + EventTag.Length, have), to = have;
+                if (from >= 0 && from < own) {
+                    for (int look = own; ; ) {
+                        to = NextGame(data, look, have, have);
+                        if (to >= 0) break;
+                        to = have;
+                        if (lo + have == size) break;
+                        look = Math.Max(1, have - EventTag.Length);
+                        int more = (int)Math.Min(size - lo - have, 1 << 20);
+                        if (have > 1 << 30) throw new InvalidDataException("This doesn't look like a PGN file");
+                        if (have + more > data.Length) Array.Resize(ref data, have + more + have / 2);
+                        ReadFully(file, data, have, more);
+                        have += more;
+                    }
+                    batch.Clear();
+                    foreach (var t in batch.Names) t.Clear();
+                    Array.Clear(batch.Program, 0, batch.Program.Length);
+                    fixed (byte* d = data) Read(d + from, d + to, batch, board);
+                } else {
+                    batch.Clear();
+                    foreach (var t in batch.Names) t.Clear();
+                }
+                if (!Commit(block, batch)) return;
+                Progress.Report("read", Math.Min(size, first + Block), size);
+            }
+    }
+
+    /// Where the next game's first tag is, from `at` on and before `end`; -1 if nowhere
+    static int NextGame(byte[] d, int at, int end, int have) {
+        end = Math.Min(end, have) - EventTag.Length;
+        while (at <= end) {
+            at = Array.IndexOf(d, (byte)'[', at, end - at + 1);
+            if (at < 0) return -1;
+            if ((d[at - 1] == '\n' || d[at - 1] == '\r') && IsEvent(d, at)) return at;
+            at++;
+        }
+        return -1;
+    }
+
+    static bool IsEvent(byte[] d, int at) {
+        for (int i = 1; i < EventTag.Length; i++) if (d[at + i] != EventTag[i]) return false;
+        return true;
+    }
+
+    static bool IsEvent(byte* p, byte* end) {
+        if (end - p < EventTag.Length) return false;
+        for (int i = 0; i < EventTag.Length; i++) if (p[i] != EventTag[i]) return false;
+        return true;
+    }
+
+    static bool Is(byte* p, int length, string s) {
+        if (length != s.Length) return false;
+        for (int i = 0; i < length; i++) if (p[i] != s[i]) return false;
+        return true;
+    }
+
+    /// The date, ratings and result a tag may hold
+    static uint Date(byte* p, int length) {
+        int[] parts = { 0, 0, 0 };
+        int part = 0;
+        for (int i = 0; i < length && part < 3; i++) {
+            if (p[i] >= '0' && p[i] <= '9') parts[part] = Math.Min(9999, parts[part] * 10 + p[i] - '0');
+            else if (p[i] == '.' || p[i] == '-' || p[i] == '/') part++;
+        }
+        if (parts[0] < 1000 || parts[0] > 2047) return 0;
+        if (parts[1] > 12) parts[1] = 0;
+        if (parts[2] > 31) parts[2] = 0;
+        return (uint)(parts[0] << 9 | parts[1] << 5 | parts[2]);
+    }
+
+    static int Elo(byte* p, int length) {
+        int v = 0;
+        for (int i = 0; i < length; i++) {
+            if (p[i] < '0' || p[i] > '9') return i == 0 || v > 4000 ? 0 : v;
+            v = Math.Min(9999, v * 10 + p[i] - '0');
+        }
+        return v > 4000 ? 0 : v;
+    }
+
+    static int Result(byte* p, int length) {
+        return Is(p, length, "1-0") ? 1 : Is(p, length, "0-1") ? 2 : length >= 3 && p[0] == '1' && p[1] == '/' ? 3 : 0;
+    }
+
+    static bool StandardStart(byte* p, int length) {
+        const string start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+        return length >= start.Length && Is(p, start.Length, start);
+    }
+
+    /// Puts a tag's value into a table as UTF-8 without its escapes. Older files are in Windows' Latin
+    /// letters: what isn't valid UTF-8 is taken for that.
+    static uint Name(NameTable table, byte* p, int length) {
+        length = Math.Min(length, 1000);
+        while (length > 0 && p[0] <= ' ') { p++; length--; }
+        while (length > 0 && p[length - 1] <= ' ') length--;
+        bool plain = true;
+        for (int i = 0; i < length; i++) if (p[i] == '\\' || p[i] >= 128) { plain = false; break; }
+        if (plain) return (uint)table.Add(p, length);
+        var raw = new byte[length];
+        int n = 0;
+        for (int i = 0; i < length; i++) {
+            if (p[i] == '\\' && i + 1 < length) i++;
+            raw[n++] = p[i];
+        }
+        try { Strict.GetCharCount(raw, 0, n); }
+        catch (ArgumentException) {
+            raw = Encoding.UTF8.GetBytes(Encoding.GetEncoding(1252).GetString(raw, 0, n));
+            n = raw.Length;
+        }
+        fixed (byte* r = raw) return (uint)table.Add(r, n);
+    }
+    static readonly UTF8Encoding Strict = new UTF8Encoding(false, true);
+
+    static void SkipLine(ref byte* p, byte* end) { while (p < end && *p != '\n' && *p != '\r') p++; }
+
+    /// Whether a quote is the end of a tag's value, not one inside it: "The "Big" Open"
+    static bool Closes(byte* p, byte* end) {
+        while (p < end && (*p == ' ' || *p == '\t')) p++;
+        return p >= end || *p == ']' || *p == '\n' || *p == '\r';
+    }
+
+    static bool IsProgram(PgnBatch batch, uint player, uint date) {
+        if (player >= batch.Program.Length) Array.Resize(ref batch.Program, Math.Max((int)player + 1, batch.Program.Length * 2));
+        if (batch.Program[player] == 0) batch.Program[player] = (byte)(1 + EngineNames.Kind(batch.Names[0].Text((int)player)));
+        return EngineNames.Is((byte)(batch.Program[player] - 1), (int)(date >> 9));
+    }
+
+    static void Read(byte* p, byte* end, PgnBatch batch, PgnBoard board) {
+        byte unknown = (byte)'?';
+        byte** value = stackalloc byte*[5];     // White, Black, Event, Site, Round
+        int* length = stackalloc int[5];
+        if (end - p >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) p += 3;
+        while (p < end) {
+            for (int i = 0; i < 5; i++) { value[i] = &unknown; length[i] = 1; }
+            uint date = 0, otherDate = 0;
+            int we = 0, be = 0, result = 0;
+            bool tags = false, custom = false, program = false;
+            // The tags: [Name "value"], one a line
+            while (true) {
+                while (p < end && *p <= ' ') p++;
+                if (p < end && *p == '%') { SkipLine(ref p, end); continue; }
+                if (p >= end || *p != '[') break;
+                tags = true;
+                byte* name = ++p;
+                while (p < end && *p > ' ' && *p != '"' && *p != ']') p++;
+                int n = (int)(p - name);
+                while (p < end && *p != '"' && *p != '\n' && *p != '\r') p++;
+                if (p >= end || *p != '"') continue;
+                byte* v = ++p;
+                while (p < end && *p != '\n' && *p != '\r' && !(*p == '"' && Closes(p + 1, end)))
+                    p += *p == '\\' && p + 1 < end && (p[1] == '"' || p[1] == '\\') ? 2 : 1;
+                int l = (int)(p - v);
+                while (p < end && *p != ']' && *p != '\n' && *p != '\r') p++;
+                if (p < end) p++;
+                switch (n) {
+                    case 3: if (Is(name, n, "FEN")) custom |= !StandardStart(v, l); break;
+                    case 4:
+                        if (Is(name, n, "Site")) { value[3] = v; length[3] = l; }
+                        else if (Is(name, n, "Date")) date = Date(v, l);
+                        break;
+                    case 5:
+                        if (Is(name, n, "White")) { value[0] = v; length[0] = l; }
+                        else if (Is(name, n, "Black")) { value[1] = v; length[1] = l; }
+                        else if (Is(name, n, "Event")) { value[2] = v; length[2] = l; }
+                        else if (Is(name, n, "Round")) { value[4] = v; length[4] = l; }
+                        break;
+                    case 6: if (Is(name, n, "Result")) result = Result(v, l); break;
+                    case 7:
+                        if (Is(name, n, "UTCDate")) otherDate = Date(v, l);
+                        else if (Is(name, n, "Variant")) custom |= !Is(v, l, "Standard") && !Is(v, l, "From Position") && !Is(v, l, "standard") && !Is(v, l, "chess");
+                        break;
+                    case 8:
+                        if (Is(name, n, "WhiteElo")) we = Elo(v, l);
+                        else if (Is(name, n, "BlackElo")) be = Elo(v, l);
+                        break;
+                    case 10: if (Is(name, n, "WhiteTitle") || Is(name, n, "BlackTitle")) program |= Is(v, l, "BOT"); break;
+                }
+            }
+            if (date == 0) date = otherDate;
+            batch.Reserve();
+            uint white = 0, black = 0;
+            if (tags && !custom) {
+                white = Name(batch.Names[0], value[0], length[0]);
+                black = Name(batch.Names[0], value[1], length[1]);
+                program |= IsProgram(batch, white, date) || IsProgram(batch, black, date);
+            }
+            int ended = 0, plies;
+            fixed (ushort* moves = batch.Moves)
+                plies = Moves(ref p, end, custom || program ? null : board, moves + batch.Used, ref ended);
+            if (!tags && plies == 0) continue;      // something after the last game
+            if (custom) batch.CustomStart++;
+            else if (program) batch.Engine++;
+            else if (plies < 0) batch.Unreadable++;
+            else if (plies == 0) batch.Empty++;
+            else {
+                if (!tags) white = black = Name(batch.Names[0], &unknown, 1);
+                batch.Add(plies, white, black, Name(batch.Names[1], value[2], length[2]), Name(batch.Names[2], value[3], length[3]),
+                          Name(batch.Names[3], value[4], length[4]), date, we, be, result > 0 ? result : ended);
+            }
+        }
+    }
+
+    /// Reads up to the end of a game's moves, and plays them if there's a board. Returns how many, or -1 if
+    /// one of them can't be played; `result` is what the moves end with.
+    static int Moves(ref byte* at, byte* end, PgnBoard board, ushort* output, ref int result) {
+        const int Most = 65000;
+        byte* p = at;
+        int depth = 0, n = 0;
+        bool newLine = true, bad = false, stopped = board == null;
+        if (board != null) board.Reset();
+        while (p < end) {
+            byte c = *p;
+            if (c == '\n' || c == '\r') { newLine = true; p++; continue; }
+            if (c <= ' ') { p++; continue; }
+            if (newLine) {
+                if (c == '[') break;                                        // the next game's tags
+                if (c == '%') { SkipLine(ref p, end); continue; }
+                newLine = false;
+            }
+            if (c == '{') {
+                p++;
+                while (p < end && *p != '}') {
+                    if (*p == '[' && (p[-1] == '\n' || p[-1] == '\r') && IsEvent(p, end)) { bad = true; break; }   // never closed
+                    p++;
+                }
+                if (bad) break;
+                p++;
+                continue;
+            }
+            if (c == ';') { SkipLine(ref p, end); continue; }
+            if (c == '(') { depth++; p++; continue; }
+            if (c == ')') { if (depth > 0) depth--; p++; continue; }
+            if (c == '$') { p++; while (p < end && *p >= '0' && *p <= '9') p++; continue; }
+            if (c == '*' && depth == 0) { result = 0; p++; break; }
+            byte* word = p;
+            if (c >= '0' && c <= '9') {
+                while (p < end && *p >= '0' && *p <= '9') p++;
+                if (p >= end || *p != '-' && *p != '/') continue;           // a move number
+                p = word;
+            } else if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-')) { p++; continue; }
+            while (p < end && *p > ' ' && *p != '{' && *p != '}' && *p != '(' && *p != ')' && *p != ';' && *p != '$' && *p != '.' && *p != '*') p++;
+            int length = (int)(p - word);
+            if (length == 0) { p++; continue; }
+            if (depth > 0) continue;
+            if (c == '1' || c == '0' && length == 3 && word[2] == '1') {    // 1-0, 0-1 or 1/2-1/2
+                result = Result(word, length);
+                break;
+            }
+            if (stopped || bad) continue;
+            // A null move: the game's own moves stop here
+            if (Is(word, length, "--") || Is(word, length, "Z0")) { stopped = true; continue; }
+            bool played = c == 'O' || c == '0';
+            for (int i = 0; i < length; i++) played |= word[i] >= '1' && word[i] <= '8';
+            if (!played) continue;                                           // a sign, such as N for a novelty
+            int move = board.Play(word, length);
+            if (move < 0 || n == Most) { bad = true; continue; }
+            output[n++] = (ushort)move;
+        }
+        at = p < end ? p : end;
+        return bad ? -1 : n;
+    }
+}
+
+/// A board that understands written moves ("Nbd7", "exd6", "O-O", "e8=Q+") and only plays legal ones
+unsafe class PgnBoard {
+    readonly byte[] squares = new byte[64], first = new byte[64];
+    static readonly int[] KnightFile = { 1, 2, 2, 1, -1, -2, -2, -1 }, KnightRank = { 2, 1, -1, -2, -2, -1, 1, 2 };
+    static readonly int[] RayFile = { 1, -1, 0, 0, 1, 1, -1, -1 }, RayRank = { 0, 0, 1, -1, 1, -1, 1, -1 };   // rook's, then bishop's
+    readonly int[] king = new int[2];
+    int side, rights, enPassant;        // rights as in Replayer.KeepRights; the square a pawn just passed, or -1
+
+    public PgnBoard() { fixed (byte* f = first) Replayer.Start(f); }
+
+    public void Reset() {
+        Buffer.BlockCopy(first, 0, squares, 0, 64);
+        king[0] = 4;
+        king[1] = 60;
+        side = 0;
+        rights = 15;
+        enPassant = -1;
+    }
+
+    /// The move as from | to << 6 | promotion piece << 12, or -1 if it can't be played or isn't clear
+    public int Play(byte* s, int length) {
+        while (length > 0 && (s[length - 1] == '+' || s[length - 1] == '#' || s[length - 1] == '!' || s[length - 1] == '?')) length--;
+        // "exd6ep", or what's before the dots of "exd6e.p."
+        if (length > 4 && s[length - 1] == 'p' && s[length - 2] == 'e') length -= 2;
+        else if (length > 4 && s[length - 1] == 'e' && s[length - 2] == '6' - 3 * side) length--;
+        if (length < 2) return -1;
+        if (s[0] == 'O' || s[0] == '0') return Castle(length);
+        int type = 1, i = 0;
+        switch ((char)s[0]) {
+            case 'N': type = 2; i++; break;
+            case 'B': type = 3; i++; break;
+            case 'R': type = 4; i++; break;
+            case 'Q': type = 5; i++; break;
+            case 'K': type = 6; i++; break;
+            case 'P': i++; break;
+        }
+        int file = -1, rank = -1, toFile = -1, toRank = -1, promo = 0;
+        for (; i < length; i++) {
+            int c = s[i];
+            if (c >= 'a' && c <= 'h') {
+                if (toFile >= 0) { file = toFile; if (toRank >= 0) rank = toRank; toRank = -1; }
+                toFile = c - 'a';
+            } else if (c >= '1' && c <= '8') {
+                if (toFile < 0 || toRank >= 0) {        // "N1f3": a rank on its own
+                    if (rank >= 0 || toFile >= 0) return -1;
+                    rank = c - '1';
+                } else toRank = c - '1';
+            } else if (c == 'x' || c == '-' || c == ':') continue;
+            else if (c == '=' || toRank >= 0) {
+                if (c == '=' && ++i >= length) return -1;
+                promo = "NBRQnbrq".IndexOf((char)s[i]);
+                if (promo < 0 || i != length - 1) return -1;
+                promo = promo % 4 + 2;
+            } else return -1;
+        }
+        if (toFile < 0 || toRank < 0) return -1;
+        int to = toRank * 8 + toFile;
+        if (type == 1) return Pawn(file, rank, to, promo);
+        if (promo != 0) return -1;
+        int pc = type | side << 3, dead = squares[to];
+        if (dead != 0 && dead >> 3 == side) return -1;
+        int found = -1;
+        if (type == 6) {
+            int k = king[side], df = (k & 7) - toFile, dr = (k >> 3) - toRank;
+            if (df * df <= 1 && dr * dr <= 1 && Fits(k, file, rank) && Safe(k, to, -1)) found = k;
+        } else if (type == 2) {
+            for (int d = 0; d < 8; d++) {
+                int f = toFile + KnightFile[d], r = toRank + KnightRank[d];
+                if ((f | r) < 0 || f > 7 || r > 7) continue;
+                int from = r * 8 + f;
+                if (squares[from] != pc || !Fits(from, file, rank) || !Safe(from, to, -1)) continue;
+                if (found >= 0) return -1;
+                found = from;
+            }
+        } else {
+            for (int d = type == 3 ? 4 : 0; d < (type == 4 ? 4 : 8); d++) {
+                int f = toFile, r = toRank, from;
+                while (true) {
+                    f += RayFile[d];
+                    r += RayRank[d];
+                    if ((f | r) < 0 || f > 7 || r > 7) { from = -1; break; }
+                    from = r * 8 + f;
+                    if (squares[from] != 0) break;
+                }
+                if (from < 0 || squares[from] != pc || !Fits(from, file, rank) || !Safe(from, to, -1)) continue;
+                if (found >= 0) return -1;
+                found = from;
+            }
+        }
+        if (found < 0) return -1;
+        Make(found, to, 0, -1);
+        return found | to << 6;
+    }
+
+    static bool Fits(int from, int file, int rank) { return (file < 0 || (from & 7) == file) && (rank < 0 || from >> 3 == rank); }
+
+    int Pawn(int file, int rank, int to, int promo) {
+        int ahead = side == 0 ? 8 : -8, pc = 1 | side << 3, from, taken = -1;
+        int toRank = to >> 3, last = side == 0 ? 7 : 0;
+        if (toRank == 7 - last || (toRank == last) != (promo != 0)) return -1;
+        if (file < 0 || file == (to & 7)) {
+            if (squares[to] != 0) return -1;
+            from = to - ahead;
+            if (squares[from] == 0 && toRank == (side == 0 ? 3 : 4)) from -= ahead;
+        } else {
+            if (file - (to & 7) != 1 && (to & 7) - file != 1) return -1;
+            from = (to - ahead & 56) | file;
+            if (squares[to] == 0) {
+                if (to != enPassant) return -1;
+                taken = to - ahead;
+            } else if (squares[to] >> 3 == side) return -1;
+        }
+        if (squares[from] != pc || rank >= 0 && from >> 3 != rank || !Safe(from, to, taken)) return -1;
+        Make(from, to, promo, taken);
+        return from | to << 6 | promo << 12;
+    }
+
+    int Castle(int length) {
+        int home = side * 56, from = home + 4;
+        bool kingSide = length == 3;
+        if (!kingSide && length != 5) return -1;
+        if ((rights >> (side * 2 + (kingSide ? 0 : 1)) & 1) == 0 || king[side] != from) return -1;
+        int step = kingSide ? 1 : -1, rook = kingSide ? home + 7 : home;
+        for (int q = from + step; q != rook; q += step) if (squares[q] != 0) return -1;
+        if (squares[rook] != (4 | side << 3)) return -1;
+        for (int k = 0; k < 3; k++) if (Attacked(from + k * step)) return -1;
+        int to = from + 2 * step;
+        Make(from, to, 0, -1);
+        squares[from + step] = squares[rook];
+        squares[rook] = 0;
+        return from | to << 6;
+    }
+
+    /// Whether the side to move's king is safe after a move (`taken`: the pawn captured in passing)
+    bool Safe(int from, int to, int taken) {
+        byte pc = squares[from], dead = squares[to], passed = 0;
+        if (taken >= 0) { passed = squares[taken]; squares[taken] = 0; }
+        squares[from] = 0;
+        squares[to] = pc;
+        bool safe = !Attacked((pc & 7) == 6 ? to : king[side]);
+        squares[from] = pc;
+        squares[to] = dead;
+        if (taken >= 0) squares[taken] = passed;
+        return safe;
+    }
+
+    /// Whether the other side attacks a square
+    bool Attacked(int square) {
+        int file = square & 7, rank = square >> 3, enemy = (side ^ 1) << 3;
+        for (int d = 0; d < 8; d++) {
+            int f = file + KnightFile[d], r = rank + KnightRank[d];
+            if ((f | r) >= 0 && f < 8 && r < 8 && squares[r * 8 + f] == (2 | enemy)) return true;
+            f = file;
+            r = rank;
+            for (int steps = 1; ; steps++) {
+                f += RayFile[d];
+                r += RayRank[d];
+                if ((f | r) < 0 || f > 7 || r > 7) break;
+                int pc = squares[r * 8 + f];
+                if (pc == 0) continue;
+                if ((pc & 8) != enemy) break;
+                int type = pc & 7;
+                if (type == 5 || type == (d < 4 ? 4 : 3) || type == 6 && steps == 1) return true;
+                // A white pawn attacks upwards, so it stands below what it attacks
+                if (type == 1 && steps == 1 && d >= 4 && RayRank[d] == (enemy == 0 ? -1 : 1)) return true;
+                break;
+            }
+        }
+        return false;
+    }
+
+    void Make(int from, int to, int promo, int taken) {
+        int pc = squares[from];
+        if (taken >= 0) squares[taken] = 0;
+        squares[from] = 0;
+        squares[to] = (byte)(promo != 0 ? promo | side << 3 : pc);
+        if ((pc & 7) == 6) king[side] = to;
+        enPassant = (pc & 7) == 1 && (to - from == 16 || from - to == 16) ? (from + to) / 2 : -1;
+        rights &= Replayer.KeepRights[from] & Replayer.KeepRights[to];
+        side ^= 1;
     }
 }
 
