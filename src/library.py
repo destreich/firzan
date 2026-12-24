@@ -137,6 +137,11 @@ class Library:
             self.books, self.deleted = {}, {}
             self._load()
 
+    def without_file(self):
+        """Books in the list whose file is gone."""
+        with self._lock:
+            return sorted(k for k, b in self.books.items() if not os.path.isfile(self.path(b["kind"], b["name"])))
+
     def find_new(self):
         """Files that were put in the library's folders by hand are books too."""
         with self._lock:

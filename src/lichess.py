@@ -292,7 +292,7 @@ class GameCache:
                 by_id[g["id"]] = g
                 count += 1
         if count:
-            self.data["games"] = sorted(by_id.values(), key=lambda g: g["t"])
+            self.data["games"] = sorted(by_id.values(), key=lambda g: (g["t"], g["id"]))
         return count
 
 
@@ -364,6 +364,42 @@ class Fetcher:
             if not username or not self.cache.matches(username, speeds, rated):
                 return []
             return list(self.cache.data["games"])
+
+    def shared(self):
+        """What another computer needs to have the same games (`merge`)."""
+        with self._lock:
+            return dict(self.cache.data)
+
+    def merge(self, other):
+        """Add the games another computer fetched. Of a game that both have, the one with more of
+        Lichess's analysis counts: it may have been analyzed after one of them fetched it."""
+        games = other.get("games") if isinstance(other, dict) and other.get("version") == CACHE_VERSION else None
+        if not games or not other.get("username"):
+            return
+        with self._lock:
+            d = self.cache.data
+            if not d.get("username"):
+                self.cache.reset(other["username"], other.get("speeds") or (), bool(other.get("rated")))
+                d = self.cache.data
+            elif not self.cache.matches(other["username"], other.get("speeds") or (), other.get("rated")):
+                return
+            by_id = {}
+            for g in (*d["games"], *games):
+                by_id[g["id"]] = max(by_id.get(g["id"], g), g, key=lambda g: (
+                    bool(g.get("analyzed")), len(g.get("blunders") or ()), json.dumps(g, sort_keys=True)))
+            merged = sorted(by_id.values(), key=lambda g: (g["t"], g["id"]))
+            mine, theirs = ((x.get("fetched_from"), x.get("fetched_until")) for x in (d, other))
+            changed = merged != d["games"]
+            if None in mine and None not in theirs:
+                d["fetched_from"], d["fetched_until"] = theirs
+                d["last_fetch"] = other.get("last_fetch")
+                changed = True
+            elif None not in theirs and max(mine[0], theirs[0]) <= min(mine[1], theirs[1]):   # no gap between them
+                d["fetched_from"], d["fetched_until"] = min(mine[0], theirs[0]), max(mine[1], theirs[1])
+            if changed:
+                d["games"] = merged
+                self.cache.save()
+                self.version += 1
 
     def busy(self):
         return self._thread is not None and self._thread.is_alive()

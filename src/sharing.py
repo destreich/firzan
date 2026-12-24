@@ -12,8 +12,12 @@ part whose counts are all at least as high contains the other's changes and repl
 changes the other lacks, both computers were used while apart: reviews are combined card by card, of the
 settings the later ones win, and for the library the user is asked which one to keep.
 
-What only makes the app faster (evaluations, scanned games) is added to what's there, and doesn't count
-as a change. What belongs to a computer (engine, window layout, reference databases) isn't shared.
+Books or reviews that are suddenly gone are a loss, not a change: they aren't passed on, but restored
+from the shared folder (`_notice_losses`). A computer doesn't take an empty set from another one either.
+
+What can be worked out again (evaluations, Lichess games and what Stockfish says of them) is added to
+what's there, and doesn't count as a change. What belongs to a computer (engine, window layout, reference
+databases) isn't shared.
 """
 import glob
 import hashlib
@@ -38,6 +42,7 @@ CHECK_EVERY_S = 5
 SAVE_AFTER_QUIET_S = 15   # a change is saved to the shared folder once nothing changed for this long,
 SAVE_AT_LATEST_S = 90     # or once it has waited this long
 KEEP_BACKUPS = 10
+LOSS_FROM = 3   # so many cards and reviews don't go at once by themselves; undoing the only one is no loss
 MAX_UNPACKED = 1_000_000_000
 MIGRATIONS = "repertoire_migrations.jsonl"
 SHARED_SETTINGS = (
@@ -130,6 +135,7 @@ class Other:
         self.hashes = {p: str(about["hashes"].get(p, "")) for p in PARTS}
         self.changed = {p: float(about["changed"].get(p, 0)) for p in PARTS}
         self.books = {str(k): str(v) for k, v in about.get("books", {}).items()}
+        self.lichess = str(about.get("lichess", ""))
 
     def files(self):
         """{name: bytes}. Everything is read before anything is changed; a damaged file raises here."""
@@ -154,14 +160,17 @@ class Sharing:
         self._stop = threading.Event()
         self._thread = None
         self._hash_cache = {}    # library file -> (mtime, size, hash)
-        self._training_cache = (None, "")
+        self._training_cache = (None, "", 0)
+        self._lichess_cache = (None, "")
+        self._merged = {}        # id of a computer -> the Lichess data of it that was looked at
         self._others_cache = {}  # path -> (mtime, size, Other or None)
         self._dirty_since = self._last_change = 0.0
+        self._lichess_seen = None
         self.error, self.note = "", ""
         self.others = []
         self.conflict = None     # {"id", "name", "books", "mine", "theirs"}
         self._found = None       # the same, while a round is looking
-        self.taken = None        # {"name", "at"}: the last time another computer's changes came in
+        self.taken = None        # {"name", "at", "restored"}: the last time another computer's changes came in
         self.state = self._load()
 
     # ------------------------------------------------------------------ what this computer remembers
@@ -173,13 +182,18 @@ class Sharing:
         except (OSError, ValueError, TypeError):
             state = self._new_state()
         if state["computer"] != platform.node():   # the data folder was copied to another computer
-            state.update(id=uuid.uuid4().hex[:12], computer=platform.node(), pushed="")
+            state.update(id=uuid.uuid4().hex[:12], computer=platform.node(), pushed="", was=[])
         return state
 
     @staticmethod
     def _new_state():
         return {"id": uuid.uuid4().hex[:12], "computer": platform.node(), "folder": "", "counts": {}, "hashes": {},
-                "changed": {}, "pushed": "", "saved": 0, "taking": []}
+                "changed": {}, "pushed": "", "saved": 0, "taking": [],
+                "lichess": "",      # what is in this computer's zip of the Lichess games and checks
+                "was": [],          # ids this computer had before
+                "lost": [],         # parts to be restored
+                "gone": [],         # books in the list without a file
+                "restored": None}   # {"parts", "name", "at"}: the last time something was
 
     def _remember(self):
         common.atomic_write_json(self.path, self.state)
@@ -238,8 +252,19 @@ class Sharing:
         if key is None or key != self._training_cache[0]:
             # "extra" also has the day's limits, which the app works out by itself
             training = {k: v for k, v in self._training().items() if k != "extra"}
-            self._training_cache = key, _sha(_dumps(training)) if any(training.values()) else ""
+            size = sum(len(training[k]) for k in ("events", "exercises", "openings"))
+            self._training_cache = key, _sha(_dumps(training)) if any(training.values()) else "", size
         return self._training_cache[1]
+
+    def _lichess_hash(self):
+        """Of the Lichess games and of which of their mistakes were checked."""
+        app = self.app
+        checked = app.blunder_store.known()
+        key = app.lichess.version, *map(len, checked)
+        if key != self._lichess_cache[0]:
+            games = app.lichess.shared()["games"]
+            self._lichess_cache = key, _sha(_dumps([games, checked])) if games or any(checked) else ""
+        return self._lichess_cache[1]
 
     def _settings(self):
         return {k: self.app.cfg.get(k) for k in SHARED_SETTINGS}
@@ -255,10 +280,42 @@ class Sharing:
             "settings": _sha(_dumps(settings)) if settings != fresh else "",
         }
 
+    def _new_id(self):
+        """What this computer's zip has is another computer's from now on, and so can be news here."""
+        self.state["was"].append(self.state["id"])
+        self.state.update(id=uuid.uuid4().hex[:12], pushed="")
+
+    def _notice_losses(self, hashes):
+        """Books or reviews that are gone without the app having deleted them (a disk problem, a folder
+        deleted by hand). This computer then counts as having none of the changes in that part, so the
+        shared folder has news for it. What is done from now on counts as someone else's work, so it is
+        combined with what comes back rather than replaced by it."""
+        state, library = self.state, self.app.library
+        gone = library.without_file()
+        lost = []
+        # The app itself never leaves a library without a file: a deleted book goes to "Deleted"
+        if state["hashes"].get("library") and (not hashes["library"] or (gone and gone != state["gone"])):
+            lost.append("library")
+        if state["hashes"].get("training") and not hashes["training"] and state.get("size", LOSS_FROM) >= LOSS_FROM:
+            lost.append("training")
+        lost = [p for p in lost if p not in state["taking"]]
+        if gone != state["gone"] and "library" not in state["taking"]:
+            state["gone"] = gone
+        if lost:
+            common.log_event(f"Sharing: gone from this computer, to be restored: {', '.join(lost)} {gone or ''}")
+            self._new_id()
+            for part in lost:
+                state["counts"][part], state["hashes"][part], state["changed"][part] = {}, hashes[part], 0
+            state["lost"] = sorted({*state["lost"], *lost})
+            self._remember()
+
     def _notice(self):
         """Count what was changed here since the last time."""
         state, now = self.state, time.time()
-        for part, digest in self._hashes().items():
+        hashes = self._hashes()
+        self._notice_losses(hashes)
+        state["size"] = self._training_cache[2]
+        for part, digest in hashes.items():
             counts = state["counts"].setdefault(part, {})
             if digest == state["hashes"].get(part, "") or part in state["taking"]:
                 continue
@@ -295,7 +352,7 @@ class Sharing:
                 if all(other.counts[p].get(other.id, 0) <= mine[p] for p in PARTS):
                     continue
                 # An older copy of the data folder was put back here: what was saved since then is news
-                self.state.update(id=uuid.uuid4().hex[:12], pushed="")
+                self._new_id()
                 self._remember()
             if other.id not in found or found[other.id].saved < other.saved:
                 found[other.id] = other
@@ -326,6 +383,13 @@ class Sharing:
             if part == "training" and self._found and self._found["id"] == other.id:
                 continue   # reviews belong to lines of a repertoire: first, which one it is
             if which in ("same", "mine"):
+                continue
+            if part != "settings" and not other.hashes[part] and state["hashes"].get(part) and (
+                    part == "library" or self._training_cache[2] >= LOSS_FROM):
+                # It lost its own (an app without `_notice_losses`): ours is what it needs
+                self._settle(part, other)
+                state["counts"][part][state["id"]] = state["counts"][part].get(state["id"], 0) + 1
+                self._remember()
                 continue
             same = state["hashes"].get(part, "") == other.hashes[part] and part not in state["taking"]
             if which == "theirs" and not same:
@@ -386,6 +450,7 @@ class Sharing:
             app.ledger.replace(theirs)
             app.blunder_store.set_dismissed(theirs.get("dismissed") or ())
         books = "library" in parts
+        self._add_lichess(files)   # before the settings, which may have the games fetched and checked
         if "settings" in parts:
             books = books or any(app.cfg.get(k) != settings.get(k) for k in BOOK_SETTINGS)
             app.cfg.update({k: settings[k] for k in BOOK_SETTINGS if k in settings})
@@ -393,8 +458,6 @@ class Sharing:
         app.ledger.align_reviews(app.cfg["training"]["hour"])
         if "evaluations.json" in files:
             app.evals.put_all(list(json.loads(files["evaluations.json"]).items()))
-        if "blunders.json" in files:
-            app.blunder_store.merge(json.loads(files["blunders.json"]))
         if books:
             app.load_books()
         else:   # reading them takes seconds, and reviews arrive often
@@ -407,9 +470,36 @@ class Sharing:
             state["counts"][part], state["hashes"][part] = counts, hashes[part]
             state["changed"][part] = max(other.changed[part], state["changed"].get(part, 0) if combine else 0)
         state["taking"] = []
+        restored = [p for p in parts if p in state["lost"]]
+        self.taken = {"name": "" if other.id in state["was"] else other.name, "at": time.time(), "restored": restored}
+        if restored:
+            state["lost"] = [p for p in state["lost"] if p not in restored]
+            state["restored"] = {"parts": restored, "name": self.taken["name"], "at": self.taken["at"]}
+            common.log_event(f"Sharing: restored from {os.path.basename(other.path)}: {', '.join(restored)}")
         self._remember()
-        self.taken = {"name": other.name, "at": time.time()}
         app.bump_revision()
+
+    def _add_lichess(self, files):
+        """Add the Lichess games and checks in another computer's zip. True if there were new ones."""
+        app, before = self.app, self._lichess_hash()
+        if "blunders.json" in files:
+            app.blunder_store.merge(json.loads(files["blunders.json"]))
+        if "lichess.json" in files:
+            app.lichess.merge(json.loads(files["lichess.json"]))
+        return self._lichess_hash() != before
+
+    def _meet_lichess(self, other):
+        """The same when nothing else is new there."""
+        if other.format > FORMAT or other.lichess in ("", self._merged.get(other.id), self._lichess_hash()):
+            return
+        files = other.files()
+        with self.app.lock:
+            if self.app.loading:
+                raise Busy
+            if self._add_lichess(files):
+                self.app._apply_mistake_cards()
+                self.app.bump_revision()
+        self._merged[other.id] = other.lichess
 
     def _put_library(self, files):
         app, root = self.app, self.app.library.root
@@ -441,9 +531,10 @@ class Sharing:
             files["training.json"] = _dumps(self._training()).encode("utf-8", "surrogatepass")
             files["settings.json"] = _dumps(self._settings()).encode("utf-8", "surrogatepass")
             files["blunders.json"] = _dumps(app.blunder_store.data).encode("utf-8", "surrogatepass")
+            files["lichess.json"] = _dumps(app.lichess.shared()).encode("utf-8", "surrogatepass")
             about = {"format": FORMAT, "id": state["id"], "computer": state["computer"], "saved": time.time(),
                      **{k: {p: v for p, v in state[k].items() if p in PARTS} for k in ("counts", "hashes", "changed")},
-                     "books": self._books()}
+                     "books": self._books(), "lichess": self._lichess_hash()}
         files["evaluations.json"] = _dumps(app.evals.all()).encode("utf-8", "surrogatepass")
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -454,10 +545,12 @@ class Sharing:
 
     def _save(self, now=False):
         state, own = self.state, self._own_file()
-        if _dumps(state["counts"]) == state["pushed"] and os.path.isfile(own):
+        t, lichess = time.time(), self._lichess_hash()
+        if _dumps(state["counts"]) == state["pushed"] and lichess == state["lichess"] and os.path.isfile(own):
             self._dirty_since = 0.0
             return
-        t = time.time()
+        if lichess != self._lichess_seen:   # a check of many mistakes is saved now and then, not after each
+            self._lichess_seen, self._last_change = lichess, t
         self._dirty_since = self._dirty_since or t
         if not now and t - self._last_change < SAVE_AFTER_QUIET_S and t - self._dirty_since < SAVE_AT_LATEST_S:
             return
@@ -465,9 +558,18 @@ class Sharing:
             self._notice()
             data, about = self._pack()
         common.atomic_write_bytes(own, data)
-        state.update(pushed=_dumps(about["counts"]), saved=about["saved"])
+        state.update(pushed=_dumps(about["counts"]), lichess=about["lichess"], saved=about["saved"])
         self._dirty_since = 0.0
         self._remember()
+        self._tidy()
+
+    def _tidy(self):
+        """Remove this computer's zips from before it got a new id, once all that's in them is in the new one."""
+        counts = self.state["counts"]
+        for other in self.others:
+            if other.id in self.state["was"] and all(
+                    newest(counts.get(p, {}), other.counts[p]) in ("same", "mine") for p in PARTS):
+                os.remove(other.path)
 
     def _back_up(self):
         """A copy of what's here, before another computer's data goes in its place."""
@@ -488,12 +590,16 @@ class Sharing:
             had = self.error, self.conflict
             self.note, self._found = "", None
             try:
+                with self.app.lock:
+                    self._notice_losses(self._hashes())   # before the folder is read: this computer's own zip can help
                 if not os.path.isdir(self.folder):
                     raise OSError(f"The shared folder isn't there: {self.folder}")
                 self._read_others()
                 with self.app.lock:
                     self._notice()
                 took = [self._meet(other) for other in self.others]
+                for other in self.others:
+                    self._meet_lichess(other)
                 self.conflict = self._found
                 if self.state["taking"] and not self.conflict:
                     self.state["taking"] = []   # what was cut short isn't on offer any more
@@ -577,6 +683,6 @@ class Sharing:
             "folder": self.folder, "error": self.error, "note": self.note, "saved": self.state["saved"],
             "computer": self.state["computer"], "waiting": bool(self._dirty_since),
             "suggested": os.path.join(one_drive, "Firzan") if os.path.isdir(one_drive) else "",
-            "others": [{"name": o.name, "saved": o.saved} for o in self.others],
-            "conflict": self.conflict, "taken": self.taken,
+            "others": [{"name": o.name, "saved": o.saved} for o in self.others if o.id not in self.state["was"]],
+            "conflict": self.conflict, "taken": self.taken, "restored": self.state["restored"],
         }

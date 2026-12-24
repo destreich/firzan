@@ -286,6 +286,11 @@ class BlunderStore:
             self.data["dismissed"] = list(card_ids)
             self._save_locked()
 
+    def known(self):
+        """Which games were scanned and which mistakes checked."""
+        with self._lock:
+            return sorted(self.data["scanned"]), sorted(self.data["checks"])
+
     def merge(self, other):
         """Add the scans and checks another computer did, where this one has none."""
         with self._lock:
@@ -524,6 +529,8 @@ class BlunderScanner:
                 if self._stop.is_set():
                     break
                 tried.add(bl.id)
+                if self.store.check(bl.id) is not None:
+                    continue   # another computer had it, and its results came in meanwhile
                 self.store.record_check(bl.id, check_blunder(eng, bl.board, bl.played, depth, self._stop.is_set))
                 with self._lock:
                     self._status["done"] = i

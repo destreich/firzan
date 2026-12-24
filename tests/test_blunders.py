@@ -321,6 +321,10 @@ class TestBlunderCardsAndStore(unittest.TestCase):
         self.assertEqual([c.blunder_kind for c in self._cards([g])], ["punish"])
         # Nothing left to do: no engine is started
         self.assertFalse(scanner.start([], "fake-sf", pending=pending))
+        # Its results came from another computer after the list was made: not done again
+        eng.checked.clear()
+        scanner._check(eng, lambda: self._find([g]), 20)
+        self.assertEqual(eng.checked, [])
 
     def _state(self):
         state = server.AppState(

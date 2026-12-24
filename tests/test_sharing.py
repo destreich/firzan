@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -11,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
+import lichess  # noqa: E402
 import sample_books  # noqa: E402
 import server  # noqa: E402
 import sharing  # noqa: E402
@@ -332,6 +334,152 @@ class TwoComputers(unittest.TestCase):
             home.sharing.state = home.sharing._load()
         self.look(home)
         self.assertEqual(len(home.progress.data), 1)
+
+    # ---- books or reviews that are gone from one computer
+    def three_reviews(self):
+        home = self.home()
+        self.drill(home, 0)
+        self.drill(home, 1)
+        home.record_opening_result(home.openings[0].id, solved=True)
+        away = self.app("AWAY")
+        self.look(home, away, home)
+        self.assertEqual(len(away.ledger.events), 3)
+        return home, away
+
+    def lose(self, name, *what):
+        for n in what:
+            path = os.path.join(self.tmp, name, n)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+    def whole(self, *apps):
+        for app in apps:
+            self.assertEqual((len(app.exercises), len(app.openings), len(app.ledger.events)), (2, 1, 3))
+        self.assertIsNone(apps[0].sharing.conflict)
+
+    def test_lost_books_come_back(self):
+        home, away = self.three_reviews()
+        self.lose("HOME", "library")
+        home = self.app("HOME", share=False)
+        self.assertEqual(home.exercises, [])
+        home.sharing.start()
+        self.assertEqual(home.sharing.taken["restored"], ["library"])
+        self.assertEqual(home.sharing.status()["restored"]["parts"], ["library"])
+        self.look(home, away, home, away)
+        self.whole(home, away)
+        self.same(home, away)
+        self.assertEqual(len(self.files()), 2)   # the zip under the old id is cleared away
+        self.assertEqual([o["name"] for o in home.sharing.status()["others"]], ["AWAY"])
+
+    def test_everything_lost_comes_back(self):
+        home, away = self.three_reviews()
+        self.lose("HOME", *(n for n in os.listdir(os.path.join(self.tmp, "HOME")) if n not in ("sharing.json", "backups")))
+        home = self.app("HOME", share=False)
+        self.assertEqual((home.exercises, home.ledger.events), ([], []))
+        self.look(home, away, home, away)
+        self.whole(home, away)
+        self.same(home, away)
+
+    def test_lost_with_no_other_computer(self):
+        home = self.home()
+        for n in (0, 1):
+            self.drill(home, n)
+        home.record_opening_result(home.openings[0].id, solved=True)
+        self.look(home)
+        self.lose("HOME", *(n for n in os.listdir(os.path.join(self.tmp, "HOME")) if n not in ("sharing.json", "backups")))
+        home = self.app("HOME", share=False)
+        self.look(home)
+        self.whole(home)
+        self.assertEqual(home.sharing.taken["name"], "")   # its own last copy
+        self.look(home)
+        self.assertEqual((len(self.files()), home.sharing.status()["others"]), (1, []))
+
+    def test_one_book_file_is_gone(self):
+        home, away = self.three_reviews()
+        os.remove(home.library.path("repertoire", "white"))
+        home = self.app("HOME", share=False)
+        self.look(home, away, home)
+        self.whole(home, away)
+        # A file that no computer has any more: said once, not looked for for ever
+        for app in (home, away):
+            os.remove(app.library.path("repertoire", "white"))
+        for path in glob.glob(os.path.join(self.folder, "*")):
+            os.remove(path)
+        self.look(home, away, home, away)
+        ids = [app.sharing.state["id"] for app in (home, away)]
+        self.look(home, away, home, away)
+        self.assertEqual(ids, [app.sharing.state["id"] for app in (home, away)])
+
+    def test_drills_done_after_a_loss_are_kept(self):
+        home, away = self.three_reviews()
+        saved = home.ledger.documents()
+        os.rename(self.folder, self.folder + " away")
+        home.ledger.replace({**{k: {} for k in saved}, "events": [], "extra": saved["extra"]})
+        home.sharing.round(now=True)
+        self.drill(home, 0)
+        home.sharing.round(now=True)
+        os.rename(self.folder + " away", self.folder)
+        self.look(home, away, home)
+        self.assertEqual(len(home.ledger.events), 4)
+        self.same(home, away)
+
+    def test_deleting_and_undoing_are_no_losses(self):
+        home = self.home()
+        self.drill(home)
+        away = self.app("AWAY")
+        for kind, name in (("exercise", "tactics"), ("repertoire", "white")):
+            home.library_action({"action": "delete", "kind": kind, "name": name})
+        saved = home.ledger.documents()
+        home.ledger.replace({**{k: {} for k in saved}, "events": [], "extra": saved["extra"]})
+        self.look(home, away, home)
+        self.assertEqual((away.exercises, away.openings, away.ledger.events, home.exercises), ([], [], [], []))
+        self.assertIsNone(home.sharing.status()["restored"])
+
+    def test_an_older_app_that_passes_a_loss_on(self):
+        home, away = self.three_reviews()
+        self.lose("HOME", "library", os.path.basename(home.ledger.path))
+        home = self.app("HOME", share=False)
+        with mock.patch.object(sharing.Sharing, "_notice_losses", lambda *a: None):
+            self.look(home)
+            self.assertEqual(home.exercises, [])
+        self.look(away)
+        self.whole(away)
+        self.look(home, away)
+        self.whole(home, away)
+
+    # ---- Lichess games and what Stockfish says of them
+    def test_lichess_games_and_checks_are_shared_by_themselves(self):
+        def game(gid, t, *plies):
+            return {"id": gid, "t": t, "c": "w", "s": "rapid", "r": True, "res": "1-0", "m": "e2e4 e7e5", "opp": "x",
+                    **({"analyzed": True, "blunders": [{"ply": p} for p in plies]} if plies else {})}
+
+        home = self.home()
+        home.lichess.cache.reset("me", ["rapid"], True)
+        home.lichess.cache.data.update(fetched_from=1, fetched_until=20, games=[game("a", 10, 1), game("b", 20)])
+        home.lichess.version += 1
+        home.blunder_store.record_check("blunder:a:1", {"before": [], "after": []})
+        self.look(home)
+        away = self.app("AWAY")
+        self.assertEqual(away.lichess.shared(), home.lichess.shared())   # nothing to fetch, nothing to check
+        self.assertIsNotNone(away.blunder_store.check("blunder:a:1"))
+        # Fetched again there, with more of Lichess's analysis, and checked: no review or book changed
+        away.lichess.cache.add([game("a", 10, 1, 3), game("c", 30, 5)])
+        away.lichess.cache.data["fetched_until"] = 30
+        away.lichess.version += 1
+        away.blunder_store.record_check("blunder:a:3", {"before": [], "after": []})
+        with mock.patch.object(home, "load_books") as read:
+            self.look(away, home)
+        read.assert_not_called()
+        self.assertEqual([(g["id"], len(g.get("blunders", ()))) for g in home.lichess.shared()["games"]], [("a", 2), ("b", 0), ("c", 1)])
+        self.assertEqual(home.lichess.shared()["fetched_until"], 30)
+        self.assertIsNotNone(home.blunder_store.check("blunder:a:3"))
+        self.look(home, away)
+        before = {p: os.stat(p).st_mtime_ns for p in glob.glob(os.path.join(self.folder, "*"))}
+        self.look(home, away, home)
+        self.assertEqual(before, {p: os.stat(p).st_mtime_ns for p in glob.glob(os.path.join(self.folder, "*"))})
+        # Another account's games stay out
+        away.lichess.merge({**home.lichess.shared(), "username": "you", "games": [game("z", 1)]})
+        self.assertEqual(len(away.lichess.shared()["games"]), 3)
+        self.assertEqual(away.lichess.shared()["version"], lichess.CACHE_VERSION)
 
     def test_a_newer_app(self):
         home = self.home()

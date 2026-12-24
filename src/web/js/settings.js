@@ -208,6 +208,7 @@ mixinMethods(FirzanApp, class SettingsMethods {
     this._renderTrainingSettings();
     modal.classList.remove("hidden");
     this._settingsSnapshot = this._readSettingsForm();
+    this._settingsShown = this._settingsInForm();
     this._watchRemoteStatus();
     (modal.querySelector(".settings-tab.active, [role=tab][aria-selected=true]") || modal.querySelector("button")).focus();
   }
@@ -399,8 +400,8 @@ mixinMethods(FirzanApp, class SettingsMethods {
     return true;
   }
 
-  async saveSettings() {
-    if (!this._validateSettingsForm()) return;
+  // The settings as they are in the form
+  _settingsInForm() {
     const rawDelay = parseInt(document.getElementById("set-delay").value, 10);
     const rawCap = parseInt(document.getElementById("set-new-cap").value, 10);
     const rawOpCap = parseInt(document.getElementById("set-opening-new-cap")?.value, 10);
@@ -443,17 +444,44 @@ mixinMethods(FirzanApp, class SettingsMethods {
       lichess_blunder_speeds: [...document.querySelectorAll("[data-lichess-blunder-speed]")]
         .filter((cb) => cb.checked).map((cb) => cb.dataset.lichessBlunderSpeed),
     };
-    if (SCID_REMOTE) {
-      // Zoom belongs to this device (see applyUiScale)
-      localUiScale(payload.ui_scale);
-      delete payload.ui_scale;
-    } else {
+    if (!SCID_REMOTE) {
       Object.assign(payload, {
         run_in_background: document.getElementById("set-run-bg").checked,
         start_with_windows: document.getElementById("set-autostart").checked,
         remote_access: document.getElementById("set-remote").checked,
         remote_port: parseInt(document.getElementById("set-remote-port").value, 10) || 8765,
       });
+    }
+    return payload;
+  }
+
+  // What you changed in the form since it was opened. Only that is saved: the rest may have changed
+  // meanwhile, in another window or on another PC, and the form doesn't know.
+  _changedSettings() {
+    const changed = (now, before) => Object.fromEntries(Object.entries(now)
+      .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+    const payload = changed(this._settingsInForm(), this._settingsShown);
+    if (payload.training) payload.training = changed(payload.training, this._settingsShown.training);
+    return payload;
+  }
+
+  // The settings changed elsewhere: show them, unless you're in the middle of editing
+  _refreshSettingsForm() {
+    if (document.getElementById("settings-modal").classList.contains("hidden")) return;
+    if (this._readSettingsForm() !== this._settingsSnapshot) return;
+    const opener = this._settingsOpener;
+    this.openSettings(document.querySelector(".settings-panel.active")?.dataset.settingsPanel);
+    this._settingsOpener = opener;
+  }
+
+  async saveSettings() {
+    if (!this._validateSettingsForm()) return;
+    const prev = this.state?.settings || {};
+    const payload = this._changedSettings();
+    if (SCID_REMOTE && payload.ui_scale) {
+      // Zoom belongs to this device (see applyUiScale)
+      localUiScale(payload.ui_scale);
+      delete payload.ui_scale;
     }
     const remoteTurnedOn = !!payload.remote_access && !prev.remote_access;
     this.closeSettings();

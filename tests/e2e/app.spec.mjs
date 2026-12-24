@@ -1999,6 +1999,36 @@ test("devices: your data on more than one PC, through a folder", async ({ app: p
   fs.rmSync(shared, { recursive: true, force: true });
 });
 
+test("settings: saving sends only what you changed, and an open form takes in what changed elsewhere", async ({ app: page }) => {
+  const elsewhere = (values) => page.evaluate((v) => apiPost("/api/settings", v).then(() => window.app._checkForChanges()), values);
+  const saved = () => page.evaluate(() => window.apiGet("/api/state").then((s) => s.settings));
+  await page.click("#btn-open-settings");
+  await page.fill("#set-new-cap", "9");
+  // Meanwhile another PC's settings come in: what you're editing stays, and so does what came in
+  await elsewhere({ opening_new_per_day: 3, game_auto_reply: true, lichess_months: 6, training: { adaptive: true } });
+  await expect(page.locator("#set-new-cap")).toHaveValue("9");
+  await page.click("#btn-save-settings");
+  await expect(page.locator(".toast.good").last()).toContainText("Settings saved");
+  let now = await saved();
+  expect([now.new_per_day, now.opening_new_per_day, now.game_auto_reply, now.lichess_months, now.training.adaptive])
+    .toEqual([9, 3, true, 6, true]);
+  // Nothing edited yet: the form shows them right away
+  await page.click("#btn-open-settings");
+  await elsewhere({ opening_new_per_day: 4, new_per_day: 8 });
+  await expect(page.locator("#set-opening-new-cap")).toHaveValue("4");
+  await page.click("#btn-save-settings");
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  now = await saved();
+  expect([now.new_per_day, now.opening_new_per_day]).toEqual([8, 4]);
+
+  await page.evaluate(() => {
+    Object.assign(window.app.state.desktop.sharing, { taken: { name: "TRAVEL", at: Date.now() / 1000, restored: ["library", "training"] } });
+    window.app._renderSharingBar();
+  });
+  await expect(page.locator(".toast.good").last())
+    .toContainText("Your books and reviews had gone missing on this PC. They were restored from TRAVEL.");
+});
+
 test("devices: on your laptop, what acts on the PC's desktop is hidden and links open there", async ({ app: page }) => {
   // The page as the PC serves it to another device (the server marks it remote)
   const url = page.url();

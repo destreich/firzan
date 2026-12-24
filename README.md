@@ -157,10 +157,11 @@ To use the app on another PC while the first one is off (or to have a backup), l
 
 Then use whichever PC you like, one at a time. **Let OneDrive finish syncing before you switch.** An app left running at home takes in what you did elsewhere by itself.
 
-- **What is shared:** books with their earlier versions, reviews and progress, guess-the-move history, training and Lichess settings, blunder scans and engine evaluations.
+- **What is shared:** books with their earlier versions, reviews and progress, guess-the-move history, training and Lichess settings, your Lichess games with their blunder checks, and engine evaluations.
 - **What stays on each PC:** reference databases (import them there too, or copy `data/databases` while the app is closed), Stockfish and its settings, window layout, sound and the Tailscale settings.
 - **Why it can't break as a synced database can:** the app doesn't work in the shared folder. Each PC writes one zip there, whole, and only its own; it reads the others'. It saves about 15 seconds after your last change, and when you quit.
 - **If you used both PCs while they were apart:** reviews from both are combined (for a card you reviewed on both, the later one counts). If you also changed books on both, a strip at the top asks which PC's books to keep.
+- **A loss isn't passed on:** if the books or reviews on one PC suddenly disappear (a disk problem, a folder deleted by hand), they are restored from the shared folder, and the app tells you.
 - **Nothing is lost by loading:** before another PC's data goes in, a copy of this PC's is kept in `data/backups/before-sharing-*.zip` (the last ten).
 
 ## Setup & running

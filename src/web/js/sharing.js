@@ -73,9 +73,16 @@ mixinMethods(FirzanApp, class Sharing {
       for (const o of s.others) lines.push(["", `${o.name}: last saved ${formatRelativeTime(o.saved)}.`]);
       if (!s.others.length) lines.push(["", "No other PC yet. Choose the same folder in the app there."]);
       if (s.note) lines.push(["", s.note]);
+      const r = s.restored;
+      if (r) lines.push(["", `${this._restoredText(r.parts, r.name || "this PC’s last copy")} (${formatRelativeTime(r.at)})`]);
     }
     document.getElementById("sharing-status").innerHTML =
       lines.map(([cls, text]) => `<div class="field-hint ${cls}">${escapeHtml(text)}</div>`).join("");
+  }
+
+  _restoredText(parts, from) {
+    const what = parts.map((p) => (p === "library" ? "books" : "reviews")).join(" and ");
+    return `Your ${what} had gone missing on this PC. They were restored from ${from}.`;
   }
 
   // Above the page: only when something needs you
@@ -97,7 +104,9 @@ mixinMethods(FirzanApp, class Sharing {
     }
     const at = s?.taken?.at || 0;
     if (at > (this._sharingSeen ?? 0) && Date.now() / 1000 - at < 120) {
-      this.showToast(`Loaded your latest changes from ${s.taken.name}.`, "good", 5000);
+      const from = s.taken.name || "this PC’s last copy";
+      if (s.taken.restored?.length) this.showToast(this._restoredText(s.taken.restored, from), "good", 12000);
+      else this.showToast(`Loaded your latest changes from ${from}.`, "good", 5000);
     }
     this._sharingSeen = Math.max(at, this._sharingSeen ?? 0);
   }

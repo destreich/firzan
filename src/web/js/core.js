@@ -1484,7 +1484,9 @@ class FirzanApp {
     const doneElsewhere = Boolean(freshRow) && freshRow.attempts !== row.attempts;
     // Each window keeps its own zoom
     fresh.settings.ui_scale = this.state.settings.ui_scale;
+    const newSettings = JSON.stringify(fresh.settings) !== JSON.stringify(this.state.settings);
     this.applyServerState(fresh);
+    if (newSettings) this._refreshSettingsForm();
     if (this.activePage === "stats") this.loadStats();
     else if (this.activePage === "viewer") this.loadViewer();
     else if (this.activePage === "book") this._bkResume();
