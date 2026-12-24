@@ -44,8 +44,16 @@ def _default_window_size():
     return default_w, default_h
 
 
+def taskbar_id(launcher=None):
+    """The name Windows knows the app by. The window is Python's, and a taskbar pin starts Firzan.exe:
+    they share one icon only if both have the same name, and a pin's name is the path of what it starts."""
+    path = os.path.realpath(launcher or os.path.join(common.PROJECT_DIR, "Firzan.exe"))
+    # Windows takes at most 128 characters without spaces
+    return path if os.path.isfile(path) and len(path) <= 128 and " " not in path else "Firzan.Desktop"
+
+
 def _configure_windows_shell():
-    """Set explicit AppUserModelID for taskbar icon grouping/pinning.
+    """Tell Windows which app the window belongs to (see `taskbar_id`).
 
     Note: Do NOT force SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) here.
     pywebview's WinForms host already calls SetProcessDPIAware() itself; overriding
@@ -57,7 +65,7 @@ def _configure_windows_shell():
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Firzan.Desktop")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(taskbar_id()))
     except Exception:
         pass
 

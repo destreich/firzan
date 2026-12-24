@@ -1,11 +1,25 @@
 """The launcher's recovery plan when the embedded browser dies (see app._attach_webview2_recovery)."""
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import app  # noqa: E402
+
+
+class TestTaskbarId(unittest.TestCase):
+    def test_the_window_has_the_name_of_a_pin_of_the_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(os.path.realpath(tmp), "Firzan.exe")
+            self.assertEqual(app.taskbar_id(exe), "Firzan.Desktop")   # not built
+            open(exe, "w").close()
+            self.assertEqual(app.taskbar_id(exe), exe)
+            spaced = os.path.join(tmp, "my apps", "Firzan.exe")   # Windows takes no spaces in it
+            os.mkdir(os.path.dirname(spaced))
+            open(spaced, "w").close()
+            self.assertEqual(app.taskbar_id(spaced), "Firzan.Desktop")
 
 
 class TestRelaunchPlan(unittest.TestCase):
