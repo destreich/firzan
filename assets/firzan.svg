@@ -1,13 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="204 204 616 616">
-  <!-- Firzan: the counsellor, with crown and gem, in the corners of a square -->
-  <g fill="#38bdf8">
-    <polygon points="204,204 362,204 424,266 266,266 266,424 204,362"/>
-    <polygon points="820,204 662,204 600,266 758,266 758,424 820,362"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Firzan: the Arabic letter fa, which the name starts with, as a reed pen draws it -->
+  <rect width="64" height="64" rx="5" fill="#1b8a72"/>
+  <g transform="translate(5 5) scale(0.84375)">
+    <path fill="#fff" fill-rule="evenodd" d="M64 64V43C64 29 58 19 49.5 19C41 19 36 26 36 33.5C36 42 43 46.5 53 45.5V51C48 53 40 53.5 31 53.5C17 53.5 11 49 11 42C11 37 13 33 16 28L12 26C4 32 0 40 0 47.5C0 59 9 64 25 64ZM53.5 36.5C48.5 36.5 45.5 34.5 45.5 31C45.5 28.5 47 27.5 48.5 27.5C51.5 27.5 53 31.5 53.5 36.5Z"/>
+    <path fill="#fde725" d="M46 -1 58 5 51 16 39 10Z"/>
   </g>
-  <g fill="#22a486">
-    <polygon points="204,820 362,820 424,758 266,758 266,600 204,662"/>
-    <polygon points="820,820 662,820 600,758 758,758 758,600 820,662"/>
-  </g>
-  <path fill="#22a486" fill-rule="evenodd" d="M350,324 L452,368 L512,292 L572,368 L674,324 L628,458 L396,458 Z M394,374 L458,402 L512,338 L566,402 L630,374 L608,428 L416,428 Z"/>
-  <path fill="#b2dd2d" fill-rule="evenodd" d="M396,484 L628,484 L690,550 L512,730 L334,550 Z M418,546 L606,546 L512,646 Z"/>
 </svg>
