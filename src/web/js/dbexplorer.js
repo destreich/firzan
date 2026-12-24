@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the Explorer page. A reference database (see refdb.js) position by position: the moves
+ * Firzan: the Explorer page. A reference database (see refdb.js) position by position: the moves
  * played, how they scored, when they were popular, and the games.
  *
  * The server sends each move's games as cells: rating band x period x result (see explore.py). Every
@@ -79,7 +79,7 @@ function xpBarHud(title, result, side) {
   };
 }
 
-mixinMethods(ScidDrillsApp, class DbExplorerMethods {
+mixinMethods(FirzanApp, class DbExplorerMethods {
   _initExplorer() {
     this.xp = {
       start: "",              // the position the line starts from: a FEN, or "" for the start of the game

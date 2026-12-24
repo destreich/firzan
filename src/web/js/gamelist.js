@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the Games page's list, and the details of a game.
+ * Firzan: the Games page's list, and the details of a game.
  *
  * Any field a PGN has can be a column. A column sorts with a click on its name, and filters with the box
  * under it. The details window shows and changes all the fields of the open game.
@@ -74,7 +74,7 @@ function gvPasses(kind, value, typed, game) {
   return gvPlain(text).split(/\s+/).every((w) => has.includes(w));
 }
 
-mixinMethods(ScidDrillsApp, class GameListMethods {
+mixinMethods(FirzanApp, class GameListMethods {
   _initGameList() {
     // `sort`: a column's key, or "" for the order in the book; `down`: from high to low
     this.gvList = { book: "", sort: "", down: false, columns: GV_COLUMNS_SHOWN, ...gvKept("list"), find: "", filters: {} };

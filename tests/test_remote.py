@@ -244,7 +244,7 @@ class TestRemoteListener(ServerCase):
 
 
 class FakeAutostart:
-    command = "SCID Drills.exe --background"
+    command = "Firzan.exe --background"
 
     def __init__(self):
         self.value = None
@@ -259,6 +259,27 @@ class FakeAutostart:
     def set(self, on):
         self.value = self.command if on else None
         return True
+
+
+class TestAutostartEntry(unittest.TestCase):
+    def test_the_entry_from_before_the_rename_goes(self):
+        entries = {"SCID Drills": "SCID Drills.exe --background", "Another": "app.exe"}
+
+        class Registry(mock.MagicMock):
+            def SetValueEx(self, key, name, _, kind, value):
+                entries[name] = value
+
+            def DeleteValue(self, key, name):
+                if name not in entries:
+                    raise FileNotFoundError
+                del entries[name]
+
+        auto = desktop.Autostart("Firzan.exe --background")
+        with mock.patch.dict(sys.modules, {"winreg": Registry()}), mock.patch.object(auto, "available", lambda: True):
+            self.assertTrue(auto.set(True))
+            self.assertEqual(entries, {"Firzan": "Firzan.exe --background", "Another": "app.exe"})
+            self.assertTrue(auto.set(False))
+            self.assertEqual(entries, {"Another": "app.exe"})
 
 
 class TestDesktopSettings(ServerCase):

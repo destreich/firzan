@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the evaluation graph under the board after a guess-the-move game.
+ * Firzan: the evaluation graph under the board after a guess-the-move game.
  *
  * Once a game is finished the server's engine looks at every main-line position (in the
  * background, a position at a time) and the graph fills in from the left as the evaluations
@@ -102,7 +102,7 @@ function evalGraphPlyAt(svg, total, e) {
   return Math.max(0, Math.min(last, Math.round(frac * last)));
 }
 
-mixinMethods(ScidDrillsApp, class EvalGraphMethods {
+mixinMethods(FirzanApp, class EvalGraphMethods {
   // Called when a game is finished
   _evalGraphStart() {
     const g = this.game;

@@ -1,4 +1,4 @@
-// SCID Drills database importer: reads a chess database once and writes the app's own indexed copy.
+// Firzan database importer: reads a chess database once and writes the app's own indexed copy.
 //
 //   importer.exe <database.si5 or games.pgn> <output folder> <keys file> [threads] [memory MB]
 //   importer.exe --find <database folder> <keys file> <position key> <pieces> <castling rights> <threads>

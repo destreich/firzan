@@ -10,7 +10,7 @@ import app  # noqa: E402
 
 class TestRelaunchPlan(unittest.TestCase):
     def test_retries_the_window_then_falls_back_to_the_browser(self):
-        argv = ["SCID Drills.pyw", "--port", "0"]
+        argv = ["Firzan.pyw", "--port", "0"]
         for attempts in range(app.MAX_RELAUNCHES):
             cmd, nxt = app.relaunch_command(argv, attempts)
             self.assertEqual(cmd, [sys.executable, *argv])

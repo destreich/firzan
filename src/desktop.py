@@ -1,4 +1,4 @@
-"""Desktop helpers for SCID Drills on Windows: this PC on your Tailscale network, keeping the PC
+"""Desktop helpers for Firzan on Windows: this PC on your Tailscale network, keeping the PC
 awake while your other devices may use it, starting with Windows, and running one copy at a time.
 
 Everything here degrades to a no-op (or "not available") off Windows or without Tailscale.
@@ -15,7 +15,10 @@ import common
 
 TAILSCALE_TIMEOUT_S = 8
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_VALUE = "SCID Drills"
+RUN_VALUE = "Firzan"
+# From when the app was called SCID Drills. The mutex keeps that name, so that a copy from before the
+# rename that still runs in the tray and a new one never use the same data at once.
+OLD_RUN_VALUE = "SCID Drills"
 MUTEX_NAME = "Local\\SCIDDrills.Instance"
 INSTANCE_PATH = os.path.join(common.DATA_DIR, "instance.json")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -126,14 +129,14 @@ def keep_awake(on):
 
 # ----------------------------------------------------------------- starting with Windows
 def launch_command(background=True):
-    """How Windows should start the app: the SCID Drills.exe launcher, else pythonw with the .pyw."""
-    exe = os.path.join(common.PROJECT_DIR, "SCID Drills.exe")
+    """How Windows should start the app: the Firzan.exe launcher, else pythonw with the .pyw."""
+    exe = os.path.join(common.PROJECT_DIR, "Firzan.exe")
     if os.path.isfile(exe):
         cmd = f'"{exe}"'
     else:
         py = sys.executable
         pyw = os.path.join(os.path.dirname(py), "pythonw.exe")
-        script = os.path.join(common.PROJECT_DIR, "SCID Drills.pyw")
+        script = os.path.join(common.PROJECT_DIR, "Firzan.pyw")
         cmd = f'"{pyw if os.path.isfile(pyw) else py}" "{script}"'
     return f"{cmd} --background" if background else cmd
 
@@ -167,9 +170,9 @@ class Autostart:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
                 if on:
                     winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, self.command)
-                else:
+                for value in (OLD_RUN_VALUE,) if on else (OLD_RUN_VALUE, RUN_VALUE):
                     try:
-                        winreg.DeleteValue(key, RUN_VALUE)
+                        winreg.DeleteValue(key, value)
                     except FileNotFoundError:
                         pass
             return True

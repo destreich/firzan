@@ -1,16 +1,16 @@
 ﻿<#
 .SYNOPSIS
-Compiles the native Windows launcher "SCID Drills.exe" with the Knight icon embedded.
+Compiles the native Windows launcher "Firzan.exe" with the Knight icon embedded.
 
 .DESCRIPTION
-Uses Windows' built-in .NET Framework C# compiler (csc.exe) to build SCID Drills.exe
-with assets\scid-drills.ico embedded directly in the executable so pinning it to the
+Uses Windows' built-in .NET Framework C# compiler (csc.exe) to build Firzan.exe
+with assets\firzan.ico embedded directly in the executable so pinning it to the
 Windows 11 Taskbar, Start Menu, or Desktop displays the Knight icon and launches reliably.
 
 Usage:
-  .\Build Launcher.ps1              # Builds SCID Drills.exe in this folder
-  .\Build Launcher.ps1 -Desktop     # Also creates a Desktop shortcut to SCID Drills.exe
-  .\Build Launcher.ps1 -StartMenu   # Also creates a Start Menu shortcut to SCID Drills.exe
+  .\Build Launcher.ps1              # Builds Firzan.exe in this folder
+  .\Build Launcher.ps1 -Desktop     # Also creates a Desktop shortcut to Firzan.exe
+  .\Build Launcher.ps1 -StartMenu   # Also creates a Start Menu shortcut to Firzan.exe
 #>
 param(
     [switch]$Desktop,
@@ -20,8 +20,8 @@ param(
 $ErrorActionPreference = "Stop"
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SrcFile    = Join-Path $ProjectDir "src\launcher.cs"
-$IconPath   = Join-Path $ProjectDir "assets\scid-drills.ico"
-$OutExe     = Join-Path $ProjectDir "SCID Drills.exe"
+$IconPath   = Join-Path $ProjectDir "assets\firzan.ico"
+$OutExe     = Join-Path $ProjectDir "Firzan.exe"
 
 $csc = @(
     "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
@@ -34,7 +34,7 @@ if (-not $csc) {
 
 & $csc /nologo /target:winexe /optimize+ /win32icon:"$IconPath" /r:System.Windows.Forms.dll /out:"$OutExe" "$SrcFile"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $OutExe)) {
-    throw "Failed to compile SCID Drills.exe (exit code $LASTEXITCODE)."
+    throw "Failed to compile Firzan.exe (exit code $LASTEXITCODE)."
 }
 Write-Output "Built launcher: $OutExe"
 
@@ -43,15 +43,15 @@ function New-ExeShortcut([string]$LnkPath) {
     $sc = $shell.CreateShortcut($LnkPath)
     $sc.TargetPath       = $OutExe
     $sc.WorkingDirectory = $ProjectDir
-    $sc.Description      = "SCID Drills — Spaced-repetition chess exercise trainer"
+    $sc.Description      = "Firzan — Spaced-repetition chess exercise trainer"
     $sc.IconLocation     = "$OutExe,0"
     $sc.Save()
     Write-Output "Created shortcut: $LnkPath"
 }
 
 if ($Desktop) {
-    New-ExeShortcut (Join-Path ([Environment]::GetFolderPath("Desktop")) "SCID Drills.lnk")
+    New-ExeShortcut (Join-Path ([Environment]::GetFolderPath("Desktop")) "Firzan.lnk")
 }
 if ($StartMenu) {
-    New-ExeShortcut (Join-Path ([Environment]::GetFolderPath("Programs")) "SCID Drills.lnk")
+    New-ExeShortcut (Join-Path ([Environment]::GetFolderPath("Programs")) "Firzan.lnk")
 }

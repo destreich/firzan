@@ -1,9 +1,9 @@
 /**
- * SCID Drills: application core. Construction, DOM bindings, keyboard shortcuts, page
+ * Firzan: application core. Construction, DOM bindings, keyboard shortcuts, page
  * navigation and themes, sync and server state, toasts. Feature files add the rest.
  */
 
-class ScidDrillsApp {
+class FirzanApp {
   constructor() {
     this.state = null;         // payload from /api/state
     this.filtered = [];        // filtered & ordered exercise or opening rows

@@ -1,5 +1,5 @@
 /**
- * SCID Drills: reference databases on the Library page. Importing a big game collection, watching
+ * Firzan: reference databases on the Library page. Importing a big game collection, watching
  * how far it is, and updating or removing one.
  */
 
@@ -11,7 +11,7 @@ function formatDuration(seconds) {
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
 
-mixinMethods(ScidDrillsApp, class RefDbMethods {
+mixinMethods(FirzanApp, class RefDbMethods {
   // The list and any import that is running (also one started before this window opened)
   async loadRefDbs() {
     try {

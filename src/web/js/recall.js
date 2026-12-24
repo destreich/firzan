@@ -1,5 +1,5 @@
 /* Review identity, assistance and calculation are scoped to a single board load. */
-mixinMethods(ScidDrillsApp, class Recall {
+mixinMethods(FirzanApp, class Recall {
   _uid() {
     return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   }

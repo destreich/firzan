@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the book editor. An exercise book or a repertoire, opened from the Library: its exercises
+ * Firzan: the book editor. An exercise book or a repertoire, opened from the Library: its exercises
  * or chapters on the left, and the board, moves, notes, engine and Explorer of the Games page (viewer.js).
  *
  * An exercise starts at the game's first position, or after the moves that have a mark. What you learned
@@ -38,7 +38,7 @@ function writeFen({ pieces, turn, castle, ep, half, full }) {
 // The number after "12", "1-4" or "Diagram 9"
 const nextNumber = (text) => (/\d$/.test(text) ? text.replace(/\d+$/, (n) => Number(n) + 1) : "");
 
-mixinMethods(ScidDrillsApp, class BookEditorMethods {
+mixinMethods(FirzanApp, class BookEditorMethods {
   _initBookEditor() {
     const on = (id, type, fn) => document.getElementById(id).addEventListener(type, fn);
     on("bk-back", "click", () => this.showPage("databases"));

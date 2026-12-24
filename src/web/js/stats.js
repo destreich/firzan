@@ -1,5 +1,5 @@
 /**
- * SCID Drills: Stats page: forecast, activity, maturity, difficulty, per-book/chapter breakdowns.
+ * Firzan: Stats page: forecast, activity, maturity, difficulty, per-book/chapter breakdowns.
  */
 
 // Heatmap colour: a fixed, continuous scale. Each stop is a review count and a theme colour
@@ -72,7 +72,7 @@ function groupUpcoming(upcoming) {
   return groups;
 }
 
-mixinMethods(ScidDrillsApp, class StatsMethods {
+mixinMethods(FirzanApp, class StatsMethods {
   // ------------------------------------------------------------- stats page
   setStatsScope(scope) {
     if (!["all", "exercises", "openings", "games", "lichess"].includes(scope)) return;

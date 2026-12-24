@@ -1,4 +1,4 @@
-"""Double-click launcher for SCID Drills (native desktop window, no console)."""
+"""Double-click launcher for Firzan (native desktop window, no console)."""
 import os
 import sys
 

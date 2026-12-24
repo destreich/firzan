@@ -8,6 +8,8 @@ venv/
 .DS_Store
 Thumbs.db
 *.lnk
+Firzan.exe
+# The launcher from before the rename
 SCID Drills.exe
 node_modules/
 test-results/

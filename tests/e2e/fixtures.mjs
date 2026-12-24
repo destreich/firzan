@@ -1,4 +1,4 @@
-// Playwright fixtures: a fresh SCID Drills server per test, and a check that the page logs no errors.
+// Playwright fixtures: a fresh Firzan server per test, and a check that the page logs no errors.
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

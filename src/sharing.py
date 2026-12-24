@@ -576,7 +576,7 @@ class Sharing:
         return {
             "folder": self.folder, "error": self.error, "note": self.note, "saved": self.state["saved"],
             "computer": self.state["computer"], "waiting": bool(self._dirty_since),
-            "suggested": os.path.join(one_drive, "SCID Drills") if os.path.isdir(one_drive) else "",
+            "suggested": os.path.join(one_drive, "Firzan") if os.path.isdir(one_drive) else "",
             "others": [{"name": o.name, "saved": o.saved} for o in self.others],
             "conflict": self.conflict, "taken": self.taken,
         }

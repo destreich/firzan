@@ -25,7 +25,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
-      globals: { ...globals.browser, ...shared(BOARD), ...shared(UTIL), ScidDrillsApp: "readonly" },
+      globals: { ...globals.browser, ...shared(BOARD), ...shared(UTIL), FirzanApp: "readonly" },
     },
     rules: {
       // Top-level names are shared with the other files, so only flag unused locals

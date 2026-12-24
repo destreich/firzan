@@ -1,11 +1,11 @@
 /**
- * SCID Drills: Filtering and ordering the queue, the daily new-item cap, the queue table and its context menu.
+ * Firzan: Filtering and ordering the queue, the daily new-item cap, the queue table and its context menu.
  */
 
 // While opening lines are due, a new one comes up after every this many reviewed that day
 const REVIEWS_PER_NEW_LINE = 5;
 
-mixinMethods(ScidDrillsApp, class QueueMethods {
+mixinMethods(FirzanApp, class QueueMethods {
   // ------------------------------------------------------------- filtering & queue
   _computeFilteredQueue() {
     if (this.isGamesMode()) return this._gameQueueRows();

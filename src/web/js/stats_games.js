@@ -1,8 +1,8 @@
 /**
- * SCID Drills: Stats page — Games (guess-the-move) view.
+ * Firzan: Stats page — Games (guess-the-move) view.
  */
 
-mixinMethods(ScidDrillsApp, class StatsGamesMethods {
+mixinMethods(FirzanApp, class StatsGamesMethods {
   // The Games view: guess-the-move practice (never part of FSRS)
   _renderGameStats(st) {
     const gm = st.games || {};

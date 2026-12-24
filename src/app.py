@@ -1,4 +1,4 @@
-"""Desktop entry point for SCID Drills.
+"""Desktop entry point for Firzan.
 
 Starts the local Python server and opens the modern Web UI in a native Edge WebView2
 window (via pywebview). Pass `--browser` to open in your default web browser instead, or
@@ -18,7 +18,7 @@ import common
 import desktop
 import server
 
-ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "scid-drills.ico")
+ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "firzan.ico")
 
 
 def _default_window_size():
@@ -57,12 +57,12 @@ def _configure_windows_shell():
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SCIDDrills.Desktop")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Firzan.Desktop")
     except Exception:
         pass
 
 
-RELAUNCH_ENV = "SCID_DRILLS_RELAUNCH"
+RELAUNCH_ENV = "FIRZAN_RELAUNCH"
 MAX_RELAUNCHES = 2          # Then the app opens in the default browser instead
 FIRST_PAGE_TIMEOUT_S = 20   # A local page loads in well under a second; nothing by now means no browser
 
@@ -261,9 +261,9 @@ class TrayIcon:
 
         icon = NotifyIcon()
         icon.Icon = Icon(ICON_PATH) if os.path.isfile(ICON_PATH) else SystemIcons.Application
-        icon.Text = "SCID Drills"
+        icon.Text = "Firzan"
         menu = ContextMenuStrip()
-        open_item = ToolStripMenuItem("Open SCID Drills")
+        open_item = ToolStripMenuItem("Open Firzan")
         open_item.Click += later(self.on_open)
         copy_item = ToolStripMenuItem("Copy the address for your other devices")
 
@@ -278,7 +278,7 @@ class TrayIcon:
             copy_item.ToolTipText = url or "Turn on Use from your other devices in Settings"
 
         copy_item.Click += _copy
-        quit_item = ToolStripMenuItem("Quit SCID Drills")
+        quit_item = ToolStripMenuItem("Quit Firzan")
         quit_item.Click += later(self.on_quit)
         for item in (open_item, copy_item, ToolStripSeparator(), quit_item):
             menu.Items.Add(item)
@@ -312,7 +312,7 @@ class TrayIcon:
             if self._icon is not None:
                 from System.Windows.Forms import ToolTipIcon
                 self._icon.ShowBalloonTip(
-                    5000, "SCID Drills is still running",
+                    5000, "Firzan is still running",
                     "Click the tray icon to open it again, or right-click it to quit.", ToolTipIcon.Info,
                 )
 
@@ -362,8 +362,8 @@ def _claim_single_instance():
         time.sleep(0.5)
     if sys.platform == "win32":
         ctypes.windll.user32.MessageBoxW(
-            None, "SCID Drills is already running but doesn't answer. Quit it from its tray icon "
-            "(or Task Manager) and try again.", "SCID Drills", 0x30,
+            None, "Firzan is already running but doesn't answer. Quit it from its tray icon "
+            "(or Task Manager) and try again.", "Firzan", 0x30,
         )
     return None
 
@@ -400,7 +400,7 @@ class _WebviewDialogProvider:
 
 def main(argv=None):
     _configure_windows_shell()
-    parser = argparse.ArgumentParser(description="SCID Drills — Spaced-repetition chess trainer")
+    parser = argparse.ArgumentParser(description="Firzan — Spaced-repetition chess trainer")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native window")
     parser.add_argument("--port", type=int, default=0, help="Local port (default: ephemeral)")
     parser.add_argument("--background", action="store_true",
@@ -439,7 +439,7 @@ def _run(args):
         win_w, win_h = _default_window_size()
         in_tray = bool(state.cfg.get("run_in_background"))
         window = webview.create_window(
-            "SCID Drills",
+            "Firzan",
             url,
             width=win_w,
             height=win_h,
@@ -501,7 +501,7 @@ def _run(args):
             state.sharing.close()
     else:
         state.on_show_window = lambda: webbrowser.open(url)
-        print(f"SCID Drills running at {url} (Ctrl+C to quit)")
+        print(f"Firzan running at {url} (Ctrl+C to quit)")
         webbrowser.open(url)
         try:
             while True:

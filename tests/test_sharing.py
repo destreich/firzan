@@ -50,7 +50,7 @@ class TwoComputers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
-        self.folder = os.path.join(tmp.name, "OneDrive", "SCID Drills")
+        self.folder = os.path.join(tmp.name, "OneDrive", "Firzan")
         os.mkdir(os.path.dirname(self.folder))
         self.addCleanup(mock.patch.stopall)
         for name in ("start_lichess_fetch", "start_blunder_checks"):

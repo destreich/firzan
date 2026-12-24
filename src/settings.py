@@ -1,4 +1,4 @@
-"""Persisted user settings for SCID Drills."""
+"""Persisted user settings for Firzan."""
 import json
 
 import common

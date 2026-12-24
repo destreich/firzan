@@ -304,7 +304,7 @@ class LichessError(Exception):
 def http_stream(username, params, timeout=REQUEST_TIMEOUT_S):
     """Yield the export's NDJSON records one by one."""
     url = API_URL.format(urllib.parse.quote(username)) + "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson", "User-Agent": "scid-drills"})
+    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson", "User-Agent": "firzan"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
         for raw in resp:
             line = raw.strip()
@@ -317,7 +317,7 @@ def fetch_pgn(game_id, timeout=REQUEST_TIMEOUT_S):
     if not re.fullmatch(r"[A-Za-z0-9]{8}", str(game_id or "")):
         raise LichessError("That isn't a Lichess game")
     req = urllib.request.Request(GAME_URL.format(game_id),
-                                 headers={"Accept": "application/x-chess-pgn", "User-Agent": "scid-drills"})
+                                 headers={"Accept": "application/x-chess-pgn", "User-Agent": "firzan"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
             text = resp.read(1_000_000).decode("utf-8", "replace")

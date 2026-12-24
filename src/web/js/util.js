@@ -1,8 +1,8 @@
 /**
- * SCID Drills: shared constants and helpers.
+ * Firzan: shared constants and helpers.
  *
  * The frontend is plain <script> files sharing one global scope (no bundler). core.js defines
- * ScidDrillsApp; the other files add their methods to it with mixinMethods(). Load order is set
+ * FirzanApp; the other files add their methods to it with mixinMethods(). Load order is set
  * in index.html: board.js, util.js, core.js, the feature files, then main.js.
  */
 
@@ -99,7 +99,7 @@ function formatDueLive(dueTs, nowSec) {
 }
 
 function parseIssueTitle(count, samples) {
-  const lines = [`${count} game${count === 1 ? "" : "s"} had moves SCID Drills couldn't read; the rest of those lines was skipped.`];
+  const lines = [`${count} game${count === 1 ? "" : "s"} had moves Firzan couldn't read; the rest of those lines was skipped.`];
   for (const s of samples || []) {
     lines.push(`• Game ${s.game}${s.label ? ` (${s.label})` : ""}: ${s.error}`);
   }
@@ -318,7 +318,7 @@ function indexTree(root) {
   return byNid;
 }
 
-// Copy a class's methods onto ScidDrillsApp.prototype. Refuses to overwrite an existing method,
+// Copy a class's methods onto FirzanApp.prototype. Refuses to overwrite an existing method,
 // so two files can't silently define the same name.
 function mixinMethods(target, source) {
   for (const name of Object.getOwnPropertyNames(source.prototype)) {

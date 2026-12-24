@@ -1,4 +1,4 @@
-"""Serve SCID Drills on fixed sample data for the browser tests (nothing to install).
+"""Serve Firzan on fixed sample data for the browser tests (nothing to install).
 
 Usage: python tests/e2e/serve_fixture.py [port]   (default 0 = any free port)
 
@@ -135,7 +135,7 @@ class FilePicker:
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-    tmp = tempfile.mkdtemp(prefix="scid-drills-e2e-")
+    tmp = tempfile.mkdtemp(prefix="firzan-e2e-")
     atexit.register(shutil.rmtree, tmp, True)
 
     sample_books.put(tmp, "exercise", "Endgames")

@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the Settings modal, and the Library page's Lichess section.
+ * Firzan: the Settings modal, and the Library page's Lichess section.
  */
 
 // How deep Stockfish looks: [the box, the setting, the choices]
@@ -9,7 +9,7 @@ const ENGINE_DEPTHS = [
   ["set-engine-live-depth", "engine_live_depth", [20, 22, 24, 26, 28, 30, 35]],
 ];
 
-mixinMethods(ScidDrillsApp, class SettingsMethods {
+mixinMethods(FirzanApp, class SettingsMethods {
   _lichessDbSectionHtml() {
     const lc = this.state?.lichess || {};
     const cfg = this.state?.settings || {};
@@ -276,7 +276,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
       for (const el of [runBg, auto, rem, port]) el.disabled = true;
       addr.classList.add("hidden");
       hint.className = "field-hint";
-      hint.textContent = `You're using SCID Drills from another device: these are set on the PC that runs it (${location.host}).`;
+      hint.textContent = `You're using Firzan from another device: these are set on the PC that runs it (${location.host}).`;
       return;
     }
     runBg.disabled = !d.tray_available;

@@ -1,4 +1,4 @@
-"""Local HTTP + JSON API backend for SCID Drills.
+"""Local HTTP + JSON API backend for Firzan.
 
 Serves the static web frontend from src/web/ and exposes JSON endpoints for:
 - The library: your books, kept in the app's own folder
@@ -2098,7 +2098,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 return
 
             if remote and path in LOCAL_ONLY_ROUTES:
-                self._send_json({"error": "Only on the PC running SCID Drills"}, HTTPStatus.FORBIDDEN)
+                self._send_json({"error": "Only on the PC running Firzan"}, HTTPStatus.FORBIDDEN)
                 return
 
             # How a window has its Games page laid out changes nothing in the others

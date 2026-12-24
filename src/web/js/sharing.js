@@ -1,8 +1,8 @@
 /**
- * SCID Drills: your data on more than one computer, through a folder that OneDrive syncs
+ * Firzan: your data on more than one computer, through a folder that OneDrive syncs
  * (sharing.py). The setting for the folder, and the strip above the page when the app needs you.
  */
-mixinMethods(ScidDrillsApp, class Sharing {
+mixinMethods(FirzanApp, class Sharing {
   _bindSharing() {
     document.getElementById("btn-browse-sharing").onclick = async () => {
       await this.browseFolder("set-sharing-folder");

@@ -1,5 +1,5 @@
 /* Training helpers: daily limits, Smart review scoring, ungraded practice, and training preferences. */
-mixinMethods(ScidDrillsApp, class Today {
+mixinMethods(FirzanApp, class Today {
   _initToday() {
     setInterval(() => {
       const clock = document.getElementById("thinking-clock");
@@ -76,7 +76,7 @@ mixinMethods(ScidDrillsApp, class Today {
   }
 });
 
-mixinMethods(ScidDrillsApp, class TrainingPreferences {
+mixinMethods(FirzanApp, class TrainingPreferences {
   _renderTrainingSettings() {
     const cfg = this._training();
     const books = new Map(this.state.exercises.filter(r => !r.personal).map(r => [r.db_name, r.db_label]));

@@ -1,5 +1,5 @@
 /**
- * SCID Drills — Interactive SVG Chess Board & Web Audio Sound Synthesizer
+ * Firzan — Interactive SVG Chess Board & Web Audio Sound Synthesizer
  *
  * Features:
  * - HiDPI cburnett SVG pieces served offline from python-chess

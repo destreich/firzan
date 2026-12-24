@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the Library page. Every database the app has, by what it is for, with adding,
+ * Firzan: the Library page. Every database the app has, by what it is for, with adding,
  * renaming, earlier versions and deleting. The books are PGN files in the app's own folder
  * (library.py); the reference databases at the end are in refdb.js.
  */
@@ -25,7 +25,7 @@ async function readPgnFile(file) {
   }
 }
 
-mixinMethods(ScidDrillsApp, class LibraryMethods {
+mixinMethods(FirzanApp, class LibraryMethods {
   _bindLibrary() {
     document.getElementById("btn-lib-folder").addEventListener("click", () => apiPost("/api/open-cache"));
     document.getElementById("btn-lib-add").addEventListener("click", () => this._addToLibrary());

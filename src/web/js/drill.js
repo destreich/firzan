@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the active drill (exercises and opening lines) and the drill actions.
+ * Firzan: the active drill (exercises and opening lines) and the drill actions.
  *
  *
  * State machine:
@@ -10,7 +10,7 @@
  * Master games (game_setup, guessing) are in games.js.
  */
 
-mixinMethods(ScidDrillsApp, class DrillMethods {
+mixinMethods(FirzanApp, class DrillMethods {
   // ------------------------------------------------------------- active drill
   _clearTimers() {
     for (const t of this._timers) clearTimeout(t);
@@ -57,7 +57,7 @@ mixinMethods(ScidDrillsApp, class DrillMethods {
       flipped: this._browsing ? false : null,
       interactive: false,
     });
-    document.getElementById("coach-breadcrumb").textContent = "SCID Drills";
+    document.getElementById("coach-breadcrumb").textContent = "Firzan";
     document.getElementById("side-pill").classList.add("hidden");
     document.getElementById("pre-prompt").classList.add("hidden");
     this._setCoachComplete(false);

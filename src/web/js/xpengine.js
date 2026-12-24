@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the live engine, on the Explorer and Games pages.
+ * Firzan: the live engine, on the Explorer and Games pages.
  *
  * While its switch is on, Stockfish (on the PC, see engine.LiveEngine) thinks about the position on
  * the board: the evaluation bar, its three best lines, their evaluations in the Explorer's Engine column,
@@ -158,7 +158,7 @@ class EnginePanel {
   }
 }
 
-mixinMethods(ScidDrillsApp, class ExplorerEngineMethods {
+mixinMethods(FirzanApp, class ExplorerEngineMethods {
   _initExplorerEngine() {
     const xp = this.xp;
     this.xpEngine = new EnginePanel(this, "xp", {

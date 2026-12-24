@@ -1,5 +1,5 @@
 /**
- * SCID Drills: Variation & Comments Explorer, free play, copying FEN/PGN and opening positions on Lichess.
+ * Firzan: Variation & Comments Explorer, free play, copying FEN/PGN and opening positions on Lichess.
  */
 
 // A game's moves as HTML: the main line as a two-column score, with notes and side lines breaking in
@@ -100,7 +100,7 @@ function moveListHtml(root, { visible = () => true, button = () => ({}), row = (
   return { html: cells.length ? `<div class="mv-grid">${cells.join("")}</div>` : "", hasNotes };
 }
 
-mixinMethods(ScidDrillsApp, class ExplorerMethods {
+mixinMethods(FirzanApp, class ExplorerMethods {
   // ------------------------------------------------------------- folding the card
   // The title (or V) folds the card to its header for the current item, so the queue below gets
   // the room; the position label and step buttons stay. Every new solve/reveal resets to expanded

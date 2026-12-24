@@ -1,5 +1,5 @@
 // Delayed recall is a separate population from all attempts and the live schedule.
-mixinMethods(ScidDrillsApp, class InsightMethods {
+mixinMethods(FirzanApp, class InsightMethods {
   _renderInsights() {
     const host = document.getElementById("insights");
     const {scope, games, insights, lichess} = this.statsData;

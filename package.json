@@ -1,7 +1,7 @@
 {
-  "name": "scid-drills-web",
+  "name": "firzan-web",
   "private": true,
-  "description": "Dev tooling for the SCID Drills frontend: linting and browser tests (the app needs no build step).",
+  "description": "Dev tooling for the Firzan frontend: linting and browser tests (the app needs no build step).",
   "scripts": {
     "lint": "eslint src/web tests/e2e *.config.mjs",
     "test:e2e": "playwright test"

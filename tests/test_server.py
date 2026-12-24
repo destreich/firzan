@@ -51,7 +51,7 @@ class TestServerAPI(unittest.TestCase):
         with urlopen(self.url) as resp:
             html = resp.read().decode("utf-8")
         self.assertIn(self.srv.api_token, html)
-        self.assertIn("SCID Drills", html)
+        self.assertIn("Firzan", html)
 
         pieces = self._get_json("/api/pieces.json")
         self.assertEqual(len(pieces), 12)

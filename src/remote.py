@@ -1,4 +1,4 @@
-"""Using SCID Drills from your other devices, over Tailscale.
+"""Using Firzan from your other devices, over Tailscale.
 
 While the setting is on, a second listener serves the app on this PC's Tailscale address (and
 nowhere else: not on your home or school network), and Tailscale encrypts the traffic. Each visitor

@@ -1,5 +1,5 @@
-// Minimal native Windows GUI launcher for SCID Drills.
-// Compiled with Windows' built-in .NET csc.exe with assets\scid-drills.ico embedded
+// Minimal native Windows GUI launcher for Firzan.
+// Compiled with Windows' built-in .NET csc.exe with assets\firzan.ico embedded
 // so Windows 11 Taskbar / Start / Desktop pins show the Bishop icon and launch reliably.
 using System;
 using System.Collections.Generic;
@@ -102,12 +102,12 @@ static class Launcher
     static int Main(string[] args)
     {
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        string script = Path.Combine(baseDir, "SCID Drills.pyw");
+        string script = Path.Combine(baseDir, "Firzan.pyw");
         if (!File.Exists(script))
         {
             MessageBox.Show(
-                "Could not find 'SCID Drills.pyw' next to SCID Drills.exe:\n" + script,
-                "SCID Drills",
+                "Could not find 'Firzan.pyw' next to Firzan.exe:\n" + script,
+                "Firzan",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error
             );
@@ -119,7 +119,7 @@ static class Launcher
         {
             MessageBox.Show(
                 "Could not find pythonw.exe in a project .venv, on PATH, or in %LOCALAPPDATA%\\Programs\\Python.",
-                "SCID Drills",
+                "Firzan",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error
             );

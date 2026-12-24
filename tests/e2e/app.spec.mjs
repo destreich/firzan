@@ -1960,7 +1960,7 @@ test("devices: keep running, start with Windows and your other devices, on this 
 });
 
 test("devices: your data on more than one PC, through a folder", async ({ app: page }) => {
-  const shared = fs.mkdtempSync(path.join(os.tmpdir(), "scid-drills-shared-"));
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), "firzan-shared-"));
   await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="devices"]');
   const folder = page.locator("#set-sharing-folder"), button = page.locator("#btn-sharing");
@@ -2019,7 +2019,7 @@ test("devices: on your laptop, what acts on the PC's desktop is hidden and links
   for (const id of ["#set-run-bg", "#set-autostart", "#set-remote", "#set-remote-port"]) {
     await expect(page.locator(id)).toBeDisabled();
   }
-  await expect(page.locator("#remote-hint")).toContainText("You're using SCID Drills from another device");
+  await expect(page.locator("#remote-hint")).toContainText("You're using Firzan from another device");
   await page.click("#btn-cancel-settings");
   await page.click("#nav-databases");
   await expect(page.locator("#btn-lib-folder")).toBeHidden();

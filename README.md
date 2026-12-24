@@ -1,6 +1,8 @@
-# SCID Drills
+# Firzan
 
 Spaced-repetition chess trainer for your own library of exercise books and opening repertoires, plus guess-the-move practice on annotated games and an explorer for big game databases. Books are PGN files; big databases are imported from PGN or SCID 5 (`.si5`). Scheduling uses FSRS-5.
+
+The *firzan* is the counsellor of medieval Arabic chess, the piece that later became the queen. Until December 2026 the app was called SCID Drills.
 
 ## Daily training
 
@@ -140,7 +142,7 @@ Add your Lichess username under **Settings → Lichess** to see which of your re
 ### Your laptop (and other devices), over Tailscale
 Your PC stays the home of everything: your library, progress and settings. Your laptop opens the same app in its browser, so there's nothing to copy or sync.
 1. Install [Tailscale](https://tailscale.com/download) on the PC and on the laptop, and sign in to both with the same account.
-2. On the PC, in **Settings → App & devices**, turn on **Use SCID Drills from your other devices** (port 8765 unless you pick another). Settings then shows the address to open on the laptop, such as `http://your-pc.tail1234.ts.net:8765/`; the tray icon's menu copies it too.
+2. On the PC, in **Settings → App & devices**, turn on **Use Firzan from your other devices** (port 8765 unless you pick another). Settings then shows the address to open on the laptop, such as `http://your-pc.tail1234.ts.net:8765/`; the tray icon's menu copies it too.
 3. Turn on **Keep running in the background** so the app stays up (as a tray icon) after you close its window, and optionally **Start with Windows** to have it there after a restart. Click the tray icon to open the window; right-click it to quit.
 
 - **Who can reach it:** only your own devices. The app listens on the PC's Tailscale address alone (not on your home or school network, nor the internet), Tailscale encrypts the traffic, and each device is looked up with Tailscale: one signed in as someone else (a machine shared with you) or a tagged device is refused.
@@ -167,18 +169,20 @@ Install dependencies (a project `.venv` is supported and preferred by the launch
 pip install -r requirements.txt
 ```
 
-Launch with **`SCID Drills.exe`** (right-click → *Pin to taskbar* / *Pin to Start*), by double-clicking **`SCID Drills.pyw`**, or from a terminal:
+Launch with **`Firzan.exe`** (right-click → *Pin to taskbar* / *Pin to Start*), by double-clicking **`Firzan.pyw`**, or from a terminal:
 ```powershell
 python src/app.py
 # or open in your default web browser:
 python src/app.py --browser
 ```
 
-Build or rebuild `SCID Drills.exe` with Windows' built-in .NET compiler (optionally adding Desktop / Start Menu shortcuts):
+Build or rebuild `Firzan.exe` with Windows' built-in .NET compiler (optionally adding Desktop / Start Menu shortcuts):
 ```powershell
 .\Build Launcher.ps1
 .\Build Launcher.ps1 -Desktop -StartMenu
 ```
+If you pinned `SCID Drills.exe` before the app was renamed, pin `Firzan.exe` instead and delete the old file. **Start with Windows** moves over by itself.
+
 The launcher looks for Python in this order: a project `.venv`/`venv`, `pythonw.exe` on `PATH`, then the newest install under `%LOCALAPPDATA%\Programs\Python`.
 
 ### Stockfish
@@ -262,4 +266,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `FirzanApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

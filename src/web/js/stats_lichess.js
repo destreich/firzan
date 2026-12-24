@@ -1,8 +1,8 @@
 /**
- * SCID Drills: Stats page — Your Lichess games view.
+ * Firzan: Stats page — Your Lichess games view.
  */
 
-mixinMethods(ScidDrillsApp, class StatsLichessMethods {
+mixinMethods(FirzanApp, class StatsLichessMethods {
   // Both sides, or only your games as White or as Black, in the Lichess view
   setLichessSide(side) {
     if (!["all", "White", "Black"].includes(side)) return;

@@ -1,5 +1,5 @@
 /**
- * SCID Drills: the Games page. Your master games and your own, to play through, analyse and edit.
+ * Firzan: the Games page. Your master games and your own, to play through, analyse and edit.
  * The book editor (bookeditor.js) is the same page with a book's exercises or chapters in place of the games.
  *
  * Every change is one request (see gameedit.py on the server), saved at once in the book's PGN file and
@@ -51,7 +51,7 @@ function gvKeep(what, value) {
   }, 300);
 }
 
-mixinMethods(ScidDrillsApp, class ViewerMethods {
+mixinMethods(FirzanApp, class ViewerMethods {
   _initViewer() {
     // `open`: the game on the page: what the server sent, `node` (the move on the board), undo and redo.
     // The Games page and the book editor each have one, and `kept` is the other's. `book`: the book in

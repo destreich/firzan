@@ -1,5 +1,5 @@
 /**
- * SCID Drills: guess the move in master games, or your own (the Guess the Move page).
+ * Firzan: guess the move in master games, or your own (the Guess the Move page).
  *
  * States: game_setup (choose a side and the move to start from) -> guessing -> completed.
  * While guessing, game.live is the position reached in the game. The explorer shows the moves,
@@ -31,7 +31,7 @@ const GAME_QUEUE_HEAD = `<tr>
 const GAME_TRIES = 2; // a miss gets one retry before the game move is shown
 const GAME_IMPROVE_PCT = 75; // Status "Worth another go": played, best score under this
 
-mixinMethods(ScidDrillsApp, class GameMethods {
+mixinMethods(FirzanApp, class GameMethods {
   isGamesMode() {
     return this.trainerMode === "games";
   }
