@@ -252,6 +252,7 @@ class TrayIcon:
             ContextMenuStrip,
             MouseButtons,
             NotifyIcon,
+            SystemInformation,
             ToolStripMenuItem,
             ToolStripSeparator,
         )
@@ -260,7 +261,8 @@ class TrayIcon:
             return lambda *_: threading.Thread(target=fn, daemon=True).start()
 
         icon = NotifyIcon()
-        icon.Icon = Icon(ICON_PATH) if os.path.isfile(ICON_PATH) else SystemIcons.Application
+        icon.Icon = (Icon(ICON_PATH, SystemInformation.SmallIconSize) if os.path.isfile(ICON_PATH)
+                     else SystemIcons.Application)
         icon.Text = "Firzan"
         menu = ContextMenuStrip()
         open_item = ToolStripMenuItem("Open Firzan")

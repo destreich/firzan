@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="204 204 616 616">
+  <!-- Firzan: the counsellor, with crown and gem, in the corners of a square -->
+  <g fill="#38bdf8">
+    <polygon points="204,204 362,204 424,266 266,266 266,424 204,362"/>
+    <polygon points="820,204 662,204 600,266 758,266 758,424 820,362"/>
+  </g>
+  <g fill="#22a486">
+    <polygon points="204,820 362,820 424,758 266,758 266,600 204,662"/>
+    <polygon points="820,820 662,820 600,758 758,758 758,600 820,662"/>
+  </g>
+  <path fill="#22a486" fill-rule="evenodd" d="M350,324 L452,368 L512,292 L572,368 L674,324 L628,458 L396,458 Z M394,374 L458,402 L512,338 L566,402 L630,374 L608,428 L416,428 Z"/>
+  <path fill="#b2dd2d" fill-rule="evenodd" d="M396,484 L628,484 L690,550 L512,730 L334,550 Z M418,546 L606,546 L512,646 Z"/>
+</svg>

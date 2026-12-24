@@ -203,7 +203,6 @@ body {
 }
 .icon-sm { width: 0.9rem; height: 0.9rem; }
 .icon-xs { width: 0.82rem; height: 0.82rem; }
-.icon-brand { width: 1.35rem; height: 1.35rem; display: block; }
 
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -257,7 +256,7 @@ body {
   border: 1px solid var(--accent-border);
 }
 
-.icon-brand { width: 1.15rem; height: 1.15rem; display: block; }
+.icon-brand { width: 1.5rem; height: 1.5rem; display: block; }
 
 .brand-name {
   font-size: var(--fs-lg);

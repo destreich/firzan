@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-Compiles the native Windows launcher "Firzan.exe" with the Knight icon embedded.
+Compiles the native Windows launcher "Firzan.exe" with the Firzan icon embedded.
 
 .DESCRIPTION
 Uses Windows' built-in .NET Framework C# compiler (csc.exe) to build Firzan.exe
 with assets\firzan.ico embedded directly in the executable so pinning it to the
-Windows 11 Taskbar, Start Menu, or Desktop displays the Knight icon and launches reliably.
+Windows 11 Taskbar, Start Menu, or Desktop displays the Firzan icon and launches reliably.
 
 Usage:
   .\Build Launcher.ps1              # Builds Firzan.exe in this folder

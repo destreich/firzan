@@ -1,15 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
-  <rect x="12" y="12" width="376" height="376" rx="44" fill="#14171c" stroke="#394252" stroke-width="10"/>
-  <g transform="translate(200 200) scale(1.06) translate(-200 -200)">
-    <!-- Back ear -->
-    <polygon points="150,71 172,91 153,105" fill="#eef5ff"/>
-    <!-- Turquoise brow facet -->
-    <polygon points="177.5,96 177.5,107 152,132 148.5,148 100,200 88,200 131.5,144 135.5,126" fill="#4fc8b8"/>
-    <!-- Main faceted Knight head & neck -->
-    <polygon points="178,60 268,160.5 268,253 197,301.5 183,341 133,341 143,290 223,195 223,161 209.5,196 189,211 166.5,211 140.5,225 132,245 104.5,245 87.5,228 87.5,200 107.5,200 154,151 157.5,135 178,115" fill="#eef5ff"/>
-    <!-- Mane facet -->
-    <polygon points="217,86.5 260,99 299,143.5 313,222.5 279.5,245.5 279.5,156" fill="#eef5ff"/>
-    <!-- Steel-blue collar base -->
-    <polygon points="312,237 279,295.5 295.5,341 195,341 207,308.5" fill="#427ba1"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="204 204 616 616">
+  <!-- Firzan: the counsellor, with crown and gem, in the corners of a square -->
+  <g fill="#38bdf8">
+    <polygon points="204,204 362,204 424,266 266,266 266,424 204,362"/>
+    <polygon points="820,204 662,204 600,266 758,266 758,424 820,362"/>
   </g>
+  <g fill="#22a486">
+    <polygon points="204,820 362,820 424,758 266,758 266,600 204,662"/>
+    <polygon points="820,820 662,820 600,758 758,758 758,600 820,662"/>
+  </g>
+  <path fill="#22a486" fill-rule="evenodd" d="M350,324 L452,368 L512,292 L572,368 L674,324 L628,458 L396,458 Z M394,374 L458,402 L512,338 L566,402 L630,374 L608,428 L416,428 Z"/>
+  <path fill="#b2dd2d" fill-rule="evenodd" d="M396,484 L628,484 L690,550 L512,730 L334,550 Z M418,546 L606,546 L512,646 Z"/>
 </svg>

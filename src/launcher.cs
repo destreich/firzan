@@ -1,6 +1,6 @@
 // Minimal native Windows GUI launcher for Firzan.
 // Compiled with Windows' built-in .NET csc.exe with assets\firzan.ico embedded
-// so Windows 11 Taskbar / Start / Desktop pins show the Bishop icon and launch reliably.
+// so Windows 11 Taskbar / Start / Desktop pins show the Firzan icon and launch reliably.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
