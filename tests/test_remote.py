@@ -177,7 +177,7 @@ class TestRemoteListener(ServerCase):
         self.assertEqual(json.loads(raw), {"ok": True, "url": "https://lichess.org/abc", "open_here": True})
         opened.assert_not_called()  # the laptop's browser opens it, not this PC's
         for path in ("/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
-                     "/api/refdb/import", "/api/refdb/remove"):
+                     "/api/refdb/import", "/api/refdb/remove", "/api/sharing/folder"):
             self.assertEqual(self.request("POST", path, {})[0], 403, path)
         # Settings: everything but whether this PC stays reachable
         status, raw = self.request("POST", "/api/settings", {

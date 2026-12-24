@@ -508,6 +508,7 @@ class ScidDrillsApp {
       document.getElementById("set-marker").value = DEFAULT_MARKER_PATTERN;
     });
     document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
+    this._bindSharing();
     document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
@@ -1526,6 +1527,7 @@ class ScidDrillsApp {
     const shown = this._shownFilters();
     const relink = this.state && this.state.links_version !== st.links_version;
     this.state = st;
+    this._renderSharingBar();
     if (relink) this._xpLinksChanged();
     this._renderFetchButton();
     this._watchLichessFetch();  // this window may have opened, or caught up, while one is running

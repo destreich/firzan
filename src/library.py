@@ -131,6 +131,12 @@ class Library:
                 self.deleted[f"{kind}/{name}"] = self._entry(kind, name)
         self.find_new()
 
+    def reload(self):
+        """The files were replaced: read again which books there are."""
+        with self._lock:
+            self.books, self.deleted = {}, {}
+            self._load()
+
     def find_new(self):
         """Files that were put in the library's folders by hand are books too."""
         with self._lock:

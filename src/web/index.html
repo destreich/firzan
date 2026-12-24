@@ -102,6 +102,7 @@
     <main class="main-area">
       <!-- Toast Stack -->
       <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
+      <div class="sharing-bar hidden" id="sharing-bar" role="alert"></div>
 
       <!-- DRILLS PAGE -->
       <section class="page active" id="page-drills">
@@ -1287,9 +1288,24 @@
                 <option value="1.35">135% (Large)</option>
               </select>
             </div>
-</div>          <div class="settings-group" id="settings-devices">
+</div>          <div class="settings-group hidden" id="settings-sharing">
             <div class="settings-group-head">
-              <span>This PC &amp; Your Other Devices</span>
+              <span>Your data on more than one PC</span>
+            </div>
+            <div class="form-row">
+              <label for="set-sharing-folder">Folder in OneDrive</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-sharing-folder" data-own-button spellcheck="false">
+                <button type="button" class="btn btn-secondary btn-sm local-only" id="btn-browse-sharing" title="Choose a folder that OneDrive syncs.">Browse…</button>
+                <button type="button" class="btn btn-secondary btn-sm local-only" id="btn-sharing"></button>
+              </div>
+              <div id="sharing-status"></div>
+              <div class="field-hint">Keeps your books, reviews and training settings the same on every PC that uses this folder, and backs them up. Before you switch PCs, let OneDrive finish syncing. Reference databases, the engine and the window layout stay on each PC.</div>
+            </div>
+          </div>
+          <div class="settings-group" id="settings-devices">
+            <div class="settings-group-head">
+              <span>This PC &amp; your other devices</span>
             </div>
             <label class="checkbox-row">
               <input type="checkbox" id="set-run-bg" data-local-setting>
@@ -1337,6 +1353,7 @@
   <script src="/static/js/stats_games.js"></script>
   <script src="/static/js/stats_lichess.js"></script>
   <script src="/static/js/settings.js"></script>
+  <script src="/static/js/sharing.js"></script>
   <script src="/static/js/library.js"></script>
   <script src="/static/js/refdb.js"></script>
   <script src="/static/js/dbexplorer.js"></script>

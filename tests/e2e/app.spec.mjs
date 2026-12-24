@@ -1,5 +1,8 @@
 // End-to-end checks of the main flows. The fixture has 4 exercises (daily new limit 2) and a
 // White repertoire with 2 lines; see tests/e2e/serve_fixture.py.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test, expect, solveCurrent, clickMove, wrongMove, currentId, waitForNewDrill } from "./fixtures.mjs";
 
 // The Library page's ⋯ menus, and importing the fixture's reference database
@@ -1954,6 +1957,46 @@ test("devices: keep running, start with Windows and your other devices, on this 
   await expect(page.locator("#remote-url")).toHaveText("http://home-pc.tail1234.ts.net:9123/");
   await expect(page.locator("#remote-url")).toHaveAttribute("title", "Or by its address: http://100.101.1.2:9123/");
   await expect(page.locator("#remote-hint")).toContainText("Open this address in a browser on your laptop");
+});
+
+test("devices: your data on more than one PC, through a folder", async ({ app: page }) => {
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), "scid-drills-shared-"));
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="devices"]');
+  const folder = page.locator("#set-sharing-folder"), button = page.locator("#btn-sharing");
+  await folder.fill("somewhere");
+  await button.click();
+  await expect(page.locator(".toast.bad")).toContainText("Choose a folder outside the app's own folder");
+  await folder.fill(shared);
+  await button.click();
+  await expect(button).toHaveText("Stop sharing");
+  await expect(folder).toBeDisabled();
+  await expect(page.locator("#sharing-status")).toContainText("saved just now");
+  await expect(page.locator("#sharing-status")).toContainText("No other PC yet");
+  await page.click("#settings-modal .modal-head button");   // turning it on isn't an unsaved edit
+  await expect(page.locator("#settings-modal")).toBeHidden();
+  await expect(page.locator("#sharing-bar")).toBeHidden();
+
+  // Books changed on two PCs: the app asks, on every page
+  await page.route("**/api/sharing/choose", (route) => route.fulfill({ json: { error: route.request().postData() } }));
+  await page.evaluate(() => {
+    window.app.state.desktop.sharing.conflict = { id: "abc", name: "TRAVEL", mine: 1, theirs: 2,
+      books: [{ name: "Tactics", only: "" }, { name: "Endings", only: "theirs" }] };
+    window.app._renderSharingBar();
+  });
+  const bar = page.locator("#sharing-bar");
+  await expect(bar).toContainText("Different: Tactics, Endings (only on TRAVEL).");
+  page.once("dialog", (d) => d.accept());
+  await bar.getByRole("button", { name: "TRAVEL’s books" }).click();
+  await expect(page.locator(".toast.bad").last()).toContainText('{"id":"abc","keep":"theirs"}');
+
+  page.once("dialog", (d) => d.accept());
+  await page.click("#btn-open-settings");
+  await page.click('[data-settings-tab="devices"]');
+  await button.click();
+  await expect(button).toHaveText("Turn on");
+  await expect(folder).toBeEnabled();
+  fs.rmSync(shared, { recursive: true, force: true });
 });
 
 test("devices: on your laptop, what acts on the PC's desktop is hidden and links open there", async ({ app: page }) => {

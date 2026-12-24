@@ -215,7 +215,7 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
   // Every field's current value, to tell whether the form has unsaved edits
   _readSettingsForm() {
     const fields = document.querySelectorAll("#settings-modal input, #settings-modal select");
-    return JSON.stringify([...fields].filter(f=>f.type!=="search").map((f) => (f.type === "checkbox" ? f.checked : f.value)));
+    return JSON.stringify([...fields].filter((f) => f.type !== "search" && !("ownButton" in f.dataset)).map((f) => (f.type === "checkbox" ? f.checked : f.value)));
   }
 
   // Backdrop click / Escape: close, but confirm first when there are unsaved edits.
@@ -261,8 +261,9 @@ mixinMethods(ScidDrillsApp, class SettingsMethods {
     }
   }
 
-  // This PC & Your Other Devices: what can be changed here, and how to reach the app from elsewhere
+  // This PC & your other devices: what can be changed here, and how to reach the app from elsewhere
   _renderDevices() {
+    this._renderSharing();
     const d = this.state?.desktop || {};
     const r = d.remote || {};
     const runBg = document.getElementById("set-run-bg");

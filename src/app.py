@@ -498,6 +498,7 @@ def _run(args):
             )
         finally:
             srv.stop()
+            state.sharing.close()
     else:
         state.on_show_window = lambda: webbrowser.open(url)
         print(f"SCID Drills running at {url} (Ctrl+C to quit)")
@@ -509,6 +510,7 @@ def _run(args):
             pass
         finally:
             srv.stop()
+            state.sharing.close()
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
 import settings as settings_mod
+import sharing as sharing_mod
 import srs
 import stats as stats_mod
 import training
@@ -293,6 +294,8 @@ class AppState:
         self._lichess_cache = (None, None)
 
         self._list_books()
+        # Your data in step with your other computers, through a folder that OneDrive syncs
+        self.sharing = sharing_mod.Sharing(self, base_data_dir)
 
     def save_cfg(self):
         settings_mod.save(self.cfg, self.settings_path)
@@ -389,6 +392,7 @@ class AppState:
         def _run():
             try:
                 self.load_books()
+                self.sharing.start()
                 self.start_lichess_fetch()
             except Exception as exc:  # noqa: BLE001 - the window still opens
                 common.log_event(f"The books could not be read at startup: {exc!r}")
@@ -1750,6 +1754,7 @@ class AppState:
             "remote": self.remote.status() if self.remote is not None else off,
             "tray_available": self.tray_available,
             "autostart_available": bool(self.autostart is not None and self.autostart.available()),
+            "sharing": self.sharing.status(),
         }
 
     def pick_folder(self, initial=None):
@@ -1867,7 +1872,7 @@ GAME_ROW_TAGS = {"Event", "Site", "Date", "Round", "White", "Black", "Result", "
 
 LOCAL_ONLY_ROUTES = {
     "/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
-    "/api/refdb/import", "/api/refdb/remove", "/api/refdb/rename",
+    "/api/refdb/import", "/api/refdb/remove", "/api/refdb/rename", "/api/sharing/folder",
 }
 
 # Requests that change what other open windows show: each one bumps AppState.revision
@@ -1876,6 +1881,7 @@ CHANGING_ROUTES = {
     "/api/opening/record", "/api/opening/record/undo", "/api/opening/record/easy", "/api/opening/action",
     "/api/game/record", "/api/game/action", "/api/databases", "/api/settings",
     "/api/library", "/api/games/edit", "/api/book/edit", "/api/lichess/add",
+    "/api/sharing/folder", "/api/sharing/choose",
 }
 
 
@@ -2348,6 +2354,17 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 if path == "/api/settings":
                     res = app_state.update_settings(body, remote=remote)
                     self._send_json(res)
+                    return
+
+                if path in ("/api/sharing/folder", "/api/sharing/choose"):
+                    try:
+                        if path == "/api/sharing/folder":
+                            app_state.sharing.set_folder(body.get("folder"))
+                        else:
+                            app_state.sharing.choose(body.get("id"), body.get("keep"))
+                        self._send_json(app_state.get_state_payload())
+                    except ValueError as exc:
+                        self._send_json({"error": str(exc)})
                     return
 
                 if path == "/api/dialog/folder":

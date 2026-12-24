@@ -148,6 +148,19 @@ Your PC stays the home of everything: your library, progress and settings. Your 
 - **While it's on, the PC doesn't go to sleep** (the display still turns off). It has to be on for the laptop to reach it.
 - **On the laptop,** Lichess links open in its own browser; what acts on the PC's desktop (Browse buttons, opening the library's folder, importing a reference database) is hidden, and these device settings can only be changed on the PC.
 
+### Your data on more than one PC, through OneDrive
+To use the app on another PC while the first one is off (or to have a backup), let it keep your data in a OneDrive folder as well.
+1. On the PC that has your data: **Settings → App & devices → Your data on more than one PC**. Pick a folder in OneDrive and choose **Turn on**.
+2. On the other PC: get the app (see [Setup & running](#setup--running)), sign in to the same OneDrive, wait until the folder is there, and turn it on with the same folder. Your books, reviews and training settings are loaded.
+
+Then use whichever PC you like, one at a time. **Let OneDrive finish syncing before you switch.** An app left running at home takes in what you did elsewhere by itself.
+
+- **What is shared:** books with their earlier versions, reviews and progress, guess-the-move history, training and Lichess settings, blunder scans and engine evaluations.
+- **What stays on each PC:** reference databases (import them there too, or copy `data/databases` while the app is closed), Stockfish and its settings, window layout, sound and the Tailscale settings.
+- **Why it can't break as a synced database can:** the app doesn't work in the shared folder. Each PC writes one zip there, whole, and only its own; it reads the others'. It saves about 15 seconds after your last change, and when you quit.
+- **If you used both PCs while they were apart:** reviews from both are combined (for a card you reviewed on both, the later one counts). If you also changed books on both, a strip at the top asks which PC's books to keep.
+- **Nothing is lost by loading:** before another PC's data goes in, a copy of this PC's is kept in `data/backups/before-sharing-*.zip` (the last ten).
+
 ## Setup & running
 Install dependencies (a project `.venv` is supported and preferred by the launcher):
 ```powershell
@@ -198,6 +211,7 @@ Other local files and exports include
 - `evaluations.sqlite3`: what Stockfish found about the positions of your games. The app can work it out again if it's deleted.
 - `lichess_games.json`: your fetched Lichess games (moves and server-analyzed blunders).
 - `lichess_blunders.json`: locally Stockfish-scanned Lichess blunders, Stockfish's check of each blunder and permanently removed blunder card IDs.
+- `sharing.json`: the folder you share your data through, and which changes of each PC this one has.
 - `instance.json`: while the app runs, where a second launch finds it.
 
 If a progress file is ever damaged, it's renamed to `*.corrupt-<timestamp>`, the newest valid backup is restored, and you get a warning on startup.
@@ -248,4 +262,4 @@ npm run lint
 GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `ScidDrillsApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.

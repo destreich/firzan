@@ -281,6 +281,18 @@ class BlunderStore:
         with self._lock:
             return set(self.data["dismissed"])
 
+    def set_dismissed(self, card_ids):
+        with self._lock:
+            self.data["dismissed"] = list(card_ids)
+            self._save_locked()
+
+    def merge(self, other):
+        """Add the scans and checks another computer did, where this one has none."""
+        with self._lock:
+            for key in ("scanned", "checks"):
+                self.data[key] = {**(other.get(key) or {}), **self.data[key]}
+            self._save_locked()
+
     def dismiss(self, card_id):
         with self._lock:
             if card_id in self.data["dismissed"]:

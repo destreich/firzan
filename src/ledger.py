@@ -111,6 +111,25 @@ class Ledger:
             ((k, json.dumps(v, separators=(",", ":"))) for k, v in self.documents().items()),
         )
 
+    def replace(self, data):
+        """Another computer's training history in place of this one's: all of it, or nothing."""
+        app, saved = self.app, self.documents()
+
+        def put(docs):
+            for name, store in self.stores.items():
+                store.data = docs[name]
+            self.events, self.extra = docs["events"], docs["extra"]
+
+        put({name: data[name] for name in saved})
+        try:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                self.persist(db)
+        except Exception:
+            put(saved)
+            raise
+        app._last_record_undo = app._last_opening_undo = None
+        self.export()
+
     def export(self):
         try:
             folder = self.path.parent / "backups"

@@ -464,6 +464,17 @@ class EvalStore:
         with self._lock:
             return self._read(sorted({eval_key(f) for f in fens}))
 
+    def all(self):
+        """{position: evaluation} of everything that is known."""
+        with self._lock:
+            if self._memory is None:
+                try:
+                    with closing(self._connect()) as db:
+                        return {pos: json.loads(body) for pos, body in db.execute("SELECT pos, body FROM evals")}
+                except (sqlite3.Error, OSError, ValueError) as exc:
+                    self._give_up(exc)
+            return dict(self._memory)
+
     def put(self, fen, ev):
         """Keep an evaluation, unless a deeper one is there already."""
         self.put_all([(fen, ev)])

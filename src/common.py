@@ -89,6 +89,22 @@ def atomic_write_json(path, payload):
     os.replace(tmp, path)
 
 
+def atomic_write_bytes(path, data):
+    """Replace a file in one go. A sync service or virus scanner may hold it for a moment."""
+    ensure_parent_dir(path)
+    tmp = path + ".tmp"
+    for wait in (0.2, 0.5, 1.0, None):
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def pgn_comment(node):
     """A python-chess node's comment as one string. python-chess 2 keeps each {...} comment
     separately (node.comments); they are joined with a space, as python-chess 1 did."""
