@@ -349,14 +349,17 @@ for (const view of ["list","grid"]) {
     expect(await page.evaluate(()=>window.app._neighbour(1)?.id)).toBe(ids[0]);
     await expect(page.locator("#srs-pill")).toContainText("Missed 1×");
     // Once it goes well it ranks lower, but a refresh of the list doesn't make Next skip the others
-    expect(await page.evaluate(()=>{
+    // (nor do new Lichess games)
+    expect(await page.evaluate(async()=>{
       const a=window.app;
       Object.assign(a.currentRow,{trouble:0});
       a._refreshFiltered();
       const next=a._neighbour(1)?.id;
+      await a._refreshLichessCounts();
+      const later=a._neighbour(1)?.id;
       a.filtered=a._computeFilteredQueue();
-      return [next,a.filtered.map(r=>r.id)];
-    })).toEqual([ids[0],ids]);
+      return [next,later,a.filtered.map(r=>r.id)];
+    })).toEqual([ids[0],ids[0],ids]);
     await page.click("#nav-stats");
     await page.waitForFunction(()=>window.app.statsData?.scope==="openings" && !window.app.statsData.hardest.length);
     await page.evaluate(()=>{

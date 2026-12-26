@@ -166,6 +166,7 @@ class AppState:
         self.autostart = autostart
         self.remote = None
         self.tray_available = False
+        self.updates = None  # updates.UpdateCheck, set by the desktop shell: tests never ask GitHub
         self.on_show_window = None
         self.on_desktop_change = None
         # Goes up after every request that changes your drills or settings, so a window open on
@@ -395,7 +396,8 @@ class AppState:
                 self.sharing.start()
                 self.start_lichess_fetch()
             except Exception as exc:  # noqa: BLE001 - the window still opens
-                common.log_event(f"The books could not be read at startup: {exc!r}")
+                common.log_event(f"The books could not be read at startup: {exc!r}",
+                                 os.path.dirname(os.path.abspath(self.progress_path)))
             finally:
                 # Before "loading" ends, so that a window waiting for it sees the check running
                 self.start_blunder_checks()
@@ -1755,6 +1757,7 @@ class AppState:
             "tray_available": self.tray_available,
             "autostart_available": bool(self.autostart is not None and self.autostart.available()),
             "sharing": self.sharing.status(),
+            "updates": self.updates.status() if self.updates is not None else None,
         }
 
     def pick_folder(self, initial=None):

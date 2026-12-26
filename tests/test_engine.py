@@ -6,7 +6,6 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest import mock
 
 import chess
 import chess.engine
@@ -457,10 +456,10 @@ class TestEvalStore(unittest.TestCase):
         with open(self.path, "wb") as f:
             f.write(b"not a database" * 100)
         store = engine.EvalStore(self.path)
-        with mock.patch("common.log_event") as log:
-            store.put(self.A, {"cp": 10, "mate": None})
-            self.assertEqual(len(store.get([self.A])), 1)
-        log.assert_called_once()
+        store.put(self.A, {"cp": 10, "mate": None})
+        self.assertEqual(len(store.get([self.A])), 1)
+        with open(os.path.join(self.tmp.name, "app.log"), encoding="utf-8") as f:   # beside the file, not in data/
+            self.assertEqual(len(f.readlines()), 1)
 
     def test_what_was_saved_by_game_is_taken_over(self):
         old = os.path.join(self.tmp.name, "game_analysis.json")

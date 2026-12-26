@@ -70,10 +70,11 @@ def ensure_parent_dir(path):
         os.makedirs(parent, exist_ok=True)
 
 
-def log_event(message):
-    """Append one dated line to data/app.log (rare events worth a trace: the window app has no console)."""
+def log_event(message, data_dir):
+    """Append one dated line to app.log in the data folder it is about, which for a test or a copy isn't
+    DATA_DIR (rare events worth a trace: the window app has no console)."""
     try:
-        path = os.path.join(DATA_DIR, "app.log")
+        path = os.path.join(data_dir, "app.log")
         ensure_parent_dir(path)
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")

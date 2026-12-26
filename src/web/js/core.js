@@ -509,6 +509,7 @@ class FirzanApp {
     });
     document.getElementById("btn-reset-fsrs").addEventListener("click", () => this.resetFsrsDefaults());
     this._bindSharing();
+    this._bindUpdates();
     document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
@@ -1432,7 +1433,7 @@ class FirzanApp {
     if (this.activePage === "databases") this.renderDatabases();
     if (this._onTrainerPage() && !this.isGamesMode()) {
       this.refreshBookOptions();
-      this.filtered = this._computeFilteredQueue();
+      this._refreshFiltered();
       this.renderSummary();
       this.renderQueueTable();
       if (this.currentRow) this._highlightQueueRow(this.currentRow.id);
@@ -1530,6 +1531,7 @@ class FirzanApp {
     const relink = this.state && this.state.links_version !== st.links_version;
     this.state = st;
     this._renderSharingBar();
+    this._renderUpdateBar();
     if (relink) this._xpLinksChanged();
     this._renderFetchButton();
     this._watchLichessFetch();  // this window may have opened, or caught up, while one is running

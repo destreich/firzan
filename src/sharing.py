@@ -302,7 +302,8 @@ class Sharing:
         if gone != state["gone"] and "library" not in state["taking"]:
             state["gone"] = gone
         if lost:
-            common.log_event(f"Sharing: gone from this computer, to be restored: {', '.join(lost)} {gone or ''}")
+            common.log_event(f"Sharing: gone from this computer, to be restored: {', '.join(lost)} {gone or ''}",
+                             os.path.dirname(self.path))
             self._new_id()
             for part in lost:
                 state["counts"][part], state["hashes"][part], state["changed"][part] = {}, hashes[part], 0
@@ -475,7 +476,8 @@ class Sharing:
         if restored:
             state["lost"] = [p for p in state["lost"] if p not in restored]
             state["restored"] = {"parts": restored, "name": self.taken["name"], "at": self.taken["at"]}
-            common.log_event(f"Sharing: restored from {os.path.basename(other.path)}: {', '.join(restored)}")
+            common.log_event(f"Sharing: restored from {os.path.basename(other.path)}: {', '.join(restored)}",
+                             os.path.dirname(self.path))
         self._remember()
         app.bump_revision()
 
@@ -610,7 +612,7 @@ class Sharing:
             except Exception as exc:  # noqa: BLE001 - whatever it is, the app goes on with its own data
                 self.error = f"{exc.strerror}: {exc.filename}" if getattr(exc, "strerror", None) else str(exc)
                 if self.error != had[0]:
-                    common.log_event(f"Sharing: {exc!r}")
+                    common.log_event(f"Sharing: {exc!r}", os.path.dirname(self.path))
             if self.error != had[0] or self.conflict != had[1]:
                 self.app.bump_revision()
 

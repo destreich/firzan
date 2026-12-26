@@ -436,7 +436,7 @@ class EvalStore:
 
     def _give_up(self, exc):
         """The file can't be used: keep what is found for this session only."""
-        common.log_event(f"Saved evaluations can't be used: {exc!r}")
+        common.log_event(f"Saved evaluations can't be used: {exc!r}", os.path.dirname(self._path))
         self._memory = {}
 
     def _read(self, keys):

@@ -1999,6 +1999,42 @@ test("devices: your data on more than one PC, through a folder", async ({ app: p
   fs.rmSync(shared, { recursive: true, force: true });
 });
 
+test("the app is behind GitHub, or ahead of it: a strip says what to do until you close it", async ({ app: page }) => {
+  const bar = page.locator("#update-bar");
+  const found = (updates) => page.evaluate((u) => {
+    window.app.state.desktop.updates = u;
+    window.app._renderUpdateBar();
+  }, updates && { behind: 0, ahead: 0, uncommitted: false, launcher: false, packages: false, ...updates });
+  await expect(bar).toBeHidden();
+  await found({ ahead: 1 });
+  await expect(bar.locator("p")).toHaveText("1 commit on this PC isn’t on GitHub yet. Push it before you go on with the app on another PC.");
+  await found({ behind: 1 });
+  await expect(bar.locator("p")).toHaveText("1 update on GitHub. Pull it, then restart the app.");
+  await found({ behind: 3, ahead: 2, uncommitted: true, launcher: true, packages: true });
+  await expect(bar.locator("p")).toHaveText("3 updates on GitHub. Pull them, run pip install -r requirements.txt, " +
+    "run Build Launcher.ps1, then restart the app. This PC also has 2 commits that aren’t on GitHub, " +
+    "so the two will need merging. You have uncommitted changes here.");
+  await bar.getByRole("button", { name: "Close" }).click();
+  await expect(bar).toBeHidden();
+  await found({ behind: 3 });   // the page takes in the state again and again
+  await expect(bar).toBeHidden();
+});
+
+test("the app is still asking GitHub when the page opens: what it finds shows within seconds", async ({ app: page }) => {
+  await page.route("**/api/revision", (route) => route.fulfill({ json: { revision: -1, study_day: "", loading: false } }));
+  await page.route("**/api/state", async (route) => {
+    const state = await (await route.fetch()).json();
+    state.desktop.updates = { behind: 1, ahead: 0, uncommitted: false, launcher: false, packages: false };
+    await route.fulfill({ json: state });
+  });
+  await page.evaluate(() => {
+    window.app.state.desktop.updates = { looking: true };
+    window.app._renderUpdateBar();
+  });
+  await expect(page.locator("#update-bar")).toBeHidden();
+  await expect(page.locator("#update-bar")).toContainText("1 update on GitHub.", { timeout: 8000 }); // not 20 s
+});
+
 test("settings: saving sends only what you changed, and an open form takes in what changed elsewhere", async ({ app: page }) => {
   const elsewhere = (values) => page.evaluate((v) => apiPost("/api/settings", v).then(() => window.app._checkForChanges()), values);
   const saved = () => page.evaluate(() => window.apiGet("/api/state").then((s) => s.settings));
@@ -2408,7 +2444,8 @@ test("game mistakes: a missed win and a punished blunder from Lichess games beco
   // Context menu has only the game Lichess link (not a duplicate "Analyze on Lichess"),
   // and removing the blunder card permanently dismisses it
   page.once("dialog", (d) => d.accept());
-  await page.locator("#queue-body tr .row-menu-btn").first().click();
+  // (by its id: with the scan of the games still running, the list can be sorted again at any moment)
+  await page.locator('#queue-body tr[data-id="blunder:legal001:9"] .row-menu-btn').click();
   await expect(page.locator('#context-menu [data-act="open_lichess_game"]')).toBeVisible();
   await expect(page.locator('#context-menu [data-act="open_lichess"]')).toHaveCount(0);
   await page.locator('#context-menu [data-act="remove"]').click();
@@ -3406,6 +3443,42 @@ test("explorer: a finished drill opens there, and goes on where you left it", as
   await expect(page.locator(".xp-opening h2")).toHaveText("Start position");
 });
 
+test("explorer: a search that ends late doesn't change the line opened since", async ({ app: page }) => {
+  await page.click("#nav-databases");
+  await importReference(page);
+  await expect(page.locator("#refdb-section tbody tr")).toHaveCount(1, { timeout: 20_000 });
+  await page.click("#nav-explorer");
+  await page.waitForFunction(() => window.app.xp.data && !window.app.xp.loading);
+  // 1. d4 is still being searched when 1. e4 e5 is opened from another page
+  let finish;
+  const search = new Promise((r) => { finish = r; });
+  let late;
+  await page.route("**/api/explore?*", async (route) => {
+    const data = await (await route.fetch()).json();
+    if (data.path[0]?.san === "d4") late = data;
+    await route.fulfill({ json: { ...data, search: data.path[0]?.san === "d4" } });
+  });
+  await page.route("**/api/explore/search", async (route) => {
+    await search;
+    await route.fulfill({ json: { ...late, search: false } });
+  });
+  const asked = page.waitForRequest("**/api/explore/search");
+  await page.evaluate(() => window.app.openInExplorer([{ uci: "d2d4", san: "d4" }], 1, "White"));
+  await asked;
+  await page.click("#nav-drills");
+  let load;
+  const answer = new Promise((r) => { load = r; });
+  await page.route("**/api/refdb", async (route) => { await answer; await route.continue(); });
+  await page.evaluate(() => window.app.openInExplorer([{ uci: "e2e4", san: "e4" }, { uci: "e7e5", san: "e5" }], 2, "White"));
+  const ended = page.waitForResponse("**/api/explore/search");
+  finish();
+  await ended;
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  expect(await page.evaluate(() => window.app.xp.line.map((m) => m.san))).toEqual(["e4", "e5"]);
+  load();
+  await expect(page.locator("#xp-line [data-ply]")).toHaveText(["e4", "e5"]);
+});
+
 test("explorer: popularity only shows where there are enough games to compare", async ({ app: page }) => {
   const shown = await page.evaluate(() => {
     const app = window.app;
@@ -3692,8 +3765,10 @@ test("games: the lines between the panes move, and stay where you put them", asy
 
   // Also after the app starts again: it then has another address, for which the browser keeps nothing
   await page.locator('[data-sort="white"]').click();
-  await page.locator(".gv-game").nth(1).click();
-  const open = await page.evaluate(() => window.app.gv.open.id);
+  const other = page.locator(".gv-game").nth(1);
+  const open = await other.getAttribute("data-game"); // the page opens it a moment after the click
+  await page.waitForFunction((id) => window.app.gv.open && window.app.gv.open.id !== id, open);
+  await other.click();
   const saved = () => page.evaluate(async () => (await (await fetch("/api/state")).json()).settings.games_page);
   await expect.poll(async () => (await saved()).game).toBe(open);
   const { revision } = await page.evaluate(() => window.app.state);

@@ -354,6 +354,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // Open the page on a line from somewhere else in the app, with the first `at` moves played. `start`:
   // the position it starts from, if that isn't the start of the game; `back`: the page to return to.
   openInExplorer(line, at, side, start = "", back = null) {
+    this.xp.request++; // a search still running is for the position before, and must not end up here
     Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null });
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");

@@ -17,6 +17,7 @@ import webbrowser
 import common
 import desktop
 import server
+import updates
 
 ICON_PATH = os.path.join(common.PROJECT_DIR, "assets", "firzan.ico")
 
@@ -114,7 +115,8 @@ def _attach_webview2_recovery(window, url, keeps_running=lambda: False):
         except ValueError:
             attempts = 0
         plan = relaunch_command([os.path.abspath(sys.argv[0]), *sys.argv[1:]], attempts)
-        common.log_event(f"Embedded browser failed ({reason}); attempt {attempts}; next: {plan[0] if plan else 'none'}")
+        common.log_event(f"Embedded browser failed ({reason}); attempt {attempts}; next: {plan[0] if plan else 'none'}",
+                         common.DATA_DIR)
         if plan is None:
             return
         import subprocess
@@ -435,6 +437,8 @@ def _run(args):
     state.start_loading()
     state.apply_desktop_settings()  # brings the "start with Windows" entry in line with the settings
     desktop.write_instance(srv.port, srv.api_token)
+    state.updates = updates.UpdateCheck(on_news=state.bump_revision)
+    state.updates.start()
 
     use_webview = not args.browser
     if use_webview:

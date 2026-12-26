@@ -80,9 +80,9 @@ class LibraryFiles(unittest.TestCase):
         name = self.lib.add("exercise", "Tactics", BOOK)
         with open(self.lib.index_path, "w", encoding="utf-8") as f:
             f.write("{oops")
-        with mock.patch("common.log_event"):
-            again = library.Library(self.root)
+        again = library.Library(self.root)
         self.assertEqual(list(again.books), [f"exercise/{name}"])
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(self.root), "app.log")))   # not in data/
 
     def test_what_is_refused(self):
         for kind, text, why in (

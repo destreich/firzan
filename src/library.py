@@ -120,7 +120,8 @@ class Library:
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            common.log_event(f"library.json could not be read, so the library is listed from its files: {exc!r}")
+            common.log_event(f"library.json could not be read, so the library is listed from its files: {exc!r}",
+                             os.path.dirname(self.root))
             try:
                 os.replace(self.index_path, f"{self.index_path}.corrupt-{int(time.time())}")
             except OSError:

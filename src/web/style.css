@@ -7292,8 +7292,8 @@ input.queue-search {
   .is-book .gv-grid:not(:has(.has-engine)) { --under: 6.8rem; }
   .is-setup.is-book .gv-grid:not(#x) { --under: 14.6rem; }
 }
-/* Above the page, when sharing with another PC needs you */
-.sharing-bar {
+/* Above the page: sharing with another PC needs you, or the app is behind GitHub */
+.notice-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -7304,9 +7304,9 @@ input.queue-search {
   background: var(--surface);
   border-left: 3px solid var(--accent);
 }
-.main-area:has(> .sharing-bar:not(.hidden)) > .toast-stack { top: 5rem; }   /* not over its buttons */
-.sharing-bar p { flex: 1 1 26rem; margin: 0; font-size: var(--fs-md); color: var(--text); }
-.sharing-bar strong { color: var(--text-strong); font-weight: 600; }
+.main-area:has(> .notice-bar:not(.hidden)) > .toast-stack { top: 5rem; }   /* not over its buttons */
+.notice-bar p { flex: 1 1 26rem; margin: 0; font-size: var(--fs-md); color: var(--text); }
+.notice-bar strong { color: var(--text-strong); font-weight: 600; }
 #sharing-status { display: flex; flex-direction: column; gap: 0.15rem; }
 
 @media (max-width: 1000px) {
