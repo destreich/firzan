@@ -138,6 +138,7 @@ Add your Lichess username under **Settings → Lichess** to see which of your re
 - Drag-and-drop or click-to-move (moving the king onto its rook castles), a promotion chooser, right-click arrows and circles, optional sounds.
 - A dark slate UI, 4 board palettes, coordinate options, and UI zoom (`Ctrl` `+`/`−`/`0`; on your other devices the zoom is kept per device).
 - One copy runs at a time: launching it again brings the running window up.
+- **Updates on GitHub.** If the app is a git clone, it looks at startup whether its branch on GitHub has commits you don't have here, or the other way round. A strip above the page then says what to do. It never pulls by itself, and says nothing without a connection.
 
 ### Your laptop (and other devices), over Tailscale
 Your PC stays the home of everything: your library, progress and settings. Your laptop opens the same app in its browser, so there's nothing to copy or sync.
@@ -264,7 +265,10 @@ ruff check src tests
 npm install
 npm run lint
 ```
-GitHub Actions runs both linters, the unit tests and the browser tests on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
+`.github/workflows/ci.yml` has GitHub Actions run both linters, the unit tests and the browser tests on every push to `main` and on pull requests. The workflow can be switched off on GitHub (Actions → CI), and is at the moment, so run them yourself before you push.
+
+## Working on the code
+[AGENTS.md](AGENTS.md) has what to know before changing the app, for people and coding agents alike: which file does what, how to try things without touching your data, and what to watch out for.
 
 ## Frontend layout
-The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `FirzanApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `FirzanApp` class, and each feature file (`queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `updates.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`, `evalgraph.js`, `insights.js`, `recall.js`, `today.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
