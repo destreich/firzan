@@ -10,6 +10,7 @@ again. What you learned stays with them:
   longer or shorter takes its memory along, as when the books are read (repertoire.plan_line_migrations).
 """
 
+import copy
 import io
 import re
 import time
@@ -187,7 +188,8 @@ def _new_game(kind, op, like, side):
 def _at(cards, index, removed, new):
     """The book's cards with those of a game replaced (removed: 1) or added before it (removed: 0)."""
     before = [c for c in cards if c.game_index < index]
-    after = [c for c in cards if c.game_index >= index + removed]
+    # Copies: the app has these cards too, and the change may still fail to be saved
+    after = [copy.copy(c) for c in cards if c.game_index >= index + removed]
     by = (1 if new is not None else 0) - removed
     for card in after:
         card.game_index += by
@@ -229,7 +231,7 @@ def edit(app, kind, name, index, base, op):
             cards = _at(cards, index, 0, _parse(app, kind, name, raw, index, used=[c.id for c in cards]))
         elif what in ("remove", "move"):
             start, end = places[index - 1]
-            raw, moved = text[start:end], [c for c in cards if c.game_index == index]
+            raw, moved = text[start:end], [copy.copy(c) for c in cards if c.game_index == index]
             text, cards = text[:start] + text[end:], _at(cards, index, 1, None)
             if what == "move":
                 index = max(1, min(int(op.get("to") or 1), len(places)))

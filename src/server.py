@@ -236,6 +236,7 @@ class AppState:
         self.exercises_by_id = {}
         self.book_problems = None   # what couldn't be read, from the last time the books were
         self.loading = False
+        self._load_again = False
         self._starting = False
         self._last_record_undo = None
 
@@ -408,11 +409,28 @@ class AppState:
         threading.Thread(target=_run, name="load-books", daemon=True).start()
 
     def load_books(self):
-        """Read every book in the library: at startup, and after one was added, changed or switched."""
+        """Read every book in the library: at startup, and after one was added, changed or switched.
+        Asked for while the books are being read, it is done once more after that."""
         with self.lock:
+            self._load_again = True
             if self.loading:
                 return
             self.loading = True
+        try:
+            while True:
+                with self.lock:
+                    if not self._load_again:
+                        self.loading = False   # together with the look: nobody can ask in between
+                        return
+                    self._load_again = False
+                self._read_books()
+        except BaseException:
+            with self.lock:
+                self.loading = False
+            raise
+
+    def _read_books(self):
+        with self.lock:
             self._list_books()
             kinds = {
                 "exercise": (list(self.discovered_dbs), self.sync_state_path, self._excluded_names()),
@@ -422,41 +440,37 @@ class AppState:
                 "mine": (list(self.discovered_mine), self.my_games_sync_state_path, ()),
             }
             marker_pattern = self.cfg.get("marker_pattern")
-        try:
-            read = {kind: books_mod.load(self.library, kind, found, seen, marker_pattern, off)
-                    for kind, (found, seen, off) in kinds.items()}
-            mine = read["mine"]["cards"]
-            for g in mine:
-                g.mine = True
-            games_mod.mark_my_sides(mine, str(self.cfg.get("lichess_username") or ""))
+        read = {kind: books_mod.load(self.library, kind, found, seen, marker_pattern, off)
+                for kind, (found, seen, off) in kinds.items()}
+        mine = read["mine"]["cards"]
+        for g in mine:
+            g.mine = True
+        games_mod.mark_my_sides(mine, str(self.cfg.get("lichess_username") or ""))
 
-            with self.lock:
-                self.games = read["game"]["cards"] + mine
-                self.game_stats, self.mine_stats = read["game"]["stats"], read["mine"]["stats"]
-                self._games_gen += 1
-                self.games_by_id = {g.id: g for g in self.games}
-                self.evals.adopt(self.old_analysis_path, lambda i: self.games_by_id.get(i) and games_mod.mainline_fens(
-                    self.games_by_id[i].root))
-                self.exercises, self.db_stats = read["exercise"]["cards"], read["exercise"]["stats"]
-                self.openings, self.repertoire_stats = read["repertoire"]["cards"], read["repertoire"]["stats"]
-                self.openings_by_id = {ln.id: ln for ln in self.openings}
-                self._rep_index = None
-                self._openings_gen += 1
-                self._apply_mistake_cards()
-                errors = [(d["display_name"], why) for kind, (found, _, _) in kinds.items()
-                          for name, why in read[kind]["errors"] for d in found if d["name"] == name]
-                try:
-                    self._carry_over_opening_progress(read["repertoire"]["line_history"])
-                except OSError as exc:
-                    errors.append(("Repertoire progress", f"It could not be carried over to edited lines: {exc}"))
-                self.book_problems = {
-                    "errors": [{"book": book, "error": why} for book, why in errors],
-                    "unreadable": [{"book": st["display_name"], "count": st["parse_issue_count"]}
-                                   for r in read.values() for st in r["stats"].values() if st.get("parse_issue_count")],
-                }
-        finally:
-            with self.lock:
-                self.loading = False
+        with self.lock:
+            self.games = read["game"]["cards"] + mine
+            self.game_stats, self.mine_stats = read["game"]["stats"], read["mine"]["stats"]
+            self._games_gen += 1
+            self.games_by_id = {g.id: g for g in self.games}
+            self.evals.adopt(self.old_analysis_path, lambda i: self.games_by_id.get(i) and games_mod.mainline_fens(
+                self.games_by_id[i].root))
+            self.exercises, self.db_stats = read["exercise"]["cards"], read["exercise"]["stats"]
+            self.openings, self.repertoire_stats = read["repertoire"]["cards"], read["repertoire"]["stats"]
+            self.openings_by_id = {ln.id: ln for ln in self.openings}
+            self._rep_index = None
+            self._openings_gen += 1
+            self._apply_mistake_cards()
+            errors = [(d["display_name"], why) for kind, (found, _, _) in kinds.items()
+                      for name, why in read[kind]["errors"] for d in found if d["name"] == name]
+            try:
+                self._carry_over_opening_progress(read["repertoire"]["line_history"])
+            except OSError as exc:
+                errors.append(("Repertoire progress", f"It could not be carried over to edited lines: {exc}"))
+            self.book_problems = {
+                "errors": [{"book": book, "error": why} for book, why in errors],
+                "unreadable": [{"book": st["display_name"], "count": st["parse_issue_count"]}
+                               for r in read.values() for st in r["stats"].values() if st.get("parse_issue_count")],
+            }
 
     # ------------------------------------------------------------- your Lichess games
     def _lichess_settings(self):

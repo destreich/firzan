@@ -2,7 +2,10 @@
 import os
 import sys
 import tempfile
+import threading
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
@@ -35,6 +38,41 @@ class TestRelaunchPlan(unittest.TestCase):
 
     def test_the_browser_fallback_is_the_end(self):
         self.assertIsNone(app.relaunch_command(["app.py", "--browser"], app.MAX_RELAUNCHES))
+
+
+class FakeWindow:
+    """A pywebview window, as far as the recovery uses it."""
+
+    def __init__(self):
+        self.events = types.SimpleNamespace(shown=Handlers(), loaded=Handlers(), closing=Handlers())
+        self.native = None
+
+
+class Handlers(list):
+    def __iadd__(self, handler):
+        self.append(handler)
+        return self
+
+
+@unittest.skipUnless(sys.platform == "win32", "the window is WebView2 on Windows")
+class TestRecovery(unittest.TestCase):
+    def test_a_copy_kept_in_the_tray_quits_for_the_new_one(self):
+        done, order = threading.Event(), []
+
+        def quit_app():
+            order.append("quit")
+            done.set()
+        window = FakeWindow()
+        with mock.patch.object(app, "FIRST_PAGE_TIMEOUT_S", 0.01), \
+                mock.patch.object(app.common, "log_event"), \
+                mock.patch.object(app.desktop, "remove_instance", lambda: order.append("no longer found")), \
+                mock.patch("subprocess.Popen", lambda *args, **kw: order.append("new copy")):
+            app._attach_webview2_recovery(window, "http://127.0.0.1:1/", quit_app, keeps_running=lambda: True)
+            for shown in window.events.shown:
+                shown()   # no page ever loads
+            self.assertTrue(done.wait(10))
+        # Were it still found, the new copy would hand over to it and exit
+        self.assertEqual(order, ["no longer found", "new copy", "quit"])
 
 
 if __name__ == "__main__":

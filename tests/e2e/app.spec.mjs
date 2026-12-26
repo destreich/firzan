@@ -1847,6 +1847,64 @@ test("games: switching tabs mid-game pauses and resumes, and live scoresheet sta
   expect(await page.evaluate(() => window.app.game.results.length)).toBe(1);
 });
 
+test("games: a game under way is still there after a look at another page", async ({ app: page }) => {
+  await openGames(page);
+  await page.click("#btn-game-start");
+  await clickMove(page, await page.evaluate(() => getMainlineChild(window.app.game.live).uci));
+  await expect.poll(() => page.evaluate(() => window.app.game.results.length)).toBe(1);
+  for (const other of ["stats", "databases", "explorer"]) {
+    await page.click(`#nav-${other}`);
+    await expect(page.locator("#page-drills")).not.toHaveClass(/active/);
+    await page.click("#nav-games");
+    await expect(page.locator("#page-drills")).toHaveClass(/active/);
+    expect(await page.evaluate(() => [window.app.drillState, window.app.game?.results.length])).toEqual(["guessing", 1]);
+  }
+  // From the game itself, its button still leads back to the list
+  await page.click("#nav-games");
+  await expect(page.locator("#page-drills.browsing")).toBeVisible();
+});
+
+test("copying: works on a device without the clipboard, and says so when it can't", async ({ app: page }) => {
+  // As over plain http, from another device
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    document.addEventListener("copy", () => { window.copied = document.activeElement.value; });
+  });
+  const menu = async (act) => {
+    await page.locator("#queue-body tr[data-id]").first().click({ button: "right" });
+    await page.click(`#context-menu [data-act="${act}"]`);
+  };
+  await menu("copy_fen");
+  await expect(page.locator(".toast", { hasText: "Copied starting FEN" })).toBeVisible();
+  expect(await page.evaluate(() => window.copied)).toMatch(/ [wb] /);
+  await menu("copy_pgn");
+  await expect(page.locator(".toast", { hasText: "Copied PGN" })).toBeVisible();
+  expect(await page.evaluate(() => window.copied)).toContain("[Event ");
+
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await menu("copy_fen");
+  await expect(page.locator(".toast", { hasText: "doesn't let the app copy" })).toBeVisible();
+  await page.evaluate(() => { window.apiGet = () => Promise.reject(new Error("no connection")); });
+  await menu("copy_pgn");
+  await expect(page.locator(".toast", { hasText: "Could not open that" })).toBeVisible();
+});
+
+test("drills: resetting the card on the board starts it again, and your answer counts", async ({ app: page }) => {
+  await solveCurrent(page);
+  const id = await currentId(page);
+  await expect.poll(() => page.evaluate((i) => window.app.state.exercises.find((e) => e.id === i).attempts, id)).toBe(1);
+  await page.evaluate((i) => window.app.loadExercise(window.app.state.exercises.find((e) => e.id === i)), id);
+  await page.waitForFunction(() => window.app.study?.version);
+  page.once("dialog", (d) => d.accept());
+  await page.locator(`#queue-body tr[data-id="${id}"]`).click({ button: "right" });
+  await page.click('#context-menu [data-act="reset"]');
+  await expect(page.locator(".toast", { hasText: "Progress reset" })).toBeVisible();
+  await page.waitForFunction(() => window.app.study?.version === "", null, { timeout: 5000 });
+  await solveCurrent(page);
+  await expect.poll(() => page.evaluate(async (i) => (await window.apiGet("/api/state")).exercises.find((e) => e.id === i).attempts, id)).toBe(1);
+  await expect(page.locator(".toast", { hasText: "changed in another" })).toHaveCount(0);
+});
+
 test("library: rename a master game collection and see Lichess section", async ({ app: page }) => {
   await page.click("#nav-databases");
   await expect(page.locator("#library")).toContainText("Lichess games");
@@ -3501,6 +3559,28 @@ test("explorer: popularity only shows where there are enough games to compare", 
 const gameMoves = (page) => page.evaluate(() => window.app.gv.open.game.mainline_plies);
 const shownMove = (page) => page.evaluate(() => window.app.gv.open.node.san);
 
+test("games: stepping on while a note is being saved leaves the other notes alone", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-note")).toHaveValue(/Test fixture/);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  expect(await shownMove(page)).toBe("e5");
+  const saved = [];
+  await page.route("**/api/games/edit", async (route) => {
+    saved.push(route.request().postDataJSON().op.text);
+    await new Promise((ok) => setTimeout(ok, 500));
+    await route.continue();
+  });
+  await page.locator("#gv-note").fill("Mine");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("#gv-note")).toHaveValue("King's pawn.");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("#gv-saved")).toHaveText("Saved");
+  expect(saved).toEqual(["Mine"]);
+  expect(await page.evaluate(() => window.app.gv.open.undo.length)).toBe(1);
+});
+
 test("games: play through, add moves, notes and marks, undo, and find it all again", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await expect(page.locator(".gv-game")).toHaveCount(2);
@@ -3665,7 +3745,7 @@ test("games: what is typed in a filter", async ({ app: page }) => {
     ["number", "1800", "1800", true], ["number", "1801", "1800", false], ["number", "1801", "1800+", true], ["number", "", "<1800", false],
     ["number", "1500", "1500-1800", true], ["number", "1900", "1500-1800", false], ["number", "1800", ">=1800", true], ["number", "9.2", "9.2", true],
     ["date", "2026-08-03", "2026-08", true], ["date", "2026-08-03", "2026.8", false], ["date", "2015", "2010-2019", true], ["date", "2020-01-01", "2010-2019", false],
-    ["date", "1949-05", "<1950", true], ["date", "2019-05", ">2019", false], ["date", "2020-01", ">2019", true], ["date", "", "<1950", false], ["date", "2021", "2020+", true],
+    ["date", "1949-05", "<1950", true], ["date", "2019-05", ">2019", false], ["date", "2020-01", ">2019", true], ["date", "", "<1950", false], ["date", "2010-06", ">=2010", true], ["date", "2010-06", "<=2010", true], ["date", "2011-01", "<=2010", false], ["date", "2021", "2020+", true],
     ["text", "Löwenthal, Johann", "johann low", true], ["text", undefined, "x", false], ["result", "1-0", "won", true], ["result", "0-1", "lost", true], ["result", "1/2-1/2", "lost", false],
   ]) expect(await passes(kind, value, typed), `${kind} ${value} ${typed}`).toBe(expected);
   expect(await passes("result", "1-0", "won", "")).toBe(false);

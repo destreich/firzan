@@ -147,8 +147,19 @@ class Library:
         """Files that were put in the library's folders by hand are books too."""
         with self._lock:
             new = [(kind, name) for kind in KINDS for name in self._files(self.folder(kind))
-                   if f"{kind}/{name}" not in self.books and f"{kind}/{name}" not in self.deleted]
+                   if f"{kind}/{name}" not in self.books]
             for kind, name in new:
+                if f"{kind}/{name}" in self.deleted:
+                    if os.path.isfile(self._deleted_path(kind, name)):
+                        # Another book than the deleted one, which can still come back under this name
+                        free = file_name_for(title_of(name), self._names(kind) + self._files(self.folder(kind)))
+                        try:
+                            os.rename(self.path(kind, name), self.path(kind, free))
+                        except OSError:   # another program has it open: the next time
+                            continue
+                        name = free
+                    else:
+                        del self.deleted[f"{kind}/{name}"]
                 self._put(kind, name, edited=os.path.getmtime(self.path(kind, name)))
             if new:
                 self._save()
@@ -179,6 +190,10 @@ class Library:
     def get(self, kind, name):
         with self._lock:
             return copy.copy(self.books.get(f"{kind}/{name}"))
+
+    def _names(self, kind):
+        """The file names of a kind's books, the deleted ones too."""
+        return [b["name"] for b in (*self.books.values(), *self.deleted.values()) if b["kind"] == kind]
 
     def _need(self, kind, name):
         book = self.books.get(f"{kind}/{name}")
@@ -241,8 +256,7 @@ class Library:
     def add(self, kind, title, text, side="", taken=()):
         """A new book of your own; returns its (file) name."""
         with self._lock:
-            used = [b["name"] for b in (*self.books.values(), *self.deleted.values()) if b["kind"] == kind]
-            name = file_name_for(title, [*used, *taken])
+            name = file_name_for(title, [*self._names(kind), *taken])
             target = self.path(kind, name)
             common.ensure_parent_dir(target)
             with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as f:
@@ -256,10 +270,9 @@ class Library:
         """Add games at the end of a book."""
         with self._lock:
             book, target = self._need(kind, name), self.path(kind, name)
-            with open(target, encoding="utf-8", errors="replace") as f:
-                before = f.read().rstrip()
+            before = self.read(kind, name).rstrip()
             self._keep_version(kind, name)
-            with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            with open(target + ".tmp", "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
                 f.write(f"{before}\n\n{text.strip()}\n")
             os.replace(target + ".tmp", target)
             book.update(edited=time.time())

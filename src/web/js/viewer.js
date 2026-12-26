@@ -834,10 +834,13 @@ mixinMethods(FirzanApp, class ViewerMethods {
     if (!open || open.noteGame !== open.id) return;
     const node = open.nodes.get(open.noteOf);
     const text = document.getElementById("gv-note").value.trim();
-    if (!node || text === (open.noteSent ?? node.comment)) return;
-    open.noteSent = text;
+    // While a note is on its way, the move still has the old one
+    const sent = open.noteSent?.nid === node?.nid ? open.noteSent : null;
+    if (!node || text === (sent ? sent.text : node.comment)) return;
+    const note = { nid: node.nid, text };
+    open.noteSent = note;
     this._gvSend(open, { type: "note", path: this._gvPath(node), text }, { note: true }).then(() => {
-      if (open.noteSent === text) open.noteSent = null;
+      if (open.noteSent === note) open.noteSent = null;
     });
   }
 

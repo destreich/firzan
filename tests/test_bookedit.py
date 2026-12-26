@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -63,6 +64,14 @@ class BookEdit(unittest.TestCase):
         self.assertFalse(any(c.is_new for c in (*again.exercises, *again.openings) if c.id in self.old))
 
     old = ()
+
+    def test_a_change_that_could_not_be_saved_leaves_the_book_as_it_was(self):
+        places = [(e.id, e.game_index) for e in self.app.exercises]
+        with mock.patch.object(self.app.library, "change", side_effect=PermissionError("held")):
+            for what, more in (("remove", {}), ("move", {"to": 2})):
+                with self.assertRaises(PermissionError):
+                    self.do("exercise", what, **more)
+                self.assertEqual([(e.id, e.game_index) for e in self.app.exercises], places)
 
     def test_an_exercise_keeps_its_id_whatever_changes(self):
         self.old = ids = self.ids()

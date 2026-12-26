@@ -158,6 +158,23 @@ class TestImport(unittest.TestCase):
         # A game without a result is kept, but not counted
         self.assertEqual((reader.game_count, reader.position(chess.Board())["games"]), (7, 6))
 
+    def test_a_database_renamed_while_it_is_updated_keeps_the_new_name(self):
+        library = self.new_library()
+        library.start(self.source + ".si5")
+        db_id = wait(library)["id"]
+        real = library._run_importer
+
+        def renamed_meanwhile(job, command):
+            library.rename(db_id, "My games")
+            return real(job, command)
+        with unittest.mock.patch.object(library, "_run_importer", renamed_meanwhile):
+            library.start(self.source + ".si5", replace=db_id)
+            self.assertEqual(wait(library)["state"], "done")
+        self.assertEqual([d["name"] for d in library.databases()], ["My games"])
+        library.start(self.source + ".si5", replace=db_id)
+        wait(library)
+        self.assertEqual([d["name"] for d in library.databases()], ["My games"])
+
     def import_pgn(self, text, name="games"):
         """(database, its games) for a PGN file with this text."""
         path = os.path.join(self.tmp.name, f"{name}.pgn")

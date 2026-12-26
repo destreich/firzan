@@ -82,12 +82,10 @@ def log_event(message, data_dir):
         pass
 
 
-def atomic_write_json(path, payload):
-    ensure_parent_dir(path)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-    os.replace(tmp, path)
+def atomic_write_json(path, payload, **how):
+    """Replace a JSON file in one go, with `how` json.dumps is to write it (indented by default)."""
+    text = json.dumps(payload, **(how or {"indent": 2}))
+    atomic_write_bytes(path, text.replace("\n", os.linesep).encode("utf-8"))
 
 
 def atomic_write_bytes(path, data):

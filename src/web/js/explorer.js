@@ -436,17 +436,35 @@ mixinMethods(FirzanApp, class ExplorerMethods {
     }
   }
 
+  // Put a text on the clipboard, and say `done` or that it didn't work
+  async _copy(text, done, kind = "info") {
+    let copied;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch { // there is none on another device, where the app is served over plain http
+      const from = document.activeElement;
+      const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+      box.style.cssText = "position:fixed;top:0;opacity:0";
+      document.body.append(box);
+      box.select();
+      copied = document.execCommand("copy");
+      box.remove();
+      from?.focus({ preventScroll: true });
+    }
+    if (copied) this.showToast(done, kind, 2200);
+    else this.showToast("This browser doesn't let the app copy.", "bad");
+  }
+
   async copyCurrentFen() {
     const pos = this._activePosition();
     if (!pos) return;
-    await navigator.clipboard.writeText(pos.fen);
-    this.showToast("Copied FEN.", "info", 2200);
+    await this._copy(pos.fen, "Copied FEN.");
   }
 
   async copyCurrentPgn() {
     if (!this.currentDetail) return;
-    await navigator.clipboard.writeText(this.currentDetail.pgn);
-    this.showToast("Copied PGN.", "info", 2200);
+    await this._copy(this.currentDetail.pgn, "Copied PGN.");
   }
 
   // The moves of a line from some node on, as the Explorer page takes them

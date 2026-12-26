@@ -221,8 +221,10 @@ class FirzanApp {
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const page = btn.dataset.page;
-        // Every trainer page opens in browse mode, except Guess the Move with a game paused mid-way
-        const browse = page === "drills" || page === "openings" || (page === "games" && !this._pausedGame);
+        // Every trainer page opens in browse mode, except Guess the Move with a game paused mid-way, or
+        // still on its board behind another page
+        const underWay = this.activePage !== "games" && this.isGamesMode() && this.drillState === "guessing" && this.game;
+        const browse = page === "drills" || page === "openings" || (page === "games" && !this._pausedGame && !underWay);
         this.showPage(page, false, browse);
       });
     });

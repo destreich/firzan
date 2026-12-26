@@ -170,8 +170,7 @@ mixinMethods(FirzanApp, class SettingsMethods {
     document.getElementById("set-remote-port").value = cfg.remote_port ?? 8765;
     for (const id of ["set-run-bg", "set-remote"]) document.getElementById(id).onchange = () => this._renderDevices();
     document.getElementById("btn-copy-remote").onclick = () => {
-      const url = document.getElementById("remote-url").textContent;
-      navigator.clipboard?.writeText(url).then(() => this.showToast("Address copied.", "good"), () => {});
+      this._copy(document.getElementById("remote-url").textContent, "Address copied.", "good");
     };
     this._renderDevices();
 

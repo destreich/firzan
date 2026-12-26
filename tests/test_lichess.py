@@ -1,11 +1,13 @@
 """Tests for lichess.py: reading the export, the cache and incremental fetches (with a fake API),
 and matching games to repertoire lines; plus the server's Lichess settings and counts."""
+import http.client
 import json
 import os
 import sys
 import tempfile
 import unittest
 import urllib.error
+from unittest import mock
 
 import chess
 
@@ -136,6 +138,18 @@ class FakeAPI:
         return iter(rows)
 
 
+def held_once():
+    """The first file put in place of another is refused, as when OneDrive or a virus scanner has it open."""
+    real, refused = os.replace, []
+
+    def replace(src, dst):
+        if not refused:
+            refused.append(dst)
+            raise PermissionError(13, "Access is denied", dst)
+        real(src, dst)
+    return mock.patch("os.replace", replace)
+
+
 class TestFetching(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -184,6 +198,50 @@ class TestFetching(unittest.TestCase):
         self.assertEqual([g["id"] for g in f.games("me", ["blitz"], True)], ["old", "new"])
         self.assertEqual(f.cache.data["fetched_from"], NOW - 12 * lichess.MONTH_MS)
         self.assertEqual(api.calls[-1]["until"], NOW - 3 * lichess.MONTH_MS - 1)
+
+    def test_older_games_a_stopped_fetch_did_not_reach_are_asked_for_again(self):
+        api = FakeAPI([api_record("old", "e4", created=NOW - 300 * DAY), api_record("new", "d4", created=NOW - DAY)])
+        f = self.fetcher(api)
+        f.run_now("me", ["blitz"], True, 3, now_ms=NOW)
+
+        def closing(username, params):   # the app is closed while Lichess sends the older games
+            if "until" in params:
+                f._stop.set()
+            return api(username, params)
+        f._stream = closing
+        f.run_now("me", ["blitz"], True, 12, now_ms=NOW)
+        self.assertEqual([g["id"] for g in f.games("me", ["blitz"], True)], ["new"])
+        again = self.fetcher(api)
+        again.run_now("me", ["blitz"], True, 12, now_ms=NOW)
+        self.assertEqual([g["id"] for g in again.games("me", ["blitz"], True)], ["old", "new"])
+
+    def test_no_games_are_skipped_after_a_break_longer_than_the_period(self):
+        api = FakeAPI([api_record("g1", "e4", created=NOW - DAY)])
+        f = self.fetcher(api)
+        f.run_now("me", ["blitz"], True, 3, now_ms=NOW)
+        api.records += [api_record("g2", "d4", created=NOW + 30 * DAY), api_record("g3", "c4", created=NOW + 190 * DAY)]
+        later = NOW + 200 * DAY
+        f.run_now("me", ["blitz"], True, 3, now_ms=later)
+        f.run_now("me", ["blitz"], True, 12, now_ms=later)
+        self.assertEqual([g["id"] for g in f.games("me", ["blitz"], True)], ["g1", "g2", "g3"])
+
+    def test_a_connection_that_is_cut_off_is_an_error(self):
+        def cut(username, params):
+            yield api_record("g1", "e4", created=NOW - DAY)
+            raise http.client.IncompleteRead(b"")
+        f = self.fetcher(cut)
+        f.run_now("me", ["blitz"], True, 12, now_ms=NOW)
+        self.assertEqual(f.status()["state"], "error")
+        with mock.patch("urllib.request.urlopen", side_effect=http.client.IncompleteRead(b"")), \
+                self.assertRaises(lichess.LichessError):
+            lichess.fetch_pgn("abcdefgh")
+
+    def test_a_file_that_another_program_holds_for_a_moment_is_saved_after_it(self):
+        f = self.fetcher(FakeAPI([api_record("g1", "e4", created=NOW - DAY)]))
+        with held_once(), mock.patch("time.sleep"):
+            f.run_now("me", ["blitz"], True, 12, now_ms=NOW)
+        self.assertEqual(f.status()["state"], "idle")
+        self.assertEqual(len(self.fetcher(FakeAPI()).games("me", ["blitz"], True)), 1)
 
     def test_another_account_or_choice_of_games_starts_over(self):
         api = FakeAPI([api_record("g1", "e4", created=NOW - DAY)])

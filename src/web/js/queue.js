@@ -1419,6 +1419,7 @@ mixinMethods(FirzanApp, class QueueMethods {
       btn.addEventListener("click", async () => {
         const act = btn.dataset.act;
         this.hideContextMenu();
+        const detail = () => apiGet(detailEp).catch((err) => void this.showToast(`Could not open that: ${err.message}`, "bad"));
         if (act === "open_game") {
           this._openGameFromStats(ex.game_id);
         } else if (act === "open_lichess_game") {
@@ -1431,22 +1432,21 @@ mixinMethods(FirzanApp, class QueueMethods {
           if (this.currentDetail && this.currentDetail.id === ex.id) {
             await this.openCurrentOnLichess();
           } else {
-            const det = await apiGet(detailEp);
-            await this.openLichessForDetail(det);
+            const det = await detail();
+            if (det) await this.openLichessForDetail(det);
           }
         } else if (act === "edit") {
           this.openBookEditor(isOp ? "repertoire" : "exercise", ex.db_name, { card: ex.id });
         } else if (act === "open_explorer") {
-          const det = await apiGet(detailEp);
+          const det = await detail();
+          if (!det) return;
           // An exercise's moves are its answer, so only its position is shown
           this.openInExplorer(isOp || this.isGamesMode() ? this._mainlineMoves(det.tree) : [], isOp ? ex.branch_ply : 0, det.side, det.tree.fen);
         } else if (act === "copy_fen") {
-          await navigator.clipboard.writeText(ex.fen);
-          this.showToast("Copied starting FEN.", "info", 2000);
+          await this._copy(ex.fen, "Copied starting FEN.");
         } else if (act === "copy_pgn") {
-          const det = await apiGet(detailEp);
-          await navigator.clipboard.writeText(det.pgn);
-          this.showToast("Copied PGN.", "info", 2000);
+          const det = await detail();
+          if (det) await this._copy(det.pgn, "Copied PGN.");
         } else if (act === "clear_history") {
           const gName = ex.players || ex.event || `Game ${ex.game_index}`;
           const ok = window.confirm(
@@ -1482,7 +1482,10 @@ mixinMethods(FirzanApp, class QueueMethods {
               : await apiPost("/api/exercise/action", { exercise_id: ex.id, action: act });
             this.applyServerState(st);
             this._refreshChapterKeepingPick(); // retiring/removing can empty a chapter, or unretiring refill one
+            const onBoard = this.currentRow;
             this.rebuildQueueAndSelect();
+            // Its attempt on the board belongs to the history that was cleared, so it starts again
+            if (act === "reset" && !this._browsing && onBoard?.id === ex.id && this.currentRow?.id === ex.id) this.loadExercise(this.currentRow);
             if (act === "reset") this.showToast(`Progress reset for ${name}.`, "info", 3000);
             else if (act === "remove") this.showToast(`Removed ${ex.event} (${ex.ref}).`, "info", 3000);
           } catch (err) {

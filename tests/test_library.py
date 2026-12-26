@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -75,6 +76,27 @@ class LibraryFiles(unittest.TestCase):
         self.lib.undelete("game", name)
         self.assertEqual(self.read("game", name), MINE)
         self.assertEqual(self.lib.deleted_books(), [])
+
+    def test_a_file_put_there_by_hand_is_a_book_even_with_the_name_of_a_deleted_one(self):
+        name = self.lib.add("game", "Classics", MINE)
+        self.lib.delete("game", name, "Classics")
+        with open(self.lib.path("game", name), "w", encoding="utf-8") as f:
+            f.write(BOOK)
+        self.lib.find_new()
+        self.assertEqual([self.read("game", b["name"]) for b in self.lib.list("game")], [BOOK])
+        self.lib.undelete("game", name)   # beside it, not over it
+        self.assertEqual({b["name"]: self.read("game", b["name"]) for b in self.lib.list("game")},
+                         {"Classics": MINE, "Classics_2": BOOK})
+        self.assertEqual(self.lib.deleted_books(), [])
+
+    def test_adding_games_leaves_the_rest_of_the_file_as_it_was(self):
+        name = self.lib.add("exercise", "Tactics", BOOK)
+        old = BOOK.replace("Ch 1", "Schl\xfcssel").encode("latin-1")   # not UTF-8
+        with open(self.lib.path("exercise", name), "wb") as f:
+            f.write(old)
+        self.lib.append("exercise", name, MORE)
+        with open(self.lib.path("exercise", name), "rb") as f:
+            self.assertIn(old.rstrip(), f.read())
 
     def test_a_damaged_list_is_made_again_from_the_files(self):
         name = self.lib.add("exercise", "Tactics", BOOK)
@@ -168,6 +190,31 @@ class LibraryInTheApp(unittest.TestCase):
         self.assertEqual([ln["id"] for ln in st["openings"]], [line])
         st = self.app.update_databases({"action": "toggle", "kind": "exercise", "name": "yusupov_boost"})
         self.assertEqual(len(st["exercises"]), 2)
+
+    def test_a_book_switched_while_the_books_are_being_read_is_switched(self):
+        self.app.load_books()
+        self.assertTrue(self.app.openings)
+        reading, go_on = threading.Event(), threading.Event()
+        real = server.books_mod.load
+
+        def slow(*args):
+            if not reading.is_set():
+                reading.set()
+                go_on.wait(10)
+            return real(*args)
+        with mock.patch.object(server.books_mod, "load", slow):
+            first = threading.Thread(target=self.app.load_books)
+            first.start()
+            reading.wait(10)
+            second = threading.Thread(target=self.app.update_databases,
+                                      args=({"action": "toggle", "kind": "repertoire", "name": "White_Rep"},))
+            second.start()
+            second.join(1)
+            go_on.set()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(self.app.openings, [])
+        self.assertFalse(self.app.loading)
 
     def test_a_line_keeps_its_progress_when_its_book_goes_back_a_version(self):
         self.app.load_books()

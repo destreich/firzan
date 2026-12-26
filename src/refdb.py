@@ -359,6 +359,8 @@ class Library:
             with open(path, encoding="utf-8") as f:
                 meta = json.load(f)
             common.atomic_write_json(path, {**meta, "name": name, "renamed": True})
+            if self._job and self._job["state"] == "running" and self._job["replace"] == db_id:
+                self._job.update(name=name, renamed=True)   # for the new version too
 
     def remove(self, db_id):
         with self._lock:
@@ -426,16 +428,16 @@ class Library:
             if source_stamp(job["source"]) != job["stamp"]:
                 raise RuntimeError("The database changed while it was being read. Try again when it's done copying.")
             size = sum(e.stat().st_size for e in os.scandir(building))
-            common.atomic_write_json(os.path.join(building, "meta.json"), {
-                "format": FORMAT, "name": job["name"], "renamed": job["renamed"],
-                "source": job["source"], "source_stamp": job["stamp"],
-                "imported": time.time(), "size": size, "games": result["games"], "plies": result["plies"],
-                "positions": result["positions"], "skipped": result["skipped"],
-                "seconds": round(time.time() - job["started"], 1),
-            })
             with self._lock:
                 if job["cancel"]:
                     raise InterruptedError
+                common.atomic_write_json(os.path.join(building, "meta.json"), {
+                    "format": FORMAT, "name": job["name"], "renamed": job["renamed"],
+                    "source": job["source"], "source_stamp": job["stamp"],
+                    "imported": time.time(), "size": size, "games": result["games"], "plies": result["plies"],
+                    "positions": result["positions"], "skipped": result["skipped"],
+                    "seconds": round(time.time() - job["started"], 1),
+                })
                 self._release(job["id"])
                 try:
                     if os.path.isdir(folder):

@@ -12,7 +12,6 @@ The other blunders still count in Stats. The cards go in the "Game mistakes" boo
 page, a chapter per phase. Each is a single-move solve; its line stops once the win is on the board.
 """
 import json
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -254,11 +253,7 @@ class BlunderStore:
             }
 
     def _save_locked(self):
-        common.ensure_parent_dir(self.path)
-        tmp = f"{self.path}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, separators=(",", ":"))
-        os.replace(tmp, self.path)
+        common.atomic_write_json(self.path, self.data, separators=(",", ":"))
 
     def is_scanned(self, game_id):
         with self._lock:

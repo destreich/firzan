@@ -66,8 +66,12 @@ function gvPasses(kind, value, typed, game) {
     const date = text.replace(/[./]/g, "-");
     const range = date.match(/^(\d{4})\s*[-–]\s*(\d{4})$/) || date.match(/^(\d{4})\s*\+()$/);
     if (range) return Boolean(value) && value.slice(0, 4) >= range[1] && (!range[2] || value.slice(0, 4) <= range[2]);
-    const m = date.match(/^([<>])=?\s*(\d[\d-]*)$/);
-    if (m) return Boolean(value) && (m[1] === "<" ? value < m[2] : value.slice(0, m[2].length) > m[2]);
+    const m = date.match(/^([<>])(=?)\s*(\d[\d-]*)$/);
+    if (m) {
+      const [, sign, equal, from] = m;
+      const to = (value || "").slice(0, from.length); // "2010" has all of 2010 in it
+      return Boolean(value) && ((sign === "<" ? to < from : to > from) || (Boolean(equal) && to === from));
+    }
     return (value || "").startsWith(date);
   }
   const has = gvPlain(value);

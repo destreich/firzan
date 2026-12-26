@@ -6,7 +6,7 @@ The *firzan* is the counsellor of medieval Arabic chess, the piece that later be
 
 ## Daily training
 
-The app opens in browse mode on **Drills** (and selecting **Drills**, **Openings** or **Guess the Move** in the sidebar returns to browsing, unless a game is paused) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to start there, or press **Review N due** in the top bar (**Learn N new** when nothing is due) to work through today's queue. The button hides while you drill. On **Guess the Move**, **Start queue** opens the next game.
+The app opens in browse mode on **Drills** (and selecting **Drills**, **Openings** or **Guess the Move** in the sidebar returns to browsing, unless a game is paused or under way) alongside the standard starting position. Browsing leaves the board inactive and uses no hints. Select a row or tile to start there, or press **Review N due** in the top bar (**Learn N new** when nothing is due) to work through today's queue. The button hides while you drill. On **Guess the Move**, **Start queue** opens the next game.
 
 Use **Settings → Daily limits** for new material and study-day rollover. Use **Settings → Scheduling** for FSRS parameters. **Practice & grading** holds how opening lines start and the per-book rules, and **Board & replies** the board look and opponent replies.
 

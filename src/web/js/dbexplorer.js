@@ -459,12 +459,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const base = game ? 0 : this._xpBase();
     const moves = sans.map((san, i) => ((base + i) % 2 ? `${i ? "" : `${(base + 1) / 2}... `}${san}` : `${(base + i) / 2 + 1}. ${san}`)).join(" ");
     const text = !game && this.xp.start ? `[SetUp "1"]\n[FEN "${this.xp.start}"]\n\n${moves} *` : moves;
-    try {
-      await navigator.clipboard.writeText(text);
-      this.showToast("Line copied as PGN.", "good", 2500);
-    } catch {
-      this.showToast("This browser doesn't let the app copy.", "bad");
-    }
+    await this._copy(text, "Line copied as PGN.", "good");
   }
 
   _onExplorerKey(e) {

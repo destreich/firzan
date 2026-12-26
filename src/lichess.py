@@ -8,9 +8,9 @@ the last one. Only the opening (the first MAX_PLIES plies) of each game is kept.
 stayed in book and who left it: which chapters and lines you actually reach, where you play
 something other than your repertoire move, and where opponents play moves it doesn't cover.
 """
+import http.client
 import json
 import math
-import os
 import re
 import threading
 import time
@@ -266,11 +266,7 @@ class GameCache:
             self.data = data
 
     def save(self):
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-        tmp = f"{self.path}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, separators=(",", ":"))
-        os.replace(tmp, self.path)
+        common.atomic_write_json(self.path, self.data, separators=(",", ":"))
 
     def matches(self, username, speeds, rated):
         d = self.data
@@ -325,7 +321,7 @@ def fetch_pgn(game_id, timeout=REQUEST_TIMEOUT_S):
         known = {404: "Lichess doesn't have that game any more",
                  429: "Lichess asks to wait a minute before the next game"}
         raise LichessError(known.get(exc.code, f"Lichess answered with error {exc.code}")) from exc
-    except OSError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise LichessError("Lichess can't be reached right now") from exc
     # Exported one at a time, a game's link has "/game" in it; the rest of the time it hasn't
     text = text.replace(f"lichess.org/game/{game_id}", f"lichess.org/{game_id}")
@@ -447,7 +443,7 @@ class Fetcher:
                 self.cache.save()
         except LichessError as exc:
             err_state = str(exc)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:   # the last: cut off halfway
             err_state = f"Could not fetch your Lichess games: {exc}"
         finally:
             if changed:
@@ -481,16 +477,18 @@ class Fetcher:
             return changed
         # Newer games: omit perfType/rated on incremental fetches so Lichess reads its live store
         # instead of the secondary search index (which can lag 3-5 min behind newly finished games),
-        # then filter speed/rated locally in _consume.
+        # then filter speed/rated locally in _consume. From where the last fetch got to, even if that
+        # is before the period: what is kept has no gaps in it.
         changed |= self._fetch_span(
-            username, speeds, rated, max(want_from, have_until - 7 * 86400000), None,
+            username, speeds, rated, have_until - 7 * 86400000, None,
             track_until=True, filter_remote=False,
         )
         # A longer period than before: the older games too
         if have_from is not None and want_from < have_from:
             changed |= self._fetch_span(username, speeds, rated, want_from, have_from - 1, track_until=False)
             with self._lock:
-                self.cache.data["fetched_from"] = want_from
+                if not self._stop.is_set():   # else it may have ended before all of them came
+                    self.cache.data["fetched_from"] = want_from
         return changed
 
     def _fetch_span(self, username, speeds, rated, since, until, track_until, filter_remote=True):

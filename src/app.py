@@ -88,7 +88,7 @@ def relaunch_command(argv, attempts):
     return [sys.executable, argv[0], *args, "--browser"], attempts + 1
 
 
-def _attach_webview2_recovery(window, url, keeps_running=lambda: False):
+def _attach_webview2_recovery(window, url, quit_app, keeps_running=lambda: False):
     """Keep the window from staying blank when WebView2 fails.
 
     The embedded browser has a main ("browser") process and helpers (renderer, GPU). A helper that
@@ -96,6 +96,8 @@ def _attach_webview2_recovery(window, url, keeps_running=lambda: False):
     cannot be revived: the window would show only its background colour, so the app starts again
     (twice at most, then in the default browser). Software that injects a DLL into every graphics
     program, such as an FPS overlay, is the usual cause of a browser process dying at launch.
+
+    `quit_app` ends this copy for the new one: closing the window may only hide it.
     """
     if sys.platform != "win32":
         return
@@ -123,12 +125,13 @@ def _attach_webview2_recovery(window, url, keeps_running=lambda: False):
         cmd, nxt = plan
         env = dict(os.environ)
         env[RELAUNCH_ENV] = str(nxt)
+        desktop.remove_instance()   # or the new copy would find this one, show it and exit
         try:
             subprocess.Popen(cmd, env=env, close_fds=True)
         except OSError:
             return
         try:
-            window.destroy()
+            quit_app()
         except Exception:
             os._exit(0)
 
@@ -497,7 +500,7 @@ def _run(args):
             return None
 
         window.events.closing += _on_closing
-        _attach_webview2_recovery(window, url, keeps_running)
+        _attach_webview2_recovery(window, url, quit_app, keeps_running)
         icon_arg = ICON_PATH if os.path.isfile(ICON_PATH) else None
         cache_dir = os.path.join(common.DATA_DIR, "webview_cache")
         os.makedirs(cache_dir, exist_ok=True)
