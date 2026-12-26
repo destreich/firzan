@@ -5980,17 +5980,18 @@ input.queue-search {
   background: color-mix(in srgb, var(--bad) 13%, transparent);
 }
 
-/* Compact 5-review trajectory squares (oldest -> newest) */
+/* Compact 5-review trajectory squares (oldest -> newest). Sized in rem like the columns they sit in,
+   so they still fit at every UI zoom */
 .pips {
   display: inline-flex;
   align-items: center;
-  gap: 2.5px;
+  gap: 0.15rem;
   vertical-align: middle;
 }
 .pip-sq {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 0.4rem;
+  height: 0.4rem;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
@@ -6008,6 +6009,7 @@ input.queue-search {
 .queue-card .queue-table:not(.is-games) .col-hist {
   width: 3.9rem;
   text-align: right !important;
+  text-overflow: clip;
 }
 .stats-table-hardest .col-hist {
   width: 5.2rem;
