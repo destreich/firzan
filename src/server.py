@@ -343,6 +343,12 @@ class AppState:
             if isinstance(label, str) and label.strip():
                 d["display_name"] = label
 
+    def _check_title(self, kind, title, name=None):
+        """Two books of a kind never have the same name (`name`: the file of the one that is to get it)."""
+        for d in self._known_books(kind)[0]:
+            if d["name"] != name and d["display_name"].casefold() == title.casefold():
+                raise ValueError(f"You already have one called {d['display_name']}")
+
     def rename_database(self, kind, name, label):
         """Give a database a display name ("" restores the name derived from its file).
 
@@ -356,6 +362,7 @@ class AppState:
             if db is None:
                 raise ValueError(f"Unknown database: {name}")
             default = db.get("default_display_name") or db["display_name"]
+            self._check_title(kind, label or default, name)
             overrides = dict(self.cfg.get("db_display_names") or {})
             kind_map = dict(self._name_overrides(kind))
             if not label or label == default:
@@ -1510,6 +1517,11 @@ class AppState:
                 db = next((d for d in self._known_books(kind)[0] if d["name"] == name), {})
                 self.library.delete(kind, name, db.get("display_name") or library_mod.title_of(name))
             elif action == "undelete":
+                title = self._name_overrides(kind).get(name) or library_mod.title_of(name)
+                try:
+                    self._check_title(kind, title)
+                except ValueError as exc:
+                    raise ValueError(f"{exc}. Rename that one first") from exc
                 self.library.undelete(kind, name)
             else:
                 raise ValueError(f"Unknown action: {action}")
@@ -1520,8 +1532,7 @@ class AppState:
         books = self._known_books(kind)[0]
         if not title:
             raise ValueError("Give it a name first")
-        if any(d["display_name"].casefold() == title.casefold() for d in books):
-            raise ValueError(f"You already have one called {title}")
+        self._check_title(kind, title)
         if kind == "repertoire" and side not in ("White", "Black"):
             raise ValueError("Choose the side you play")
         name = self.library.add(kind, title, text, side=side, taken=[d["name"] for d in books])

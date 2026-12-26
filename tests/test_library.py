@@ -145,6 +145,32 @@ class LibraryInTheApp(unittest.TestCase):
         st = self.act("restore", "exercise", "yusupov_boost", version=version["id"])
         self.assertEqual(len(st["exercises"]), 1)
 
+    def test_two_books_of_a_kind_never_have_the_same_name(self):
+        self.app.load_books()
+        for title in ("Mates", "Pins"):
+            self.act("add", "exercise", title=title, text=BOOK)
+
+        def titles():
+            return sorted(d["display_name"] for d in self.app.get_state_payload()["databases"])
+        before = titles()
+        with self.assertRaisesRegex(ValueError, "already have one called Mates"):
+            self.app.rename_database("exercise", "Pins", " mates ")
+        self.assertEqual(titles(), before)
+        self.app.rename_database("exercise", "Mates", "MATES")   # its own name, written another way
+
+        # Nor by going back to its first name, or by bringing one back
+        self.app.rename_database("exercise", "Mates", "Forks")
+        self.app.rename_database("exercise", "Pins", "Mates")
+        with self.assertRaisesRegex(ValueError, "already have one called Mates"):
+            self.app.rename_database("exercise", "Mates", "")
+        self.act("delete", "exercise", "Mates")
+        self.app.rename_database("exercise", "Pins", "Forks")
+        with self.assertRaisesRegex(ValueError, "called Forks"):
+            self.act("undelete", "exercise", "Mates")
+        self.app.rename_database("exercise", "Pins", "Pins")
+        self.act("undelete", "exercise", "Mates")
+        self.assertEqual(titles(), sorted([t for t in before if t != "Mates"] + ["Forks"]))
+
     def test_books_that_came_from_scid_are_now_like_any_other(self):
         self.app.load_books()
         index = self.app.library.index_path
