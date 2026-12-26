@@ -204,11 +204,17 @@ mixinMethods(FirzanApp, class ViewerMethods {
 
   // ------------------------------------------------------------- opening a game
   // `again`: it may be open already, and is only brought up to date
-  async openGame(id, again = false) {
+  // Done when the game is on the page, also when it was already on its way
+  openGame(id, again = false) {
+    const { gv } = this;
+    if ((gv.opening ?? gv.open?.id) !== id || again) gv.arriving = this._gvFetchGame(id);
+    return gv.arriving;
+  }
+
+  async _gvFetchGame(id) {
     const { gv } = this;
     const was = gv.open;
-    if ((gv.opening ?? was?.id) === id && !again) return; // `opening`: chosen, but not here yet
-    gv.opening = id;
+    gv.opening = id; // chosen, but not here yet
     this._gvSaveNote();
     if (was && was.id !== id) this._gvStopAnalysis();
     const request = (this._gvRequest = (this._gvRequest || 0) + 1);

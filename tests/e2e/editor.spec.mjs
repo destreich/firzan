@@ -185,6 +185,19 @@ test("library: start an empty book in the editor", async ({ app: page }) => {
   await expect(page.locator("tr[data-book=From_scratch]")).toContainText("0/1");
 });
 
+test("games: a right click on a game that is still opening shows its menu", async ({ app: page }) => {
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-title h2")).toBeVisible();
+  await page.route("**/api/games/view/**", async (route) => {
+    await new Promise((ok) => setTimeout(ok, 800));
+    await route.continue();
+  });
+  const other = page.locator(".gv-game:not(.is-open)").first();
+  await other.click();
+  await other.click({ button: "right" });
+  await expect(page.locator("#context-menu .ctx-danger", { hasText: "Delete game" })).toBeVisible();
+});
+
 test("games: enter a new one, and delete it", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await page.click("#gv-new");
