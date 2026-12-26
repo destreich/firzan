@@ -111,7 +111,7 @@ def next_difficulty(d, rating, w=DEFAULT_FSRS_WEIGHTS):
 
 
 def short_term_stability(s, rating, w=DEFAULT_FSRS_WEIGHTS):
-    """FSRS-5 same-day (<1 day elapsed) stability update."""
+    """FSRS-5 stability update for another review on the same study day."""
     s_new = s * math.exp(w[17] * (rating - 3 + w[18]))
     if rating == AGAIN:
         s_new = min(s_new, s)
@@ -361,7 +361,9 @@ class Progress:
         else:
             elapsed_days = max(0.0, (now - (seen or now)) / DAY)
             d_new = next_difficulty(d, rating, w)
-            if elapsed_days < 1.0:
+            # As Anki does, by the study day rather than after 24 hours: the due dates go by it too, and
+            # remembering something overnight says more than repeating it
+            if self.date(now) <= self.date(seen or now):
                 s_new = short_term_stability(s, rating, w)
             else:
                 r = retrievability(elapsed_days, s)

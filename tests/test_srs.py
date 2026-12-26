@@ -1,5 +1,6 @@
 """Tests for srs.py: FSRS-5 scheduling, graceful lapses, overdue recall, retention tuning,
 legacy Leitner migration, and progress recovery."""
+import datetime
 import json
 import os
 import sys
@@ -81,6 +82,32 @@ class TestFSRS(unittest.TestCase):
         self.assertEqual(reloaded.state("mature", now=t), "retired")
         self.assertTrue(reloaded.unretire("mature"))
         self.assertEqual(reloaded.state("mature", now=due_lapse + 1), "due")
+
+    def test_only_reviews_on_one_study_day_count_as_the_same_day(self):
+        self.prog.day_hour = 4
+
+        def at(day, hour, minute=0):
+            return datetime.datetime(2026, 5, day, hour, minute).timestamp()
+
+        def stability_after(first, then, rating=srs.GOOD):
+            """Of a card found hard at `first`, and seen again at `then`."""
+            self.prog.data.clear()
+            self.prog.record("x", rating=srs.HARD, now=first)
+            return self.prog.record("x", rating=rating, now=then)[0]
+        start, difficulty = srs.init_stability(srs.HARD), srs.init_difficulty(srs.HARD)
+        same_day = srs.short_term_stability(start, srs.GOOD)
+        self.assertAlmostEqual(stability_after(at(1, 9), at(1, 22)), same_day, 3)
+        self.assertAlmostEqual(stability_after(at(1, 9), at(2, 3, 59)), same_day, 3)   # past midnight, before 04:00
+
+        # The next morning it is a review like any other, for the 13 hours that went by
+        remembered = srs.retrievability(13 / 24, start)
+        overnight = stability_after(at(1, 20), at(2, 9))
+        self.assertAlmostEqual(overnight, srs.next_recall_stability(difficulty, start, remembered, srs.GOOD), 3)
+        self.assertGreater(overnight, same_day)
+        self.assertAlmostEqual(stability_after(at(1, 20), at(2, 9), srs.AGAIN),
+                               srs.next_forget_stability(difficulty, start, remembered), 3)
+        # And minutes on either side of 04:00 are worth next to nothing
+        self.assertLess(stability_after(at(2, 3, 55), at(2, 4, 5)), start * 1.05)
 
     def test_overdue_recall_rewards_stronger_stability(self):
         t0 = 1_700_000_000.0
