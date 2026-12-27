@@ -39,8 +39,8 @@
   --radius-lg: 2px;
 
   /* Type: Inter throughout, with aligned figures. --mono is only for moves, paths and keys */
-  --fs-2xs: 0.64rem; /* chart axes */
-  --fs-xs: 0.7rem;
+  --fs-2xs: 0.7rem; /* chart axes */
+  --fs-xs: 0.74rem;
   --fs-sm: 0.76rem;
   --fs-md: 0.82rem;
   --fs-base: 0.88rem;
@@ -1726,6 +1726,10 @@ input.queue-search {
   font-variant-numeric: tabular-nums;
 }
 
+.queue-table-wrap { container: queue / inline-size; }
+@container queue (max-width: 34rem) {
+  .queue-table .col-stab { display: none; }
+}
 .queue-table.hide-book .col-book { display: none; }
 .queue-table.hide-book-filtered .col-book { display: none; }
 .queue-table.hide-ch-filtered .col-ch { display: none; }
@@ -2662,16 +2666,20 @@ input.queue-search {
 /* Your Lichess games (Openings stats) */
 .stats-table-lichess,
 .stats-table-lcrecent { table-layout: fixed; }
+.stats-table-lichess { min-width: 34rem; } /* keeps room for the opening's name: a narrower pane scrolls */
 .stats-table-lichess .col-name { width: auto; }
-.stats-table-lichess .col-games { width: 3.6rem; }
-.stats-table-lichess .col-inbook { width: 4.2rem; }
-.stats-table-lichess .col-score { width: 3.8rem; }
-.stats-table-lichess .col-last { width: 4.4rem; }
+.stats-table-lichess .col-games { width: 3.4rem; }
+.stats-table-lichess .col-inbook { width: 3.8rem; }
+.stats-table-lichess .col-score { width: 3.3rem; }
+.stats-table-lichess .col-left { width: 3.9rem; }
+.stats-table-lichess .col-recall { width: 3.5rem; }
+.stats-table-lichess .col-last { width: 4rem; }
 .stats-sheet-head-wrap {
   flex-wrap: wrap;
   gap: 0.4rem 0.65rem;
 }
 .lc-filter-bar {
+  flex-wrap: wrap;
   padding: 2px;
 }
 .lc-filter-bar .scope-btn {
@@ -2956,6 +2964,7 @@ input.queue-search {
   padding-right: 0.25rem;
 }
 .scope-switcher.scope-sm .scope-btn {
+  min-height: 1.45rem;
   padding: 0.12rem 0.42rem;
   font-size: var(--fs-xs);
 }
@@ -3441,8 +3450,7 @@ input.queue-search {
   /* Exercises: the "#" column holds a short number, so the chapter name gets the room */
   .queue-table:not(.is-op) .col-ref { width: 3.2rem; }
   .queue-table:not(.is-op) .col-ch { width: auto; }
-  .queue-table .col-rec,
-  .queue-table .col-stab { display: none; }
+  .queue-table .col-rec { display: none; }
   .queue-table.hide-book-filtered .col-book { display: none; }
   .queue-table.hide-ch-filtered .col-ch { display: none; }
   .queue-table.hide-side-filtered .col-side { display: none; }
@@ -4631,6 +4639,7 @@ input.queue-search {
 }
 .session-cap-btn {
   border-left: 1px solid var(--border-subtle);
+  min-height: 1.6rem;
   padding: 0.14rem 0.4rem;
   font-size: var(--fs-xs);
 }
@@ -4991,7 +5000,7 @@ input.queue-search {
 /* 1. Compact Horizontal KPI Instrumentation Strip */
 #page-stats .stats-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   padding: 0;
   margin: 0;
@@ -5041,7 +5050,7 @@ input.queue-search {
 #page-stats .stats-split-workspace:has(.is-tight) { --sheet-head-h: 1.42rem; }
 #page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head { padding-block: 0; }
 #page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head :is(.scope-switcher, .btn) { padding-block: 0; }
-#page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head .scope-btn { padding-block: 0; line-height: 1.35; }
+#page-stats .stats-split-workspace:has(.is-tight) .stats-sheet-head .scope-btn { min-height: 0; padding-block: 0; line-height: 1.35; }
 #page-stats .stats-sheet-head {
   background: var(--sidebar);
   border-bottom: 1px solid var(--seam);
@@ -5083,7 +5092,8 @@ input.queue-search {
   gap: 0.36rem;
   background: transparent;
   border: none;
-  padding: 0.05rem 0;
+  align-self: stretch; /* the whole height of the head can be clicked */
+  padding: 0;
   cursor: pointer;
   color: var(--text-strong);
   font: inherit;
@@ -5146,6 +5156,7 @@ input.queue-search {
   border-radius: var(--radius);
 }
 .insight-controls .scope-btn {
+  min-height: 1.45rem;
   padding: 0.1rem 0.42rem;
   font-size: var(--fs-xs);
 }
@@ -5156,7 +5167,7 @@ input.queue-search {
 }
 .insight-split {
   display: grid;
-  grid-template-columns: minmax(23rem, 46%) minmax(0, 54%);
+  grid-template-columns: minmax(min-content, 46%) minmax(13rem, 1fr);
   gap: 1px;
   background: var(--seam);
 }
@@ -5292,6 +5303,94 @@ input.queue-search {
   color: var(--text-muted);
   background: var(--surface);
 }
+/* Recall week by week, beside the table */
+.recall-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.3rem 0.9rem 0.4rem 0.4rem;
+  background: var(--surface);
+}
+.trend-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-left: 0.32rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.trend-target { font-weight: 400; }
+.trend-target::before {
+  content: "";
+  display: inline-block;
+  width: 1rem;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+  border-top: 1px dashed var(--text-muted);
+}
+.trend-chart {
+  display: flex;
+  flex: 1;
+  min-height: 5.2rem;
+  padding-top: 0.35rem;
+}
+.trend-plot {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.trend-grid,
+.trend-goal {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-subtle);
+  pointer-events: none;
+}
+.trend-goal { border-top: 1px dashed var(--text-muted); }
+.trend-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.trend-plot path {
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.trend-col {
+  position: relative;
+  flex: 1;
+}
+.trend-col:hover { background: var(--surface-hi); }
+.trend-col i {
+  position: absolute;
+  left: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent-text);
+  box-shadow: 0 0 0 2px var(--surface);
+  z-index: 1;
+}
+.trend-dates {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 2.2rem;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
 .insight-tip {
   display: flex;
   align-items: center;
@@ -5638,7 +5737,7 @@ input.queue-search {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
   gap: 2px;
   background: var(--seam);
   overflow: hidden;
@@ -5682,9 +5781,6 @@ input.queue-search {
 @media (max-width: 1320px) {
   .stats-split-workspace:not(.hidden) {
     grid-template-columns: minmax(21rem, 44fr) minmax(0, 56fr);
-  }
-  .insight-split {
-    grid-template-columns: minmax(16rem, 38%) minmax(0, 1fr);
   }
 }
 
@@ -7037,7 +7133,7 @@ input.queue-search {
 .gv-saved { color: var(--text-muted); font-size: var(--fs-sm); }
 /* The board with the engine under it; the games over the moves and the Explorer. Dragging the lines
    between them sets --gv-left, --gv-list, --gv-moves and --gv-note. */
-.gv-grid { --graph: 128px; --under: calc(13.35rem + var(--graph)); flex: 1; min-height: 0; display: flex; container-type: size; }
+.gv-grid { --graph: 128px; --under: calc(13.35rem + var(--graph)); flex: 1; min-height: 0; display: flex; container: gv-grid / size; }
 .gv-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .gv-lower { flex: 1; min-height: 0; display: flex; }
 .gv-split { position: relative; z-index: 2; flex: 0 0 2px; background: var(--seam); cursor: col-resize; touch-action: none; }
@@ -7047,9 +7143,10 @@ input.queue-search {
 .gv-split:is(:hover, :focus-visible, .is-dragged) { background: var(--accent); outline: none; }
 
 .gv-list { flex: 0 0 var(--gv-list, 33%); min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
-.gv-list-head { display: flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.6rem; background: var(--sidebar); }
+.gv-columns-pop p { grid-column: 1 / -1; margin: 0.3rem 0.4rem 0.1rem; color: var(--text-muted); font-size: var(--fs-xs); }
+.gv-list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; padding: 0.35rem 0.6rem; background: var(--sidebar); }
 #gv-book { width: auto; max-width: 15rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
-#gv-find { flex: 0 1 14rem; width: auto; min-width: 5rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
+#gv-find { flex: 1 1 5rem; width: auto; min-width: 5rem; max-width: 14rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
 .gv-count { margin-left: auto; color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gv-columns { position: relative; }
 .gv-columns-pop { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; width: 24rem; max-width: 86vw; max-height: 50vh; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; padding: 0.4rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -7171,6 +7268,12 @@ input.queue-search {
   .gv-tree .xp-moves .xp-wdl { font-size: 0; }
   .gv-tree .xp-card { justify-content: center; }
   .gv-tree .xp-card i { display: none; }
+  .gv-tree .gv-head { column-gap: 0.4rem; }
+}
+/* No room for the bars: the score says most of it, and pointing at a move in the tree the rest */
+@container (max-width: 18rem) {
+  .gv-tree .xp-moves .c-wdl { display: none; }
+  .gv-tree .xp-moves tr > * { padding-inline: 0.25rem; }
 }
 
 .gv-text > .gv-split { margin-block: -2px; }
@@ -7221,14 +7324,30 @@ input.queue-search {
   [data-coords="outside"] .gv-left > * { --board-size: round(down, min(100cqw - 2.4rem, 70vh), 8px); }
   .gv-moves { flex: none; max-height: 60vh; }
 }
+/* A large zoom in a small window: the Explorer goes under the moves, and the two scroll together */
+@container gv-grid (max-width: 56rem) {
+  .gv-lower { flex-direction: column; overflow-y: auto; }
+  .gv-lower > .gv-text { flex: none; height: 100%; min-height: 26rem; }
+  .gv-lower > .gv-tree { flex: none; margin-top: 2px; }
+  .gv-lower > .gv-split { display: none; }
+}
+@container gv-grid (max-width: 72rem) {
+  .is-book .gv-lower { flex-direction: column; overflow-y: auto; }
+  .is-book .gv-lower > .gv-text { flex: none; height: 100%; min-height: 26rem; }
+  .is-book .gv-lower > .gv-tree { flex: none; margin-top: 2px; }
+  .is-book .gv-lower > .gv-split { display: none; }
+}
 /* The book editor: the same page with the book's exercises or chapters on the left */
 #page-viewer:not(.is-book) .only-book, #page-viewer.is-book :is(.only-games, .gv-list, .gv-split[data-split="list"], .gv-analysis) { display: none; }
 .is-book .gv-grid { --under: 10.1rem; }
+/* With the chapters beside it, a smaller board leaves the moves and the Explorer room to read */
+.is-book .gv-left { flex-basis: var(--gv-left, min(38%, 100cqh - var(--under) + 1.6rem)); }
+[data-coords="outside"] .is-book .gv-left { flex-basis: var(--gv-left, min(38%, 100cqh - var(--under) + 2.4rem)); }
 .bk-crumb { display: flex; align-items: baseline; gap: 0.55rem; min-width: 0; }
 .bk-crumb button { padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; cursor: pointer; }
 .bk-crumb button:hover { color: var(--text-strong); }
 .bk-crumb i { color: var(--text-muted); font-style: normal; }
-.bk-toc { flex: 0 0 15.5rem; min-width: 0; display: flex; flex-direction: column; margin-right: 2px; background: var(--surface); }
+.bk-toc { flex: 0 0 14.5rem; min-width: 0; display: flex; flex-direction: column; margin-right: 2px; background: var(--surface); }
 #bk-find { flex: 1; width: auto; min-width: 3rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
 #bk-new { white-space: nowrap; }
 .bk-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 1rem; }
@@ -7247,6 +7366,7 @@ input.queue-search {
 /* The buttons go under the fields where there is no room beside them */
 .bk-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.6rem; }
 .bk-fields .is-wide { flex: 1 1 9rem; min-width: 0; }
+.bk-fields .is-wide:first-child { flex-basis: 15rem; }
 .bk-fields .btn { white-space: nowrap; }
 .bk-fields .is-short { flex: 0 1 4rem; min-width: 3.5rem; }
 .bk-fields :is(input, select) { width: 100%; }
@@ -7258,7 +7378,8 @@ input.queue-search {
 .mv-btn.main .heat-chip, .mv-btn.main .bk-new { float: right; margin-top: 0.1em; }
 .bk-new { margin-left: 0.45rem; padding: 0 0.3rem; border-radius: var(--radius-sm); background: var(--field); color: var(--text-muted); font-family: var(--font); font-size: var(--fs-xs); font-weight: 500; }
 .bk-foot { padding: 0.35rem 0.7rem 0.45rem; background: var(--sidebar); color: var(--text-muted); font-size: var(--fs-sm); }
-.bk-foot > div { display: flex; align-items: center; gap: 0.7rem; min-height: 1.75rem; }
+.bk-foot > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.7rem; min-height: 1.75rem; }
+.bk-foot :is(b, span) { white-space: nowrap; }
 .bk-foot b { color: var(--text-strong); font-weight: 600; }
 .bk-foot .btn { margin-left: auto; }
 .bk-foot .bk-todo { color: var(--accent-text); }

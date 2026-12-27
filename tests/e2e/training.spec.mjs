@@ -338,7 +338,7 @@ for (const view of ["list","grid"]) {
     },view);
     // Trouble cards: Hardest first, Leeches one click away
     await expect(page.locator("#stats-trouble-body tr").first()).toHaveAttribute("data-card-id",ids[1]);
-    await expect(page.locator("#stats-acc-pill-trouble")).toHaveText("Top 2 of 14");
+    await expect(page.locator("#stats-acc-pill-trouble")).toHaveText("Top 2");
     await page.click('#stats-trouble-sort [data-trouble="leeches"]');
     await expect(page.locator("#stats-trouble-body tr")).toHaveCount(1);
     await page.click('#stats-trouble-sort [data-trouble="hardest"]');

@@ -28,6 +28,54 @@ mixinMethods(FirzanApp, class Today {
     return Math.max(0, this._newAllowed(kind) - started);
   }
 
+  // Seconds to do `counts` ({kind: cards}) at your usual pace, or null while there is no pace yet
+  // for one of them
+  _secondsFor(counts) {
+    let total = 0;
+    for (const [kind, n] of Object.entries(counts)) {
+      if (!n) continue;
+      const limit = this.state?.training?.limits?.[kind];
+      if (!limit?.timed) return null;
+      total += n * limit.seconds;
+    }
+    return total;
+  }
+
+  // "about 9 min", "about 1 h 20"; "" for nothing, or when it can't be told
+  _aboutTime(seconds) {
+    if (!seconds) return "";
+    const mins = Math.max(1, Math.round(seconds / 60));
+    return mins < 60 ? `about ${mins} min` : `about ${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, "0")}`;
+  }
+
+  // When the last new card of these gets its first review, at today's daily limit; null if none is
+  // left, or the limit is 0. Game mistakes keep coming in, so they have no such day.
+  _finish(items) {
+    const fresh = items.filter((x) => x.state === "new" && this._kind(x) !== "personal");
+    if (!fresh.length) return null;
+    const kind = this._kind(fresh[0]);
+    const perDay = this._newAllowed(kind);
+    if (!perDay) return null;
+    const days = Math.ceil(Math.max(0, fresh.length - this._left(kind)) / perDay);
+    const [y, m, d] = this._todayKey().split("-").map(Number);
+    const date = new Date(y, m - 1, d + days);
+    const text = days === 0 ? "today" : date.toLocaleDateString([], {
+      day: "numeric", month: "short", ...(date.getFullYear() === y ? {} : { year: "numeric" }),
+    });
+    return { date: text, perDay, text: `${text}, at ${perDay} a day` };
+  }
+
+  // memoryHud with the day you'd have started them all. `shared`: other books use the same limit
+  _memoryHudFinish(title, items, noun, { note = "", shared = false } = {}) {
+    const hud = memoryHud(title, items, noun, note);
+    const finish = this._finish(items);
+    if (finish) {
+      hud.rows.push({ k: "All started by", v: finish.text });
+      if (shared) hud.note = [note, "That is if every new card comes from here."].filter(Boolean).join(" ");
+    }
+    return hud;
+  }
+
   // How strongly your Lichess games point at an opening line: positions where you left the
   // repertoire in it (more for ones marked as a priority, recent and often-repeated ones weigh
   // more). 0 for lines your games never went wrong on, and for book exercises.

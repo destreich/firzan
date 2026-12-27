@@ -141,6 +141,20 @@ mixinMethods(FirzanApp, class QueueMethods {
       random: "Shuffled. The order holds while you work through it.",
     };
     document.getElementById("filter-order").title = hints[order] || "";
+    document.getElementById("filter-db").title = isOp ? "Show your lines as White, as Black, or both" : "Show the exercises of one book";
+    document.getElementById("filter-status").title = {
+      all: "Every card, whatever its state. Pick a status to narrow the queue.",
+      due_new: "Cards due now, and new ones up to your daily limit.",
+      due: "Cards due for review now.",
+      new: "Cards you haven't started yet.",
+      started: "Cards you have reviewed at least once.",
+      added: "Cards added to your books lately that you haven't started yet.",
+      failed: "Cards you missed on their last review.",
+      struggling: "Cards you missed last time, or rated Again or Hard in two of the last three reviews.",
+      leeches: "Cards that keep slipping: missed again after you'd learned them at least twice, or once for a very difficult card.",
+      mastered: "Cards with a memory of 21 days or more.",
+      retired: "Cards you took out of your drills. Untick Hide retired to see them among the others.",
+    }[status] || "";
   }
 
   // Shuffles the list in place. The same seed gives the same order, so a random queue holds still
@@ -653,9 +667,8 @@ mixinMethods(FirzanApp, class QueueMethods {
     const popNoteEl = document.getElementById("cap-pop-note");
     if (popNoteEl) {
       const nextDue = activeSummary?.next_due_text;
-      const suggested = this.state.training?.limits?.[isOp ? "opening" : "exercise"]?.recommended;
-      const lowered = this._training().adaptive && suggested < newCap ? `Suggested limit today: ${suggested} new. ` : "";
-      popNoteEl.textContent = lowered + (due > 0
+      const lowered = this._loweredLimitText();
+      popNoteEl.textContent = (lowered ? `${lowered} ` : "") + (due > 0
         ? `${due} due now${nextDue ? ` · Next in ${nextDue}` : ""}`
         : (nextDue ? `Nothing due now · Next in ${nextDue}` : "Nothing scheduled yet."));
     }
@@ -682,11 +695,17 @@ mixinMethods(FirzanApp, class QueueMethods {
     // Tracks real items completed today (both due reviews and new cards) against today's goal.
     const modeRows=isOp?this.state.openings:this.state.exercises;
     const waiting=modeRows.filter(e=>e.status==="failed" && e.state==="later").length;
-    const slots=(isOp?["opening"]:["exercise","personal"]).reduce((sum,k)=>sum+Math.min(this._left(k),modeRows.filter(e=>this._kind(e)===k && e.state==="new").length),0);
+    const kinds = isOp ? ["opening"] : ["exercise", "personal"];
+    const fresh = Object.fromEntries(kinds.map((k) =>
+      [k, Math.min(this._left(k), modeRows.filter((e) => this._kind(e) === k && e.state === "new").length)]));
+    const slots = kinds.reduce((sum, k) => sum + fresh[k], 0);
+    const timeLeft = this._aboutTime(this._secondsFor(Object.fromEntries(kinds.map((k) => [k, fresh[k] +
+      modeRows.filter((e) => this._kind(e) === k && (e.state === "due" || (e.status === "failed" && e.state === "later"))).length]))));
     const remaining = (activeSummary?.due ?? due) + slots + waiting;
     if (total) {
       const parts = [`${activeSummary?.due ?? due} due`, `${slots} new`];
       if (waiting) parts.push(`${waiting} ${waiting === 1 ? "retry" : "retries"} soon`);
+      if (timeLeft) parts.push(timeLeft.replace("about ", "~"));
       if (remaining) todayText.textContent = parts.join(" · ");
     }
     pill.classList.toggle("done",remaining===0);
@@ -694,8 +713,10 @@ mixinMethods(FirzanApp, class QueueMethods {
     const goalTotal = doneToday + remaining;
     const isGoalDone = goalTotal > 0 && remaining === 0;
     const progPct = !total || goalTotal === 0 ? 0 : isGoalDone ? 100 : Math.round((doneToday / goalTotal) * 100);
+    // Every kind on this page, as in the count of new cards still to start
+    const startedToday = kinds.reduce((sum, k) => sum + (this.state.training?.limits?.[k]?.started || 0), 0);
     const progTip = isGoalDone
-      ? `Reviewed today · ${doneToday} solved (${newToday}/${newCap} new)`
+      ? `Reviewed today · ${doneToday} solved (${startedToday} new)`
       : goalTotal > 0
         ? `Today's progress: ${doneToday} / ${goalTotal} solved (${progPct}%) · ${remaining} left`
         : "Nothing due today";
@@ -710,8 +731,13 @@ mixinMethods(FirzanApp, class QueueMethods {
         { k: "Due now", v: `${activeSummary?.due ?? due}`, cls: (activeSummary?.due ?? due) ? "due" : "is-dim" },
         ...(waiting ? [{ k: waiting === 1 ? "Retry soon" : "Retries soon", v: `${waiting}`, cls: "bad" }] : []),
         { k: "New still to start", v: `${slots}`, cls: slots ? "" : "is-dim" },
+        ...(timeLeft ? [{ k: "Time for these", v: timeLeft }] : []),
       ],
-      footLeft: `${newToday} of ${newCap} new started`,
+      note: [
+        fresh.personal ? `New: ${fresh.exercise} from your books, ${fresh.personal} from Game mistakes.` : "",
+        this._loweredLimitText(),
+      ].filter(Boolean).join(" "),
+      footLeft: `${startedToday} new started today`,
       footRight: nextUp ? `Next in ${nextUp}` : "",
     }, progTip);
     const spFill = document.getElementById("session-progress-fill");
@@ -725,7 +751,16 @@ mixinMethods(FirzanApp, class QueueMethods {
       zenFill.classList.toggle("is-done", isGoalDone);
     }
     const zenText = document.getElementById("zen-session-text");
-    if (zenText) zenText.textContent = summaryLine;
+    if (zenText) zenText.textContent = todayText.textContent;
+  }
+
+  // "Suggested limit today: 4 new instead of 5.", when the suggested limit is below yours
+  _loweredLimitText() {
+    const kind = this.isOpeningMode() ? "opening" : "exercise";
+    const { recommended } = this.state?.training?.limits?.[kind] || {};
+    const { cap } = this._newCapInfo();
+    return this._training().adaptive && !this._capOverridden() && recommended < cap
+      ? `Suggested limit today: ${recommended} new instead of ${cap}.` : "";
   }
 
   // Does the Chapter filter cover a single chapter (a chapter, or a family of one)?
@@ -767,7 +802,7 @@ mixinMethods(FirzanApp, class QueueMethods {
     if (games) {
       const era = document.getElementById("filter-game-era").value || "__all__";
       const list = this._sortGames((this.state?.games || []).filter((g) =>
-        (dbVal === "__all__" || g.db_label === dbVal) && (era === "__all__" || this._gameDecade(g) === era)), "collection");
+        this._inCollection(g, dbVal) && (era === "__all__" || this._gameDecade(g) === era)), "collection");
       const played = list.filter((g) => g.attempts > 0).length;
       colors = list.map((g) => (g.attempts > 0 ? gameScoreColor(g.best_pct) : ""));
       tip = `Best scores: ${played} of ${list.length} games played`;
@@ -800,8 +835,8 @@ mixinMethods(FirzanApp, class QueueMethods {
           .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(" · ");
       const picked = [dbVal, chVal, isOp && this._lineScope ? this._lineScope.label : ""].map((v, i) => (!v || v === "__all__" ? ""
         : i === 0 ? (isOp ? `As ${v}` : v) : i === 1 ? parseFamilyFilter(v)?.key || v : v)).filter(Boolean).join(" · ");
-      hud = memoryHud(picked || (isOp ? "All openings" : "All exercises"), list, isOp ? "line" : "exercise",
-        "One slice for each card, strongest first.");
+      hud = this._memoryHudFinish(picked || (isOp ? "All openings" : "All exercises"), list, isOp ? "line" : "exercise",
+        { note: "One slice for each card, strongest first.", shared: Boolean(picked) });
     }
     strip.classList.toggle("hidden", !colors.length);
     strip.classList.toggle("is-cells", games);
@@ -854,11 +889,6 @@ mixinMethods(FirzanApp, class QueueMethods {
 
     const byPlayed = document.getElementById("filter-order")?.value === "played";
     tbody.innerHTML = games ? this._gameQueueRowsHtml(activeId) : this.filtered.map((ex) => {
-      const resHtml = ex.status === "solved"
-        ? ICONS.resGood
-        : ex.status === "failed"
-          ? ICONS.resBad
-          : "";
       let dueCls = "later";
       let dueTxt = ex.due_text;
       if (ex.state === "due") dueCls = "now";
@@ -897,7 +927,6 @@ mixinMethods(FirzanApp, class QueueMethods {
         : escapeHtml(stabTxt);
       const histHtml = recentPipsHtml(ex.recent_ratings, { withTitle: false });
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">
-        <td class="col-res">${resHtml}</td>
         <td class="col-due"><span class="due-tag ${dueCls}">${escapeHtml(dueTxt)}</span></td>
         <td class="col-book" title="${escapeHtml(ex.db_label)}">${escapeHtml(ex.db_label)}</td>
         <td class="col-ch" title="${escapeHtml([ex.event || "—", sub].filter(Boolean).join(" · "))}">${escapeHtml(ex.event || "—")}${subHtml}</td>
@@ -915,9 +944,9 @@ mixinMethods(FirzanApp, class QueueMethods {
       const noun = isOp ? "opening lines" : "exercises";
       const any = (isOp ? this.state?.openings : this.state?.exercises)?.length;
       const message = any ? "No " + noun + " match these filters." : "No " + noun + " available. Add a book on the Library page, or switch one on.";
-      tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">${message}</td></tr>`;
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="${games ? 11 : 10}">${message}</td></tr>`;
     } else if (!this.filtered.length && query) {
-      tbody.innerHTML = `<tr class="queue-empty"><td colspan="11">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
+      tbody.innerHTML = `<tr class="queue-empty"><td colspan="${games ? 11 : 10}">No ${games ? "games" : isOp ? "lines" : "exercises"} match ` +
         `“${escapeHtml(query)}”. Press Escape to clear the search.</td></tr>`;
     }
 
@@ -1017,7 +1046,7 @@ mixinMethods(FirzanApp, class QueueMethods {
     const ex = id ? this._findRow(id) : this.currentRow;
     if (!ex) return null;
     const hud = this._cardHudFigures(ex, ex.kind === "opening", this._queueTileState(ex));
-    return id ? hud : { ...hud, footRight: "", note: "Memory is how long until your chance of recalling it falls to 90%." };
+    return id ? hud : { ...hud, footRight: "", note: `${hud.note ? `${hud.note} ` : ""}Memory is how long until your chance of recalling it falls to 90%.` };
   }
 
   _cardHudFigures(ex, isOp, st) {
@@ -1039,13 +1068,8 @@ mixinMethods(FirzanApp, class QueueMethods {
     const rows = [{ k: "Due", v: dueVal, cls: ex.state === "due" ? "due" : "" }];
     const att = ex.attempts || 0;
     if (att > 0) {
-      const dTxt = ex.difficulty != null ? `D ${ex.difficulty.toFixed(1)}` : "D —";
-      const sTxt = ex.stability_text && ex.stability_text !== "—" ? ex.stability_text : "—";
-      rows.push({
-        k: "Memory / Difficulty",
-        v: `${sTxt} · ${dTxt}`,
-        cls: dcStabClass(ex.stability, ex.mastered),
-      });
+      rows.push({ k: "Memory", v: ex.stability_text || "—", cls: dcStabClass(ex.stability, ex.mastered) });
+      if (ex.difficulty != null) rows.push({ k: "Difficulty", v: `${ex.difficulty.toFixed(1)} of 10` });
       if (ex.retrievability != null) {
         const pct = Math.round(ex.retrievability * 100);
         rows.push({ k: "Predicted recall", v: `${pct}%`, cls: dcRecallClass(ex.retrievability) });
@@ -1066,6 +1090,7 @@ mixinMethods(FirzanApp, class QueueMethods {
       badge,
       badgeCls,
       rows,
+      note: ex.recent_ratings?.length ? `Oldest first: ${ratingsText(ex.recent_ratings)}.` : "",
       footLeft,
       footRight: "Click to drill",
       footRightCls: "due",

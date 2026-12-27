@@ -377,11 +377,14 @@ function dcRecallClass(retr) {
 // ------------------------------------------------------------- 5-Review Micro-Trajectory Pips
 const RATING_NAMES = { 1: "Again", 2: "Hard", 3: "Good", 4: "Easy" };
 
+// "Good · Hard · Again", oldest first
+const ratingsText = (ratings) => ratings.slice(-5).map((r) => RATING_NAMES[r] || r).join(" · ");
+
 function recentPipsHtml(ratings, { withTitle = true } = {}) {
   const list = Array.isArray(ratings) ? ratings.slice(-5) : [];
   const padded = new Array(Math.max(0, 5 - list.length)).fill(0).concat(list);
   const label = list.length
-    ? `Last ${list.length}: ${list.map((r) => RATING_NAMES[r] || r).join(" · ")}`
+    ? `Last ${list.length}: ${ratingsText(list)}`
     : "No reviews yet";
   const pips = padded.map((r) => `<i class="pip-sq p${r}"></i>`).join("");
   const attr = withTitle ? ` title="${escapeHtml(label)}"` : "";

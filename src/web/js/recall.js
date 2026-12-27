@@ -76,12 +76,12 @@ mixinMethods(FirzanApp, class Recall {
     };
     if (this.drillState === "awaiting_first" && !this.drillRecorded && !this._calc &&
         !this.currentDetail.personal && !this.study?.hints) {
-      button("Calculate", () => this._startCalculation(), "Enter both sides before checking the line");
+      button("Calculate", () => this._startCalculation(), "Play out the whole line on the board, your moves and the replies, then check it against the solution. It is graded once, on the line you entered.");
     }
     if (this._calc) {
-      button("Undo ply", () => this._calcUndo(), "Take back the last move you entered, for either colour.");
-      button("Check line", () => this._checkCalculation(), "Compare your calculation with the solution and grade the attempt.");
-      button("Cancel", () => {this._calc = null; this.actionRestart();}, "Discard the calculation and restart this exercise.");
+      button("Undo move", () => this._calcUndo(), "Take back the last move you entered, for either side");
+      button("Check line", () => this._checkCalculation(), "Compare your line with the solution and grade the attempt");
+      button("Cancel", () => {this._calc = null; this.actionRestart();}, "Drop the line you entered and go back to the start");
     }
     if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
       // After a miss or an assisted review only Again or Hard: seeing the answer isn't recalling it
@@ -139,7 +139,7 @@ mixinMethods(FirzanApp, class Recall {
   _showCalculation() {
     const node = this._calc.at(-1);
     this._renderBoardForNode(node,{interactive:true,showBadge:false});
-    this.setFeedback("neutral","Enter both sides, then check your line.",
+    this.setFeedback("neutral","Play the moves of both sides, then check your line.",
       this._calc.slice(1).map(n=>n.move_label).join(" "));
     this._recallControls();
     document.getElementById("btn-hint").disabled = true;
@@ -182,7 +182,8 @@ mixinMethods(FirzanApp, class Recall {
     const token = this._drillToken;
     const res = await this._recordMove1(pass);
     if (token !== this._drillToken || !res) return;
-    this._enterCompleted(complete?"good":"warn",complete?"Full line found.":"First difference at ply "+i,
+    const head = complete ? "Full line found." : i >= line.length ? "Right so far, but the line goes on." : `Your line differs at move ${node.fullmove}.`;
+    this._enterCompleted(complete?"good":"warn",head,
       (complete?"":"Expected "+getMainlineChild(node).move_label+". ")+"Your line · "+line.slice(1).map(n=>n.san).join(" "),node);
   }
 

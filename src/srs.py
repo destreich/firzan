@@ -575,8 +575,6 @@ class Progress:
             d_lt = (start + datetime.timedelta(days=idx)).timetuple()
             if idx == 0:
                 label = "Today"
-            elif idx == 1:
-                label = "Tmrw"
             else:
                 label = time.strftime("%a %d", d_lt).lstrip("0")
             out.append({

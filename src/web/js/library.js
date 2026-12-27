@@ -105,10 +105,10 @@ mixinMethods(FirzanApp, class LibraryMethods {
     if (drilled) {
       const started = b.cards.filter((c) => c.status).length;
       const due = b.cards.filter((c) => c.state === "due").length;
-      const hud = b.cards.length ? hudAttrs(memoryHud(b.display_name, b.cards, BOOK_KINDS[b.kind].item), "") : "";
+      const hud = b.cards.length ? hudAttrs(this._memoryHudFinish(b.display_name, b.cards, BOOK_KINDS[b.kind].item, { shared: true }), "") : "";
       cells = `<td><label class="switch"><input type="checkbox" data-drill ${b.off ? "" : "checked"} aria-label="Drill ${name}"><span class="switch-slider"></span></label></td>
         ${nameCell}<td class="lib-memory" ${hud}>${b.off ? "" : `<span class="memory-strip" style="background-image:${stripBackground(memoryColors(b.cards))}"></span>`}</td>
-        <td class="num${b.off ? " is-zero" : zero(started)}">${b.off ? many(b.count, BOOK_KINDS[b.kind].item).split(" ")[0] : `${started}/${b.count}`}</td>
+        <td class="num${b.off ? " is-zero" : zero(started)}"${b.off ? ` title="${many(b.count, BOOK_KINDS[b.kind].item)}. Switch the book on to see how many you've started."` : ""}>${b.off ? "–" : started}/${b.count}</td>
         <td class="num ${due ? "due-now" : "is-zero"}">${due || "·"}</td>`;
     } else {
       const played = b.played ? `${b.played} played, best score ${Math.round(b.avg_best_pct)}% on average` : "None played yet in Guess the Move";

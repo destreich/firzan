@@ -789,8 +789,7 @@ class FirzanApp {
     document.querySelector("#btn-answer span").textContent = games ? "Show move" : "Show answer";
     document.getElementById("btn-answer").title = games
       ? "Show the game move (S)"
-      : "Reveal the solution. An unanswered graded position counts as missed (S).";
-    document.getElementById("btn-restart").title = games ? "Restart the game (R)" : "Return to the start. Restarting keeps hints already used (R).";
+      : "Reveal the solution. If you haven't answered yet, it counts as a miss (S)";
     document.querySelector("#variation-card .var-title").textContent = games ? "Moves & annotations" : "Solution & variations";
     const scHint = document.getElementById("shortcuts-hint");
     if (scHint) {

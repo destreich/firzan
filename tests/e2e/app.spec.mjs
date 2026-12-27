@@ -70,7 +70,7 @@ test("exercises: wrong move, show answer, step through the explorer", async ({ a
   // The missed exercise stays highlighted in the queue, now marked as a miss
   const row = page.locator(`#queue-body tr.active[data-id="${await currentId(page)}"]`);
   await expect(row).toBeVisible();
-  await expect(row.locator(".res-bad")).toBeVisible();
+  await expect(row.locator(".col-hist .pip-sq.p1")).toBeVisible();
 });
 
 test("explorer: V folds the Solution & Variations card; solving the next item expands it again", async ({ app: page }) => {
@@ -246,7 +246,7 @@ test("exercises: a solve after a miss is not shown as a success", async ({ app: 
   await solveCurrent(page);
   const box = page.locator("#feedback-box");
   await expect(box).toHaveClass(/\bwarn\b/);
-  await expect(box).toContainText("Counted as a miss");
+  await expect(box).toContainText("Counted as Again");
   await expect(box).not.toContainText("✓");
 });
 
@@ -1279,7 +1279,7 @@ test("games: missed moves become exercise cards, and a move as good as the game 
   await expect(page.locator("#feedback-box")).toHaveClass(/\bbad\b/);
   await expect(page.locator("#feedback-box")).toContainText("d6 isn't the game move.");
   // Only your move's evaluation: the game move is still to be found
-  await expect(page.locator("#feedback-box")).toHaveText(/d6 isn't the game move\.\s*Engine, for you: d6 [+−-]0\.1\.$/);
+  await expect(page.locator("#feedback-box")).toHaveText(/d6 isn't the game move\.\s*Engine, for you: d6 [+−-]0\.1\. Counted as Again: back in \d+ min\. Try again, or show the answer\.$/);
   await expect(page.locator("#feedback-box")).not.toContainText("the game move game");
   await page.waitForFunction(() => window.app.board.interactive);
   await clickMove(page, "d8h4");
@@ -1545,12 +1545,14 @@ test("lichess: your games count per chapter and line, sort by most played, and s
     has: page.locator(".kpi-label", { hasText: new RegExp(`^${label}$`) }),
   }).locator(".kpi-value");
   await expect(kpi("Games")).toHaveText("6");
-  await expect(page.locator("#insights")).toContainText("Ruy Lopez");
-  await expect(page.locator("#insights")).toContainText("You left");
+  // One table: the games of each opening, who left book first, and how well you recall its lines
+  await expect(page.locator("#insights")).toBeEmpty();
+  await expect(page.locator(".stats-table-lichess thead")).toContainText("You left");
+  await expect(page.locator("#stats-lc-chapters")).toContainText("Ruy Lopez");
   await expect(kpi("Score")).toHaveText("100%");
   await expect(kpi("You left book")).toHaveText("1");
   await expect(kpi("They left book")).toHaveText("1");
-  await expect(kpi("Book moves, not studied")).toHaveText(/^\d+%$/);
+  await expect(kpi("Book moves, new lines")).toHaveText(/^\d+%$/);
   await page.evaluate(() => {
     const row = (ok, n) => ({ ok, n, late_ok: 1, late_n: 2 });
     window.app.statsData.lichess.analysis.book_moves.all = {
@@ -3955,4 +3957,124 @@ test("games: the engine's look at a game is kept, and its lines can be added", a
   await expect(page.locator("#gv-analyze")).toHaveText("Stop");
   await page.click("#nav-stats");
   await expect.poll(() => asked.at(-1)).toBe("stop");
+});
+
+test("drills: the Today card counts every kind of new card, and Focus mode says the same as the top bar", async ({ app: page }) => {
+  const seen = await page.evaluate(() => {
+    const a = window.app;
+    a._training().adaptive = false;
+    const [one, two] = a.state.exercises;
+    Object.assign(one, { state: "due", status: "solved" });
+    Object.assign(two, { state: "new", status: "", personal: true });
+    Object.assign(a.state.training.limits.exercise, { started: 1, seconds: 60, timed: true });
+    Object.assign(a.state.training.limits.personal, { cap: 2, started: 1, recommended: 2, seconds: 60, timed: true });
+    // The Review button shows only what's due
+    document.getElementById("filter-status").value = "due";
+    a.filtered = a._computeFilteredQueue();
+    a.renderSummary();
+    const read = () => ({
+      bar: document.getElementById("today-text").textContent,
+      focus: document.getElementById("zen-session-text").textContent,
+      card: JSON.parse(document.getElementById("today-pill").dataset.hud),
+    });
+    const timed = read();
+    a.state.training.limits.personal.timed = false;
+    a.renderSummary();
+    return { timed, untimed: read() };
+  });
+  expect(seen.timed.focus).toBe(seen.timed.bar);
+  expect(seen.timed.bar).toMatch(/[1-9]\d* new · ~\d+ min$/);
+  expect(seen.timed.card.footLeft).toBe("2 new started today");
+  expect(seen.timed.card.note).toContain("1 from Game mistakes");
+  // No guess while one of the kinds has never been timed
+  expect(seen.untimed.bar).not.toContain("min");
+});
+
+test("drills: a wrong first move says what it did to the card and what to do next", async ({ app: page }) => {
+  await page.evaluate(() => window.app.loadExercise(window.app.state.exercises[1]));
+  await expect(page.locator("#btn-restart")).toHaveAttribute("title", /hint you already used/);
+  await clickMove(page, await wrongMove(page));
+  await expect(page.locator("#feedback-box")).toContainText("Counted as Again: back in");
+  await expect(page.locator("#feedback-box")).toContainText("Try again, or show the answer.");
+  await expect(page.locator("#btn-restart")).toHaveAttribute("title", /ungraded/);
+});
+
+test("a book's popup says when you'll have started all of it, at today's limit", async ({ app: page }) => {
+  const finish = await page.evaluate(() => {
+    const a = window.app;
+    a._training().adaptive = false;
+    a.state.settings.new_per_day = 5;
+    a.state.study_day = "2026-12-27";
+    a.state.training.limits.exercise.started = 2;
+    const fresh = (n) => Array.from({ length: n }, () => ({ kind: "exercise", state: "new" }));
+    const days = [3, 4, 13, 14].map((n) => a._finish(fresh(n)).date);
+    a.state.settings.new_per_day = 0;
+    return { days, off: a._finish(fresh(3)), none: a._finish([]) };
+  });
+  const day = (y, m, d, year) => page.evaluate(([t, yr]) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short", ...(yr ? { year: "numeric" } : {}) }),
+    [new Date(y, m, d, 12).getTime(), year]);
+  expect(finish.days).toEqual(["today", await day(2026, 11, 28), await day(2026, 11, 29), await day(2026, 11, 30)]);
+  expect([finish.off, finish.none]).toEqual([null, null]);
+});
+
+test("guess the move: the strip counts the games of the list, and a level score has no sign", async ({ app: page }) => {
+  await page.click("#nav-games");
+  const seen = await page.evaluate(() => {
+    const a = window.app;
+    a.state.games.push({ ...a.state.games[0], id: "one-of-mine", mine: true, db_label: "My games" });
+    a.renderQueueTable();
+    const move = { san: "h6", uci: "h7h6", mover_cp: -4 };
+    return {
+      strip: JSON.parse(document.getElementById("memory-strip").dataset.hud).badge,
+      games: a.state.games.filter((g) => !g.mine).length,
+      text: a._gameEngineText({ move, game: move }, { yoursOnly: true }),
+    };
+  });
+  expect(seen.strip).toBe(`${seen.games} game${seen.games === 1 ? "" : "s"}`);
+  expect(seen.text).toBe("Engine, for you: h6 0.0.");
+});
+
+test("library: a book switched off doesn't show its size as cards you've started", async ({ app: page }) => {
+  const cell = await page.evaluate(() => {
+    const a = window.app;
+    const html = a._bookRowHtml({ name: "x.pgn", kind: "exercise", display_name: "X", off: true, count: 12, cards: [] }, true);
+    const table = document.createElement("table");
+    table.innerHTML = html;
+    return table.querySelector("td.num").textContent;
+  });
+  expect(cell).toBe("–/12");
+});
+
+test("stats: recall week by week leaves a gap for a week without reviews, and explains its table", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await expect(page.locator("#insights .recall-trend")).toContainText("Two weeks with reviews start the line.");
+  await page.evaluate(() => {
+    const a = window.app;
+    const week = (total, passed) => ({ total, passed, clean: 0 });
+    const row = { total: 10, clean: 5, hint: 3, miss: 2 };
+    a.statsData.insights.trend = { All: [week(0, 0), week(10, 6), week(10, 8), week(0, 0), week(4, 4)] };
+    a.statsData.insights[30].groups = { All: { current: row, previous: {} }, Openings: { current: row, previous: {} } };
+    a._renderInsights();
+  });
+  await expect(page.locator(".trend-col")).toHaveCount(4); // from the first week with reviews
+  await expect(page.locator(".trend-col i")).toHaveCount(3);
+  expect((await page.locator(".trend-plot path").getAttribute("d")).match(/M/g)).toHaveLength(2);
+  for (const name of ["Clean recall", "Assisted", "Missed"]) {
+    await expect(page.locator("#insights th", { hasText: name })).toHaveAttribute("title", /.+/);
+  }
+});
+
+test("games: a narrow list leaves out Event and ECO rather than cut off the last fields", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1900, height: 900 });
+  await page.click("#nav-viewer");
+  await expect(page.locator("#gv-heads [data-col=event]")).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(page.locator("#gv-heads [data-col=event]")).toHaveCount(0);
+  await expect(page.locator("#gv-heads [data-col=opening]")).toBeVisible();
+  expect(await page.locator("#gv-games").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.click("#gv-columns");
+  await expect(page.locator("#gv-columns-pop p")).toContainText("Event");
+  // Fields you picked yourself all stay
+  await page.locator("#gv-columns-pop input[value=round]").check();
+  await expect(page.locator("#gv-heads [data-col=event]")).toHaveCount(1);
 });

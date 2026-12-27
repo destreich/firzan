@@ -739,7 +739,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       return `<tr tabindex="0" data-uci="${m.uci}" data-san="${escapeHtml(m.san)}">
         <td class="xp-move">${escapeHtml(m.san)}</td><td class="num xp-ev xp-ev-col" data-ev="${m.uci}"></td>
         <td><div class="xp-share" ${hudAttrs({ title: label, badge: `${xpCount(m.n)} game${m.n === 1 ? "" : "s"}`, rows: [{ k: "Played", v: `${((100 * m.n) / (total || 1)).toFixed(1)}% of the time` }] }, "")}><span>${xpShort(m.n)}</span><i><b style="width:${(100 * m.n) / most}%"></b></i></div></td>
-        <td>${m.n ? `<div ${hudAttrs(xpBarHud(label, m.result, side), "")}>${xpBar(m.result, book || own ? 0.17 : 0.11)}</div>` : `<span class="is-muted">No games</span>`}</td>
+        <td class="c-wdl">${m.n ? `<div ${hudAttrs(xpBarHud(label, m.result, side), "")}>${xpBar(m.result, book || own ? 0.17 : 0.11)}</div>` : `<span class="is-muted">No games</span>`}</td>
         <td class="num">${m.n ? `<span class="xp-chip${xpPlace(score, side) < 0.3 ? " is-low" : ""}${m.n < 50 ? " is-few" : ""}" style="background:${xpColor(score, side)}"${m.n < 50 ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>` : `<span class="is-muted">·</span>`}</td>
         <td class="num is-muted xp-rating">${rating || "·"}</td>
         ${book ? `<td class="xp-bk">${this._xpBookCell(m, label)}</td>` : ""}${own ? `<td class="num xp-own">${this._xpOwnCell(m, label)}</td>` : ""}</tr>`;
@@ -748,8 +748,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       rest && `${xpCount(rest)} more game${rest === 1 ? "" : "s"} with other moves`,
       stopped && `${xpCount(stopped)} ended here`,
     ].filter(Boolean).join(" · ");
-    return `${shown.length ? `<table class="xp-table xp-moves${book || own ? " has-yours" : ""}"><colgroup><col class="c-move"><col class="c-ev xp-ev-col"><col class="c-games"><col><col class="c-score"><col class="c-rating xp-rating">${book ? `<col class="c-book xp-bk">` : ""}${own ? `<col class="c-own xp-own">` : ""}</colgroup>
-      <thead><tr><th>Move</th><th class="num xp-ev-col" title="Stockfish's evaluation after its three best moves here, from White's side: + is good for White">Engine</th><th>Games</th><th>${XP_WDL_HEAD}</th><th class="num" title="${side === "white" ? "White" : "Black"}'s points per game">Score</th><th class="num xp-rating" title="The average rating of the players who chose it">Rating</th>${book ? `<th class="xp-bk" title="Your ${who} lines that reach the position after the move, and how well you remember them"><span class="xp-wide">Repertoire</span><span class="xp-tight">Rep.</span></th>` : ""}${own ? `<th class="num xp-own" title="Your score with ${who} in your own games">You</th>` : ""}</tr></thead>
+    return `${shown.length ? `<table class="xp-table xp-moves${book || own ? " has-yours" : ""}"><colgroup><col class="c-move"><col class="c-ev xp-ev-col"><col class="c-games"><col class="c-wdl"><col class="c-score"><col class="c-rating xp-rating">${book ? `<col class="c-book xp-bk">` : ""}${own ? `<col class="c-own xp-own">` : ""}</colgroup>
+      <thead><tr><th>Move</th><th class="num xp-ev-col" title="Stockfish's evaluation after its three best moves here, from White's side: + is good for White">Engine</th><th>Games</th><th class="c-wdl">${XP_WDL_HEAD}</th><th class="num" title="${side === "white" ? "White" : "Black"}'s points per game">Score</th><th class="num xp-rating" title="The average rating of the players who chose it">Rating</th>${book ? `<th class="xp-bk" title="Your ${who} lines that reach the position after the move, and how well you remember them"><span class="xp-wide">Repertoire</span><span class="xp-tight">Rep.</span></th>` : ""}${own ? `<th class="num xp-own" title="Your score with ${who} in your own games">You</th>` : ""}</tr></thead>
       <tbody>${shown.map(row).join("")}</tbody></table>` : ""}${notes ? `<div class="xp-note">${notes}</div>` : ""}`;
   }
 

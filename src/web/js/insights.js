@@ -1,8 +1,10 @@
 // Delayed recall is a separate population from all attempts and the live schedule.
+const CLEAN_TIP = "Rated Good or Easy, without a hint or a slip. Counts the first try at a card each day, at least 12 hours after its last review.";
+
 mixinMethods(FirzanApp, class InsightMethods {
   _renderInsights() {
     const host = document.getElementById("insights");
-    const {scope, games, insights, lichess} = this.statsData;
+    const {scope, games, insights} = this.statsData;
     const days = this.recallDays || 30;
     const data = insights?.[days] || {groups:{}, sources:[], mistakes:[]};
     const filters = scope === "exercises" ? ["All", "Book exercises", "Game mistakes"] : [];
@@ -10,7 +12,6 @@ mixinMethods(FirzanApp, class InsightMethods {
     const choices = (items, selected, key) => items.map(v =>
       `<button class="scope-btn" data-${key}="${v}"
         title="${key==="group" ? "Filter delayed recall to this group. The schedule below stays unchanged." :
-          scope==="lichess" ? "Use the last "+v+" days of training. The imported game period stays unchanged." :
           "Compare the last "+v+" days with the preceding "+v+" days."}" aria-pressed="${v===selected}">${v}${key==="days"?" days":""}</button>`).join("");
     const switcher = `<div class="insight-controls">${choices(filters,group,"group")}</div>
       <div class="insight-controls">${choices([7,30,90],days,"days")}</div>`;
@@ -71,34 +72,12 @@ mixinMethods(FirzanApp, class InsightMethods {
       const score = (title, row) => metric(title,row?.count ? Math.round(row.score)+"%" : "—", `${row?.count||0} attempts`);
       host.innerHTML = panel("Guess the move", "", `<div class="insight-values">
         ${score("First plays",games.first_plays)}${score("Replays",games.replays)}
-        ${metric("Engine-approved alternatives",games.approved||0,"Equal or better on the first try")}
         </div><small class="insight-footnote">Average attempt scores across recorded games. Each game's earliest scored attempt counts as its first play.</small>`,links);
       this._applyStatsCollapsed();
       return;
     }
     if (scope === "lichess") {
-      const an = lichess?.analysis;
-      if (!an?.games) {
-        host.innerHTML = "";
-        return;
-      }
-      const side = this.lcSide || "all";
-      const key = (db,r) => JSON.stringify([db,r.side,r.chapter]);
-      const training = new Map(data.sources.map(r=>[key(r.db,r),r.current]));
-      const chapters = (an.chapters || []).filter(r=>side==="all" || r.side===side)
-        .sort((a,b)=>b.you-a.you || b.games-a.games);
-      const months = this.state.settings?.lichess_months ?? 12;
-      const rows = chapters.map(r=>{
-        const m = training.get(key(r.db_name,r));
-        return `<tr><td>${escapeHtml(r.side+" · "+r.chapter)}</td>${recallCell(m)}
-          <td>${r.games}</td><td>${r.you||0}</td><td>${r.opp||0}</td><td>${r.score==null?"—":r.score+"%"}</td></tr>`;
-      });
-      const pill = `${chapters.length} ch · ${days}d recall`;
-      host.innerHTML = panel("Repertoire in play", pill, `<p class="insight-footnote">Clean recall over ${days} days alongside ${months?"the last "+months+" months of":"all"} imported games.
-        Departures show who left the repertoire first. Only games matched to a chapter appear here.</p>
-        ${this._insightTable(["Chapter","Clean recall","Games","You left","They left","Score"],rows,"No matching chapters yet.",
-          chapters.map(r=>rate(training.get(key(r.db_name,r)))))}`,switcher);
-      this._applyStatsCollapsed();
+      host.innerHTML = ""; // recall is a column of Games by opening there
       return;
     }
 
@@ -135,12 +114,18 @@ mixinMethods(FirzanApp, class InsightMethods {
     // The headline figures are the predicted and actual recall above; the delayed (clean) recall
     // totals sit in the fold, with the per-source breakdown in the table
     const pill = `by ${scope==="all" ? "training" : "source"} · ${days}d`;
-    const labels = [scope==="all"?"Training":"Source","Clean recall",...(hasPrev?["Previous"]:[]),"Assisted","Missed"];
+    const labels = [scope==="all"?"Training":"Source",
+      ["Clean recall", CLEAN_TIP],
+      ...(hasPrev?[["Previous", `Clean recall in the ${days} days before`]]:[]),
+      ["Assisted","Passed with a hint, after a slip, or rated Hard"],["Missed","Rated Again"]];
     host.innerHTML = panel("Delayed recall", pill, `
-      <div class="insight-table-pane">
-        ${this._insightTable(labels,rows,
-          "No delayed reviews in either period. New cards and same-day retries are excluded.",
-          shown.map(r=>rate(r.current)))}
+      <div class="insight-split">
+        <div class="insight-table-pane">
+          ${this._insightTable(labels,rows,
+            "No delayed reviews in either period. New cards and same-day retries are excluded.",
+            shown.map(r=>rate(r.current)))}
+        </div>
+        ${this._recallTrendHtml(insights?.trend?.[group] || [])}
       </div>
       ${practice}
       <details class="insight-help"><summary>Delayed recall totals · how recall is counted</summary>
@@ -156,11 +141,48 @@ mixinMethods(FirzanApp, class InsightMethods {
     this._applyStatsCollapsed();
   }
 
+  // Recall week by week, the latest on the right, with your target as a dashed line. A week without
+  // reviews leaves a gap in the line
+  _recallTrendHtml(all) {
+    const first = all.findIndex(w=>w.total);
+    const weeks = first < 0 ? [] : all.slice(first);
+    const target = Math.round(this.statsData.target_retention ?? 90);
+    const head = `<div class="trend-head" title="Of the first tries at a card each day, at least 12 hours after its last review, the share you passed. Hard counts as a pass, as it does for your target.">
+      <span>Passed, week by week</span><span class="trend-target">target ${target}%</span></div>`;
+    if (weeks.filter(w=>w.total).length < 2) {
+      return `<div class="recall-trend">${head}<p class="insight-empty">Two weeks with reviews start the line.</p></div>`;
+    }
+    const rates = weeks.map(w=>w.total ? 100*w.passed/w.total : null);
+    const low = Math.min(target,...rates.filter(r=>r!==null)) < 50 ? 0 : 50;
+    const y = r => 100 - 100*(r-low)/(100-low);
+    const x = i => 100*(i+0.5)/weeks.length;
+    let path = "";
+    rates.forEach((r,i)=>{ if (r!==null) path += `${i && rates[i-1]!==null ? "L" : "M"}${x(i).toFixed(2)} ${y(r).toFixed(2)}`; });
+    const today = this._todayKey().split("-").map(Number);
+    const dayText = back => new Date(today[0],today[1]-1,today[2]-back).toLocaleDateString([],{day:"numeric",month:"short"});
+    const cols = weeks.map((w,i)=>{
+      const back = 7*(weeks.length-1-i);
+      const hud = {title:`${dayText(back+6)} – ${dayText(back)}`, badge:w.total?`${Math.round(rates[i])}%`:"No reviews",
+        rows:w.total?[{k:"Passed",v:`${w.passed} of ${w.total}`},{k:"Clean",v:`${w.clean} of ${w.total}`}]:[]};
+      const text = w.total ? `${hud.title}: passed ${w.passed} of ${w.total}` : `${hud.title}: no reviews`;
+      return `<div class="trend-col" ${hudAttrs(hud,text)} data-hud-above>${w.total?`<i style="top:${y(rates[i]).toFixed(2)}%"></i>`:""}</div>`;
+    }).join("");
+    const mid = (100+low)/2;
+    return `<div class="recall-trend">${head}
+      <div class="trend-chart" role="img" aria-label="Recall week by week: ${Math.round(rates.find(r=>r!==null))}% in the first week shown, ${Math.round(rates.findLast(r=>r!==null))}% in the latest">
+        <div class="gm-axis" aria-hidden="true">${[low,mid,100].map(t=>`<span style="bottom:${100-y(t)}%">${t}%</span>`).join("")}</div>
+        <div class="trend-plot">${[mid,100].map(t=>`<span class="trend-grid" style="top:${y(t)}%"></span>`).join("")}
+          <span class="trend-goal" style="top:${y(target)}%"></span>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${path}"/></svg>${cols}</div>
+      </div>
+      <div class="trend-dates"><span>${dayText(7*(weeks.length-1)+6)}</span><span>today</span></div></div>`;
+  }
+
   // recall: the Clean recall texts. The longest sets the width they all share, so the bars line up
   _insightTable(labels, rows, empty, recall = []) {
     if (!rows.length) return `<p class="insight-empty">${empty}</p>`;
     const width = Math.max(0, ...recall.map(t=>t.length));
-    return `<div class="insight-scroll"><table style="--recall-w:${width}ch"><thead><tr>${labels.map(t=>`<th>${t}</th>`).join("")}</tr></thead>
+    return `<div class="insight-scroll"><table style="--recall-w:${width}ch"><thead><tr>${labels.map(t=>Array.isArray(t)?`<th title="${escapeHtml(t[1])}">${t[0]}</th>`:`<th>${t}</th>`).join("")}</tr></thead>
       <tbody>${rows.join("")}</tbody></table></div>`;
   }
 });

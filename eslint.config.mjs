@@ -15,7 +15,7 @@ const UTIL = [
   "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
   "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
-  "BOOK_KINDS", "many", "moveListHtml", "evalGraphDraw", "evalGraphPlyAt", "EnginePanel", "gvDate", "gvKeep", "gvKept", "gvResult", "gvPasses", "gvTagName", "XP_BANDS", "XP_ERAS", "xpResults", "xpSum", "xpCount", "xpBar", "xpBarHud", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
+  "BOOK_KINDS", "many", "moveListHtml", "evalGraphDraw", "evalGraphPlyAt", "EnginePanel", "gvDate", "gvKeep", "gvKept", "gvResult", "gvPasses", "gvTagName", "XP_BANDS", "XP_ERAS", "xpResults", "xpSum", "xpCount", "xpBar", "xpBarHud", "ratingsText", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",
 ];
 
 export default [

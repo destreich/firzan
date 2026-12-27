@@ -362,7 +362,7 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     const { open, setup, book } = this.gv;
     const el = document.getElementById("gv-title");
     if (el.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
-    const field = (key, label, value, extra = "") => `<label class="lib-field ${extra}"><span>${label}</span><input type="text" data-field="${key}" value="${escapeHtml(value)}" maxlength="120" autocomplete="off" spellcheck="false"></label>`;
+    const field = (key, label, value, extra = "") => `<label class="lib-field ${extra}"><span>${label}</span><input type="text" data-field="${key}" value="${escapeHtml(value)}" title="${escapeHtml(value)}" maxlength="120" autocomplete="off" spellcheck="false"></label>`;
     const menu = `<button type="button" class="btn btn-ghost btn-sm" data-bk="delete" title="Delete this ${BK_NAMES[book.kind].item} from the book">Delete</button><button type="button" class="row-menu-btn" data-bk="menu" aria-label="More" title="More">⋯</button>`;
     if (book.kind === "repertoire") {
       el.innerHTML = `<div class="bk-fields">${field("Event", "Chapter", open.tags.find(([t]) => t === "Event")?.[1].replace(/^\?$/, "") || "", "is-wide")}${menu}</div>`;

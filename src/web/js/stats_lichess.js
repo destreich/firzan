@@ -2,6 +2,15 @@
  * Firzan: Stats page — Your Lichess games view.
  */
 
+// What each situation tag of a blunder means (blunders.classify_situation)
+const SITUATION_HELP = {
+  "Equal / sharp": "The game was about level: you were less than 2 pawns ahead and less than 1 behind.",
+  "Conversion (+2+)": "You were at least 2 pawns ahead, and let some of it slip.",
+  Defense: "You were already at least 1 pawn behind.",
+  "Missed mate": "You had a forced mate and played something else.",
+  "Allowed mate": "Your move let the opponent force mate.",
+};
+
 mixinMethods(FirzanApp, class StatsLichessMethods {
   // Both sides, or only your games as White or as Black, in the Lichess view
   setLichessSide(side) {
@@ -54,7 +63,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
     document.getElementById("stats-lc-sides").classList.toggle("hidden", Boolean(msg));
     if (msg) {
       meta.textContent = lc.enabled ? `Lichess: ${lc.username || this.state?.settings?.lichess_username || ""}` : "";
-      chBody.innerHTML = `<tr><td colspan="5" class="stats-empty lc-empty">${msg}</td></tr>`;
+      chBody.innerHTML = `<tr><td colspan="8" class="stats-empty lc-empty">${msg}</td></tr>`;
       chBody.querySelectorAll("[data-lc-settings]").forEach((b) => {
         b.addEventListener("click", () => this.openSettings("lichess"));
       });
@@ -316,10 +325,23 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
     if (!this._lcFamOpen) this._lcFamOpen = new Set();
     const chevSvg = `<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18" stroke-width="2.4"/></svg>`;
     const isLeak = (r) => r.games >= 3 && r.score != null && r.score < 40;
-    const figures = (r, name) => `
+    // Clean recall of these chapters' lines in training, next to how the games went
+    const days = this.recallDays || 30;
+    const trained = new Map((this.statsData?.insights?.[days]?.sources || [])
+      .map((r) => [JSON.stringify([r.db, r.side, r.chapter]), r.current]));
+    const recallCell = (list) => {
+      const found = list.map((c) => trained.get(JSON.stringify([c.db_name, c.side, c.chapter]))).filter((m) => m?.total);
+      const total = found.reduce((n, m) => n + m.total, 0);
+      const clean = found.reduce((n, m) => n + (m.clean || 0), 0);
+      return `<td class="num ${total ? "" : "is-dim"}" title="${total ? `${clean} of ${total} reviews in the last ${days} days were clean`
+        : `No reviews in the last ${days} days`}">${total ? `${Math.round((100 * clean) / total)}%` : "·"}</td>`;
+    };
+    const left = (n) => `<td class="num ${n ? "" : "is-dim"}">${n || "·"}</td>`;
+    const figures = (r, name, list = []) => `
         <td class="num ${isLeak(r) ? "val-strong" : ""}">${r.games}</td>
         <td class="num ${r.avg_your_moves == null ? "is-dim" : "is-muted"}">${r.avg_your_moves == null ? "·" : r.avg_your_moves.toFixed(1)}</td>
         <td class="num ${dcScoreClass(r.score, r.games)}" ${hudAttrs(this._resultsHud(name, r), `${r.w} won · ${r.d} drawn · ${r.l} lost`)}>${r.score == null ? "·" : `${r.score}%`}</td>
+        ${left(r.you)}${left(r.opp)}${recallCell(list)}
         <td class="num is-muted">${r.last ? escapeHtml(shortDate(r.last)) : "·"}</td>`;
     const chapters = [];
     const families = [];
@@ -328,31 +350,35 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
       const tot = an.totals?.[s] || {};
       if (!tot.games && sides.length > 1) continue;
       if (sides.length > 1) {
-        html += `<tr class="lc-side-head"><td colspan="5">As ${s}<span class="grp-count">${tot.games} game${tot.games === 1 ? "" : "s"}` +
+        html += `<tr class="lc-side-head"><td colspan="8">As ${s}<span class="grp-count">${tot.games} game${tot.games === 1 ? "" : "s"}` +
           `${tot.score == null ? "" : ` · ${tot.score}%`}</span></td></tr>`;
       }
       // Families, most played first; each adds up its chapters
       const fams = new Map();
       for (const c of (an.chapters || []).filter((x) => x.side === s)) {
         const key = familyKey(c.chapter);
-        if (!fams.has(key)) fams.set(key, { key, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
+        if (!fams.has(key)) fams.set(key, { key, list: [], games: 0, w: 0, d: 0, l: 0, you: 0, opp: 0, moves: 0, last: 0 });
         const f = fams.get(key);
         f.list.push(c);
         f.games += c.games;
         f.w += c.w;
         f.d += c.d;
         f.l += c.l;
+        f.you += c.you || 0;
+        f.opp += c.opp || 0;
         f.moves += c.avg_your_moves * c.games;
         f.last = Math.max(f.last, c.last);
       }
       for (const p of (an.families || []).filter((x) => x.side === s)) {
-        if (!fams.has(p.family)) fams.set(p.family, { key: p.family, list: [], games: 0, w: 0, d: 0, l: 0, moves: 0, last: 0 });
+        if (!fams.has(p.family)) fams.set(p.family, { key: p.family, list: [], games: 0, w: 0, d: 0, l: 0, you: 0, opp: 0, moves: 0, last: 0 });
         const f = fams.get(p.family);
         f.pre = p;
         f.games += p.games;
         f.w += p.w;
         f.d += p.d;
         f.l += p.l;
+        f.you += p.you || 0;
+        f.opp += p.opp || 0;
         f.moves += p.avg_your_moves * p.games;
         f.last = Math.max(f.last, p.last);
       }
@@ -361,7 +387,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
         const leakCls = isLeak(c) ? " is-leak" : "";
         return `<tr class="clickable-row ${cls}${leakCls}" data-lc-ch="${chapters.length - 1}" ` +
           `title="${escapeHtml(`${c.chapter}\nClick to show its lines`)}">
-          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c, c.chapter)}</tr>`;
+          <td><span class="src-name">${escapeHtml(c.chapter)}</span></td>${figures(c, c.chapter, [c])}</tr>`;
       };
       for (const f of [...fams.values()].sort((a, b) => b.games - a.games || b.last - a.last)) {
         if (f.list.length === 1 && !f.pre) {
@@ -379,7 +405,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
         html += `<tr class="stats-group-row lc-fam-row ${open ? "expanded" : ""}${isLeak(row) ? " is-leak" : ""}" data-lc-fam="${escapeHtml(key)}" ` +
           `title="${escapeHtml(`${f.key}: ${reached} · click to ${open ? "fold" : "show"} them`)}">
           <td><span class="grp-chev">${chevSvg}</span>${escapeHtml(f.key)}<span class="grp-count">${f.list.length} ch</span></td>
-          ${figures(row, f.key)}</tr>`;
+          ${figures(row, f.key, f.list)}</tr>`;
         if (open) {
           for (const c of [...f.list].sort((a, b) => b.games - a.games || b.last - a.last)) {
             html += chapterRow(c, "stats-ch-row in-fam");
@@ -398,7 +424,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
           <td>Left book before any opening</td>${figures(none, "Left book before any opening")}</tr>`;
       }
     }
-    body.innerHTML = html || `<tr><td colspan="5" class="stats-empty">No games ${side === "all"
+    body.innerHTML = html || `<tr><td colspan="8" class="stats-empty">No games ${side === "all"
       ? "" : `as ${side} `}in this period.</td></tr>`;
     body.querySelectorAll("[data-lc-fam]").forEach((tr) => {
       tr.addEventListener("click", () => {
@@ -524,6 +550,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
                 return `<button type="button" class="lc-sit-chip ${cls}" data-bp-sit="${escapeHtml(s.tag)}" ${s.cards ? "" : "disabled "}${hudAttrs({
                   title: s.tag,
                   rows: [{ k: "Blunders", v: `${s.count}` }, { k: "Drill cards", v: `${s.cards}` }],
+                  note: SITUATION_HELP[s.tag] || "",
                   footRight: s.cards ? "Click to see the cards" : "",
                   footRightCls: "due",
                 }, `${s.count} blunder${s.count === 1 ? "" : "s"}, ${s.cards} drill card${s.cards === 1 ? "" : "s"}`)}>${escapeHtml(s.tag)} <span class="cnt">${s.count}</span></button>`;
@@ -703,8 +730,8 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
       card("Score", t.score == null ? "—" : `${t.score}%`, `${t.w || 0} won · ${t.d || 0} drawn · ${t.l || 0} lost`,
         "Your score in these games (a draw counts half)", t.score == null,
         { ...this._resultsHud("Score", { games: t.games || 0, score: t.score, w: t.w || 0, d: t.d || 0, l: t.l || 0 }), note: "A draw counts half." }),
-      bookCard("studied", "Book moves, studied", "positions from lines you had already studied when you played"),
-      bookCard("new", "Book moves, not studied", "positions from lines you hadn't studied yet when you played"),
+      bookCard("studied", "Book moves, started lines", "positions from lines you had already started when you played"),
+      bookCard("new", "Book moves, new lines", "positions from lines you hadn't started yet when you played"),
       card("You left book", `${t.you || 0}`, topYou ? `${pct(t.you || 0)} · most often ${topYou.move}` : share(0),
         "Games where you played a move that isn't in your repertoire", !t.you, leftBook(t.you, topYou)),
       card("They left book", `${t.opp || 0}`, topOpp ? `${pct(t.opp || 0)} · most often ${topOpp.move}` : share(0),

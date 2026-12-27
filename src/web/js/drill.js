@@ -725,7 +725,11 @@ mixinMethods(FirzanApp, class DrillMethods {
     const underWay = ["loading", "awaiting_first", "playing_line", "playing_opening", "guessing"]
       .includes(this.drillState);
     document.getElementById("btn-hint").disabled = !active;
-    document.getElementById("btn-restart").disabled = !have || setup;
+    const restart = document.getElementById("btn-restart");
+    restart.disabled = !have || setup;
+    restart.title = games ? "Restart the game (R)"
+      : this.drillRecorded || this.study?.replay ? "Go through it again, ungraded: your grade stays as it is (R)"
+        : "Return to the start. A hint you already used still counts (R)";
     document.getElementById("btn-answer").disabled = games
       ? !(this.game && this._gameCanGuessAt(this.game.live))
       : !have || this.drillState === "completed" || learning;
@@ -1030,19 +1034,19 @@ mixinMethods(FirzanApp, class DrillMethods {
             this.setFeedback(
               "warn",
               `The annotator considered ${slLabel}, but it isn't the game move.`,
-              "No SRS penalty."
+              "No penalty."
             );
           } else if (slKind === "good") {
             this.setFeedback(
               "warn",
               `Good book alternative (${slLabel}) — try the mainline.`,
-              "No SRS penalty."
+              "No penalty."
             );
           } else {
             this.setFeedback(
               "warn",
               `Book sideline (${slLabel}) — not the mainline.`,
-              "No SRS penalty."
+              "No penalty."
             );
           }
           this._updateActionButtons();
@@ -1096,14 +1100,14 @@ mixinMethods(FirzanApp, class DrillMethods {
         if (isRepeatedBlunder) {
           const ev = this.currentDetail.blunder_eval ? ` (${this.currentDetail.blunder_eval})` : "";
           headline = `✗ ${this.currentDetail.blunder_san || san || uci}?? — That's the blunder you played in the game${ev}.`;
-          engineText = "Try again to find a better move.";
+          engineText = "";
         } else if (sideline) {
           const slLabel = `${sideline.san}${sideline.nag_text || ""}`;
           headline = slKind === "bad"
             ? `✗ ${slLabel} is an inferior book sideline.`
             : `✗ ${slLabel} is a book sideline — not the mainline.`;
         }
-        this.setFeedback("bad", headline, engineText);
+        this.setFeedback("bad", headline, [engineText, this._tryAgainNote()].filter(Boolean).join(" "));
         this._updateActionButtons();
         this._schedule(650, () => {
           if (this.drillState === "awaiting_first") {
@@ -1183,7 +1187,8 @@ mixinMethods(FirzanApp, class DrillMethods {
       this.setFeedback(
         "warn",
         headline,
-        this._gradedMiss() ? "Graded Again." : this.drillHinted ? "Assisted line · Hard." : "Try the main line."
+        free ? "No penalty." : this.drillHinted && !this._gradedMiss() && !this.study?.replay
+          ? "Try again. This line is now Hard at best." : this._tryAgainNote()
       );
       this._schedule(650, () => {
         if (this.drillState === "playing_line") {
@@ -1262,14 +1267,14 @@ mixinMethods(FirzanApp, class DrillMethods {
       this.setFeedback(
         "bad",
         `✗ Trap: ${trapLabel} — not your repertoire move.`,
-        "",
+        this._tryAgainNote(),
         trapNote
       );
     } else {
       this.setFeedback(
         "bad",
         `✗ ${san || uci} isn't your repertoire move.`,
-        ""
+        this._tryAgainNote()
       );
     }
     this._updateActionButtons();
@@ -1461,7 +1466,12 @@ mixinMethods(FirzanApp, class DrillMethods {
   }
 
   _missNote() {
-    return `Counted as a miss: back in ${this.currentRow?.due_text || "a few minutes"}.`;
+    return `Counted as Again: back in ${this.currentRow?.due_text || "a few minutes"}.`;
+  }
+
+  // After a wrong move with the position still open: what it did to the card, and what to do now
+  _tryAgainNote() {
+    return `${this._gradedMiss() ? `${this._missNote()} ` : ""}Try again, or show the answer.`;
   }
 
   // Once a drill is finished the explorer opens below, so a long chapter note collapses to two

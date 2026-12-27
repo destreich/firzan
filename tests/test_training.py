@@ -180,6 +180,27 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result["mistakes"][0]["count"], 2)
         self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])
 
+    def test_weekly_recall_counts_hard_as_a_pass_and_ends_with_this_week(self):
+        from types import SimpleNamespace as NS
+
+        import stats
+        import training
+
+        day = training.DAY
+        now = 400 * day + 3600
+
+        def review(age, rating):
+            return dict(kind="opening", id=f"{age}", ts=now - age * day, rating=rating, elapsed_days=2, study=dict(moves=3))
+
+        events = [review(200, 3), review(9, 1), review(8, 3), review(2, 2), review(1, 3)]
+        app = NS(progress=NS(day=lambda t: t // day), exercises=[], openings=[],
+                 ledger=NS(events=events, item_id=lambda e: e["id"]))
+        trend = stats.review_insights(app, "all", now)["trend"]["Openings"]
+        self.assertEqual(len(trend), stats.TREND_WEEKS)
+        self.assertEqual(trend[-1], dict(total=2, passed=2, clean=1))
+        self.assertEqual(trend[-2], dict(total=2, passed=1, clean=1))
+        self.assertEqual(sum(w["total"] for w in trend), 4)
+
 
 class BookRuleTests(unittest.TestCase):
     def test_sideline_rule_defaults_and_validation(self):

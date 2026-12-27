@@ -8,6 +8,7 @@ import srs
 import training
 
 UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
+TREND_WEEKS = 24  # weeks of recall in the line on the Stats page
 
 
 def games_by_day(guess_history):
@@ -93,10 +94,6 @@ def game_stats_payload(games, games_by_id, guess_history):
     return {
         "first_plays": {"count": len(first_plays), "score": avg(first_plays)},
         "replays": {"count": len(replays), "score": avg(replays)},
-        "approved": sum(
-            r.get("result") in ("better", "equal") and r.get("try") != 2
-            for _, a, _ in scored for r in a.get("results", [])
-        ),
         "games_total": sum(1 for g in games if not g.mine or g.id in by_game),
         "games_played": len(by_game),
         "attempts": len(scored),
@@ -105,7 +102,6 @@ def game_stats_payload(games, games_by_id, guess_history):
         "match_pct": round(100.0 * first / guessed, 1) if guessed else None,
         "recent_avg": avg(recent),
         "earlier_avg": avg(earlier),
-        "best_pct": max((s["score_pct"] for _, _, s in scored), default=None),
         "timeline": [attempt_out(gid, a, s) for gid, a, s in scored[-40:]],
         "phases": [
             {
@@ -151,7 +147,20 @@ def review_insights(app, scope, now):
         result["first_clean"] = sum(e["study"]["first_clean"] for e in first)
         return dict(result)
 
-    windows = {}
+    # Week by week, the latest week last. Passed counts Hard, as the scheduler and the target do.
+    trend = defaultdict(lambda: [dict(total=0, passed=0, clean=0) for _ in range(TREND_WEEKS)])
+    for age, event, _, group in eligible:
+        week = TREND_WEEKS - 1 - int(age // (7 * training.DAY))
+        if week < 0:
+            continue
+        got = training.metrics([event])
+        for label in ("All", group):
+            row = trend[label][week]
+            row["total"] += 1
+            row["passed"] += int(event["rating"] >= srs.HARD)
+            row["clean"] += got["clean"]
+
+    windows = {"trend": dict(trend)}
     for days in (7, 30, 90):
         period = days * training.DAY
         grouped = defaultdict(lambda: [[], []])

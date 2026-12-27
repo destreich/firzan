@@ -301,6 +301,11 @@ mixinMethods(FirzanApp, class ViewerMethods {
     this._gvShow(open.node, false, true);
   }
 
+  _gvFacts(game) {
+    return [game.event, game.site.replace(/^https?:\/\//, ""), game.round && `Round ${game.round}`, gvDate(game.date),
+      game.annotator && `Notes by ${game.annotator}`].filter(Boolean).join(" · ");
+  }
+
   _gvTitle() {
     if (this.gv.open.book) {
       this._bkDetails();
@@ -310,7 +315,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     const name = (who, rating) => `${escapeHtml(who || "?")}${rating && rating !== "0" ? ` <small>${escapeHtml(rating)}</small>` : ""}`;
     document.getElementById("gv-title").innerHTML = `<h2>${name(game.white, ratings[0])} – ${name(game.black, ratings[1])}
       <span>${gvResult(game.result)}</span></h2>
-      <p><span>${escapeHtml([game.event, game.site.replace(/^https?:\/\//, ""), game.round && `Round ${game.round}`, gvDate(game.date), game.annotator && `Notes by ${game.annotator}`].filter(Boolean).join(" · "))}</span>
+      <p><span title="${escapeHtml(this._gvFacts(game))}">${escapeHtml(this._gvFacts(game))}</span>
         <button type="button" class="btn btn-ghost btn-xs" data-details title="See and edit everything the PGN says about this game">Details</button>
         <button type="button" class="btn btn-ghost btn-xs" data-delete title="Delete this game from ${escapeHtml(game.db_label)}">Delete game</button></p>`;
   }

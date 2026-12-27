@@ -35,10 +35,10 @@ mixinMethods(FirzanApp, class RefDbMethods {
     const badge = document.getElementById("badge-dbs");
     const job = this.refdb?.import;
     const running = job?.state === "running";
-    const count = this._libraryCount();
-    badge.textContent = running ? `${Math.floor(job.fraction * 100)}%` : count;
-    badge.title = running ? `Importing ${job.name}` : `${many(count, "database")} in your library`;
-    badge.classList.toggle("hidden", !running && !count);
+    // Only then: a count of databases here would read as something waiting for you
+    badge.textContent = running ? `${Math.floor(job.fraction * 100)}%` : "";
+    badge.title = running ? `Importing ${job.name}` : "";
+    badge.classList.toggle("hidden", !running);
   }
 
   // Once a second while an import runs

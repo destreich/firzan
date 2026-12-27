@@ -64,6 +64,7 @@ mixinMethods(FirzanApp, class GameMethods {
     const status = document.getElementById("filter-game-status").value || "all";
     const order = document.getElementById("filter-game-order").value || "collection";
     const terms = this._searchTerms();
+    document.getElementById("filter-db").title = "Show the games of one collection. Your own games show only when you pick them here.";
     const list = (this.state?.games || []).filter((g) => {
       if (!g.mainline_plies || !this._inCollection(g, dbVal)) return false; // no moves yet: nothing to guess
       if (era !== "__all__" && this._gameDecade(g) !== era) return false;
@@ -706,8 +707,7 @@ mixinMethods(FirzanApp, class GameMethods {
     const fmt = (s) => {
       const mate = s.mover_mate ?? s.mate;
       if (mate !== null && mate !== undefined) return mate < 0 ? `−#${-mate}` : `#${mate}`;
-      const cp = Number.isFinite(s.mover_cp) ? s.mover_cp : (s.cp || 0);
-      return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${(Math.abs(cp) / 100).toFixed(1)}`;
+      return evalText({ cp: Number.isFinite(s.mover_cp) ? s.mover_cp : s.cp });
     };
     const head = "Engine, for you:";
     if (yoursOnly) return `${head} ${res.move.san} ${fmt(res.move)}.`;

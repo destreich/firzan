@@ -20,7 +20,7 @@ const GV_COLUMNS = [
   { key: "BlackElo", name: "Elo", full: "Black's rating", kind: "number", width: 3.3, value: (g) => g.tags.BlackElo },
   { key: "result", name: "Result", kind: "result", width: 4, value: (g) => g.result },
   { key: "eco", name: "ECO", kind: "text", width: 3.4, value: (g) => g.eco },
-  { key: "opening", name: "Opening", kind: "text", flex: 4, value: (g) => g.opening },
+  { key: "opening", name: "Opening", kind: "text", flex: 6, value: (g) => g.opening },
   { key: "event", name: "Event", kind: "text", flex: 3, value: (g) => g.event },
   { key: "site", name: "Site", kind: "text", flex: 2, value: (g) => g.site.replace(/^https?:\/\//, "") },
   { key: "round", name: "Round", kind: "number", width: 4, value: (g) => g.round },
@@ -31,6 +31,8 @@ const GV_COLUMNS = [
   { key: "book", name: "Collection", kind: "text", flex: 2, value: (g) => g.db_label },
 ];
 const GV_COLUMNS_SHOWN = ["date", "white", "WhiteElo", "black", "BlackElo", "result", "eco", "opening", "event", "moves"];
+// What goes first when the list is too narrow for these, unless you picked the fields yourself
+const GV_COLUMNS_SPARE = ["event", "eco", "WhiteElo", "BlackElo"];
 const GV_FILTER_HINTS = { number: "For example 1800, 1800+, <1800 or 1500-1800", date: "For example 2026, 2026-08, 2010-2019 or <1950", text: "Any part of it" };
 // Fields other programs know, offered when you add one to a game
 const GV_KNOWN_TAGS = ["WhiteElo", "BlackElo", "Annotator", "ECO", "Opening", "Variation", "EventDate", "EventType", "EventCountry", "Section",
@@ -155,6 +157,8 @@ mixinMethods(FirzanApp, class GameListMethods {
     on("gv-columns", "click", () => {
       pop.innerHTML = this._gvColumns().map((c) =>
         `<label><input type="checkbox" value="${escapeHtml(c.key)}"${this.gvList.columns.includes(c.key) ? " checked" : ""}>${escapeHtml(c.full || c.name)}</label>`).join("");
+      const left = this._gvShownColumns().filter((c) => !this._gvFitted?.includes(c)).map((c) => c.full || c.name);
+      if (left.length) pop.insertAdjacentHTML("beforeend", `<p>No room now for: ${escapeHtml(left.join(", "))}. Drag the line beside the board to make the list wider.</p>`);
       openColumns(pop.classList.contains("hidden"));
     });
     pop.addEventListener("change", (e) => {
@@ -164,6 +168,9 @@ mixinMethods(FirzanApp, class GameListMethods {
       this._gvListSet({ columns: e.target.checked ? [...columns, key] : columns.filter((k) => k !== key), ...(!e.target.checked && this.gvList.sort === key ? { sort: "" } : {}) });
       this._renderViewerList();
     });
+    new ResizeObserver(() => {
+      if (this._gvFitted && this._gvFittingColumns().length !== this._gvFitted.length) this._renderViewerList();
+    }).observe(document.getElementById("gv-games"));
     document.addEventListener("pointerdown", (e) => {
       if (!e.target.closest(".gv-columns")) openColumns(false);
     });
@@ -198,6 +205,23 @@ mixinMethods(FirzanApp, class GameListMethods {
 
   _gvShownColumns() {
     return this._gvColumns().filter((c) => this.gvList.columns.includes(c.key));
+  }
+
+  // The ones there is room for: a narrow list leaves out Event, then ECO and the ratings,
+  // rather than cut off the last fields. Your own choice of fields is shown whole, and so is one you filter or sort by
+  _gvFittingColumns() {
+    let columns = this._gvShownColumns();
+    const { sort, filters, columns: picked } = this.gvList;
+    const room = document.getElementById("gv-games").clientWidth;
+    const usual = picked.length === GV_COLUMNS_SHOWN.length && GV_COLUMNS_SHOWN.every((k) => picked.includes(k));
+    if (!room || !usual) return columns;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const width = () => rem * columns.reduce((sum, c) => sum + (c.flex ? 1.6 * c.flex : c.width), 0);
+    for (const key of GV_COLUMNS_SPARE) {
+      if (width() <= room) break;
+      if (sort !== key && !filters[key]?.trim()) columns = columns.filter((c) => c.key !== key);
+    }
+    return columns;
   }
 
   // The books, in the Library's order, each with its games: your own newest first
@@ -251,7 +275,7 @@ mixinMethods(FirzanApp, class GameListMethods {
 
     // Typing in a filter keeps its place when the list is drawn again
     const typing = document.activeElement?.dataset?.filter;
-    const columns = this._gvShownColumns();
+    const columns = this._gvFitted = this._gvFittingColumns();
     document.querySelector(".gv-table").style.setProperty("--gv-columns", columns.map((c) => (c.flex ? `minmax(${1.6 * c.flex}rem, ${c.flex}fr)` : `${c.width}rem`)).join(" "));
     const own = this._gvBookGames().some((g) => g.side);
     const choice = (c, options) => `<select data-filter="${c.key}" aria-label="Filter by ${escapeHtml(c.full || c.name)}">${options
@@ -269,7 +293,7 @@ mixinMethods(FirzanApp, class GameListMethods {
   // The games in the list, after a filter, a sort or a change to a game
   _gvRows() {
     const { sort, down, filters, find, book } = this.gvList;
-    const columns = this._gvShownColumns();
+    const columns = this._gvFitted || this._gvShownColumns();
     for (const th of document.querySelectorAll("#gv-heads th")) {
       if (th.dataset.col === sort) th.setAttribute("aria-sort", down ? "descending" : "ascending");
       else th.removeAttribute("aria-sort");

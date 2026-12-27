@@ -48,10 +48,10 @@ function upcomingCount(item) {
 }
 
 // A book's or chapter's cards by memory, strongest first; the empty part is not started yet
-function startedCellHtml(name, items, noun, { tried, mastered, total }, numCls) {
+function startedCellHtml(name, items, noun, { tried, mastered, total }, numCls, hud = memoryHud(name, items, noun)) {
   const pct = (n) => Math.round((n / total) * 100);
   const tip = total > 0 ? `${tried}/${total} started (${pct(tried)}%) · ${mastered} mastered (${pct(mastered)}%)` : "";
-  return `<td class="num" ${hudAttrs(memoryHud(name, items, noun), tip)}><span class="done-cell">${progBarHtml(memoryColors(items))}` +
+  return `<td class="num" ${hudAttrs(hud, tip)}><span class="done-cell">${progBarHtml(memoryColors(items))}` +
     `<span class="done-nums ${tried > 0 ? numCls : "is-dim"}">${tried}/${total}</span></span></td>`;
 }
 
@@ -99,9 +99,9 @@ mixinMethods(FirzanApp, class StatsMethods {
     }
   }
 
-  // A forecast column can be too narrow for "Today" / "Tmrw" / "Mon": fall back to shorter labels
+  // A forecast column can be too narrow for "Today" / "Mon": fall back to shorter labels
   _fitForecastLabels() {
-    const short = { Today: "Tdy", Tmrw: "Tm" };
+    const short = { Today: "Tdy" };
     document.querySelectorAll("#stats-forecast-chart .forecast-lbl").forEach((el) => {
       const full = el.dataset.fullLbl || el.textContent;
       el.dataset.fullLbl = full;
@@ -385,7 +385,7 @@ mixinMethods(FirzanApp, class StatsMethods {
     document.getElementById("stats-ribbon").classList.toggle("hidden", lichess);
     document.getElementById("stats-meta-summary").title = "";
     const kpiGrid = document.getElementById("stats-kpi-grid");
-    kpiGrid.classList.toggle("kpi-6", !games);
+    kpiGrid.classList.toggle("kpi-6", !games); // Games has four
     kpiGrid.classList.remove("hidden");
     this._applyStatsCollapsed();
     if (lichess) {
@@ -403,11 +403,11 @@ mixinMethods(FirzanApp, class StatsMethods {
 
     const metaEl = document.getElementById("stats-meta-summary");
     if (scope === "all") {
-      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines · ${s.tried || 0} tried`;
+      metaEl.textContent = `${s.ex_total || 0} exercises · ${s.op_total || 0} opening lines · ${s.tried || 0} started`;
     } else if (scope === "openings") {
-      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} tried`;
+      metaEl.textContent = `${s.total || 0} opening lines · ${s.tried || 0} started`;
     } else {
-      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} tried`;
+      metaEl.textContent = `${s.total || 0} exercises · ${s.tried || 0} started`;
     }
 
     const act = st.activity || {};
@@ -444,7 +444,7 @@ mixinMethods(FirzanApp, class StatsMethods {
         ? `actual ${Math.round(accLife)}% · target ${targetRet}%`
         : `target ${targetRet}% · no reviews yet`);
     const retTip = hasRet
-      ? "Predicted recall: the chance FSRS gives, averaged over every studied item, that you'd solve it " +
+      ? "Predicted recall: the chance FSRS gives, averaged over every card you have started, that you'd solve it " +
         "if it were shown right now. Most items aren't due yet, so this is usually near or above target.\n" +
         "Actual: the share of reviews you passed in the last 7 days. Reviews happen when items are due, " +
         "when recall is lowest, so this runs lower than the prediction.\n" +
@@ -462,7 +462,7 @@ mixinMethods(FirzanApp, class StatsMethods {
         { k: "Target", v: `${targetRet}%` },
       ] : [],
       note: hasRet
-        ? "Predicted is the average chance that you'd solve a card if it were shown now. Reviews come when that chance is lowest, so the share you pass runs lower."
+        ? "Predicted is the average chance that you'd solve a card if it were shown now. Reviews come when that chance is lowest, so the share you pass runs lower. Hard counts as a pass here, but not in Clean recall below."
         : "Complete drills to measure it.",
     };
 
@@ -481,6 +481,10 @@ mixinMethods(FirzanApp, class StatsMethods {
         { k: "Started", v: `${triedCnt} of ${totalCnt}` },
         { k: "Mastered", v: `${masteredCnt}`, cls: masteredCnt ? "mastered" : "is-dim" },
         { k: "New", v: `${s.new || 0}` },
+        ...[["openings", "Openings", this.state?.openings], ["exercises", "Exercises", this.state?.exercises]].flatMap(([key, name, rows]) => {
+          const finish = scope === "all" || scope === key ? this._finish(rows || []) : null;
+          return finish ? [{ k: scope === "all" ? `${name} all started by` : "All started by", v: finish.text }] : [];
+        }),
       ],
       note: "Mastered: memory of 21 days or more.",
     };
@@ -498,7 +502,7 @@ mixinMethods(FirzanApp, class StatsMethods {
         { k: "Median", v: medStabTxt },
         { k: "Struggling lately", v: String(struggling) },
       ] : [],
-      note: "How long until your chance of recalling a card falls to 90%, over every card you have studied.",
+      note: "How long until your chance of recalling a card falls to 90%, over every card you have started.",
     };
 
     // 4. Workload (Due Now + Next 7d + Leeches)
@@ -508,15 +512,20 @@ mixinMethods(FirzanApp, class StatsMethods {
     const leechHtml = `<span class="${leechCnt > 0 ? "sub-bad" : ""}">${leechCnt} ${leechCnt === 1 ? "leech" : "leeches"}</span>`;
     const todayForecast = (st.forecast || []).find((d) => d.day_offset === 0);
     const laterToday = todayForecast ? Math.max(0, (todayForecast.count || 0) - dueCnt) : 0;
-    const workSub = laterToday > 0
-      ? `+${laterToday} later today · ${next7d} next 7d`
-      : `${next7d} next 7d · ${leechHtml}`;
+    const dueKinds = {};
+    for (const x of [...(scope === "openings" ? [] : this.state?.exercises || []), ...(scope === "exercises" ? [] : this.state?.openings || [])]) {
+      if (x.state === "due") dueKinds[this._kind(x)] = (dueKinds[this._kind(x)] || 0) + 1;
+    }
+    const dueTime = this._aboutTime(this._secondsFor(dueKinds));
+    const workSub = [dueTime || (laterToday > 0 ? "" : leechHtml),
+      laterToday > 0 ? `+${laterToday} later today` : `${next7d} next 7d`].filter(Boolean).join(" · ");
 
     const workHud = {
       title: "Workload",
       badge: `${dueCnt} due now`,
       badgeCls: dueCnt > 0 ? "due" : "",
       rows: [
+        ...(dueTime ? [{ k: "Time for what's due", v: dueTime }] : []),
         { k: "Later today", v: `${laterToday}` },
         { k: "Next 7 days", v: `${next7d}` },
         { k: "Leeches", v: `${leechCnt}`, cls: leechCnt ? "bad" : "is-dim" },
@@ -582,12 +591,12 @@ mixinMethods(FirzanApp, class StatsMethods {
         <div class="kpi-value ${retCls}">${retTxt}</div>
         <div class="kpi-sub">${retSub}</div>
       </div>
-      <div class="kpi-card" ${hudAttrs(covHud, `${triedCnt} started · ${masteredCnt} mastered (21d+ stability) · ${s.new || 0} new`)}>
+      <div class="kpi-card" ${hudAttrs(covHud, `${triedCnt} started · ${masteredCnt} mastered (memory of 21 days or more) · ${s.new || 0} new`)}>
         <div class="kpi-label">Coverage</div>
         <div class="kpi-value ${triedCnt > 0 ? "" : "is-dim"}">${covTxt}</div>
         <div class="kpi-sub">${escapeHtml(covSub)}</div>
       </div>
-      <div class="kpi-card" ${hudAttrs(stabHud, "Average memory across studied items: how long until your chance of recalling one falls to 90%")}>
+      <div class="kpi-card" ${hudAttrs(stabHud, "Average memory of the cards you have started: how long until your chance of recalling one falls to 90%")}>
         <div class="kpi-label">Memory · average</div>
         <div class="kpi-value ${hasStab ? "" : "is-dim"}">${escapeHtml(st.avg_stability_text || "—")}</div>
         <div class="kpi-sub">${escapeHtml(stabSub)}</div>
@@ -692,35 +701,36 @@ mixinMethods(FirzanApp, class StatsMethods {
     const memMeta = document.getElementById("stats-memory-meta");
     if (memMeta) {
       const studied = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
-      memMeta.textContent = `${studied} studied · ${mat.unseen || 0} unseen`;
+      memMeta.textContent = `${studied} started · ${mat.unseen || 0} new`;
     }
     const memBody = document.getElementById("stats-memory-body");
     if (memBody) {
       const mTot = Math.max(1, mat.total || 0);
       const pctOf = (v) => (v > 0 ? Math.max(1.5, (100 * v) / mTot) : 0);
       const mStages = [
-        { key: "mastered", label: "Mastered", val: mat.mastered || 0, tip: "21d+ stability" },
-        { key: "young", label: "Young", val: mat.young || 0, tip: "1–21d stability" },
-        { key: "learning", label: "Learning", val: mat.learning || 0, tip: "<1d stability or relearning" },
-        { key: "unseen", label: "Unseen", val: mat.unseen || 0, tip: "Not yet reviewed" },
+        { key: "mastered", label: "Mastered", val: mat.mastered || 0, tip: "Memory of 21 days or more" },
+        { key: "young", label: "Learned", val: mat.young || 0, tip: "Memory of 1 to 21 days" },
+        { key: "learning", label: "Learning", val: mat.learning || 0, tip: "Memory under a day, or missed last time" },
+        { key: "unseen", label: "New", val: mat.unseen || 0, tip: "Not started yet" },
       ];
       const studiedTot = (mat.mastered || 0) + (mat.young || 0) + (mat.learning || 0);
-      // The Young part shows its cards' own memory, from almost mastered to just learned
+      // The Learned part shows its cards' own memory, from almost mastered to just learned
       const inScope = [...(scope === "openings" ? [] : this.state?.exercises || []),
         ...(scope === "exercises" ? [] : this.state?.openings || [])];
       const young = stripBackground(memoryColors(inScope.filter((ex) =>
         ex.state !== "retired" && ex.status === "solved" && !ex.mastered && ex.stability >= 1)));
       const stageHud = Object.fromEntries(mStages.map((x) => {
           const shareAll = Math.round((100 * x.val) / mTot);
-          const mRows = [{ k: "Range", v: x.tip }];
+          const mRows = [];
           if (x.key !== "unseen" && studiedTot > 0) {
-            mRows.push({ k: "Share of studied", v: `${Math.round((100 * x.val) / studiedTot)}% (${x.val}/${studiedTot})` });
+            mRows.push({ k: "Share of started", v: `${Math.round((100 * x.val) / studiedTot)}% (${x.val}/${studiedTot})` });
           }
           return [x.key, encodeHud({
             title: `${x.label} cards`,
             badge: `${x.val} · ${shareAll}%`,
             badgeCls: x.key === "mastered" ? "mastered" : x.key === "young" ? "good" : x.key === "learning" ? "due" : "",
             rows: mRows,
+            note: `${x.tip}.`,
           })];
         }));
       const barSegs = mStages
@@ -745,7 +755,7 @@ mixinMethods(FirzanApp, class StatsMethods {
           title: `${f.label} cards`,
           badge: `${f.val} · ${Math.round((100 * f.val) / Math.max(1, formTotal))}%`,
           note: `${f.rule[0].toUpperCase()}${f.rule.slice(1)}.`,
-          footLeft: `${formTotal} studied cards`,
+          footLeft: `${formTotal} started cards`,
           footRight: jump ? "Click to drill" : "",
           footRightCls: jump ? "due" : "",
         };
@@ -816,8 +826,10 @@ mixinMethods(FirzanApp, class StatsMethods {
           ? `<span class="kind-dot ${isRep ? "op" : "ex"}" title="${isRep ? "Opening repertoire" : "Exercise book"}"></span>`
           : "";
         const bookItems = (isRep ? this.state?.openings : this.state?.exercises) || [];
-        const startedHtml = startedCellHtml(b.db_label, bookItems.filter((e) => e.db_name === b.db_name),
-          isRep ? "line" : "exercise", b, "val-strong");
+        const inBook = bookItems.filter((e) => e.db_name === b.db_name);
+        const noun = isRep ? "line" : "exercise";
+        const startedHtml = startedCellHtml(b.db_label, inBook, noun, b, "val-strong",
+          this._memoryHudFinish(b.db_label, inBook, noun, { shared: true }));
         const hoverCta = `<span class="row-hover-cta" aria-hidden="true">${b.due > 0 ? "Drill due →" : "Drill →"}</span>`;
         const hasStabB = b.avg_stability_text && b.avg_stability_text !== "—";
         const stabClsB = hasStabB ? dcStabClass(b.avg_stability) : "is-dim";
@@ -887,10 +899,12 @@ mixinMethods(FirzanApp, class StatsMethods {
   _renderRankedTable(ranking, items, scope, count = items.length) {
     const body = document.getElementById("stats-trouble-body");
     const empty = ranking === "leeches"
-      ? "No leeches. A card qualifies after two lapses, or one with D ≥ 8.2."
+      ? "No leeches. A card qualifies after two lapses, or after one if its difficulty is 8.2 or more out of 10."
       : "None. A card is listed while its last five reviews include an Again or a Hard.";
     document.getElementById("btn-drill-trouble").disabled = !items.length;
-    this._setStatsAccPill("trouble", count > items.length ? `Top ${items.length} of ${count}` : String(count));
+    // One Again or Hard is enough for the Hardest list, so how many there are says little
+    this._setStatsAccPill("trouble", count <= items.length ? String(count)
+      : `Top ${items.length}${ranking === "leeches" ? ` of ${count}` : ""}`);
     if (!items.length) {
       body.innerHTML = `<tr><td colspan="5" class="stats-empty">${empty}</td></tr>`;
       return;

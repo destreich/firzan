@@ -324,6 +324,7 @@ def dashboard(app):
             started=started,
             reviewed=reviewed,
             seconds=seconds,
+            timed=len(durations) >= 5,  # measured, not the guess for a kind you've hardly drilled
             sample=sample,
             recall=round(100 * recall),
             recommended=math.ceil(cap * snapshot.get("fraction", fraction)),

@@ -202,7 +202,7 @@
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
                   <span>Auto replies</span>
                 </button>
-                <button class="btn btn-ghost btn-sm" id="btn-flip" title="View the position from the other side of the board (F).">
+                <button class="btn btn-ghost btn-sm" id="btn-flip" title="View the position from the other side of the board (F)">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
                   <span>Flip</span>
                 </button>
@@ -270,7 +270,7 @@
 
               <!-- Action Row -->
               <div class="action-row">
-                <button class="btn btn-quiet hide-in-games" id="btn-hint" title="Highlight the piece to move. Using a hint can affect your grade (H).">
+                <button class="btn btn-quiet hide-in-games" id="btn-hint" title="Highlight the piece to move. Using a hint can affect your grade (H)">
                   <svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
                   <span>Hint</span>
                 </button>
@@ -307,11 +307,11 @@
                   <svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18"/><polyline points="7 14 11 10 14 13 20 7"/></svg>
                   <span>Review last attempt</span>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-game-start" title="Start guessing moves for the selected side (Space).">
+                <button class="btn btn-primary hidden" id="btn-game-start" title="Start guessing moves for the selected side (Space)">
                   <span>Start</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
-                <button class="btn btn-primary hidden" id="btn-drill-now" title="Switch from learning the solution to trying it yourself (Space).">
+                <button class="btn btn-primary hidden" id="btn-drill-now" title="Switch from learning the solution to trying it yourself (Space)">
                   <span>Drill it</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -319,7 +319,7 @@
                   <svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h10M7 12c5 0 5-7 10-7M7 12c5 0 5 7 10 7"/></svg>
                   <span>Explorer</span>
                 </button>
-                <button class="btn btn-primary" id="btn-next" title="Advance to the next item in the current queue (Space).">
+                <button class="btn btn-primary" id="btn-next" title="Advance to the next item in the current queue (Space)">
                   <span>Next</span>
                   <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -417,7 +417,7 @@
               </div>
               <div class="filter-group show-in-games">
                 <label for="filter-game-era">Era</label>
-                <select id="filter-game-era"></select>
+                <select id="filter-game-era" title="Show games from one decade"></select>
               </div>
               <div class="filter-group show-in-games">
                 <label for="filter-game-status">Status</label>
@@ -443,7 +443,7 @@
               </div>
               <div class="filter-group hide-in-games">
                 <label for="filter-chapter">Chapter</label>
-                <select id="filter-chapter"></select>
+                <select id="filter-chapter" title="Show one chapter, or every chapter of an opening family"></select>
               </div>
               <div class="filter-group hide-in-games">
                 <label for="filter-status">Status</label>
@@ -454,7 +454,7 @@
                   <option value="new">New only</option>
                   <option value="started">Started</option>
                   <option value="added">Newly added</option>
-                  <option value="failed">Last failed</option>
+                  <option value="failed">Missed last time</option>
                   <option value="struggling">Struggling</option>
                   <option value="leeches">Leeches</option>
                   <option value="mastered">Mastered (21d+)</option>
@@ -471,7 +471,7 @@
                   <option value="random">Random</option>
                 </select>
               </div>
-              <label class="toggle-chip hide-in-games">
+              <label class="toggle-chip hide-in-games" title="Retired cards never come up for review. You retire one from its ⋯ menu">
                 <input type="checkbox" id="filter-hide-retired" checked>
                 <span>Hide retired</span>
               </label>
@@ -495,14 +495,13 @@
               <table class="queue-table" id="queue-table">
                 <thead>
                   <tr>
-                    <th class="col-res" title="Result of the last review">Last</th>
                     <th class="col-due">Due</th>
                     <th class="col-book" id="th-book">Book</th>
                     <th class="col-ch">Chapter</th>
                     <th class="col-ref" id="th-ref">#</th>
                     <th class="col-side">Side</th>
                     <th class="col-moves">Moves</th>
-                    <th class="col-hist" title="Last 5 reviews (oldest to newest)">Hist</th>
+                    <th class="col-hist" data-hud="{&quot;title&quot;:&quot;Last 5 reviews&quot;,&quot;rows&quot;:[{&quot;k&quot;:&quot;Again&quot;,&quot;v&quot;:&quot;missed&quot;,&quot;dot&quot;:&quot;var(--bad)&quot;},{&quot;k&quot;:&quot;Hard&quot;,&quot;v&quot;:&quot;with help or a slip&quot;,&quot;dot&quot;:&quot;var(--diff-hard)&quot;},{&quot;k&quot;:&quot;Good&quot;,&quot;v&quot;:&quot;clean&quot;,&quot;dot&quot;:&quot;var(--mat-young)&quot;},{&quot;k&quot;:&quot;Easy&quot;,&quot;v&quot;:&quot;marked by you&quot;,&quot;dot&quot;:&quot;var(--mat-mastered)&quot;}],&quot;note&quot;:&quot;Oldest on the left. An empty square is a review still to come.&quot;}">Last 5</th>
                     <th class="col-rec" title="Your predicted chance of recalling it right now">Recall</th>
                     <th class="col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                     <th class="col-menu"></th>
@@ -511,13 +510,13 @@
                 <tbody id="queue-body"></tbody>
               </table>
             </div>
-            <div class="queue-legend hidden" id="queue-legend" aria-hidden="true">
-              <span class="ql-item"><span class="ql-sw due"></span>Due</span>
-              <span class="ql-item"><span class="ql-sw fail"></span>Relearn</span>
-              <span class="ql-item"><span class="ql-sw good"></span>Learned</span>
-              <span class="ql-item"><span class="ql-sw mastered"></span>Mastered</span>
-              <span class="ql-item"><span class="ql-sw new"></span>New</span>
-              <span class="ql-item hidden" id="ql-item-retired"><span class="ql-sw retired"></span>Retired</span>
+            <div class="queue-legend hidden" id="queue-legend">
+              <span class="ql-item" title="Ready for review now"><span class="ql-sw due"></span>Due</span>
+              <span class="ql-item" title="Missed last time: it comes back within minutes until you pass it"><span class="ql-sw fail"></span>Relearn</span>
+              <span class="ql-item" title="Passed, with a memory under 21 days. Blue is a weak memory, green a strong one"><span class="ql-sw good"></span>Learned</span>
+              <span class="ql-item" title="Memory of 21 days or more"><span class="ql-sw mastered"></span>Mastered</span>
+              <span class="ql-item" title="Not started yet"><span class="ql-sw new"></span>New</span>
+              <span class="ql-item hidden" id="ql-item-retired" title="Taken out of your drills. Its history is kept"><span class="ql-sw retired"></span>Retired</span>
             </div>
             </div>
           </div>
@@ -666,7 +665,7 @@
                         <tr>
                           <th class="col-name" id="stats-breakdown-col">Name</th>
                           <th class="num col-done" title="Items reviewed at least once">Started</th>
-                          <th class="num col-mast" title="Mastered: stability of 21 days or more">Mast</th>
+                          <th class="num col-mast" title="Mastered: memory of 21 days or more">Mast</th>
                           <th class="num col-due" title="Due for review now">Due</th>
                           <th class="num col-acc" title="Accuracy: share of all reviews passed">Acc</th>
                           <th class="num col-avgs" title="Average memory: how long until your chance of recalling one falls to 90%">Memory</th>
@@ -704,7 +703,7 @@
                       <div class="stats-sheet-head-right">
                         <div class="scope-switcher scope-sm" id="stats-trouble-sort" role="group" aria-label="Which trouble cards">
                           <button type="button" class="scope-btn active" data-trouble="hardest" aria-pressed="true" title="Cards with an Again or Hard in their last five reviews: the most first, then the weakest memory.">Hardest</button>
-                          <button type="button" class="scope-btn" data-trouble="leeches" aria-pressed="false" title="Leeches, most lapses first. A leech has at least two lapses, or one lapse with D of 8.2 or higher.">Leeches</button>
+                          <button type="button" class="scope-btn" data-trouble="leeches" aria-pressed="false" title="Leeches, most lapses first. A leech has at least two lapses, or one lapse and a difficulty of 8.2 or more out of 10.">Leeches</button>
                         </div>
                         <button class="btn btn-secondary btn-xs" id="btn-drill-trouble" title="Drill this list in order, even cards that aren't due.">Drill these</button>
                       </div>
@@ -714,7 +713,7 @@
                         <thead>
                           <tr>
                             <th class="col-pos">Position</th>
-                            <th class="num col-hist" title="Last 5 reviews (oldest to newest)">Last 5</th>
+                            <th class="num col-hist" data-hud="{&quot;title&quot;:&quot;Last 5 reviews&quot;,&quot;rows&quot;:[{&quot;k&quot;:&quot;Again&quot;,&quot;v&quot;:&quot;missed&quot;,&quot;dot&quot;:&quot;var(--bad)&quot;},{&quot;k&quot;:&quot;Hard&quot;,&quot;v&quot;:&quot;with help or a slip&quot;,&quot;dot&quot;:&quot;var(--diff-hard)&quot;},{&quot;k&quot;:&quot;Good&quot;,&quot;v&quot;:&quot;clean&quot;,&quot;dot&quot;:&quot;var(--mat-young)&quot;},{&quot;k&quot;:&quot;Easy&quot;,&quot;v&quot;:&quot;marked by you&quot;,&quot;dot&quot;:&quot;var(--mat-mastered)&quot;}],&quot;note&quot;:&quot;Oldest on the left. An empty square is a review still to come.&quot;}">Last 5</th>
                             <th class="num col-laps" title="Lapses: times rated Again">Lapses</th>
                             <th class="num col-stab" title="Memory: how long until your chance of recalling it falls to 90%">Memory</th>
                             <th class="num col-due">Due</th>
@@ -804,6 +803,9 @@
                       <th class="num col-games" title="Your games that reached this opening or chapter">Games</th>
                       <th class="num col-inbook" title="Your moves from the repertoire, on average, before the game left it">In book</th>
                       <th class="num col-score" title="Your score in these games (a draw counts half)">Score</th>
+                      <th class="num col-left" title="Games where you left your repertoire first">You left</th>
+                      <th class="num col-left" title="Games where your opponent left your repertoire first">They left</th>
+                      <th class="num col-recall" title="Clean recall of these lines when you drill them: rated Good or Easy, without a hint or a slip">Recall</th>
                       <th class="num col-last" title="Your last game in it">Last</th>
                     </tr>
                   </thead>
