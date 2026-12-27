@@ -214,6 +214,29 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(mistakes(*wrong, review(5), review(3)), [])
 
 
+class PaceTests(unittest.TestCase):
+    def graded(self, *gaps, kind="opening", start=0, **study):
+        """Reviews with these seconds between them, after a first one."""
+        found = [dict(kind=kind, id="x", ts=start, study=study)]
+        for gap in gaps:
+            found.append(dict(kind=kind, id="x", ts=found[-1]["ts"] + gap, study=study))
+        return found
+
+    def test_leaving_the_app_open_on_a_card_does_not_slow_the_pace(self):
+        # `seconds` runs on while you're away, so it has no say in it
+        self.assertEqual(training.paces(self.graded(20, 40, 5915, 30, seconds=5915)), {"opening": (30, 3)})
+
+    def test_slow_cards_count_in_the_pace(self):
+        self.assertEqual(training.paces(self.graded(10, 10, 10, 90))["opening"], (30, 4))
+
+    def test_each_kind_of_card_has_its_pace_whatever_the_order_reviews_came_in(self):
+        events = [*self.graded(10, 20), *self.graded(50, 70, kind="exercise", start=1000),
+                  *self.graded(5, 7, kind="exercise", start=2000, personal=True)]
+        found = training.paces(events[::-1])
+        self.assertEqual(found, {"opening": (15, 2), "exercise": (60, 2), "personal": (6, 2)})
+        self.assertEqual(training.paces([]), {})
+
+
 class BookRuleTests(unittest.TestCase):
     def test_sideline_rule_defaults_and_validation(self):
         books = training.options({"books": {

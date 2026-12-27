@@ -12,6 +12,8 @@ import srs
 KNOWN_DAYS = 3  # clean on this many of its latest review days in a row: you know the move
 MAX_KNOWN_MOVES = 3  # first moves a main line can skip
 DAY = 86400
+BREAK = 120  # seconds from one grade to the next: longer, and you were away or doing something else
+PACE_REVIEWS = 100  # the latest of a kind that set its pace
 
 
 def options(raw):
@@ -260,6 +262,24 @@ def delayed_reviews(events, day):
         seen.add(pair)
 
 
+def category(event):
+    return "personal" if (event.get("study") or {}).get("personal") else event["kind"]
+
+
+def paces(events):
+    """Seconds a card of each kind takes you: {kind: (average, how many it's from)}.
+
+    From one grade to the next, so with the time to read the answer. An average, as it is multiplied
+    by a number of cards: a median would leave out the slow ones."""
+    gaps = defaultdict(list)
+    last = None
+    for e in sorted((e for e in events if e.get("kind") in ("exercise", "opening")), key=lambda e: e["ts"]):
+        if last is not None and 0 < e["ts"] - last < BREAK:
+            gaps[category(e)].append(e["ts"] - last)
+        last = e["ts"]
+    return {kind: (statistics.fmean(found[-PACE_REVIEWS:]), len(found)) for kind, found in gaps.items()}
+
+
 def dashboard(app):
     extra = app.ledger.extra
     day = app.progress.day
@@ -288,15 +308,13 @@ def dashboard(app):
         personal=app.cfg["training"]["personal"],
     )
     snapshots = extra.setdefault("limits", {})
+    pace = paces(app.ledger.events)
     for kind, items in groups.items():
         prog = app.rep_progress if kind == "opening" else app.progress
-
-        def category(e):
-            return "personal" if e["study"].get("personal") else e["kind"]
-
         cohort = [e for e in delayed if category(e) == kind and day(e["ts"]) < today and now - e["ts"] < 30 * DAY]
-        durations = [e["study"]["seconds"] for e in events if category(e) == kind and e["study"].get("seconds", 0) > 0]
-        seconds = int(statistics.median(durations[-60:])) if len(durations) >= 5 else (90 if kind == "exercise" else 35)
+        average, measured = pace.get(kind, (0, 0))
+        timed = measured >= 5
+        seconds = max(1, round(average)) if timed else 90 if kind == "exercise" else 35
         cap = maximum[kind]
         sample = len(cohort)
         # A pass is what the scheduler counts as one: Hard (say, one slip in a line) or better
@@ -324,7 +342,7 @@ def dashboard(app):
             started=started,
             reviewed=reviewed,
             seconds=seconds,
-            timed=len(durations) >= 5,  # measured, not the guess for a kind you've hardly drilled
+            timed=timed,  # measured, not the guess for a kind you've hardly drilled
             sample=sample,
             recall=round(100 * recall),
             recommended=math.ceil(cap * snapshot.get("fraction", fraction)),

@@ -1010,6 +1010,14 @@ class TestNewLineOrder(unittest.TestCase):
         self.assertEqual(self._suggested(*[again] * 10, *[good] * 10), 2)
         self.assertEqual(self._suggested(*[again] * 19), 8)  # too few to judge
 
+    def test_the_suggested_limit_is_halved_when_due_lines_take_over_half_an_hour_at_your_pace(self):
+        for ln in self.app.openings:
+            self.app.rep_progress.record(ln.id, now=time.time() - 60 * 86400)
+        due = len(self.app.openings)
+        for minutes, suggested in ((29, 8), (31, 4)):
+            with unittest.mock.patch("training.paces", return_value={"opening": (minutes * 60 / due, 5)}):
+                self.assertEqual(self._suggested(), suggested)
+
 
 if __name__ == "__main__":
     unittest.main()
