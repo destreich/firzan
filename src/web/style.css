@@ -6617,13 +6617,14 @@ input.queue-search {
 .lc-bp-fill.is-sub {
   opacity: 0.7;
 }
+/* The numbers have the same width in every row, or the bars before them wouldn't line up */
 .lc-bp-cnt {
-  min-width: 2.2ch;
+  min-width: calc(var(--cnt-digits, 3) * 1.1ch);
   text-align: right;
   color: var(--text-strong);
 }
 .lc-bp-pct {
-  min-width: 3.4ch;
+  min-width: 5ch;
   text-align: right;
   color: var(--text-muted);
   font-size: var(--fs-xs);

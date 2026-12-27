@@ -617,7 +617,7 @@ mixinMethods(FirzanApp, class StatsLichessMethods {
             ${sitHtml}
           </div>
           <div class="lc-bp-table-wrap">
-            <table class="stats-table stats-table-blunder-phase">
+            <table class="stats-table stats-table-blunder-phase" style="--cnt-digits:${String(maxPhCount).length}">
               <thead>
                 <tr>
                   <th>Phase / Sub-category</th>

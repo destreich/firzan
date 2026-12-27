@@ -2386,6 +2386,21 @@ test("game mistakes: a missed win and a punished blunder from Lichess games beco
   await page.click('#stats-lc-blunders-bar [data-bp-toggle="Opening"]');
   const subRow = page.locator('#stats-lc-blunders-bar .lc-bp-sub-row[data-bp-sub="Development and early tactics"]');
   await expect(subRow).toBeVisible();
+  // The bars line up, whatever the numbers beside them, in the sub-categories too
+  const lefts = await page.evaluate(() => {
+    const a = window.app;
+    const real = a.statsData.lichess.blunder_phases;
+    const fake = structuredClone(real);
+    const shown = fake[a.lcSide || "all"] || fake.all;
+    shown.phases.forEach((p, i) => Object.assign(p, [{ count: 7, pct: 1 }, { count: 263, pct: 55 }, { count: 1119, pct: 100 }][i]));
+    shown.phases[0].subs.forEach((s, i) => Object.assign(s, { count: 1 + 11 * i, pct: 100 }));
+    a._renderLichessBlundersBar(a.state.lichess, fake);
+    const found = [...document.querySelectorAll("#stats-lc-blunders-bar .lc-bp-track")].map((e) => Math.round(e.getBoundingClientRect().left * 10) / 10);
+    a._renderLichessBlundersBar(a.state.lichess, real);
+    return found;
+  });
+  expect(lefts.length).toBeGreaterThan(3);
+  expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
   await subRow.click();
   await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
   await expect(page.locator("#filter-chapter")).toHaveValue("Opening");
