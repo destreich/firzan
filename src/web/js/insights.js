@@ -86,7 +86,6 @@ mixinMethods(FirzanApp, class InsightMethods {
     const change = delta===null ? "—" : `${delta>0?"+":""}${delta} pp`;
     const sources = data.sources.filter(r=>group==="All" || r.group===group);
     const ids = new Set(sources.map(r=>r.db));
-    const repeat = data.mistakes.find(m=>ids.has(this._findRow(m.id)?.db_name));
     const sourceName = (label,side,chapter) => {
       if (scope!=="all") return escapeHtml(chapter ? (side||label)+" · "+chapter : label);
       const target = label==="Openings" ? "openings" : "exercises";
@@ -106,11 +105,6 @@ mixinMethods(FirzanApp, class InsightMethods {
       scope==="exercises" ? metric("First move",share(c.first_clean,c.first_n),"Unassisted")+
       metric("Full solution",share(c.complete,c.lines),"Multi-move exercises") :
       metric("Assisted",c.hint||0,"Hint, correction or Hard","is-warn")+metric("Missed",c.miss||0,"Rated Again","is-bad");
-    // Named as in the table above: an opening by its side, an exercise by its book
-    const mistakeName = r => [r.kind==="opening" ? r.side : r.db_label, r.event].filter(Boolean).join(" · ");
-    const practice = repeat ? `<div class="insight-tip"><span class="insight-tip-label">Most repeated mistake</span>${escapeHtml(mistakeName(this._findRow(repeat.id)))} ·
-      ${repeat.count} delayed reviews with an error at move ${Math.floor(repeat.ply/2)+1}
-      <button class="btn btn-secondary btn-xs" title="Retry this decision without changing its grade or due date." data-practice="${escapeHtml(repeat.id)}" data-ply="${repeat.ply}">Practise ungraded →</button></div>` : "";
     // The headline figures are the predicted and actual recall above; the delayed (clean) recall
     // totals sit in the fold, with the per-source breakdown in the table
     const pill = `by ${scope==="all" ? "training" : "source"} · ${days}d`;
@@ -125,9 +119,8 @@ mixinMethods(FirzanApp, class InsightMethods {
             "No delayed reviews in either period. New cards and same-day retries are excluded.",
             shown.map(r=>rate(r.current)))}
         </div>
-        ${this._recallTrendHtml(insights?.trend?.[group] || [])}
+        ${this._repeatedHtml(data.mistakes.filter(m=>ids.has(this._findRow(m.id)?.db_name)),days)}
       </div>
-      ${practice}
       <details class="insight-help"><summary>Delayed recall totals · how recall is counted</summary>
       <div class="insight-values">
         ${metric("Clean recall",percent(c.clean,c.total),`${c.clean||0} of ${c.total||0} reviews`)}
@@ -141,41 +134,28 @@ mixinMethods(FirzanApp, class InsightMethods {
     this._applyStatsCollapsed();
   }
 
-  // Recall week by week, the latest on the right, with your target as a dashed line. A week without
-  // reviews leaves a gap in the line
-  _recallTrendHtml(all) {
-    const first = all.findIndex(w=>w.total);
-    const weeks = first < 0 ? [] : all.slice(first);
-    const target = Math.round(this.statsData.target_retention ?? 90);
-    const head = `<div class="trend-head" title="Of the first tries at a card each day, at least 12 hours after its last review, the share you passed. Hard counts as a pass, as it does for your target.">
-      <span>Passed, week by week</span><span class="trend-target">target ${target}%</span></div>`;
-    if (weeks.filter(w=>w.total).length < 2) {
-      return `<div class="recall-trend">${head}<p class="insight-empty">Two weeks with reviews start the line.</p></div>`;
-    }
-    const rates = weeks.map(w=>w.total ? 100*w.passed/w.total : null);
-    const low = Math.min(target,...rates.filter(r=>r!==null)) < 50 ? 0 : 50;
-    const y = r => 100 - 100*(r-low)/(100-low);
-    const x = i => 100*(i+0.5)/weeks.length;
-    let path = "";
-    rates.forEach((r,i)=>{ if (r!==null) path += `${i && rates[i-1]!==null ? "L" : "M"}${x(i).toFixed(2)} ${y(r).toFixed(2)}`; });
-    const today = this._todayKey().split("-").map(Number);
-    const dayText = back => new Date(today[0],today[1]-1,today[2]-back).toLocaleDateString([],{day:"numeric",month:"short"});
-    const cols = weeks.map((w,i)=>{
-      const back = 7*(weeks.length-1-i);
-      const hud = {title:`${dayText(back+6)} – ${dayText(back)}`, badge:w.total?`${Math.round(rates[i])}%`:"No reviews",
-        rows:w.total?[{k:"Passed",v:`${w.passed} of ${w.total}`},{k:"Clean",v:`${w.clean} of ${w.total}`}]:[]};
-      const text = w.total ? `${hud.title}: passed ${w.passed} of ${w.total}` : `${hud.title}: no reviews`;
-      return `<div class="trend-col" ${hudAttrs(hud,text)} data-hud-above>${w.total?`<i style="top:${y(rates[i]).toFixed(2)}%"></i>`:""}</div>`;
+  // The moves you keep getting wrong, the most often first. The right move isn't shown, not even in
+  // the popup, because a click asks you for it
+  _repeatedHtml(mistakes, days) {
+    // Named as in the table beside it: an opening by its side, an exercise by its book
+    const name = r => [r.kind==="opening" ? r.side : r.db_label, r.event].filter(Boolean).join(" · ");
+    const rows = mistakes.map(m=>{
+      const row = this._findRow(m.id);
+      const move = `move ${Math.floor(m.ply/2)+1}`;
+      const played = (m.played||[]).map(p=>p.san);
+      const hud = {title:name(row), badge:`Move ${Math.floor(m.ply/2)+1}`,
+        rows:[...(m.played||[]).map(p=>({k:`Played ${p.san}`,v:`${p.count}×`})),
+          ...(m.helped?[{k:"Needed help",v:`${m.helped}×`}]:[]),
+          {k:"Right since",v:m.since?`${m.since}×`:"Not yet",cls:m.since?"":"bad"}],
+        note:"Click to find the right move, ungraded. Its due date stays."};
+      const text = `${name(row)}, ${move}: wrong ${m.count} times. Practise it ungraded`;
+      return `<button type="button" class="repeat-row" data-practice="${escapeHtml(m.id)}" data-ply="${m.ply}" ${hudAttrs(hud,text)}>
+        <b>${m.count}×</b><span class="repeat-name">${escapeHtml(name(row))}</span>
+        <span class="repeat-move">${move}</span><span class="repeat-played">${played.length?`played ${escapeHtml(played.join(", "))}`:"needed help"}</span></button>`;
     }).join("");
-    const mid = (100+low)/2;
-    return `<div class="recall-trend">${head}
-      <div class="trend-chart" role="img" aria-label="Recall week by week: ${Math.round(rates.find(r=>r!==null))}% in the first week shown, ${Math.round(rates.findLast(r=>r!==null))}% in the latest">
-        <div class="gm-axis" aria-hidden="true">${[low,mid,100].map(t=>`<span style="bottom:${100-y(t)}%">${t}%</span>`).join("")}</div>
-        <div class="trend-plot">${[mid,100].map(t=>`<span class="trend-grid" style="top:${y(t)}%"></span>`).join("")}
-          <span class="trend-goal" style="top:${y(target)}%"></span>
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${path}"/></svg>${cols}</div>
-      </div>
-      <div class="trend-dates"><span>${dayText(7*(weeks.length-1)+6)}</span><span>today</span></div></div>`;
+    return `<div class="repeats"><div class="repeat-head" title="Moves you got wrong, or needed help with, in at least two delayed reviews in the last ${days} days. Two reviews in a row without the mistake take it off the list.">
+      <span>Mistakes you repeat${mistakes.length?` <small>${mistakes.length}</small>`:""}</span>${mistakes.length?"<small>Click one to practise it</small>":""}</div>
+      ${rows ? `<div class="repeat-list">${rows}</div>` : `<p class="insight-empty">None in the last ${days} days.</p>`}</div>`;
   }
 
   // recall: the Clean recall texts. The longest sets the width they all share, so the bars line up

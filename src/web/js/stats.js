@@ -253,7 +253,9 @@ mixinMethods(FirzanApp, class StatsMethods {
     const colsOf = groups.map((g) => parseInt(g.querySelector(".hm-month-grid").style.getPropertyValue("--m-cols"), 10) || 5);
     const dowEl = anki.querySelector(".hm-dow-col");
     const dowW = dowEl ? Math.ceil(dowEl.getBoundingClientRect().width) : 28;
-    const MAX_CELL = 26;
+    // In rem, like everything around it: a fixed size would fill the room that zooming out frees
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const MAX_CELL = Math.round(rem * 0.85);
     const MIN_CELL = 6;
 
     const gapsFor = (cell) => ({
@@ -308,7 +310,7 @@ mixinMethods(FirzanApp, class StatsMethods {
     // In a short window, or with the recall totals open above, the forecast and recent-form
     // bars pack tighter (is-tight) before the squares get tiny or the column has to scroll
     const TIGHT_BELOW = 9;
-    const TIGHT_MAX = 12;
+    const TIGHT_MAX = Math.min(12, MAX_CELL);
     pane?.classList.remove("is-tight");
     const loose = fitAll(MAX_CELL);
     if (pane && (loose.excess > 0 || loose.cell < TIGHT_BELOW)) {

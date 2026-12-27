@@ -4045,22 +4045,48 @@ test("library: a book switched off doesn't show its size as cards you've started
   expect(cell).toBe("–/12");
 });
 
-test("stats: recall week by week leaves a gap for a week without reviews, and explains its table", async ({ app: page }) => {
+test("stats: a mistake you repeat says what you played, not the answer, and a click practises it ungraded", async ({ app: page }) => {
   await page.click("#nav-stats");
-  await expect(page.locator("#insights .recall-trend")).toContainText("Two weeks with reviews start the line.");
-  await page.evaluate(() => {
+  await expect(page.locator("#insights .repeats")).toContainText("None in the last 30 days.");
+  const id = await page.evaluate(() => {
     const a = window.app;
-    const week = (total, passed) => ({ total, passed, clean: 0 });
+    const ex = a.state.exercises[1];
     const row = { total: 10, clean: 5, hint: 3, miss: 2 };
-    a.statsData.insights.trend = { All: [week(0, 0), week(10, 6), week(10, 8), week(0, 0), week(4, 4)] };
-    a.statsData.insights[30].groups = { All: { current: row, previous: {} }, Openings: { current: row, previous: {} } };
+    Object.assign(a.statsData.insights[30], {
+      groups: { All: { current: row, previous: {} }, "Book exercises": { current: row, previous: {} } },
+      sources: [{ group: "Book exercises", db: ex.db_name, label: ex.db_label, side: "", chapter: ex.event, current: row, previous: {} }],
+      mistakes: [{ id: ex.id, ply: 0, count: 4, helped: 1, since: 0, played: [{ san: "Ra2", count: 2 }, { san: "Kf1", count: 1 }] }],
+    });
     a._renderInsights();
+    return ex.id;
   });
-  await expect(page.locator(".trend-col")).toHaveCount(4); // from the first week with reviews
-  await expect(page.locator(".trend-col i")).toHaveCount(3);
-  expect((await page.locator(".trend-plot path").getAttribute("d")).match(/M/g)).toHaveLength(2);
+  const row = page.locator(".repeat-row");
+  await expect(row).toContainText("4×");
+  await expect(row).toContainText("move 1");
+  await expect(row).toContainText("played Ra2, Kf1");
+  await row.hover();
+  await expect(page.locator("#hover-hud")).toContainText("Needed help");
+  await expect(page.locator("#hover-hud")).toContainText("Not yet");
   for (const name of ["Clean recall", "Assisted", "Missed"]) {
     await expect(page.locator("#insights th", { hasText: name })).toHaveAttribute("title", /.+/);
+  }
+  await row.click();
+  await page.waitForFunction((x) => window.app.currentRow?.id === x && window.app.study?.replay, id);
+  await expect(page.locator("#study-chips .study-chip.is-ungraded")).toHaveText("Ungraded");
+});
+
+test("stats: zooming out makes the activity squares smaller, not bigger", async ({ app: page }) => {
+  await page.click("#nav-stats");
+  await expect(page.locator("#stats-activity-heatmap .hm-anki")).toBeVisible();
+  for (const size of [{ width: 2000, height: 1190 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    const cells = await page.evaluate(() => [0.75, 0.9, 1].map((zoom) => {
+      document.documentElement.style.setProperty("--ui-scale", zoom);
+      window.app._fitActivityHeatmap();
+      return parseInt(document.querySelector("#stats-activity-heatmap .hm-anki").style.getPropertyValue("--hm-cell"), 10);
+    }));
+    expect(cells).toEqual([...cells].sort((a, b) => a - b));
+    expect(cells[0]).toBeLessThan(cells[2]);
   }
 });
 

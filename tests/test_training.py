@@ -180,26 +180,38 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result["mistakes"][0]["count"], 2)
         self.assertFalse(stats.review_insights(app, "openings", now)[7]["groups"])
 
-    def test_weekly_recall_counts_hard_as_a_pass_and_ends_with_this_week(self):
+    def test_a_repeated_mistake_says_what_you_played_and_goes_after_two_right_reviews(self):
         from types import SimpleNamespace as NS
+
+        import chess
 
         import stats
         import training
 
         day = training.DAY
         now = 400 * day + 3600
+        start = chess.STARTING_FEN
+        line = NS(id="line", db_name="w", db_label="White", side="White", chapter="Italian")
 
-        def review(age, rating):
-            return dict(kind="opening", id=f"{age}", ts=now - age * day, rating=rating, elapsed_days=2, study=dict(moves=3))
+        def review(age, *errors, **study):
+            errors = [dict(type="miss" if move else "hint", move=move, fen=start, ply=ply) for ply, move in errors]
+            return dict(kind="opening", id="line", ts=now - age * day, rating=1 if errors else 3, elapsed_days=2,
+                        study=dict(moves=3, errors=errors, **study))
 
-        events = [review(200, 3), review(9, 1), review(8, 3), review(2, 2), review(1, 3)]
-        app = NS(progress=NS(day=lambda t: t // day), exercises=[], openings=[],
-                 ledger=NS(events=events, item_id=lambda e: e["id"]))
-        trend = stats.review_insights(app, "all", now)["trend"]["Openings"]
-        self.assertEqual(len(trend), stats.TREND_WEEKS)
-        self.assertEqual(trend[-1], dict(total=2, passed=2, clean=1))
-        self.assertEqual(trend[-2], dict(total=2, passed=1, clean=1))
-        self.assertEqual(sum(w["total"] for w in trend), 4)
+        def mistakes(*events):
+            app = NS(progress=NS(day=lambda t: t // day), exercises=[], openings=[line],
+                     ledger=NS(events=list(events), item_id=lambda e: e["id"]))
+            return stats.review_insights(app, "all", now)[30]["mistakes"]
+
+        wrong = [review(9, (4, "d2d4"), (4, "")), review(8, (4, "d2d4"), (6, "g1f3")), review(7, (4, ""))]
+        [found] = mistakes(*wrong)  # the other move went wrong only once
+        self.assertEqual((found["id"], found["ply"], found["count"], found["helped"], found["since"]),
+                         ("line", 4, 3, 1, 0))
+        self.assertEqual(found["played"], [dict(san="d4", count=2)])
+        self.assertEqual(mistakes(*wrong, review(5))[0]["since"], 1)
+        # A review that started after the move says nothing about it
+        self.assertEqual(mistakes(*wrong, review(5), review(3, start_ply=6))[0]["since"], 1)
+        self.assertEqual(mistakes(*wrong, review(5), review(3)), [])
 
 
 class BookRuleTests(unittest.TestCase):

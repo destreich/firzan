@@ -2,13 +2,15 @@
 import time
 from collections import Counter, defaultdict
 
+import chess
+
 import blunders as blunders_mod
 import games as games_mod
 import srs
 import training
 
 UPCOMING_LIMIT = 60  # cards listed under "Up next" on the Stats page
-TREND_WEEKS = 24  # weeks of recall in the line on the Stats page
+LEARNED_AFTER = 2  # reviews in a row without the mistake that take it off the list of repeated ones
 
 
 def games_by_day(guess_history):
@@ -117,6 +119,14 @@ def game_stats_payload(games, games_by_id, guess_history):
     }
 
 
+def _san(error):
+    """The wrong move of a mistake as it's written, or "" when there was only a hint or the answer."""
+    try:
+        return chess.Board(error["fen"]).san(chess.Move.from_uci(error["move"]))
+    except (KeyError, ValueError, AssertionError):
+        return ""
+
+
 def review_insights(app, scope, now):
     """Aggregate paired windows only on Stats requests. Never infer hints from legacy grades."""
     openings = {line.id: line for line in app.openings}
@@ -147,20 +157,26 @@ def review_insights(app, scope, now):
         result["first_clean"] = sum(e["study"]["first_clean"] for e in first)
         return dict(result)
 
-    # Week by week, the latest week last. Passed counts Hard, as the scheduler and the target do.
-    trend = defaultdict(lambda: [dict(total=0, passed=0, clean=0) for _ in range(TREND_WEEKS)])
-    for age, event, _, group in eligible:
-        week = TREND_WEEKS - 1 - int(age // (7 * training.DAY))
-        if week < 0:
-            continue
-        got = training.metrics([event])
-        for label in ("All", group):
-            row = trend[label][week]
-            row["total"] += 1
-            row["passed"] += int(event["rating"] >= srs.HARD)
-            row["clean"] += got["clean"]
+    # What was played after a mistake: the reviews of each card that reached a move, the latest last
+    reached = defaultdict(list)
+    for _, event, item, _ in eligible:
+        if item is not None and event["id"] == item.id:
+            reached[item.id].append(event)
 
-    windows = {"trend": dict(trend)}
+    def erred(event, ply):
+        return [err for err in event["study"].get("errors", []) if err.get("ply", 0) == ply]
+
+    def repeated(key, ply, batch):
+        """A mistake made at least twice in the period, or None when you've got it right since."""
+        since = [e for e in reached[key] if e["ts"] > batch[-1]["ts"] and e["study"].get("start_ply", 0) <= ply]
+        if len(batch) < 2 or len(since) >= LEARNED_AFTER:
+            return None
+        played = Counter(move for e in batch for move in {_san(err) for err in erred(e, ply)} if move)
+        return dict(id=key, ply=ply, count=len(batch), since=len(since), last=batch[-1]["ts"],
+                    helped=sum(not any(_san(err) for err in erred(e, ply)) for e in batch),
+                    played=[dict(san=san, count=n) for san, n in played.most_common()])
+
+    windows = {}
     for days in (7, 30, 90):
         period = days * training.DAY
         grouped = defaultdict(lambda: [[], []])
@@ -196,13 +212,10 @@ def review_insights(app, scope, now):
                 dict(group=g, db=db, label=label, side=side, chapter=chapter, **pair(batch))
                 for (g, db, label, side, chapter), batch in sources.items()
             ],
-            "mistakes": [
-                dict(id=key, ply=ply, count=len(batch), expected=next((
-                    err.get("expected") for err in batch[-1]["study"]["errors"] if err.get("ply", 0) == ply
-                ), ""))
-                for (key, ply), batch in sorted(mistakes.items(), key=lambda x: -len(x[1]))
-                if len(batch) >= 2
-            ],
+            "mistakes": sorted(
+                filter(None, (repeated(key, ply, batch) for (key, ply), batch in mistakes.items())),
+                key=lambda m: (-m["count"], -m["last"]),
+            ),
         }
     return windows
 
