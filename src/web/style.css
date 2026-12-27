@@ -3743,20 +3743,21 @@ input.queue-search {
   position: relative;
 }
 .sidebar.is-collapsed .nav-badge.muted { display: none; }
-/* Collapsed, a count would cover the icon: a dot in the corner says something is due */
+/* Collapsed, the count goes under the icon: on its corner it would cover it at a large zoom */
+.sidebar.is-collapsed .nav-item:has(> .nav-badge:not(.muted, .hidden)) {
+  flex-direction: column;
+  gap: 0.22rem;
+  height: auto;
+  min-height: 38px;
+  padding: 0.42rem 0 0.36rem;
+}
 .sidebar.is-collapsed .nav-badge {
-  position: absolute;
-  top: 4px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
+  position: static;
   min-width: 0;
+  margin: 0;
   padding: 0;
-  border-radius: 50%;
-  font-size: 0;
-  line-height: 0;
-  background: var(--due-now);
-  border: none;
+  font-size: var(--fs-2xs);
+  line-height: 1;
 }
 .sidebar.is-collapsed .nav-paused-dot {
   position: absolute;

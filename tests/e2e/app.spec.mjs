@@ -2547,6 +2547,34 @@ test("workspace polish: collapsible rail, session cap stepper, Focus mode (Z), a
   // Sidebar defaults to slim rail and persists across sessions via /api/settings (even without localStorage)
   const sidebar = page.locator(".sidebar");
   await expect(sidebar).toHaveClass(/is-collapsed/);
+  // Collapsed, the counts of what's due show under the icons, inside the button at every zoom
+  for (const zoom of [0.75, 1, 1.5]) {
+    const badges = await page.evaluate((z) => {
+      const a = window.app;
+      const real = structuredClone(a.state);
+      document.documentElement.style.setProperty("--ui-scale", z);
+      a.state.summary.due = 28;
+      a.state.opening_summary.due = 128;
+      a._updateSidebarDueBadges();
+      const seen = ["badge-due", "badge-openings-due"].map((id) => {
+        const el = document.getElementById(id);
+        const [count, icon, button] = [el, el.parentElement.querySelector("svg"), el.parentElement].map((e) => e.getBoundingClientRect());
+        return {
+          text: el.innerText, size: parseFloat(getComputedStyle(el).fontSize), clear: count.top >= icon.bottom,
+          inside: count.left >= button.left && count.right <= button.right && count.bottom <= button.bottom,
+        };
+      });
+      Object.assign(a.state, real);
+      a._updateSidebarDueBadges();
+      document.documentElement.style.setProperty("--ui-scale", a.state.settings.ui_scale || 1);
+      return seen;
+    }, zoom);
+    expect(badges.map((b) => b.text)).toEqual(["28", "128"]);
+    for (const badge of badges) {
+      expect(badge.size).toBeGreaterThan(8);
+      expect(badge).toMatchObject({ clear: true, inside: true });
+    }
+  }
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/settings") && r.status() === 200),
     page.click("#btn-toggle-sidebar"),
