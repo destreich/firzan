@@ -196,9 +196,11 @@ class TwoComputers(unittest.TestCase):
         self.look(home, away)
         old = away.openings[0].id
         away.record_opening_result(old, solved=True)
-        with open(home.library.path("repertoire", "white"), "w", encoding="utf-8") as f:
+        path = home.library.path("repertoire", "white")
+        with open(path, "w", encoding="utf-8") as f:
             f.write(LONGER)
-        time.sleep(0.01)
+        later = time.time() + 5
+        os.utime(path, (later, later))
         home.load_books()
         new = home.openings[0].id
         self.assertNotEqual(old, new)
