@@ -26,6 +26,7 @@ class Ledger:
         )
         self.warning = ""
         self.busy = False
+        self.version = 0
         self.meta = {}
         self.extra = {}
         self.moves = []  # (time, {old id: new id}) for each time edited lines were found
@@ -110,6 +111,7 @@ class Ledger:
             "INSERT OR REPLACE INTO documents VALUES (?,?)",
             ((k, json.dumps(v, separators=(",", ":"))) for k, v in self.documents().items()),
         )
+        self.version += 1
 
     def replace(self, data):
         """Another computer's training history in place of this one's: all of it, or nothing."""

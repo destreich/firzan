@@ -246,7 +246,7 @@ class Sharing:
         data = self.app.ledger.path
         try:
             st = os.stat(data)
-            key = st.st_mtime_ns, st.st_size, len(self.app.blunder_store.dismissed_set())
+            key = (st.st_mtime_ns, st.st_size, self.app.ledger.version, self.app.blunder_store.dismissed_version)
         except OSError:
             key = None
         if key is None or key != self._training_cache[0]:
@@ -532,7 +532,7 @@ class Sharing:
                         files[name] = f.read()
             files["training.json"] = _dumps(self._training()).encode("utf-8", "surrogatepass")
             files["settings.json"] = _dumps(self._settings()).encode("utf-8", "surrogatepass")
-            files["blunders.json"] = _dumps(app.blunder_store.data).encode("utf-8", "surrogatepass")
+            files["blunders.json"] = _dumps(app.blunder_store.shared()).encode("utf-8", "surrogatepass")
             files["lichess.json"] = _dumps(app.lichess.shared()).encode("utf-8", "surrogatepass")
             about = {"format": FORMAT, "id": state["id"], "computer": state["computer"], "saved": time.time(),
                      **{k: {p: v for p, v in state[k].items() if p in PARTS} for k in ("counts", "hashes", "changed")},

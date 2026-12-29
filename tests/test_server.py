@@ -1123,6 +1123,28 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
         self.assertEqual(st["engine_threads"], 1)
         self.assertEqual(st["lichess_blunder_speeds"], ["bullet"])
 
+    def test_changing_post_returns_post_bump_revision_and_online_book_survives_delete(self):
+        # State-returning POST must include the incremented revision so the client doesn't refetch immediately
+        before_rev = self.state.revision
+        res = self._post("/api/settings", {"new_per_day": 11})
+        self.assertEqual(res["revision"], before_rev + 1)
+        self.assertEqual(self.state.revision, res["revision"])
+
+        # Deleting the Online book must not break adding a future Lichess game
+        pgn = '[Event "Rapid"]\n[Site "https://lichess.org/abc12345"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
+        pgn2 = '[Event "Rapid"]\n[Site "https://lichess.org/def67890"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. d4 d5 1-0\n'
+        with mock.patch("lichess.fetch_pgn", side_effect=[pgn, pgn2]):
+            first = self.state.add_lichess_game("abc12345")
+            self.state.library.delete("mine", first["book"], "Online")
+            self.state.load_books()
+            second = self.state.add_lichess_game("def67890")
+            self.assertNotEqual(second["book"], first["book"])
+            # Adding a third game reuses the recreated Online book by display name
+            pgn3 = '[Event "Rapid"]\n[Site "https://lichess.org/ghi11111"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. c4 e5 1-0\n'
+            with mock.patch("lichess.fetch_pgn", return_value=pgn3):
+                third = self.state.add_lichess_game("ghi11111")
+            self.assertEqual(third["book"], second["book"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -228,6 +228,7 @@ class BlunderStore:
     def __init__(self, path):
         self.path = path
         self._lock = threading.Lock()
+        self.dismissed_version = 0
         self.data = self._empty()
         self.load()
 
@@ -251,6 +252,7 @@ class BlunderStore:
                 "dismissed": list(dict.fromkeys(dismissed)),
                 "checks": checks,
             }
+            self.dismissed_version += 1
 
     def _save_locked(self):
         common.atomic_write_json(self.path, self.data, separators=(",", ":"))
@@ -279,7 +281,18 @@ class BlunderStore:
     def set_dismissed(self, card_ids):
         with self._lock:
             self.data["dismissed"] = list(card_ids)
+            self.dismissed_version += 1
             self._save_locked()
+
+    def shared(self):
+        """A thread-safe snapshot of the store for sharing/packing without holding the lock during JSON encoding."""
+        with self._lock:
+            return {
+                "version": self.data["version"],
+                "scanned": dict(self.data["scanned"]),
+                "dismissed": list(self.data["dismissed"]),
+                "checks": dict(self.data["checks"]),
+            }
 
     def known(self):
         """Which games were scanned and which mistakes checked."""
@@ -298,6 +311,7 @@ class BlunderStore:
             if card_id in self.data["dismissed"]:
                 return False
             self.data["dismissed"].append(card_id)
+            self.dismissed_version += 1
             self._save_locked()
             return True
 

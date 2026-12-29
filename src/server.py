@@ -522,12 +522,14 @@ class AppState:
         """The name of the book your games from the web go to; made when there is none."""
         def find():
             return next((d["name"] for d in self.discovered_mine
-                         if d["name"].casefold() in ("online_games", "online")), None)
+                         if d["name"].casefold() in ("online_games", "online")
+                         or d.get("display_name", "").casefold() == "online"), None)
 
-        if find() is None:
-            self._add_book("mine", "Online", "", None)
+        name = find()
+        if name is None:
+            name = self._add_book("mine", "Online", "", None)
             self.load_books()
-        return find()
+        return name
 
     def _on_lichess_fetch_done(self):
         self._on_blunders_changed()
@@ -1543,6 +1545,7 @@ class AppState:
         if kind == "exercise":
             self.cfg["excluded_dbs"] = sorted(self._excluded_names() - {name})
         self.save_cfg()
+        return name
 
     def update_databases(self, payload):
         action = payload.get("action")
@@ -2133,6 +2136,19 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
             # How a window has its Games page laid out changes nothing in the others
             changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
+            bumped = False
+            orig_send_json = self._send_json
+
+            def send_post_json(payload, status=HTTPStatus.OK):
+                nonlocal bumped
+                if changing and not bumped and status == HTTPStatus.OK:
+                    app_state.bump_revision()
+                    bumped = True
+                    if isinstance(payload, dict) and "revision" in payload:
+                        payload = {**payload, "revision": app_state.revision}
+                orig_send_json(payload, status)
+
+            self._send_json = send_post_json
             try:
                 if path == "/api/record":
                     res = app_state.record_result(
@@ -2421,7 +2437,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                if changing:
+                self._send_json = orig_send_json
+                if changing and not bumped:
                     app_state.bump_revision()
 
     return Handler
