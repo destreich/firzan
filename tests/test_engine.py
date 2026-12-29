@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import chess
 import chess.engine
@@ -345,15 +346,11 @@ class TestGrader(unittest.TestCase):
         moves = [m.uci() for m in board.legal_moves]
         table = {u: 10 for u in moves}
         grader, _ = self._grader(table)
-        old_limit = engine.CACHE_SIZE
-        engine.CACHE_SIZE = 2
-        try:
+        with mock.patch.object(engine, "CACHE_SIZE", 2):
             grader.grade("sf", START, moves[1], moves[0])
             grader.grade("sf", START, moves[2], moves[0])
             grader.grade("sf", START, moves[3], moves[0])
             self.assertEqual(len(grader._cache), 2)
-        finally:
-            engine.CACHE_SIZE = old_limit
 
     def test_a_clearly_better_move_than_the_game(self):
         grader, _ = self._grader({"e2e4": 30, "a2a3": -60, "d2d4": 25})
@@ -820,13 +817,20 @@ class TestEvalStore(unittest.TestCase):
         ])
         self.assertEqual(mem.all(), {engine.eval_key(self.A): {"cp": 25, "mate": None, "pv": [], "depth": 20}})
 
-        # More than 500 distinct keys exercises SQLite IN-clause chunking
+        # More than 500 genuinely distinct keys exercises SQLite IN-clause chunking
+        def rank_with(piece, col):
+            return (f"{col}" if col else "") + piece + (f"{7 - col}" if col < 7 else "")
+
         store = engine.EvalStore(self.path)
-        fens = [f"8/8/8/8/8/8/{i // 64}k{7 - i // 64}/{(i % 8)}K{7 - i % 8} w - - 0 1" for i in range(520)]
+        fens = [
+            f"8/8/8/8/8/{rank_with('p', i // 64)}/{rank_with('k', (i // 8) % 8)}/{rank_with('K', i % 8)} w - - 0 1"
+            for i in range(520)
+        ]
+        self.assertEqual(len({engine.eval_key(f) for f in fens}), 520)
         store.put_all([(f, {"cp": idx, "mate": None, "pv": [], "depth": 16}) for idx, f in enumerate(fens)])
         got = store.get(fens)
-        self.assertEqual(len(got), len({engine.eval_key(f) for f in fens}))
-        self.assertEqual(len(store.all()), len(got))
+        self.assertEqual(len(got), 520)
+        self.assertEqual(len(store.all()), 520)
 
     def test_adopt_skips_over_entries_and_ignores_corrupt_json(self):
         old = os.path.join(self.tmp.name, "game_analysis.json")
@@ -1129,9 +1133,7 @@ class TestLiveEngine(unittest.TestCase):
         self.assertIn("exec failed", err["error"])
 
     def test_live_kept_evicts_oldest_positions(self):
-        old_kept = engine.LIVE_KEPT
-        engine.LIVE_KEPT = 2
-        try:
+        with mock.patch.object(engine, "LIVE_KEPT", 2):
             live = self.make()
             four = engine.Options(live_depth=4)
             fens = [START, self.after("e4"), self.after("d4")]
@@ -1139,19 +1141,18 @@ class TestLiveEngine(unittest.TestCase):
                 live.request("a", fen, "sf", four, start=True)
                 self.until(lambda f=fen: live.request("a", f, "sf", four)["done"])
             self.assertEqual(len(live._found), 2)
-        finally:
-            engine.LIVE_KEPT = old_kept
 
     def test_deeper_search_interrupted_preserves_prior_done_depth(self):
         live = self.make()
         four = engine.Options(live_depth=4)
         live.request("a", START, "sf", four, start=True)
         self.until(lambda: live.request("a", START, "sf", four)["done"])
-        # Ask for depth 10, stop once it reaches depth >= 4 (before 10)
-        ten = engine.Options(live_depth=10)
-        live.request("a", START, "sf", ten, start=True)
-        self.until(lambda: live.request("a", START, "sf", ten)["depth"] >= 4)
+        # Ask for depth 20 and wait until depth >= 5 so _keep() actually runs with done=0
+        twenty = engine.Options(live_depth=20)
+        live.request("a", START, "sf", twenty, start=True)
+        self.until(lambda: live.request("a", START, "sf", twenty)["depth"] >= 5)
         live.stop("a", wait=5)
+        self.assertLess(live._found[("sf", START)]["depth"], 20)
         # Returning to depth 4 must still see the position as done (done=4 was not wiped to 0)
         res = live.request("a", START, "sf", four, start=True)
         self.assertTrue(res["done"])

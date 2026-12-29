@@ -2,7 +2,7 @@
 // Eval Graph edge cases, book-exercise alternative grading, and Engine Settings.
 import { test, expect, clickMove, wrongMove } from "./fixtures.mjs";
 
-test("viewer live engine: renders lines, plays PV moves, auto-resumes when stopped, and handles game over", async ({ app: page }) => {
+test("viewer live engine: renders lines, plays PV moves, and auto-resumes when stopped", async ({ app: page }) => {
   let calls = 0;
   await page.route("**/api/engine/live", (route) => {
     const body = route.request().postDataJSON();
@@ -10,11 +10,6 @@ test("viewer live engine: renders lines, plays PV moves, auto-resumes when stopp
     if (calls === 2 && !body.start) {
       // Simulate server idle-stopped response; panel must automatically restart with start=true
       return route.fulfill({ json: { available: true, name: "Stockfish 19", stopped: true } });
-    }
-    if (body.fen.includes("6Pq/5P2")) {
-      return route.fulfill({
-        json: { available: true, name: "Stockfish 19", done: true, depth: 0, lines: [], over: "0-1", cp: -100000, mate: null },
-      });
     }
     route.fulfill({
       json: {
@@ -50,7 +45,7 @@ test("viewer live engine: renders lines, plays PV moves, auto-resumes when stopp
   await expect(page.locator("#gv-engine-on")).not.toBeChecked();
 });
 
-test("eval graph: displays engine error cleanly and viewer analysis supports stop and resume", async ({ app: page }) => {
+test("eval graph: displays engine error cleanly", async ({ app: page }) => {
   await page.route("**/api/game/analysis", (route) => {
     route.fulfill({ json: { available: false, error: "No engine found" } });
   });
@@ -71,7 +66,7 @@ test("eval graph: displays engine error cleanly and viewer analysis supports sto
   await expect(page.locator("#eval-graph-status")).toHaveClass(/is-error/);
 });
 
-test("eval graph: leaving Guess the Move for another page stops background polling and engine", async ({ app: page }) => {
+test("eval graph: pauses polling when leaving Games and resumes cleanly on return", async ({ app: page }) => {
   let polls = 0;
   let stops = 0;
   await page.route("**/api/game/analysis", (route) => {
@@ -102,6 +97,10 @@ test("eval graph: leaving Guess the Move for another page stops background polli
   const pollsAtLeave = polls;
   await page.waitForTimeout(900);
   expect(polls).toBe(pollsAtLeave);
+
+  // Returning to Games resumes polling cleanly
+  await page.evaluate(() => window.app.showPage("games"));
+  await expect.poll(() => polls).toBeGreaterThan(pollsAtLeave);
 });
 
 test("drills: book-exercise alternative grading (retry and accept) and engine unavailable toast", async ({ app: page }) => {
@@ -163,12 +162,15 @@ test("settings engine tab: shows path hint, persists depths and threads, and kee
   await page.click("#btn-open-settings");
   await page.click('[data-settings-tab="engine"]');
 
+  await expect(page.locator("#engine-hint")).toContainText("/usr/bin/stockfish");
   await expect(page.locator("#set-engine-check-depth")).toHaveValue("15");
   await page.selectOption("#set-engine-check-depth", "14");
   await page.selectOption("#set-engine-depth", "20");
   await page.selectOption("#set-engine-live-depth", "24");
   await page.selectOption("#set-engine-threads", "2");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.ok());
   await page.click("#btn-save-settings");
+  await saved;
   await expect(page.locator("#settings-modal")).toHaveClass(/hidden/);
 
   await page.reload();
@@ -177,6 +179,41 @@ test("settings engine tab: shows path hint, persists depths and threads, and kee
   expect(cfg.engine_check_depth).toBe(14);
   expect(cfg.engine_depth).toBe(20);
   expect(cfg.engine_live_depth).toBe(24);
+  expect(cfg.engine_threads).toBeGreaterThanOrEqual(1);
+});
+
+test("calculate mode: respects practicePly start node, decisive_ply stop, and requires matching move 1", async ({ app: page }) => {
+  // Practice 3-ply exercise (b8c6, b1c3, d7d6) from ply 2 (expects d7d6) with decisive_ply = 2:
+  // a wrong first move in Calculate mode must NOT be graded "Full line found."
+  await page.evaluate(async () => {
+    const app = window.app;
+    const ex = app.state.exercises[1];
+    app.state.settings.training = { ...(app.state.settings.training || {}), stop_decisive: true };
+    await app._practice(ex.id, 2);
+    app.currentDetail.decisive_ply = 2;
+  });
+  await page.waitForFunction(() => window.app.study?.practicePly === 2 && window.app.drillState === "awaiting_first");
+
+  await page.getByText("Calculate", { exact: true }).click();
+  const bad = await wrongMove(page);
+  await clickMove(page, bad);
+  await page.getByText("Check line", { exact: true }).click();
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).not.toContainText("Full line found");
+
+  // Retry from ply 2 and enter the expected move d7d6 -> matches line[0] start node & finishes cleanly
+  await page.evaluate(async () => {
+    const app = window.app;
+    await app._practice(app.state.exercises[1].id, 2);
+    app.currentDetail.decisive_ply = 2;
+  });
+  await page.waitForFunction(() => window.app.study?.practicePly === 2 && window.app.drillState === "awaiting_first");
+  await page.getByText("Calculate", { exact: true }).click();
+  const expectedUci = await page.evaluate(() => window.app.currentNode.children[0].uci);
+  await clickMove(page, expectedUci);
+  await page.getByText("Check line", { exact: true }).click();
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect(page.locator("#feedback-box")).toContainText("Full line found");
 });
 
 test("games: review last attempt flips the board to the side you actually played", async ({ app: page }) => {

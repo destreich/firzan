@@ -115,7 +115,7 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
     }
     this._evalGraph = {
       gameId: g.id, token: this._drillToken, evals: [], total: (d.mainline_plies || 0) + 1,
-      done: false, error: "", marks, hoverPly: null,
+      done: false, error: "", marks, hoverPly: null, gen: 0,
     };
     document.getElementById("eval-graph").classList.remove("hidden");
     this._updateBoardSize();
@@ -126,13 +126,14 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
   async _evalGraphPoll() {
     const eg = this._evalGraph;
     if (!eg || eg.paused) return;
+    const gen = eg.gen;
     let res;
     try {
       res = await apiPost("/api/game/analysis", { game_id: eg.gameId });
     } catch (err) {
       res = { available: false, error: err.message };
     }
-    if (this._evalGraph !== eg || eg.paused) return; // left the game meanwhile
+    if (this._evalGraph !== eg || eg.paused || eg.gen !== gen) return; // left or paused meanwhile
     if (res.available === false) {
       eg.error = res.error || "The engine isn't available";
     } else {
@@ -151,6 +152,7 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
     const eg = this._evalGraph;
     if (!eg || eg.paused) return;
     eg.paused = true;
+    eg.gen++;
     clearTimeout(eg.timer);
     if (!eg.done && !eg.error) {
       apiPost("/api/game/analysis/stop", { game_id: eg.gameId }, keepalive).catch(() => {});

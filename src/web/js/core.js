@@ -875,7 +875,7 @@ class FirzanApp {
     this.xpEngine.sync();
     this._gvLeave();
     if (page !== "games") this._evalGraphPause();
-    else if (resume) this._evalGraphResume();
+    else if (resume || (!browse && !skipRebuild && this.trainerMode === "games")) this._evalGraphResume();
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : page === "book" ? "page-viewer" : `page-${page}`;
     const navPage = page === "book" ? "databases" : page;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));

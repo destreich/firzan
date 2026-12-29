@@ -133,7 +133,7 @@ class RemoteAccess:
         if self._bound == (ip, port) and self._httpd is not None:
             if hosts != self._hosts:
                 self._hosts.update(hosts)
-                self._hosts.difference_update(self._hosts - hosts)
+                self._hosts.intersection_update(hosts)
             self._set(state="on", url=url, ip_url=ip_url)
             return
         self._close()

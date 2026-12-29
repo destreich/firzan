@@ -943,6 +943,7 @@ class AppState:
     def bump_revision(self):
         with self._revision_lock:
             self.revision += 1
+            return self.revision
 
     def get_state_payload(self):
         # Read before building: a change that lands meanwhile shows up as a newer revision
@@ -1958,6 +1959,12 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             self.wfile.write(body)
 
         def _send_json(self, obj, status=HTTPStatus.OK):
+            if (getattr(self, "_post_changing", False) and not getattr(self, "_post_bumped", False)
+                    and status == HTTPStatus.OK):
+                new_rev = app_state.bump_revision()
+                self._post_bumped = True
+                if isinstance(obj, dict) and obj.get("revision") == new_rev - 1:
+                    obj = {**obj, "revision": new_rev}
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
@@ -2136,19 +2143,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
             # How a window has its Games page laid out changes nothing in the others
             changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
-            bumped = False
-            orig_send_json = self._send_json
-
-            def send_post_json(payload, status=HTTPStatus.OK):
-                nonlocal bumped
-                if changing and not bumped and status == HTTPStatus.OK:
-                    app_state.bump_revision()
-                    bumped = True
-                    if isinstance(payload, dict) and "revision" in payload:
-                        payload = {**payload, "revision": app_state.revision}
-                orig_send_json(payload, status)
-
-            self._send_json = send_post_json
+            self._post_changing = changing
+            self._post_bumped = False
             try:
                 if path == "/api/record":
                     res = app_state.record_result(
@@ -2437,9 +2433,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                self._send_json = orig_send_json
-                if changing and not bumped:
+                if changing and not self._post_bumped:
                     app_state.bump_revision()
+                self._post_changing = False
+                self._post_bumped = False
 
     return Handler
 

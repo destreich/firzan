@@ -170,11 +170,11 @@ mixinMethods(FirzanApp, class Recall {
     const line = this._calc;
     let node = line[0], i = 1;
     this._calc = null;
-    while (!this._isLineCompleteAfter(node) && getMainlineChild(node)?.uci === line[i]?.uci) {
+    while ((i === 1 || !this._isLineCompleteAfter(node)) && getMainlineChild(node)?.uci === line[i]?.uci) {
       node = getMainlineChild(node);
       i++;
     }
-    const complete = this._isLineCompleteAfter(node);
+    const complete = i > 1 && this._isLineCompleteAfter(node);
     this.study.prediction = line.slice(1).map(n=>n.uci);
     if (!complete) this._missAt("calculation",line[i]?.uci,node);
     const pass = complete || (i>1 && this._bookRules().grade !== "strict");
