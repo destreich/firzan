@@ -2401,6 +2401,16 @@ test("game mistakes: a missed win and a punished blunder from Lichess games beco
   });
   expect(lefts.length).toBeGreaterThan(3);
   expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
+  // Every cell of a row looks the same behind its text, the empty ones too, and the row lights up under the mouse
+  await expect(subRow.locator("td.is-dim").first()).toBeVisible();
+  const cells = await page.locator(".stats-table-blunder-phase tbody td").evaluateAll((tds) =>
+    [...new Set(tds.map((td) => `${getComputedStyle(td).backgroundColor} ${getComputedStyle(td).opacity}`))]);
+  expect(cells).toEqual(["rgba(0, 0, 0, 0) 1"]);
+  const behind = () => subRow.evaluate((tr) => getComputedStyle(tr).backgroundColor);
+  await page.mouse.move(0, 0);
+  const plain = await behind();
+  await subRow.hover();
+  await expect.poll(behind).not.toBe(plain);
   await subRow.click();
   await expect(page.locator("#filter-db")).toHaveValue("Game mistakes");
   await expect(page.locator("#filter-chapter")).toHaveValue("Opening");

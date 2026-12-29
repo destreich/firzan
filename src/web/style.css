@@ -3048,7 +3048,9 @@ input.queue-search {
 .stats-table th.num, .stats-table td.num { text-align: right; font-family: inherit; font-size: var(--fs-sm); }
 .stats-table .src-name { font-weight: 600; color: var(--text-strong); }
 .stats-table td.val-strong, .stats-table .val-strong { color: var(--text-strong); font-weight: 600; }
-.stats-table td.is-dim, .stats-table .is-dim { color: var(--text-muted); opacity: 0.48; }
+.stats-table .is-dim { color: var(--text-muted); opacity: 0.48; }
+/* Only the text of a cell: opacity would fade its background and border too */
+.stats-table td.is-dim { color: color-mix(in srgb, var(--text-muted) 48%, transparent); opacity: 1; }
 .stats-table td.good { color: var(--good); font-weight: 600; }
 .stats-table td.warn { color: var(--warn); font-weight: 600; }
 .stats-table td.bad { color: var(--bad); font-weight: 600; }
@@ -6561,8 +6563,17 @@ input.queue-search {
   opacity: 0.55;
 }
 .lc-bp-sub-row td {
-  background: color-mix(in srgb, var(--seam) 36%, var(--surface));
   font-size: var(--fs-sm);
+}
+/* By level rather than every second row; on the row, so that it still lights up under the mouse */
+#page-stats .stats-table tbody tr.lc-bp-ph-row {
+  background: transparent;
+}
+#page-stats .stats-table tbody tr.lc-bp-sub-row {
+  background: color-mix(in srgb, var(--seam) 36%, var(--surface));
+}
+#page-stats .stats-table tbody tr:is(.lc-bp-ph-row, .lc-bp-sub-row):hover {
+  background: var(--surface-hi);
 }
 .lc-bp-sub-name {
   padding-left: 1.65rem;
