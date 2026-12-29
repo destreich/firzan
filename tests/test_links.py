@@ -154,6 +154,9 @@ class TestApp(unittest.TestCase):
         version = self.state.get_state_payload()["links_version"]
         self.state.cfg["lichess_username"] = "someone"
         self.assertNotEqual(self.state.get_state_payload()["links_version"], version)
+        # _explorer_repertoire() must not trigger building the Games index
+        self.state._explorer_repertoire()
+        self.assertNotIn("games", self.state.links._built)
         self.assertIsNotNone(self.state._explorer_indexes()[1])
 
 

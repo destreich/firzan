@@ -412,6 +412,7 @@ class AppState:
                 with self.lock:
                     self._starting = False
                 self.bump_revision()
+                self._warm_explorer_indexes()
 
         threading.Thread(target=_run, name="load-books", daemon=True).start()
 
@@ -532,6 +533,7 @@ class AppState:
     def _on_lichess_fetch_done(self):
         self._on_blunders_changed()
         self.start_blunder_checks()
+        self._warm_explorer_indexes()
 
     def _on_blunders_changed(self):
         with self.lock:
@@ -635,6 +637,23 @@ class AppState:
         return (f"{self._openings_gen}:{self._games_gen}:{self.lichess.version}:{username.lower()}:"
                 f"{','.join(speeds)}:{rated}:{months}")
 
+    def _explorer_repertoire(self):
+        with self.lock:
+            gen, lines = self._openings_gen, self.openings
+        return self.links.repertoire(gen, lines)
+
+    def _warm_explorer_indexes(self):
+        """Pre-warm Explorer links and opening names off the request path so cold opens are instant."""
+        def _warm():
+            try:
+                import opening_names
+                opening_names.names()
+                self._explorer_indexes()
+            except Exception:
+                pass
+
+        threading.Thread(target=_warm, name="explorer-warm", daemon=True).start()
+
     def _explorer_indexes(self):
         """(your repertoire by position, your own games by position or None, Lichess games counted since)"""
         with self.lock:
@@ -665,7 +684,7 @@ class AppState:
         board = explore_mod.start_board(start)
         for uci in moves:
             board.push_uci(uci)
-        links_mod.mark_tree(out["lines"], board, self._explorer_indexes()[0])
+        links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
         return out
 
     @atomic
