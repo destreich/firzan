@@ -1626,7 +1626,14 @@ unsafe class IndexBuilder {
             return cell / 51 * 3 + (period >= 15 ? 2 : period >= 13 ? 1 : 0);
         }
 
-        /// The highest-rated games of all time, since 2010 and since 2020 (unrated last, matching explore._top)
+        /// Priority key matching explore._top: dated rated > undated rated > dated unrated > undated unrated.
+        static long TopRank(int cell, int sum) {
+            bool dated = (cell / 3 % 17) != 0;
+            long tier = sum > 0 ? (dated ? 3L : 2L) : (dated ? 1L : 0L);
+            return (tier << 32) | (uint)sum;
+        }
+
+        /// The highest-rated games of all time, since 2010 and since 2020 (matching explore._top)
         void Top(Encoder e, Row* r, int n, GameTable games) {
             e.Room(3 * (2 + 4 * Program.TopCount));
             for (int era = 0; era < 3; era++) {
@@ -1635,9 +1642,17 @@ unsafe class IndexBuilder {
                     uint g = r[i].Game;
                     int cell = games.Cell[g], sum = games.RatingSum[g];
                     if (Group(cell) % 3 < era) continue;
-                    if (best.Count == Program.TopCount && sum <= games.RatingSum[best[best.Count - 1]]) continue;
+                    long rank = TopRank(cell, sum);
+                    if (best.Count == Program.TopCount) {
+                        uint tail = best[best.Count - 1];
+                        if (rank <= TopRank(games.Cell[tail], games.RatingSum[tail])) continue;
+                    }
                     int at = best.Count;
-                    while (at > 0 && games.RatingSum[best[at - 1]] < sum) at--;
+                    while (at > 0) {
+                        uint prev = best[at - 1];
+                        if (TopRank(games.Cell[prev], games.RatingSum[prev]) >= rank) break;
+                        at--;
+                    }
                     best.Insert(at, g);
                     if (best.Count > Program.TopCount) best.RemoveAt(best.Count - 1);
                 }

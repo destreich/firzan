@@ -93,12 +93,17 @@ class TestExplorer(unittest.TestCase):
         board = chess.Board(out["fen"])
         self.assertEqual({m["uci"]: m["san"] for m in out["moves"]},
                          {u: board.san(chess.Move.from_uci(u)) for u in want if u})
-        # The top games: the highest average ratings first, for each era
+        # The top games: dated rated > undated rated > dated unrated > undated unrated, for each era
+        def rank(gid):
+            cell, rating_sum = cell_of(self.games[gid].headers)
+            dated = (cell // 3 % 17) != 0
+            tier = 3 if (rating_sum and dated) else 2 if rating_sum else 1 if dated else 0
+            return (tier, rating_sum)
+
         for since, top in zip((0, 2010, 2020), out["top"], strict=True):
             ids = [i for i, _ in self.seen[key] if since == 0 or out["games"].get(i, {}).get("year", 0) >= since
                    or self.games[i].headers["Date"][:4].isdigit() and int(self.games[i].headers["Date"][:4]) >= since]
-            ratings = [cell_of(self.games[i].headers)[1] for i in ids]
-            self.assertEqual([cell_of(self.games[i].headers)[1] for i in top], sorted(ratings, reverse=True)[:50])
+            self.assertEqual([rank(i) for i in top], sorted((rank(i) for i in ids), reverse=True)[:50])
             self.assertLessEqual(set(top), set(ids))
 
     def test_common_positions(self):
@@ -653,17 +658,38 @@ class TestExplorerSynthetic(unittest.TestCase):
         class FakeReader:
             @staticmethod
             def ratings(_ids):
-                # Game 1 is undated (year=0) with inflated 2886 Elo; Game 2 is dated 2024 with 2800 Elo
+                # Rated dated > rated undated > unrated dated > unrated undated
                 return [
-                    (1, 2886, 2886, 0),
-                    (2, 2800, 2800, 2024),
-                    (3, 2750, 2750, 2005),
+                    (1, 2886, 2886, 0),     # rated undated
+                    (2, 2800, 2800, 2024),  # rated dated
+                    (3, 2750, 2750, 2005),  # rated dated
+                    (4, 0, 0, 2025),        # unrated dated
+                    (5, 0, 0, 0),           # unrated undated
                 ]
 
-        top_all, top_2010, top_2020 = explore.Explorer._top(FakeReader(), [1, 2, 3])
-        self.assertEqual(top_all, [2, 3, 1])
-        self.assertEqual(top_2010, [2])
-        self.assertEqual(top_2020, [2])
+        top_all, top_2010, top_2020 = explore.Explorer._top(FakeReader(), [1, 2, 3, 4, 5])
+        self.assertEqual(top_all, [2, 3, 1, 4, 5])
+        self.assertEqual(top_2010, [2, 4])
+        self.assertEqual(top_2020, [2, 4])
+
+    def test_game_to_pgn_sanitizes_headers_and_result(self):
+        pgn = explore.game_to_pgn({
+            "event": 'Bad\n[Injected "1"]\r\tTitle',
+            "site": 'City "X"\\Y',
+            "year": 2025,
+            "month": 3,
+            "day": 9,
+            "round": "1",
+            "white": "Alice\nBob",
+            "black": "Carol",
+            "result": "INVALID",
+            "san": ["e4", "e5"],
+        })
+        self.assertNotIn('\n[Injected', pgn)
+        self.assertIn('[Event "Bad [Injected \\"1\\"] Title"]', pgn)
+        self.assertIn('[Site "City \\"X\\"\\\\Y"]', pgn)
+        self.assertIn('[Result "*"]', pgn)
+        self.assertTrue(pgn.strip().endswith("1. e4 e5 *"))
 
     def test_game_to_pgn_and_explorer_game_detail_endpoint(self):
         state = server.AppState(
@@ -685,10 +711,24 @@ class TestExplorerSynthetic(unittest.TestCase):
         detail = json.loads(resp.read())
         self.assertEqual(resp.status, 200)
         self.assertTrue(detail["temporary"])
+        self.assertEqual(detail["db_name"], "__explorer__")
+        self.assertEqual(detail["attempts"], 0)
         self.assertEqual(detail["kind"], "game")
         self.assertIn('[White "', detail["pgn"])
         self.assertIn("tree", detail)
         self.assertIn("repertoire_exit", detail)
+
+        # Invalid id returns 400
+        conn.request("GET", "/api/explore/game-detail?db=mini&id=notanumber")
+        resp_bad = conn.getresponse()
+        resp_bad.read()
+        self.assertEqual(resp_bad.status, 400)
+
+        # Out-of-range id returns 404 or 400
+        conn.request("GET", "/api/explore/game-detail?db=mini&id=9999")
+        resp_oob = conn.getresponse()
+        resp_oob.read()
+        self.assertIn(resp_oob.status, (400, 404))
 
 
 if __name__ == "__main__":

@@ -215,12 +215,21 @@ test("explorer overhaul: gaps/via, sorting, Score ± avg, 1-9 keys, line graphs,
   await expect(page.locator(".xp-card.is-gap .xp-card-reply")).toHaveText("+ Reply");
   await expect(page.locator(".xp-card.is-via")).toContainText("via O-O");
 
-  // 6. Clicking '+ Reply' in Tree opens the repertoire book editor cleanly
+  // 6. Clicking '+ Reply' in Tree opens the repertoire book editor cleanly with app.activePage === "book"
   await page.locator(".xp-card.is-gap .xp-card-reply").click();
   await expect(page.locator("#page-viewer")).toBeVisible();
+  expect(await page.evaluate(() => window.app.activePage)).toBe("book");
+
+  // 7. Docked Explorer '+ Reply' in the Book Editor must open book editor on FirzanApp (not shadow gvXp.activePage)
+  const dockedReply = page.locator("#gv-tree-body .xp-reply-btn").first();
+  if (await dockedReply.count()) {
+    await dockedReply.click();
+    expect(await page.evaluate(() => window.app.activePage)).toBe("book");
+    expect(await page.evaluate(() => Object.prototype.hasOwnProperty.call(window.app.gvXp, "activePage"))).toBe(false);
+  }
 });
 
-test("explorer overhaul: temporary Guess the Move from opened model game does not record or call eval graph", async ({ app: page }) => {
+test("explorer overhaul: temporary Guess the Move keeps active game on Save to a book and shows Temporary chip", async ({ app: page }) => {
   await setupMockedExplorer(page);
   const recordCalls = [];
   const analysisCalls = [];
@@ -285,8 +294,20 @@ test("explorer overhaul: temporary Guess the Move from opened model game does no
   // Launch temporary Guess the Move from here
   await page.click("[data-xp-guess]");
   await page.waitForFunction(() => window.app.isGamesMode() && window.app.currentDetail?.temporary === true);
+  // Temporary badge must be visible (not hidden by hide-in-games)
+  await expect(page.locator("#study-chips")).toBeVisible();
   await expect(page.locator("#study-chips")).toContainText("Temporary");
   await expect(page.locator("#review-tools")).toContainText("Save to a book…");
+
+  // Saving to a book mid-game must preserve the active temporary game and flip chip to "Saved"
+  await page.locator("#review-tools button", { hasText: "Save to a book…" }).click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
+  await page.locator("dialog[open] select[name='target']").selectOption("__new__");
+  await page.locator("dialog[open] input[name='title']").fill("Saved Explorer Test");
+  await page.locator("dialog[open] button[type='submit']").click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.locator("#study-chips")).toContainText("Saved");
+  expect(await page.evaluate(() => window.app.currentDetail?.id)).toBe("temp:12");
 
   // Reveal the remaining move and step the opponent's final reply -> must NOT call /api/game/record or /api/game/analysis
   await page.keyboard.press("s");
@@ -294,4 +315,26 @@ test("explorer overhaul: temporary Guess the Move from opened model game does no
   await page.waitForFunction(() => window.app.drillState === "completed");
   expect(recordCalls).toEqual([]);
   expect(analysisCalls).toEqual([]);
+});
+
+test("explorer overhaul: Drill N due at start position preserves due line scope", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  // Mark one White opening line as due so Tree shows "1 line due" + "Drill 1 due" even at start (at=0)
+  await page.evaluate(() => {
+    const whiteLines = window.app.state.openings.filter((o) => o.side === "White");
+    whiteLines[0].state = "due";
+    whiteLines[0].status = "solved";
+    whiteLines[0].stability = 2;
+    whiteLines[0].stability_text = "2d";
+    for (let i = 1; i < whiteLines.length; i++) whiteLines[i].state = "new";
+    window.app.xp.at = 0;
+    window.app.xp.view = "tree";
+    window.app._renderExplorer();
+  });
+  const drillDueBtn = page.locator("[data-xp-drill-due]");
+  await expect(drillDueBtn).toBeVisible();
+  await drillDueBtn.click();
+  await page.waitForFunction(() => window.app.isOpeningMode());
+  await expect(page.locator("#line-scope")).toBeVisible();
+  await expect(page.locator("#line-scope")).toContainText("1 due line");
 });

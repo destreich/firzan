@@ -137,12 +137,15 @@
   .gv-tree .xp-moves .xp-own-of { display: none; }
   .gv-tree .xp-book > span:last-child, .gv-tree .xp-key-note, .gv-tree .xp-wide { display: none; }
   .gv-tree .xp-tight { display: inline; }
+  .gv-tree .xp-reply-btn { padding: 0.02rem 0.25rem; font-size: var(--fs-2xs); }
+  .gv-tree .xp-via { font-size: var(--fs-2xs); }
   .gv-tree .xp-card { padding: 0 0.3rem; }
   .gv-tree .xp-tree-end .xp-wdl { font-size: 0; }
 }
 @container (max-width: 520px) {
   .gv-tree-body.shows-engine .xp-moves tr > * { padding-inline: 0.2rem; }
   .gv-tree-body.shows-engine .xp-moves .xp-chip { min-width: 2.3rem; padding: 0.03rem 0.2rem; }
+  .gv-tree-body.shows-engine .xp-reply-btn { padding: 0.02rem 0.18rem; }
   .gv-tree-body.shows-engine .xp-moves .c-move { width: 3.8rem; }
   .gv-tree-body.shows-engine .xp-moves .c-ev { width: 3.1rem; }
   .gv-tree-body.shows-engine .xp-moves:is(.xp-moves, .has-yours) .c-games { width: 2.9rem; }

@@ -447,19 +447,24 @@ mixinMethods(FirzanApp, class ViewerMethods {
       else if ((el = hit("xp-drill-due"))) {
         const ids = (el.dataset.xpDrillDue || "").split(",").filter(Boolean);
         const { xp } = this.gvXp;
-        if (ids.length) this.drillLines(ids, this.gvXp._xpSideName(), xp.at ? this.gvXp._xpLabel(xp.at - 1) : "");
+        const last = xp.at ? this.gvXp._xpLabel(xp.at - 1) : "";
+        const label = last ? `Due through ${last}` : `${ids.length} due line${ids.length === 1 ? "" : "s"}`;
+        if (ids.length) this._bkFresh().then((ok) => ok && this.drillLines(ids, this.gvXp._xpSideName(), last, label));
         return;
       } else if (hit("xp-clear")) this._xpSave({ band: 0, era: 0 });
       else if (hit("xp-sources")) return void this.showPage("databases");
       else if (hit("xp-drill")) {
         const { xp } = this.gvXp;
-        this.drillLines(this.gvXp._xpYours().lines, this.gvXp._xpSideName(), xp.at ? this.gvXp._xpLabel(xp.at - 1) : "");
+        const last = xp.at ? this.gvXp._xpLabel(xp.at - 1) : "";
+        this._bkFresh().then((ok) => ok && this.drillLines(this.gvXp._xpYours().lines, this.gvXp._xpSideName(), last));
         return;
       } else if ((el = hit("xp-reply"))) {
         e.stopPropagation();
         const parentLine = el.dataset.xpParent ? el.dataset.xpParent.split(" ").filter(Boolean) : null;
         const parentLines = el.dataset.xpLines ? el.dataset.xpLines.split(",").filter(Boolean) : null;
-        this.gvXp._xpAddReply(el.dataset.xpReply, parentLine, parentLines);
+        const parentFen = el.dataset.xpFen || "";
+        const target = this.gvXp._xpResolveReplyTarget(el.dataset.xpReply, parentLine, parentLines, parentFen);
+        if (target) this.openBookEditor(target.kind, target.bookName, target.opts);
         return;
       } else if ((el = hit("line"))) return void this._gvPlay(el.dataset.line.split(" "));
       else if ((el = hit("uci"))) return void this._gvPlay([el.dataset.uci]);

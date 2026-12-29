@@ -103,6 +103,8 @@ mixinMethods(FirzanApp, class BookEditorMethods {
   // Find a node in `root` matching a UCI path or board position (first 4 FEN fields)
   _bkFindPositionNode(root, uciPath, fen) {
     if (!root) return null;
+    const target = fen ? fen.split(" ").slice(0, 4).join(" ") : "";
+    const fenOk = (node) => !target || (node?.fen && node.fen.split(" ").slice(0, 4).join(" ") === target);
     if (Array.isArray(uciPath)) {
       let cur = root;
       let ok = true;
@@ -114,10 +116,9 @@ mixinMethods(FirzanApp, class BookEditorMethods {
         }
         cur = next;
       }
-      if (ok) return cur;
+      if (ok && fenOk(cur)) return cur;
     }
-    if (fen) {
-      const target = fen.split(" ").slice(0, 4).join(" ");
+    if (target) {
       const stack = [root];
       while (stack.length) {
         const node = stack.pop();
@@ -154,6 +155,8 @@ mixinMethods(FirzanApp, class BookEditorMethods {
       if (parent) {
         this._gvShow(parent, true);
         if (want.addUci) await this._gvPlay([want.addUci]);
+      } else if (want.addUci) {
+        this.showToast("Could not find that exact position in this chapter — navigate to it to add your reply.", "info", 5000);
       }
     }
   }

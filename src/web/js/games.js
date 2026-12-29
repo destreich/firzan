@@ -255,6 +255,9 @@ mixinMethods(FirzanApp, class GameMethods {
   startTemporaryGame(detail, { side = "", startMove = 1 } = {}) {
     this.showPage("games", true, false, false);
     this._setBrowsing(false);
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
     this._calc = null;
     this._evalGraphHide();
     this._clearTimers();

@@ -197,9 +197,10 @@ class Explorer:
         return self.position_with_board(db_id, moves, search=search, start=start, games=games)[0]
 
     @staticmethod
-    def _moves_lookup(reader):
+    def _moves_lookup(reader, band=0, era=0):
         """Memoized Zobrist -> [(uci, total_games)] lookup for fast transposition checks."""
         cache = {}
+        filtered = band != 0 or era != 0
 
         def lookup(board):
             key = chess.polyglot.zobrist_hash(board)
@@ -207,10 +208,14 @@ class Explorer:
             if cached is not None:
                 return cached
             found = reader.position_cells(key)
-            rows = sorted(
-                ((uci, sum(cells.values())) for uci, cells in found if uci),
-                key=lambda item: -item[1],
-            ) if found else []
+            if found:
+                rows = [
+                    (uci, sum(_count(cells, band, era)) if filtered else sum(cells.values()))
+                    for uci, cells in found if uci
+                ]
+                rows = sorted((r for r in rows if r[1] > 0), key=lambda item: -item[1])
+            else:
+                rows = []
             cache[key] = rows
             return rows
 
@@ -255,8 +260,12 @@ class Explorer:
 
     @staticmethod
     def _top(reader, ids):
-        """The highest-rated games of each era; dated games outrank undated ones, and unrated come last."""
-        rows = [(0 if year else 1, -(we + be) if we and be else 0, i, year) for i, we, be, year in reader.ratings(ids)]
+        """The highest-rated games of each era; dated rated games outrank undated ones, and unrated come last."""
+        rows = [
+            (0 if (we and be and year) else 1 if (we and be) else 2 if year else 3,
+             -(we + be) if (we and be) else 0, i, year)
+            for i, we, be, year in reader.ratings(ids)
+        ]
         rows.sort()
         return [[i for _, _, i, year in rows if not since or year >= since][:TOP_COUNT] for since in (0, 2010, 2020)]
 
@@ -393,7 +402,7 @@ class Explorer:
         with self.library.using(db_id) as reader:
             out = {"lines": self._grow(reader, board, band, era)}
             if annotate is not None:
-                annotate(out, board, self._moves_lookup(reader))
+                annotate(out, board, self._moves_lookup(reader, band, era))
             return out, board
 
     @staticmethod
@@ -469,8 +478,11 @@ class Explorer:
 def game_to_pgn(game):
     """Format an Explorer game dict (`Explorer.game()` output) as a clean standard PGN string."""
     def esc(val):
-        return str(val or "?").replace("\\", "\\\\").replace('"', '\\"')
+        clean = re.sub(r"[\r\n\x00-\x1f]+", " ", str(val or "?")).strip() or "?"
+        return clean.replace("\\", "\\\\").replace('"', '\\"')
 
+    raw_res = str(game.get("result") or "*").strip()
+    result = raw_res if raw_res in ("1-0", "0-1", "1/2-1/2", "*") else "*"
     y = f"{game['year']:04d}" if game.get("year") else "????"
     m = f"{game['month']:02d}" if game.get("month") else "??"
     d = f"{game['day']:02d}" if game.get("day") else "??"
@@ -481,7 +493,7 @@ def game_to_pgn(game):
         ("Round", game.get("round") or "?"),
         ("White", game.get("white") or "?"),
         ("Black", game.get("black") or "?"),
-        ("Result", game.get("result") or "*"),
+        ("Result", result),
     ]
     if game.get("white_elo"):
         headers.append(("WhiteElo", str(game["white_elo"])))
@@ -492,7 +504,7 @@ def game_to_pgn(game):
         if ply % 2 == 0:
             tokens.append(f"{ply // 2 + 1}.")
         tokens.append(san)
-    tokens.append(game.get("result") or "*")
+    tokens.append(result)
     head = "\n".join(f'[{k} "{esc(v)}"]' for k, v in headers)
     return f"{head}\n\n{' '.join(tokens)}\n"
 

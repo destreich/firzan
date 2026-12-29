@@ -704,7 +704,9 @@ class AppState:
         repertoire, my_games, since = self._explorer_indexes()
 
         def annotate(out, board, db_moves_fn):
-            played = {m["uci"] for m in out["moves"]}
+            totals = sorted(((m["uci"], sum(m["cells"][1::2])) for m in out["moves"]), key=lambda item: -item[1])
+            cap = 100 if (totals and totals[0][1] >= 100) else 1
+            played = {uci for idx, (uci, n) in enumerate(totals) if idx < 20 and n >= cap}
             out["yours"] = links_mod.position(
                 board, repertoire, my_games, since, db_moves=played, db_moves_fn=db_moves_fn,
             )
@@ -727,22 +729,30 @@ class AppState:
         """Build a temporary Guess-the-Move detail payload directly from a reference DB game."""
         game_data = self.explorer.game(db, number)
         pgn = explore_mod.game_to_pgn(game_data)
-        parsed, _ = games_mod.load_games_pgn_text(pgn, "Explorer")
+        parsed, _ = games_mod.load_games_pgn_text(pgn, "__explorer__")
         if not parsed:
             raise ValueError("Could not read that game")
         g = parsed[0]
+        tree = serialize_tree(g.root)
         with self.lock:
             row = self._serialize_game_row(g)
-            row["db_label"] = "Explorer (unsaved)"
-            row["temporary"] = True
-            row["explorer_game"] = {"db": db, "id": number}
-            row["tree"] = serialize_tree(g.root)
-            row["pgn"] = pgn
-            row["last_attempt"] = None
-            if self._rep_index is None:
-                self._rep_index = games_mod.build_repertoire_index(self.openings)
+            row.update({
+                "db_label": "Explorer (unsaved)",
+                "temporary": True,
+                "explorer_game": {"db": db, "id": number},
+                "tree": tree,
+                "pgn": pgn,
+                "last_attempt": None,
+                "attempts": 0,
+                "best_pct": None,
+                "last_pct": None,
+                "best_match_pct": None,
+                "best_side": None,
+                "last_played": None,
+            })
+            rep_idx = self._get_rep_index()
             row["repertoire_exit"] = {
-                side: games_mod.repertoire_exit(g.root, self._rep_index[side], side) for side in ("White", "Black")
+                side: games_mod.repertoire_exit(g.root, rep_idx[side], side) for side in ("White", "Black")
             }
             return row
 

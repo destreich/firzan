@@ -214,7 +214,7 @@
 
 .xp-moves .c-move { width: 5.5rem; }
 .xp-moves .c-games { width: 5.6rem; }
-.xp-moves .c-score { width: 6.2rem; }
+.xp-moves .c-score { width: 6.6rem; }
 .xp-moves .c-rating { width: 3.8rem; }
 .xp-move-cell { display: flex; align-items: center; gap: 0.35rem; }
 .xp-keycap {
@@ -235,8 +235,8 @@
 .xp-move { color: var(--text-strong); font-weight: 700; font-size: var(--fs-base); }
 .xp-games-cell { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.32rem; width: 100%; }
 .xp-games-pct { color: var(--text-muted); font-size: var(--fs-xs); min-width: 2.1rem; text-align: right; }
-.xp-score-wrap { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.32rem; }
-.xp-delta { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); min-width: 2.35rem; text-align: right; font-variant-numeric: tabular-nums; }
+.xp-score-wrap { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.24rem; }
+.xp-delta { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); min-width: 2.15rem; text-align: right; font-variant-numeric: tabular-nums; }
 .xp-delta.is-pos { color: var(--good); }
 .xp-delta.is-neg { color: var(--bad); }
 .xp-delta.is-few { font-weight: 500; opacity: 0.85; }
@@ -246,13 +246,13 @@
 .xp-note { padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-sm); }
 /* What your training says: your lines after a move, your own results, and the bar under the moves */
 .xp-moves .c-book { width: 5.7rem; }
-.xp-moves .c-own { width: 5.6rem; }
-.xp-moves :is(th, td).xp-own { padding-left: 0.65rem; }
+.xp-moves .c-own { width: 6.0rem; }
+.xp-moves :is(th, td).xp-own { padding-left: 0.5rem; }
 .xp-book { display: inline-flex; align-items: center; gap: 0.35rem; }
 .xp-line-cnt { color: var(--text-muted); font-size: var(--fs-sm); }
 .xp-book.is-transposed .xp-chip { opacity: 0.6; }
-.xp-own-cell { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.35rem; }
-.xp-own-of { font-size: var(--fs-xs); min-width: 1.6rem; text-align: right; }
+.xp-own-cell { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.3rem; }
+.xp-own-of { font-size: var(--fs-xs); min-width: 1.4rem; text-align: right; }
 .xp-chip.is-new { background: var(--field); color: var(--text-muted); }
 .xp-via { color: var(--text-muted); font-size: var(--fs-sm); }
 .xp-via b { color: var(--text); font-weight: 600; }
@@ -309,7 +309,7 @@
 .xp-lg-y, .xp-lg-x { fill: var(--text-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
 .xp-lg-y { text-anchor: end; }
 .xp-lg-line { fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.xp-lg-line.is-out { opacity: 0.24; }
+.xp-lg-line.is-out, .xp-lg-dot.is-out { opacity: 0.24; }
 .xp-lg-lbl { font-size: 10px; font-variant-numeric: tabular-nums; }
 .xp-lg-pct { fill: var(--text-muted); font-weight: 500; }
 .xp-lg-hit { fill: transparent; cursor: crosshair; }
@@ -366,8 +366,11 @@
   color: inherit;
   font: inherit;
   text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
+.xp-card-main:focus-visible, .xp-card-reply:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: var(--radius-sm); }
 .xp-card-reply {
   border: 0;
   background: none;
@@ -395,7 +398,7 @@
 .xp-swatch { width: 1.1rem; height: 0.7rem; background: var(--sidebar); border: 1px solid var(--border); }
 .xp-swatch.is-book { background: color-mix(in srgb, var(--accent) 45%, var(--sidebar)); }
 .xp-swatch.is-gap { background: color-mix(in srgb, var(--warn) 12%, var(--sidebar)); border: 1px dashed color-mix(in srgb, var(--warn) 75%, transparent); }
-.xp-key i.is-mem { background: linear-gradient(90deg, var(--bad), var(--warn), var(--mat-young), var(--mat-mastered)); }
+.xp-key i.is-mem { background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3), var(--mat-mastered)); }
 .xp-card:is(:hover, :focus-visible) { outline: 2px solid var(--accent-text); }
 .xp-tree-end { position: absolute; left: 69%; right: 0; display: flex; align-items: center; gap: 0.6rem; height: calc(var(--xp-row) - 0.4rem); }
 .xp-tree-end > div { display: grid; flex: 1; align-self: stretch; align-items: center; }
@@ -413,7 +416,7 @@
 @container xp-right (max-width: 42.5rem) {
   #page-explorer .xp-rating { display: none; }
   #page-explorer .xp-games-pct { display: none; }
-  #page-explorer .xp-moves .c-games { width: 3.9rem; }
+  #page-explorer .xp-moves .c-games { width: 4.6rem; }
   #page-explorer .xp-moves .c-move { width: 5.1rem; }
   #page-explorer .xp-table th,
   #page-explorer .xp-table td { padding-inline: 0.3rem; }
@@ -425,10 +428,10 @@
 }
 @container xp-right (max-width: 35rem) {
   #page-explorer .shows-engine .xp-own { display: none; }
-  #page-explorer .xp-moves .c-own { width: 4.6rem; }
+  #page-explorer .xp-moves .c-own { width: 5.0rem; }
   #page-explorer .xp-moves :is(th, td).xp-own { padding-left: 0.35rem; }
   #page-explorer .xp-moves .c-book { width: 4.9rem; }
-  #page-explorer .xp-moves .c-score { width: 5.6rem; }
+  #page-explorer .xp-moves .c-score { width: 6.3rem; }
   #page-explorer .xp-games :is(.c-event, .xp-event) { display: none; }
   #page-explorer .xp-card { padding: 0 0.35rem; }
 }
@@ -436,11 +439,14 @@
   #page-explorer .xp-own { display: none; }
   #page-explorer .shows-engine .xp-bk { display: none; }
   #page-explorer .xp-moves .xp-wdl { font-size: 0; }
+  #page-explorer .xp-moves .xp-delta { display: none; }
   #page-explorer .xp-moves .c-move { width: 4.6rem; }
-  #page-explorer .xp-moves .c-score { width: 5.3rem; }
-  #page-explorer .xp-moves .c-games { width: 3.4rem; }
+  #page-explorer .xp-moves .c-score { width: 3.6rem; }
+  #page-explorer .xp-moves .c-games { width: 3.8rem; }
   #page-explorer .xp-tree { --xp-row: 2.1rem; }
   #page-explorer .xp-card { justify-content: center; }
+  #page-explorer .xp-card.is-gap { justify-content: space-between; }
+  #page-explorer .xp-card.is-gap .xp-card-reply { font-size: var(--fs-2xs); padding-inline: 0.15rem; }
   #page-explorer .xp-card i { display: none; }
 }
 @media (max-width: 900px) {

@@ -552,7 +552,11 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       this.xpBoard._cancelPromotion();
       if (this.xp.game) this._xpCloseGame();
     } else if (e.key.toLowerCase() === "f") this._xpSet("side", this.xp.side === "white" ? "black" : "white");
-    else if (!this.xp.game && this.xp.view === "moves" && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    else if (
+      !this.xp.game && !this.xp.loading && !this.xp.data.search && this.xp.view === "moves"
+      && !document.querySelector("dialog[open]")
+      && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+    ) {
       const idx = Number(e.key) - 1;
       const shown = this._xpShownMoves();
       if (shown[idx]) {
@@ -572,7 +576,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       e.stopPropagation();
       const parentLine = el.dataset.xpParent ? el.dataset.xpParent.split(" ").filter(Boolean) : null;
       const parentLines = el.dataset.xpLines ? el.dataset.xpLines.split(",").filter(Boolean) : null;
-      this._xpAddReply(el.dataset.xpReply, parentLine, parentLines);
+      this._xpAddReply(el.dataset.xpReply, parentLine, parentLines, el.dataset.xpFen || "");
     } else if (hit("xp-clear")) {
       this._xpSave({ band: 0, era: 0 });
       this._renderExplorer();
@@ -596,7 +600,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       const ids = (el.dataset.xpDrillDue || "").split(",").filter(Boolean);
       if (ids.length) {
         const last = xp.at ? this._xpLabel(xp.at - 1) : "";
-        this._bkFresh().then((ok) => ok && this.drillLines(ids, this._xpSideName(), last));
+        const label = last ? `Due through ${last}` : `${ids.length} due line${ids.length === 1 ? "" : "s"}`;
+        this._bkFresh().then((ok) => ok && this.drillLines(ids, this._xpSideName(), last, label));
       }
     } else if (hit("xp-guess")) this._xpGuessGame();
     else if (hit("xp-save-game")) {
@@ -695,8 +700,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return null;
   }
 
-  // Open the repertoire book editor at the current (or tree-parent) position and branch the gap move
-  _xpAddReply(gapUci, parentMoves = null, parentLineIds = null) {
+  // Resolve which repertoire book/chapter/position to open for a gap move
+  _xpResolveReplyTarget(gapUci, parentMoves = null, parentLineIds = null, parentFen = "") {
     const xp = this.xp;
     const ids = parentLineIds?.length ? parentLineIds : this._xpYours().lines;
     const rows = this._xpRows(ids);
@@ -704,20 +709,24 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const candidates = rows.length ? rows : (this.state?.openings || []).filter((r) => r.side === side && r.state !== "retired");
     if (!candidates.length) {
       this.showToast(`Add a ${side} repertoire book in the Library first.`, "info", 4000);
-      return;
+      return null;
     }
     const counts = new Map();
     for (const r of candidates) counts.set(r.db_name, (counts.get(r.db_name) || 0) + 1);
     const bestBook = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const targetRow = candidates.find((r) => r.db_name === bestBook);
-    const uciPath = parentMoves ?? xp.line.slice(0, xp.at).map((m) => m.uci);
-    const fen = parentMoves ? "" : (xp.data?.fen || "");
-    this.openBookEditor("repertoire", bestBook, {
-      gameIndex: targetRow?.game_index || 1,
-      uciPath,
-      fen,
-      addUci: gapUci,
-    });
+    const uciPath = xp.start ? null : (parentMoves ?? xp.line.slice(0, xp.at).map((m) => m.uci));
+    const fen = parentFen || (!parentMoves ? (xp.data?.fen || "") : "");
+    return {
+      kind: "repertoire",
+      bookName: bestBook,
+      opts: { gameIndex: targetRow?.game_index || 1, uciPath, fen, addUci: gapUci },
+    };
+  }
+
+  _xpAddReply(gapUci, parentMoves = null, parentLineIds = null, parentFen = "") {
+    const target = this._xpResolveReplyTarget(gapUci, parentMoves, parentLineIds, parentFen);
+    if (target) this.openBookEditor(target.kind, target.bookName, target.opts);
   }
 
   _xpSideName() {
@@ -780,11 +789,17 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     }
     const avg = (g) => (g.white_elo && g.black_elo ? (g.white_elo + g.black_elo) / 2 : 0);
     const dateKey = (g) => (g.year || 0) * 10000 + (g.month || 0) * 100 + (g.day || 0);
+    const tier = (g) => {
+      const rated = Boolean(g.white_elo && g.black_elo);
+      const dated = Boolean(g.year);
+      return rated ? (dated ? 3 : 2) : (dated ? 1 : 0);
+    };
     return [...games].sort((a, b) => {
-      const dated = (a.year ? 0 : 1) - (b.year ? 0 : 1);
-      if (dated) return dated;
-      if (gameSort === "newest") return dateKey(b) - dateKey(a) || avg(b) - avg(a);
-      return avg(b) - avg(a) || dateKey(b) - dateKey(a);
+      if (gameSort === "newest") {
+        const dated = (a.year ? 0 : 1) - (b.year ? 0 : 1);
+        return dated || dateKey(b) - dateKey(a) || avg(b) - avg(a);
+      }
+      return tier(b) - tier(a) || avg(b) - avg(a) || dateKey(b) - dateKey(a);
     });
   }
 
@@ -989,12 +1004,13 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       const label = this._xpLabel(at, m.san);
       const rating = this._xpRating(m);
       const gap = book ? this._xpMoveGap(m, total, isOppTurn, hasParentLines) : null;
-      const delta = 100 * (score - posScore);
+      const rawDelta = 100 * (score - posScore);
+      const delta = Math.abs(rawDelta) < 0.05 ? 0 : rawDelta;
       const few = m.n > 0 && m.n < 50;
       const keycap = !isDocked && idx < 9 ? `<kbd class="xp-keycap" aria-hidden="true">${idx + 1}</kbd>` : "";
       const deltaHtml = !m.n ? ""
         : few ? `<span class="xp-delta is-few" title="Only ${m.n} game${m.n === 1 ? "" : "s"}: small sample">n=${m.n}</span>`
-          : `<span class="xp-delta${delta >= 0.5 ? " is-pos" : delta <= -0.5 ? " is-neg" : ""}" title="${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs position average (${(100 * posScore).toFixed(1)}%)">${delta >= 0.05 ? "+" : ""}${delta.toFixed(1)}</span>`;
+          : `<span class="xp-delta${delta >= 0.5 ? " is-pos" : delta <= -0.5 ? " is-neg" : ""}" title="${delta > 0 ? "+" : ""}${delta.toFixed(1)}% vs position average (${(100 * posScore).toFixed(1)}%)">${delta > 0 ? "+" : ""}${delta.toFixed(1)}</span>`;
       const scoreCell = m.n
         ? `<span class="xp-score-wrap"><span class="xp-chip${xpPlace(score, side) < 0.3 && !few ? " is-low" : ""}${few ? " is-few" : ""}"${few ? "" : ` style="background:${xpColor(score, side)}"`}${few ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>${!isDocked ? deltaHtml : ""}</span>`
         : `<span class="is-muted">·</span>`;
@@ -1011,7 +1027,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       stopped && `${xpCount(stopped)} ended here`,
     ].filter(Boolean).join(" · ");
     return `${shown.length ? `<table class="xp-table xp-moves${book || own ? " has-yours" : ""}"><colgroup><col class="c-move"><col class="c-ev xp-ev-col"><col class="c-games"><col class="c-wdl"><col class="c-score"><col class="c-rating xp-rating">${book ? `<col class="c-book xp-bk">` : ""}${own ? `<col class="c-own xp-own">` : ""}</colgroup>
-      <thead><tr><th>Move</th>${sortTh("ev", "Engine", "num xp-ev-col", "Stockfish's evaluation after its top moves here, from White's side (+ is good for White)")}${sortTh("games", "Games", "num", "Games played (and share of this position)")}<th class="c-wdl">${XP_WDL_HEAD}</th>${sortTh("score", isDocked ? "Score" : "Score ± avg", "num", `${who}'s score and difference from the position average (${(100 * posScore).toFixed(1)}%)`)}${sortTh("rating", "Rating", "num xp-rating", "Average rating of both players")}${book ? sortTh("book", `<span class="xp-wide">Lines</span><span class="xp-tight">Rep.</span>`, "xp-bk", `Your ${who} repertoire lines after this move, and how well you remember them`) : ""}${own ? sortTh("own", "You", "num xp-own", `Your score and game count with ${who}`) : ""}</tr></thead>
+      <thead><tr><th>Move</th>${sortTh("ev", "Engine", "num xp-ev-col", "Stockfish's evaluation after its top moves here, from White's side (+ is good for White)")}${sortTh("games", "Games", "num", "Games played (and share of this position)")}<th class="c-wdl">${XP_WDL_HEAD}</th>${sortTh("score", isDocked ? "Score" : "Score ± avg", "num", isDocked ? `${who}'s score` : `${who}'s score and difference from the position average (${(100 * posScore).toFixed(1)}%)`)}${sortTh("rating", "Rating", "num xp-rating", "Average rating of both players")}${book ? sortTh("book", `<span class="xp-wide">Lines</span><span class="xp-tight">Rep.</span>`, "xp-bk", `Your ${who} repertoire lines after this move, and how well you remember them`) : ""}${own ? sortTh("own", "You", "num xp-own", `Your score and game count with ${who}`) : ""}</tr></thead>
       <tbody>${shown.map(row).join("")}</tbody></table>` : ""}${notes ? `<div class="xp-note">${notes}</div>` : ""}`;
   }
 
@@ -1145,7 +1161,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return out;
   }
 
-  _xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width = 320, plotRight = 250 }) {
+  _xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width = 320, plotRight = 250, alignLeft = false }) {
     const left = 34;
     const top = 10;
     const bottom = 74;
@@ -1171,8 +1187,9 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     let paths = "";
     const rawLabels = [];
     for (const s of series) {
-      const segs = (lo, hi) => {
+      const segs = (lo, hi, isOut) => {
         let d = "";
+        let dots = "";
         let open = false;
         for (let i = lo; i <= hi; i++) {
           const v = s.shares[i];
@@ -1180,17 +1197,21 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
             open = false;
             continue;
           }
-          d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`;
-          open = true;
+          const x = xOf(i).toFixed(1);
+          const y = yOf(v).toFixed(1);
+          const prevOk = i > lo && s.shares[i - 1] !== null;
+          const nextOk = i < hi && s.shares[i + 1] !== null;
+          if (!prevOk && !nextOk) {
+            dots += `<circle cx="${x}" cy="${y}" r="2" fill="${s.color}"${isOut ? ` class="xp-lg-dot is-out"` : ""}/>`;
+          } else {
+            d += `${open ? "L" : "M"}${x},${y}`;
+            open = true;
+          }
         }
-        return d;
+        return (d ? `<path d="${d}" stroke="${s.color}" class="xp-lg-line${isOut ? " is-out" : ""}"/>` : "") + dots;
       };
-      if (activeFrom > 0) {
-        const dimD = segs(0, Math.min(nPts - 1, activeFrom));
-        if (dimD) paths += `<path d="${dimD}" stroke="${s.color}" class="xp-lg-line is-out"/>`;
-      }
-      const actD = segs(activeFrom, nPts - 1);
-      if (actD) paths += `<path d="${actD}" stroke="${s.color}" class="xp-lg-line"/>`;
+      if (activeFrom > 0) paths += segs(0, Math.min(nPts - 1, activeFrom), true);
+      paths += segs(activeFrom, nPts - 1, false);
       // End-of-line label at the last valid point in the active range (falling back to any valid point)
       let lastIdx = -1;
       for (let i = nPts - 1; i >= activeFrom; i--) {
@@ -1228,10 +1249,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       return `<g class="xp-lg-col" data-hud="${encodeHud(hud)}"><line x1="${cx.toFixed(1)}" y1="${top}" x2="${cx.toFixed(1)}" y2="${bottom}" class="xp-lg-guide"/><rect x="${x0.toFixed(1)}" y="${top}" width="${Math.max(4, x1 - x0).toFixed(1)}" height="${bottom - top}" class="xp-lg-hit"/></g>`;
     }).join("");
 
-    return `<svg class="xp-lg-svg" viewBox="0 0 ${width} 92" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Popularity line graph">${grid}${xAxis}${paths}${endLabels}${hits}</svg>`;
+    return `<svg class="xp-lg-svg" viewBox="0 0 ${width} 92" preserveAspectRatio="${alignLeft ? "xMinYMid meet" : "xMidYMid meet"}" role="img" aria-label="Popularity line graph">${grid}${xAxis}${paths}${endLabels}${hits}</svg>`;
   }
 
-  _xpYearLineGraph(topMoves) {
+  _xpYearLineGraph(topMoves, alignLeft = false) {
     const { era } = this.xp;
     const totals = this._xpYearTotals();
     const last = totals.length - 1;
@@ -1257,10 +1278,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       };
     };
     const xTicks = [{ i: 0, text: "1950" }, { i: 4, text: "1970" }, { i: 8, text: "1990" }, { i: 12, text: "2010" }, { i: last, text: "2025" }];
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 340, plotRight: 266 });
+    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 340, plotRight: 266, alignLeft });
   }
 
-  _xpRatingLineGraph(topMoves) {
+  _xpRatingLineGraph(topMoves, alignLeft = false) {
     const { band, side } = this.xp;
     const bands = [1, 2, 3, 4];
     const totals = this._xpBandTotals();
@@ -1290,7 +1311,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       };
     };
     const xTicks = [{ i: 0, text: "<2200" }, { i: 1, text: "2200" }, { i: 2, text: "2400" }, { i: 3, text: "2600+" }];
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 250, plotRight: 180 });
+    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 250, plotRight: 180, alignLeft });
   }
 
   _xpPopularityHtml(moves, graph, graphs, toggle) {
@@ -1304,12 +1325,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const ratingSub = `players' average${era ? `, since ${XP_ERA_SINCE[era]}` : ""}`;
     const yearCard = hasYear ? `<div class="xp-pop-card${graph === "year" ? " is-active" : ""}">
       <div class="xp-pop-head"><h3>Popularity by year</h3><small>${yearSub}</small></div>
-      ${this._xpYearLineGraph(topMoves)}</div>` : "";
+      ${this._xpYearLineGraph(topMoves, !both)}</div>` : "";
     const ratingCard = hasRating ? `<div class="xp-pop-card${graph === "rating" ? " is-active" : ""}">
       <div class="xp-pop-head"><h3>By rating</h3><small>${ratingSub}</small></div>
-      ${this._xpRatingLineGraph(topMoves)}</div>` : "";
+      ${this._xpRatingLineGraph(topMoves, !both)}</div>` : "";
     return `<div class="xp-pane xp-pop-pane${both ? " has-both" : ""}">
-      ${both ? `<div class="xp-head xp-pop-narrow-head"><h2>${graph === "year" ? "Popularity by year" : "Popularity by rating"}</h2><small>${graph === "year" ? yearSub : ratingSub}</small>${toggle("chart", [["year", "By year"], ["rating", "By rating"]], graph, graphs)}</div>` : ""}
+      ${both ? `<div class="xp-head xp-pop-narrow-head"><h2>${graph === "year" ? "Popularity by year" : "Popularity by rating"}</h2>${toggle("chart", [["year", "By year"], ["rating", "By rating"]], graph, graphs)}</div>` : ""}
       <div class="xp-pop-grid${both ? "" : " is-single"}">${yearCard}${ratingCard}</div></div>`;
   }
 
@@ -1363,12 +1384,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     if (!game) return;
     const gameId = game.data.id;
     const atPly = game.at;
+    const request = ++this.xp.request;
     try {
       const detail = await apiGet(`/api/explore/game-detail?${new URLSearchParams({ db, id: gameId })}`);
+      if (request !== this.xp.request || this.activePage !== "explorer") return;
       const startMove = Math.max(1, Math.floor(atPly / 2) + 1);
       this.startTemporaryGame(detail, { side: side === "black" ? "Black" : "White", startMove });
     } catch (err) {
-      this.showToast(`Could not start Guess the Move: ${err.message}`, "bad", 6000);
+      if (request === this.xp.request) this.showToast(`Could not start Guess the Move: ${err.message}`, "bad", 6000);
     }
   }
 
@@ -1567,11 +1590,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (viaCovers) {
         rightPart = `<i class="xp-card-via" title="${escapeHtml(this._xpViaTitle(via))}">via ${escapeHtml(via.san[0])}</i>`;
       }
-      const style = `left:${x}%;width:${W}%;top:${top};${isGap ? "" : `border-left-color:${edgeColor}`}`;
+      const style = `left:${x}%;width:${W}%;top:${top};${isGap || viaCovers ? "" : `border-left-color:${edgeColor}`}`;
       if (isGap) {
         const parentUcis = [...rootMoves, ...before.map((m) => m.uci)].join(" ");
         const pIds = (parentIds.length ? parentIds : rootIds).join(",");
-        cards += `<div class="${cls}" style="${style}" data-hud="${encodeHud(hud)}" data-hud-wait><button type="button" class="xp-card-main" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}"><b>${escapeHtml(node.san)}</b></button><button type="button" class="xp-card-reply" data-xp-reply="${node.uci}" data-xp-parent="${parentUcis}" data-xp-lines="${escapeHtml(pIds)}" title="Open repertoire editor to add a reply">+ Reply</button></div>`;
+        const pFen = node.parent_fen || (!depth ? (data.fen || "") : "");
+        cards += `<div class="${cls}" style="${style}" data-hud="${encodeHud(hud)}" data-hud-wait><button type="button" class="xp-card-main" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}"><b>${escapeHtml(node.san)}</b></button><button type="button" class="xp-card-reply" data-xp-reply="${node.uci}" data-xp-parent="${parentUcis}" data-xp-lines="${escapeHtml(pIds)}" data-xp-fen="${escapeHtml(pFen)}" title="Open repertoire editor to add a reply">+ Reply</button></div>`;
       } else {
         cards += `<button type="button" class="${cls}" style="${style}" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}" data-hud="${encodeHud(hud)}" data-hud-wait><span class="xp-card-move"><b>${escapeHtml(node.san)}</b>${dueDot}</span>${rightPart}</button>`;
       }
