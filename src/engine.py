@@ -47,6 +47,8 @@ STRICTNESS = {
     "normal": (EQUAL_LOSS, DECENT_LOSS),
     "lenient": (6.0, 15.0),
 }
+LIVE_LINES = 3
+LIVE_LINE_CHOICES = (1, 2, 3)
 # Up to half the machine's cores, so the rest of the app (and the computer) stays responsive
 MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
 THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
@@ -61,9 +63,41 @@ def clean_depth(value, default=None):
     return depth if depth in DEPTHS and not isinstance(value, bool) else default
 
 
-def hash_mb(depth):
-    """Memory for the positions the engine has seen: more for a deeper search."""
-    return 16 if depth <= 16 else 64 if depth <= 20 else 128
+def clean_live_lines(value, default=LIVE_LINES):
+    """Number of principal variations for the live engine (1-3), or `default`."""
+    if isinstance(value, bool):
+        return default
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return n if n in LIVE_LINE_CHOICES else default
+
+
+def hash_mb(depth, threads=1):
+    """Memory for the positions the engine has seen: scales with depth and threads."""
+    base = 16 if depth <= 16 else 64 if depth <= 20 else 128
+    scale = min(4, max(1, int(threads)))
+    return min(512, base * scale)
+
+
+def configure_engine(eng, threads, memory_mb, syzygy_path=""):
+    """Apply UCI performance options cleanly, tolerating engines that lack optional features."""
+    try:
+        eng.configure({"Threads": threads, "Hash": memory_mb})
+    except chess.engine.EngineError:
+        pass
+    raw = str(syzygy_path or "").strip()
+    if raw:
+        dirs = [
+            p for p in (os.path.expanduser(part.strip()) for part in raw.split(os.pathsep))
+            if p and os.path.isdir(p)
+        ]
+        if dirs:
+            try:
+                eng.configure({"SyzygyPath": os.pathsep.join(dirs)})
+            except chess.engine.EngineError:
+                pass
 
 
 @dataclass(frozen=True)
@@ -72,8 +106,10 @@ class Options:
     depth: int = GAME_DEPTH
     check_depth: int = CHECK_DEPTH
     live_depth: int = LIVE_DEPTH
+    live_lines: int = LIVE_LINES
     threads: int = 1
     strictness: str = "normal"
+    syzygy_path: str = ""
 
     @classmethod
     def from_settings(cls, cfg):
@@ -90,8 +126,10 @@ class Options:
             depth=clean_depth(cfg.get("engine_depth"), GAME_DEPTH),
             check_depth=clean_depth(cfg.get("engine_check_depth"), CHECK_DEPTH),
             live_depth=clean_depth(cfg.get("engine_live_depth"), LIVE_DEPTH),
+            live_lines=clean_live_lines(cfg.get("engine_live_lines"), LIVE_LINES),
             threads=max(1, min(MAX_THREADS, threads)),
             strictness=strictness if strictness in STRICTNESS else "normal",
+            syzygy_path=str(cfg.get("engine_syzygy_path") or "").strip(),
         )
 
     @property
@@ -102,15 +140,68 @@ class Options:
 # A tampered setting must not be able to start an arbitrary program: only files named like
 # Stockfish are run
 ENGINE_NAME_RE = re.compile(r"^stockfish[\w.\-]*(\.exe)?$", re.IGNORECASE)
+_SIMD_RANK = (
+    ("vnni512", 7),
+    ("avx512", 6),
+    ("avxvnni", 5),
+    ("bmi2", 4),
+    ("avx2", 3),
+    ("sse41", 2),
+    ("popcnt", 2),
+)
+_SIMD_TAG_RE = re.compile(
+    r"[-_.]?(?:vnni512|avx512|avxvnni|bmi2|avx2|sse41|popcnt|modern|general|universal)",
+    re.IGNORECASE,
+)
+_probed_engines = {}   # (path, mtime_ns, size) -> bool (True if UCI handshake succeeded)
+
+
+def _simd_rank(name):
+    low = name.lower()
+    for tag, rank in _SIMD_RANK:
+        if tag in low:
+            return rank
+    return 1
+
+
+def _base_version_key(name):
+    """Version sort key with .exe and SIMD suffixes stripped so newer versions always outrank older ones."""
+    stem = re.sub(r"\.exe$", "", name, flags=re.IGNORECASE)
+    return _version_key(_SIMD_TAG_RE.sub("", stem))
+
+
+def _probe_engine(path):
+    """Return True if `path` launches and responds to UCI on this CPU (cached per file stamp)."""
+    try:
+        st = os.stat(path)
+        stamp = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return False
+    if stamp in _probed_engines:
+        return _probed_engines[stamp]
+    kwargs = {"input": b"uci\nquit\n", "capture_output": True, "timeout": 5, "check": False}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        done = subprocess.run([path], **kwargs)
+        ok = done.returncode == 0 and b"uciok" in done.stdout
+    except subprocess.TimeoutExpired:
+        # Don't permanently blacklist a binary after a one-time AV scan delay
+        return False
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    _probed_engines[stamp] = ok
+    return ok
 
 
 def _engine_files(folder):
     try:
-        names = sorted(os.listdir(folder), reverse=True)
+        names = [n for n in os.listdir(folder)
+                 if ENGINE_NAME_RE.match(n) and os.path.isfile(os.path.join(folder, n))]
     except OSError:
         return []
-    return [os.path.join(folder, n) for n in names
-            if ENGINE_NAME_RE.match(n) and os.path.isfile(os.path.join(folder, n))]
+    names.sort(key=lambda n: (_base_version_key(n), _simd_rank(n), _version_key(n)), reverse=True)
+    return [os.path.join(folder, n) for n in names]
 
 
 def find_engine(path):
@@ -123,8 +214,15 @@ def find_engine(path):
     if os.path.isdir(path):
         for folder in (path, os.path.join(path, "engines")):
             found = _engine_files(folder)
-            if found:
+            if not found:
+                continue
+            if len(found) == 1:
                 return found[0]
+            # Multiple builds in one folder: pick the highest-ranked binary that runs on this CPU
+            for candidate in found:
+                if _probe_engine(candidate):
+                    return candidate
+            return found[0]
     return None
 
 
@@ -196,6 +294,21 @@ def _score_out(score, turn):
     }
 
 
+def _score_out_from_eval(ev, turn):
+    """Convert an EvalStore entry (White POV) into `_score_out` format for `turn`, or None."""
+    if not isinstance(ev, dict):
+        return None
+    cp, mate = ev.get("cp"), ev.get("mate")
+    sign = 1 if turn == chess.WHITE else -1
+    if mate is not None:
+        mover_mate = mate * sign
+        mover_cp = (MATE_CP - mover_mate) if mover_mate > 0 else (-MATE_CP - mover_mate)
+        return {"cp": None, "mate": mate, "mover_cp": mover_cp, "mover_mate": mover_mate}
+    if cp is None:
+        return None
+    return {"cp": cp, "mate": None, "mover_cp": cp * sign, "mover_mate": None}
+
+
 def _open_engine(path):
     kwargs = {"timeout": OPEN_TIMEOUT}
     if os.name == "nt":
@@ -227,14 +340,16 @@ def search(eng, board, depth, stopped=None, **kwargs):
 class Grader:
     """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
-    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT):
+    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT, evals=None):
         self._open = open_engine
         self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
+        self._evals = evals
         self._lock = threading.Lock()
         self._closing = threading.Event()  # set while close() waits for a search to give up
         self._cache = OrderedDict()
+        self._move_cache = OrderedDict()   # (path, fen4, uci_or_best, depth, threads, syzygy) -> score / (uci, score)
         self._eng = None
-        self._eng_cfg = None   # (engine_path, threads, hash_mb)
+        self._eng_cfg = None   # (engine_path, threads, hash_mb, syzygy_path)
         self._idle_timer = None
 
     def _close_engine(self, eng):
@@ -288,27 +403,37 @@ class Grader:
             self._close_locked()
 
     def _get_engine_locked(self, engine_path, options):
-        memory = hash_mb(options.check_depth)
-        cfg = (engine_path, options.threads, memory)
+        memory = hash_mb(options.check_depth, options.threads)
+        cfg = (engine_path, options.threads, memory, options.syzygy_path)
         if self._eng is not None and self._eng_cfg != cfg:
             self._close_locked()
         if self._eng is None:
             eng = self._open(engine_path)
-            try:
-                eng.configure({"Threads": options.threads, "Hash": memory})
-            except chess.engine.EngineError:
-                pass
+            configure_engine(eng, options.threads, memory, options.syzygy_path)
             self._eng = eng
             self._eng_cfg = cfg
         return self._eng
 
-    def grade(self, engine_path, fen, move_uci, game_uci, options=None):
+    def _cache_move_locked(self, key, value):
+        self._move_cache[key] = value
+        self._move_cache.move_to_end(key)
+        while len(self._move_cache) > CACHE_SIZE * 4:
+            self._move_cache.popitem(last=False)
+
+    def _get_move_cached_locked(self, key):
+        if key in self._move_cache:
+            self._move_cache.move_to_end(key)
+            return self._move_cache[key]
+        return None
+
+    def grade(self, engine_path, fen, move_uci, game_uci, options=None, need_best=True):
         """Grade `move_uci` against `game_uci` in the position `fen`.
 
         Returns {"available": False, ...} without an engine (or when it fails), else the verdict
         ("better" | "equal" | "decent" | "miss"), the win % given up or gained, both evaluations
-        and the engine's pick. `options` (Options) sets the search and the strictness; searches
-        are cached by position and search settings, so a new strictness needs no new search.
+        and (when `need_best` is True) the engine's pick. `options` (Options) sets the search and
+        the strictness; searches are cached by position (without move counters) and search settings,
+        so retries and strictness changes avoid redundant searches.
         """
         options = options or Options()
         # Bad input is refused whether or not there is an engine
@@ -325,15 +450,21 @@ class Grader:
         if not engine_path:
             return {"available": False, "error": "No engine found"}
 
-        key = (engine_path, board.fen(), move.uci(), game.uci(), options.check_depth, options.threads)
+        fen4 = eval_key(board.fen())
+        key = (engine_path, fen4, move.uci(), game.uci(), options.check_depth, options.threads,
+               options.syzygy_path, bool(need_best))
+        # A cached result that already computed `best` also satisfies `need_best=False`
+        full_key = (engine_path, fen4, move.uci(), game.uci(), options.check_depth, options.threads,
+                    options.syzygy_path, True)
         with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-                result, loss, gain = self._cache[key]
+            hit = key if key in self._cache else (full_key if not need_best and full_key in self._cache else None)
+            if hit is not None:
+                self._cache.move_to_end(hit)
+                result, loss, gain = self._cache[hit]
             else:
                 self._cancel_timer_locked()
                 try:
-                    result, loss, gain = self._run_locked(engine_path, board, move, game, options)
+                    result, loss, gain = self._run_locked(engine_path, board, fen4, move, game, options, need_best)
                 except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
                     self._close_locked()
                     return {"available": False, "error": f"The engine failed: {exc}"}
@@ -346,25 +477,94 @@ class Grader:
                     self._cache.popitem(last=False)
         return {**result, "verdict": classify(loss, gain, *options.limits)}
 
-    def _run_locked(self, engine_path, board, move, game, options):
-        """The two searches: (the result without its verdict, win % lost, win % gained)."""
-        turn = board.turn
-        eng = self._get_engine_locked(engine_path, options)
-        stopped = self._closing.is_set
-        pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
-        best = search(eng, board, options.check_depth, stopped)[0]
+    def _saved_best(self, board, fen4, depth):
+        """Return (best_move, score_out) from EvalStore if deep enough, else None."""
+        if self._evals is None:
+            return None
+        ev = self._evals.get([board.fen()]).get(fen4)
+        if not ev or ev.get("depth", 0) < depth:
+            return None
+        pv = ev.get("pv") or ()
+        if not pv:
+            return None
+        try:
+            best_mv = chess.Move.from_uci(pv[0]["uci"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if best_mv not in board.legal_moves:
+            return None
+        score = _score_out_from_eval(ev, board.turn)
+        if score is None:
+            return None
+        return best_mv, score
 
-        scores = {info["pv"][0]: info["score"] for info in pair if info.get("pv")}
-        if move not in scores or game not in scores:
-            raise chess.engine.EngineError("The engine did not evaluate both moves")
-        mine = _score_out(scores[move], turn)
-        theirs = _score_out(scores[game], turn)
+    def _run_locked(self, engine_path, board, fen4, move, game, options, need_best=True):
+        """Run only the searches needed for `(move, game)` and (if requested) the engine's top pick."""
+        turn = board.turn
+        depth, threads, syzygy = options.check_depth, options.threads, options.syzygy_path
+        stopped = self._closing.is_set
+        eng = None
+
+        def engine_handle():
+            nonlocal eng
+            if eng is None:
+                eng = self._get_engine_locked(engine_path, options)
+            return eng
+
+        def mkey(uci):
+            return (engine_path, fen4, uci, depth, threads, syzygy)
+
+        # Step 1: Evaluate only whichever of `[move, game]` is not yet cached at this depth
+        mine = self._get_move_cached_locked(mkey(move.uci()))
+        theirs = self._get_move_cached_locked(mkey(game.uci()))
+        missing = [m for m, sc in ((move, mine), (game, theirs)) if sc is None]
+        if missing:
+            kw = {"root_moves": missing}
+            if len(missing) > 1:
+                kw["multipv"] = len(missing)
+            infos = search(engine_handle(), board, depth, stopped, **kw)
+            scores = {info["pv"][0]: info["score"] for info in infos if info.get("pv")}
+            for m in missing:
+                if m not in scores:
+                    raise chess.engine.EngineError("The engine did not evaluate both moves")
+                sc = _score_out(scores[m], turn)
+                self._cache_move_locked(mkey(m.uci()), sc)
+                if m == move:
+                    mine = sc
+                else:
+                    theirs = sc
+
+        # Step 2: If `best` is needed, resolve via per-move cache -> EvalStore -> unrestricted search.
+        # Running after Step 1 lets the unrestricted search benefit from the TT populated above,
+        # and keeps `move` vs `game` scores apples-to-apples from restricted searches.
+        best_move, best_score = None, None
+        if need_best:
+            best_key = (engine_path, fen4, "__best__", depth, threads, syzygy)
+            cached_best = self._get_move_cached_locked(best_key)
+            if cached_best is not None:
+                best_move, best_score = cached_best
+            else:
+                saved = self._saved_best(board, fen4, depth)
+                if saved is not None:
+                    best_move, best_score = saved
+                    self._cache_move_locked(best_key, (best_move, best_score))
+                else:
+                    best_info = search(engine_handle(), board, depth, stopped)[0]
+                    best_move = best_info.get("pv", [None])[0] if best_info.get("pv") else None
+                    if best_move is not None:
+                        best_score = _score_out(best_info["score"], turn)
+                        self._cache_move_locked(best_key, (best_move, best_score))
+                        if self._evals is not None and not ended(board):
+                            self._evals.put(board.fen(), {
+                                **position_eval(board, best_info), "depth": depth,
+                                "pv": san_line(board, best_info.get("pv", [])[:SAVED_PV_PLIES]),
+                            })
+
         diff = win_pct(theirs["mover_cp"]) - win_pct(mine["mover_cp"])
         loss = max(0.0, diff)
         gain = max(0.0, -diff)
         move_out = {"uci": move.uci(), "san": board.san(move), **mine}
         game_out = {"uci": game.uci(), "san": board.san(game), **theirs}
-        best_move = best.get("pv", [None])[0] if best.get("pv") else None
         if mine["mover_cp"] > theirs["mover_cp"]:
             pair_best = move_out
         elif theirs["mover_cp"] > mine["mover_cp"]:
@@ -372,10 +572,11 @@ class Grader:
         else:
             pair_best = move_out if best_move == move else game_out
         best_out = None
-        if best_move is not None:
-            cand = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
-            # Keep `best` consistent with the pair comparison: the two searches can
-            # differ slightly and otherwise claim a lower-scored move is the engine's pick.
+        if need_best and best_move is not None and best_score is not None:
+            cand = {"uci": best_move.uci(), "san": board.san(best_move), **best_score}
+            # Keep `best` consistent with the pair comparison: searches at different depths
+            # (e.g. a deeper EvalStore hit) or aspiration windows can otherwise claim a
+            # lower-scored move is the engine's pick.
             if best_move not in (move, game) and cand["mover_cp"] > pair_best["mover_cp"]:
                 best_out = cand
             else:
@@ -629,10 +830,7 @@ class GameAnalyzer:
 
         try:
             eng = self._open(engine_path)
-            try:
-                eng.configure({"Threads": options.threads, "Hash": hash_mb(depth)})
-            except chess.engine.EngineError:
-                pass
+            configure_engine(eng, options.threads, hash_mb(depth, options.threads), options.syzygy_path)
             for ply in list(job["todo"]):
                 if stopped():
                     return
@@ -660,13 +858,13 @@ class GameAnalyzer:
 
 
 # ------------------------------------------------------------------ live analysis (Explorer and Games)
-LIVE_IDLE_STOP = 10.0    # seconds without the page asking before the engine closes
-LIVE_LINES = 3
+LIVE_IDLE_STOP = 10.0    # seconds without the page asking before a running search stops
+LIVE_WARM_IDLE = 30.0    # seconds to keep the idle process + hash warm after reaching live_depth
 LIVE_PV_PLIES = 12       # moves of each line sent to the page
 LIVE_HASH_MB = 128
 LIVE_SAVED_DEPTH = 12    # a shallower look isn't worth keeping between sessions
 LIVE_KEPT = 200          # positions whose result is remembered
-LIVE_TICK = 0.1          # how often the running search is looked at
+LIVE_TICK = 0.025        # how often the running search is drained while thinking
 
 
 class LiveEngine:
@@ -674,20 +872,25 @@ class LiveEngine:
 
     The page says which position it wants and then keeps asking how far it got. There is one engine
     process at most, whoever asks: the newest window or device to choose a position has it, and the
-    others are told so. The process closes when the page stops it, when nobody has asked for
-    `idle_stop` seconds (a closed laptop), and when it has reached the depth in Settings; results stay,
-    so coming back to a position shows what was found.
+    others are told so. Once it reaches the depth in Settings it stops searching and stays warm
+    for `warm_idle` seconds so stepping to the next move reuses the process and transposition table;
+    explicit `stop()`, leaving the page, or inactivity closes it cleanly.
     """
 
-    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None):
+    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None,
+                 warm_idle=LIVE_WARM_IDLE):
         self._open = open_engine
         self._idle_stop = idle_stop
+        self._warm_idle = max(0.0, float(warm_idle)) if warm_idle is not None else 0.0
         self._evals = evals             # where the best line found is kept for the Games page
         self._cond = threading.Condition()
         self._thread = None
-        self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
+        self._want = None               # {"client", "fen", "fen4", "path", "options"}; None: idle
+        self._owner = None              # client owning the active or warm-idle process
+        self._close_now = False         # True on explicit stop() -> close warm process immediately
+        self._idle_since = 0.0
         self._asked = 0.0
-        self._found = OrderedDict()     # (path, fen) -> {"depth", "lines", "done": the depth it finished}
+        self._found = OrderedDict()     # (path, fen4, live_lines, syzygy) -> {"depth", "lines", "done"}
         self._names = {}                # path -> what the engine calls itself
         self._error = None              # (path, message) of an engine that failed
 
@@ -704,6 +907,7 @@ class LiveEngine:
         if not path:
             return {"available": False, "error": "Stockfish wasn't found"}
         fen, options = board.fen(), options or Options()
+        fen4 = eval_key(fen)
         name = self._names.get(path, "Stockfish")
         if ended(board):
             self.stop(client)
@@ -714,24 +918,31 @@ class LiveEngine:
                 return {"available": True, "name": name, "elsewhere": True}
             if start:
                 self._error = None
+                self._close_now = False
             if self._error and self._error[0] == path:
                 return {"available": False, "error": self._error[1]}
             self._asked = time.monotonic()
-            found = self._found.get((path, fen))
+            cache_key = (path, fen4, options.live_lines, options.syzygy_path)
+            found = self._found.get(cache_key)
             if found:
-                self._found.move_to_end((path, fen))
+                self._found.move_to_end(cache_key)
             done = bool(found) and found["done"] >= options.live_depth
             if done:
-                self._want = None
-            elif not start and (not want or want["fen"] != fen):
+                if start or self._owner in (None, client):
+                    self._want = None
+                    self._owner = client
+                    self._idle_since = time.monotonic()
+            elif not start and (not want or want["fen4"] != fen4):
                 return {"available": True, "name": name, "stopped": True}
-            elif not want or (want["fen"], want["path"], want["options"]) != (fen, path, options):
-                self._want = {"client": client, "fen": fen, "path": path, "options": options}
+            elif not want or (want["fen4"], want["path"], want["options"]) != (fen4, path, options):
+                self._want = {"client": client, "fen": fen, "fen4": fen4, "path": path, "options": options}
+                self._owner = client
                 if not self._thread:
                     self._thread = threading.Thread(target=self._run, daemon=True, name="live-engine")
                     self._thread.start()
             elif want["client"] != client:
                 want["client"] = client
+                self._owner = client
             self._cond.notify_all()
             return {"available": True, "name": name, "done": done, "target": options.live_depth,
                     "depth": found["depth"] if found else 0, "lines": found["lines"] if found else []}
@@ -739,9 +950,12 @@ class LiveEngine:
     def stop(self, client=None, wait=0.0):
         """Close the engine (only if it's `client`'s, when given); `wait` seconds for it to be gone."""
         with self._cond:
-            if client is not None and self._want and self._want["client"] != client:
+            owner = self._want["client"] if self._want else self._owner
+            if client is not None and owner is not None and owner != client:
                 return False
             self._want = None
+            self._owner = None
+            self._close_now = True
             self._cond.notify_all()
             thread = self._thread
         if wait and thread:
@@ -753,29 +967,34 @@ class LiveEngine:
             return self._thread is not None
 
     def _run(self):
-        """The engine's thread: one process at a time, from the first position until nothing is wanted."""
+        """The engine's thread: one process at a time, kept warm briefly between positions."""
         eng = opened = want = None
         try:
             while True:
                 with self._cond:
                     want = self._current()
-                    if not want and eng is None:
-                        # Decided under the lock, so a request from now on starts a new thread
-                        self._thread = None
-                        return
-                cfg = want and (want["path"], want["options"].threads)
-                if eng is not None and opened != cfg:
+                    if not want:
+                        if eng is not None and not self._close_now and self._warm_idle > 0:
+                            remaining = self._warm_idle - (time.monotonic() - self._idle_since)
+                            if remaining > 0:
+                                self._cond.wait(remaining)
+                                continue
+                        if eng is None:
+                            # Decided under the lock, so a request from now on starts a new thread
+                            self._owner = None
+                            self._thread = None
+                            return
+                memory = want and max(LIVE_HASH_MB, hash_mb(want["options"].live_depth, want["options"].threads))
+                cfg = want and (want["path"], want["options"].threads, memory, want["options"].syzygy_path)
+                if eng is not None and (not want or opened != cfg):
                     # Gone before the thread is, so there are never two
-                    old, eng = eng, None
+                    old, eng, opened = eng, None, None
                     self._shut(old)
                     continue
                 if eng is None:
                     eng, opened = self._open(want["path"]), cfg
                     self._names[want["path"]] = eng.id.get("name", "Stockfish")
-                    try:
-                        eng.configure({"Threads": want["options"].threads, "Hash": LIVE_HASH_MB})
-                    except chess.engine.EngineError:
-                        pass
+                    configure_engine(eng, want["options"].threads, memory, want["options"].syzygy_path)
                 self._think(eng, want)
         except Exception as exc:
             if eng is not None:
@@ -783,12 +1002,13 @@ class LiveEngine:
             with self._cond:
                 if want:
                     self._error = (want["path"], f"Stockfish stopped working ({str(exc) or type(exc).__name__})")
-                self._want = self._thread = None
+                self._want = self._owner = self._thread = None
 
     def _current(self):
         """What to think about, or None once the page has stopped asking (the lock is held)."""
         if self._want and time.monotonic() - self._asked > self._idle_stop:
             self._want = None
+            self._close_now = True
         return self._want
 
     @staticmethod
@@ -800,9 +1020,10 @@ class LiveEngine:
         eng.close()
 
     def _think(self, eng, want):
-        board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
-        depth = want["options"].live_depth
-        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
+        opts = want["options"]
+        board, key = chess.Board(want["fen"]), (want["path"], want["fen4"], opts.live_lines, opts.syzygy_path)
+        depth = opts.live_depth
+        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=opts.live_lines) as analysis:
             while True:
                 with self._cond:
                     if self._current() is want:
@@ -818,6 +1039,7 @@ class LiveEngine:
                     with self._cond:
                         if done and self._want is want:
                             self._want = None
+                            self._idle_since = time.monotonic()
                         found = self._found.get(key)
                     if self._evals and found and found["lines"] and found["depth"] >= LIVE_SAVED_DEPTH:
                         self._evals.put(want["fen"], {**found["lines"][0], "depth": found["depth"]})

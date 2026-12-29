@@ -1398,7 +1398,10 @@ mixinMethods(FirzanApp, class DrillMethods {
     );
     let res;
     try {
-      res = await apiPost("/api/game/grade", { fen: node.fen, move: uci, game_move: expected.uci });
+      res = await apiPost("/api/game/grade", {
+        fen: node.fen, move: uci, game_move: expected.uci,
+        need_best: Boolean(isBlunder || detail.game_id),
+      });
     } catch (err) {
       res = { available: false, error: err.message };
     }

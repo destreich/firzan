@@ -488,10 +488,8 @@ class BlunderScanner:
         eng = None
         try:
             eng = self._open(engine_path)
-            try:
-                eng.configure({"Threads": options.threads, "Hash": engine_mod.hash_mb(options.depth)})
-            except chess.engine.EngineError:
-                pass
+            engine_mod.configure_engine(
+                eng, options.threads, engine_mod.hash_mb(options.depth, options.threads), options.syzygy_path)
             for g in games:
                 if self._stop.is_set():
                     break

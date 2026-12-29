@@ -264,9 +264,9 @@ class AppState:
         self.ledger.load_moves(self.rep_migration_log_path)
         self.ledger.align_reviews(self.cfg.get("training", {}).get("hour", 4))
         self._missed_new_ids = set()  # cards added since the app started ("New")
-        self.grader = engine_mod.Grader()
         # The evaluation graph after guess the move: every position of a game, in the background
         self.evals = engine_mod.EvalStore(os.path.join(base_data_dir, "evaluations.sqlite3"))
+        self.grader = engine_mod.Grader(evals=self.evals)
         self.old_analysis_path = os.path.join(base_data_dir, "game_analysis.json")
         self.live = engine_mod.LiveEngine(evals=self.evals)
         self.analyzer = engine_mod.GameAnalyzer(self.evals)
@@ -1234,12 +1234,12 @@ class AppState:
         with self.lock:
             return engine_mod.resolve_engine(self.cfg.get("engine_path"))
 
-    def grade_guess(self, fen, move_uci, game_uci):
+    def grade_guess(self, fen, move_uci, game_uci, need_best=True):
         """Engine verdict on a guess that isn't the game move (outside the app lock: it takes a
         second or more, and the engine process is started and closed inside the grader)."""
         with self.lock:
             options = engine_mod.Options.from_settings(self.cfg)
-        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options)
+        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options, need_best=need_best)
 
     def game_analysis(self, game_id, **how):
         """Progress of the engine's look at every position of a game (started if need be), for the
@@ -1576,8 +1576,9 @@ class AppState:
                 rebuild_blunders = True
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
-                "engine_path",
-                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_threads", "engine_strictness",
+                "engine_path", "engine_syzygy_path",
+                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_live_lines",
+                "engine_threads", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1712,10 +1713,14 @@ class AppState:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
                     continue
-                elif key == "engine_path":
-                    val = str(val or "").strip()  # empty: use the detected engine
+                elif key in ("engine_path", "engine_syzygy_path"):
+                    val = str(val or "").strip()  # empty: use default / disabled
                 elif key in ("engine_depth", "engine_check_depth", "engine_live_depth"):
                     val = engine_mod.clean_depth(val)
+                    if val is None:
+                        continue
+                elif key == "engine_live_lines":
+                    val = engine_mod.clean_live_lines(val, default=None)
                     if val is None:
                         continue
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
@@ -2307,7 +2312,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
                 if path == "/api/game/grade":
                     try:
-                        res = app_state.grade_guess(body.get("fen"), body.get("move"), body.get("game_move"))
+                        res = app_state.grade_guess(
+                            body.get("fen"), body.get("move"), body.get("game_move"),
+                            need_best=body.get("need_best", True) is not False,
+                        )
                     except ValueError as exc:
                         self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                         return
