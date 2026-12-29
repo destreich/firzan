@@ -351,6 +351,7 @@ class ChessBoardWidget {
   }
 
   setPieceSvgs(map) {
+    this._cancelDrag();
     this.piecesSvg = map || {};
     this._renderPieces(true, null, true);
   }
@@ -484,6 +485,7 @@ class ChessBoardWidget {
   flip() {
     this.flipped = !this.flipped;
     this._cancelPromotion();
+    this._cancelDrag();
     this._rebuildSquares();
     this._renderSquares();
     this._renderPieces(true, null, true);
@@ -574,7 +576,8 @@ class ChessBoardWidget {
     for (const [sq, el] of Object.entries(this._pieceEls)) {
       const sym = this.pieces[sq];
       const keep = sym && el.dataset.sym === sym && sq !== animTo
-        && !el.classList.contains("gliding") && !el.style.transform && !el.dataset.dragged;
+        && !el.classList.contains("gliding") && !el.style.transform
+        && !el.dataset.dragged && !el.dataset.captured;
       if (!keep) {
         el.remove();
         delete this._pieceEls[sq];
@@ -592,15 +595,17 @@ class ChessBoardWidget {
         const [toCol, toRow] = this._sqToColRow(sq);
         const dx = (fromCol - toCol) * 100;
         const dy = (fromRow - toRow) * 100;
-        node.style.transform = `translate(${dx}%, ${dy}%)`;
-        // Force layout, then smoothly glide to 0,0 and clear transform when settled so SVG renders natively crisp
-        void node.offsetWidth;
-        node.classList.add("gliding");
-        node.style.transform = "translate(0%, 0%)";
-        node.addEventListener("transitionend", () => {
-          node.classList.remove("gliding");
-          node.style.transform = "";
-        }, { once: true });
+        if (dx || dy) {
+          node.style.transform = `translate(${dx}%, ${dy}%)`;
+          // Force layout, then smoothly glide to 0,0 and clear transform when settled so SVG renders natively crisp
+          void node.offsetWidth;
+          node.classList.add("gliding");
+          node.style.transform = "translate(0%, 0%)";
+          node.addEventListener("transitionend", () => {
+            node.classList.remove("gliding");
+            node.style.transform = "";
+          }, { once: true });
+        }
       }
     }
   }
@@ -749,6 +754,7 @@ class ChessBoardWidget {
     this.el.addEventListener("pointerdown", (e) => this._onPointerDown(e));
     window.addEventListener("pointermove", (e) => this._onPointerMove(e));
     window.addEventListener("pointerup", (e) => this._onPointerUp(e));
+    window.addEventListener("pointercancel", () => this._cancelDrag());
   }
 
   _drawColorForEvent(e) {
@@ -790,10 +796,13 @@ class ChessBoardWidget {
     // Otherwise check if clicked square has legal moves
     const targets = this._legalTargetsFrom(sq);
     if (targets.size > 0) {
+      const pieceEl = this._pieceEls[sq];
+      if (pieceEl?.dataset.dragged) return;
       this.selectedSq = sq;
       this._renderSquares();
-      const pieceEl = this._pieceEls[sq];
       if (pieceEl) {
+        pieceEl.classList.remove("gliding");
+        pieceEl.style.transform = "";
         this._drag = {
           from: sq,
           pieceEl,
@@ -851,7 +860,7 @@ class ChessBoardWidget {
       return;
     }
 
-    if (!this._drag) return;
+    if (e.button !== 0 || !this._drag) return;
     const drag = this._drag;
     this._drag = null;
 
@@ -864,9 +873,15 @@ class ChessBoardWidget {
     const targetSq = dropSq && this._legalTargetsFrom(drag.from).has(dropSq) ? dropSq : castleTo;
     if (targetSq) {
       // Snap cleanly to the destination square at scale 1 with no lingering GPU transform while
-      // async callers (e.g. Explorer) fetch the next position; keep promotions on their origin
-      // square so cancelling the promotion picker leaves the pawn cleanly in place
+      // async callers (e.g. Explorer) fetch the next position; hide any captured piece so it never
+      // paints over the capturing piece, and keep promotions on their origin square so cancelling
+      // the promotion picker leaves the pawn cleanly in place
       if (!this.legal[drag.from + targetSq + "q"]) {
+        const captured = this._pieceEls[targetSq];
+        if (captured && captured !== drag.pieceEl) {
+          captured.style.visibility = "hidden";
+          captured.dataset.captured = "1";
+        }
         const [col, row] = this._sqToColRow(targetSq);
         drag.pieceEl.style.left = `${col * 12.5}%`;
         drag.pieceEl.style.top = `${row * 12.5}%`;

@@ -59,7 +59,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     this.gv = { open: null, timer: 0, analysis: null, hover: null, hot: null, page: "viewer", kept: null, book: null, setup: null, removed: [] };
     // The Explorer's own drawing, with a line, a side and a place of its own: `this.xp` in there is this
     const pane = Object.assign(Object.create(this.xp), {
-      treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0,
+      treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0, loading: false,
       sort: "games", sortDir: "desc", treeColor: "memory",
       _abort: null, _treeAbort: null, _treePending: null, _movesCache: null,
     });
@@ -490,6 +490,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
       this._gvDrawArrows();
     };
     body.addEventListener("pointerover", (e) => {
+      if (this.gvXp.xp.loading) return;
       const row = e.target.closest("[data-uci],[data-line]");
       hot(row?.dataset.uci || row?.dataset.line?.split(" ")[0] || null);
     });
@@ -528,6 +529,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     xp._abort?.abort();
     const controller = (xp._abort = new AbortController());
     const body = document.getElementById("gv-tree-body");
+    xp.loading = true;
     const where = { db: xp.db, moves: line.map((m) => m.uci).join(","), games: "0", ...(start ? { start } : {}) };
     if (xp.view === "tree") {
       const treeKey = String(new URLSearchParams({ db: xp.db, moves: where.moves, ...(start ? { start } : {}), band: xp.band, era: xp.era }));
@@ -535,13 +537,17 @@ mixinMethods(FirzanApp, class ViewerMethods {
     }
     try {
       await this._xpFetch(where, () => request === xp.request && this._onViewer(), (data) => {
-        Object.assign(xp, { data, line, at: line.length, start });
+        Object.assign(xp, { data, line, at: line.length, start, loading: Boolean(data.search) });
+        const hadHot = Boolean(this.gv.hot);
         this.gv.hot = null;
+        if (hadHot) this._gvDrawArrows();
         this._gvTreeDraw();
         body.scrollTop = 0;
       }, 600, controller.signal);
     } catch (err) {
-      if (request !== xp.request || err.name === "AbortError") return;
+      if (request !== xp.request) return;
+      xp.loading = false;
+      if (err.name === "AbortError") return;
       xp.data = null;
       body.innerHTML = `<div class="xp-note" role="alert">${escapeHtml(err.message)}</div>`;
     }
@@ -765,7 +771,10 @@ mixinMethods(FirzanApp, class ViewerMethods {
   // Moves from the position on the board: ones the game has are only shown, new ones are added to it
   async _gvPlay(ucis) {
     const { open } = this.gv;
-    if (!open || open.busy) return;
+    if (!open || open.busy) {
+      this.gvBoard._renderPieces();
+      return;
+    }
     let at = open.node;
     for (const uci of ucis) {
       const next = at.children.find((c) => c.uci === uci);

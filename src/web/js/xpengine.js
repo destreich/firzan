@@ -94,6 +94,7 @@ class EnginePanel {
     clearTimeout(this.startTimer);
     if (!this.fen) return;
     this.fen = null;
+    this.found = null;
     this.asked++;
     clearTimeout(this.timer);
     apiPost("/api/engine/live/stop", { client: this.client }, true).catch(() => {});
@@ -134,7 +135,7 @@ class EnginePanel {
 
   // The best move, over the page's other arrows
   arrow() {
-    if (!this.on || this.fen !== this.host.fen()) return [];
+    if (!this.on || !this.fen || this.fen !== this.host.fen()) return [];
     const best = this.lines()[0]?.pv[0];
     return best ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), color: "var(--good)", width: 7, opacity: 0.95 }] : [];
   }

@@ -333,7 +333,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // Play moves from the position on the board; ones that are already next in the line keep the rest of it
   _xpPlay(moves) {
     const xp = this.xp;
-    if (!xp.data || xp.game) return;
+    if (!xp.data || xp.game || (xp.loading && !xp.data.search)) {
+      this.xpBoard._renderPieces();
+      return;
+    }
     for (const m of moves) {
       if (xp.line[xp.at]?.uci !== m.uci) xp.line = [...xp.line.slice(0, xp.at), m];
       xp.at++;
@@ -425,7 +428,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // the position it starts from, if that isn't the start of the game; `back`: the page to return to.
   openInExplorer(line, at, side, start = "", back = null) {
     this.xp.request++; // a search still running is for the position before, and must not end up here
-    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null });
+    this.xp._abort?.abort();
+    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null, loading: false });
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");
     this._xpBack = back;
@@ -486,8 +490,9 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     try {
       await this._xpFetch(where, current, show, 150, controller.signal);
     } catch (err) {
-      if (!current() || err.name === "AbortError") return;
+      if (!current()) return;
       xp.loading = false;
+      if (err.name === "AbortError") return;
       // Back to the last position that worked
       xp.line = xp.data ? xp.data.path.slice() : [];
       xp.start = xp.data ? xp.data.start : "";
@@ -634,6 +639,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   async _xpOpenGame(id) {
     const xp = this.xp;
     const request = ++xp.request;
+    xp._abort?.abort();
+    if (xp.loading && xp.data && !xp.data.search) {
+      xp.line = xp.data.path.slice();
+      xp.at = xp.line.length;
+    }
+    xp.loading = false;
     try {
       const data = await apiGet(`/api/explore/game?${new URLSearchParams({ ...this._xpWhere(), id })}`);
       if (request !== xp.request) return;
@@ -642,14 +653,16 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       document.getElementById("xp-right").scrollTop = 0;
       this._xpShowGameMove();
     } catch (err) {
+      if (request !== xp.request) return;
       this.showToast(`Explorer: ${err.message}`, "bad", 6000);
+      if (xp.data) this._renderExplorer();
     }
   }
 
   _xpCloseGame() {
     this.xp.game = null;
     // Opening the game stopped a search that was still going
-    if (this.xp.data?.search) this._xpLoad();
+    if (this.xp.data?.search || this.xp.loading) this._xpLoad();
     else this._renderExplorer();
   }
 

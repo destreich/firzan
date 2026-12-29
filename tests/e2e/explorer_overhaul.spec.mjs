@@ -511,7 +511,8 @@ test("explorer: hovered move and stale engine arrows never persist onto the next
 
   // Release the new position and verify a7a6 (now an empty square) was never drawn on show()
   release();
-  await expect(page.locator('#page-explorer .xp-moves tr[data-uci="b5a4"]')).toBeVisible();
+  const rowBa4 = page.locator('#page-explorer .xp-moves tr[data-uci="b5a4"]');
+  await expect(rowBa4).toBeVisible();
   const shown = await page.evaluate(() => window.__shownArrows);
   expect(shown.length).toBeGreaterThan(0);
   for (const list of shown) {
@@ -519,8 +520,14 @@ test("explorer: hovered move and stale engine arrows never persist onto the next
     expect(list).not.toContain("d7d6");
   }
   expect(await arrows()).toEqual(["b5a4", "b5c6"]);
+  expect(await page.locator("#xp-board .svg-overlay > g").count()).toBe(2);
 
-  // Even if _xpHot holds an illegal move, _xpArrowList ignores it; stale engine FEN yields []
+  // Hovering a legal row after load completes still draws its single hover arrow cleanly
+  await rowBa4.hover();
+  await expect.poll(arrows).toEqual(["b5a4"]);
+  expect(await page.locator("#xp-board .svg-overlay > g").count()).toBe(1);
+
+  // Even if _xpHot holds an illegal move, _xpArrowList ignores it; stale or null engine FEN yields []
   const guardCheck = await page.evaluate(() => {
     window.app._xpHot = "a7a6";
     const list = window.app._xpArrowList().map((a) => a.from + a.to);
@@ -528,10 +535,23 @@ test("explorer: hovered move and stale engine arrows never persist onto the next
     window.app.xpEngine.on = true;
     window.app.xpEngine.fen = "8/8/8/8/8/8/8/8 w - - 0 1";
     window.app.xpEngine.found = { available: true, lines: [{ cp: 10, pv: [{ uci: "a7a6", san: "a6" }] }] };
-    return { list, staleEngineArrow: window.app.xpEngine.arrow() };
+    const staleEngineArrow = window.app.xpEngine.arrow();
+    // stop() clears fen & found; when both fen and host.fen() are null, arrow() must still return []
+    window.app.xpEngine.stop();
+    const stoppedFound = window.app.xpEngine.found;
+    const origFen = window.app.xpEngine.host.fen;
+    window.app.xpEngine.host.fen = () => null;
+    window.app.xpEngine.found = { available: true, lines: [{ cp: 10, pv: [{ uci: "a7a6", san: "a6" }] }] };
+    const nullFenArrow = window.app.xpEngine.arrow();
+    window.app.xpEngine.host.fen = origFen;
+    window.app.xpEngine.found = null;
+    window.app.xpEngine.on = false;
+    return { list, staleEngineArrow, stoppedFound, nullFenArrow };
   });
   expect(guardCheck.list).toEqual(["b5a4", "b5c6"]);
   expect(guardCheck.staleEngineArrow).toEqual([]);
+  expect(guardCheck.stoppedFound).toBeNull();
+  expect(guardCheck.nullFenArrow).toEqual([]);
 });
 
 test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overlays, and cleans drag drops", async ({ app: page }) => {
@@ -540,17 +560,19 @@ test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overla
     const b = window.app.xpBoard;
     const keepBefore = ["e1", "e8", "e4", "e5"].map((sq) => b._pieceEls[sq]);
     const overlayChildBefore = b.svgOverlay.firstElementChild;
+    const hasOverlayBefore = Boolean(overlayChildBefore);
 
     // Redrawing overlay with identical arrows must not rebuild SVG child nodes
     b._renderOverlay();
     const overlayUnchanged = b.svgOverlay.firstElementChild === overlayChildBefore;
 
     // Advance by 3...a6: only a7/a6 change; all other piece DOM nodes stay identical
+    const fenAfterA6 = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
     b.show({
-      fen: "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+      fen: fenAfterA6,
       flipped: false,
       interactive: true,
-      legal: { b5a4: "Ba4", e1g1: "O-O" },
+      legal: { b5a4: "Ba4", b5c6: "Bxc6", e1g1: "O-O" },
       lastMove: "a7a6",
       arrows: [{ from: "b5", to: "a4", color: "var(--accent)", width: 12, opacity: 0.8 }],
     });
@@ -558,6 +580,26 @@ test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overla
     const a7Gone = !b.pieceLayer.querySelector('.piece-node[data-sq="a7"]');
     const a6Count = b.pieceLayer.querySelectorAll('.piece-node[data-sq="a6"]').length;
     const overlayUpdated = b.svgOverlay.firstElementChild !== overlayChildBefore;
+
+    // Normal capture drag (Bb5xc6): hides captured piece, snaps cleanly at scale 1 with empty transform,
+    // and re-rendering the same FEN (e.g. failed async fetch) restores both pieces cleanly
+    const origOnMove = b.onMove;
+    b.onMove = () => {};
+    const bishop = b._pieceEls.b5;
+    const knight = b._pieceEls.c6;
+    const rect = b.el.getBoundingClientRect();
+    b._drag = { from: "b5", pieceEl: bishop, startX: 0, startY: 0, moved: true };
+    bishop.classList.add("dragging");
+    bishop.style.transform = "translate(40px, -40px) scale(1.06)";
+    // Drop onto c6 (col 2, row 2)
+    b._onPointerUp({ button: 0, clientX: rect.left + rect.width * (2.5 / 8), clientY: rect.top + rect.height * (2.5 / 8) });
+    const captureSnapClean = bishop.style.transform === "" && bishop.style.left === "25%" && bishop.style.top === "25%"
+      && bishop.dataset.dragged === "1" && knight.style.visibility === "hidden" && knight.dataset.captured === "1";
+    // Same-FEN rollback restores both bishop on b5 and visible knight on c6
+    b.show({ fen: fenAfterA6, flipped: false, interactive: true, legal: { b5a4: "Ba4", b5c6: "Bxc6" } });
+    const rollbackClean = b._pieceEls.b5.style.left === "12.5%" && b._pieceEls.b5.style.top === "37.5%"
+      && !b._pieceEls.b5.dataset.dragged && b._pieceEls.c6.style.visibility !== "hidden" && !b._pieceEls.c6.dataset.captured;
+    b.onMove = origOnMove;
 
     // Flipping rebuilds pieces cleanly at mirrored coordinates
     b.flip();
@@ -573,7 +615,6 @@ test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overla
     const pawn = b._pieceEls.e7;
     const origLeft = pawn.style.left;
     const origTop = pawn.style.top;
-    const rect = b.el.getBoundingClientRect();
     b._drag = { from: "e7", pieceEl: pawn, startX: 0, startY: 0, moved: true };
     pawn.classList.add("dragging");
     pawn.style.transform = "translate(0px, -60px) scale(1.06)";
@@ -583,15 +624,21 @@ test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overla
     b._cancelPromotion();
     const promoClean = pawn.style.transform === "" && pawn.style.left === origLeft && pawn.style.top === origTop;
 
-    return { overlayUnchanged, keptIdentity, a7Gone, a6Count, overlayUpdated, flippedA6Left, promoOpen, promoClean };
+    return {
+      hasOverlayBefore, overlayUnchanged, keptIdentity, a7Gone, a6Count, overlayUpdated,
+      captureSnapClean, rollbackClean, flippedA6Left, promoOpen, promoClean,
+    };
   });
 
   expect(check).toEqual({
+    hasOverlayBefore: true,
     overlayUnchanged: true,
     keptIdentity: true,
     a7Gone: true,
     a6Count: 1,
     overlayUpdated: true,
+    captureSnapClean: true,
+    rollbackClean: true,
     flippedA6Left: "87.5%",
     promoOpen: true,
     promoClean: true,

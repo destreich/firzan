@@ -971,7 +971,10 @@ mixinMethods(FirzanApp, class DrillMethods {
     if (this.drillState !== "awaiting_first" && this.drillState !== "playing_line") return;
 
     const expected = getMainlineChild(this.currentNode);
-    if (!expected) return;
+    if (!expected) {
+      this.board._renderPieces();
+      return;
+    }
 
     const from = uci.slice(0, 2);
     const to = uci.slice(2, 4);
@@ -1200,7 +1203,10 @@ mixinMethods(FirzanApp, class DrillMethods {
 
   async _handleOpeningMove(uci, san) {
     const expected = getMainlineChild(this.currentNode);
-    if (!expected) return;
+    if (!expected) {
+      this.board._renderPieces();
+      return;
+    }
 
     const from = uci.slice(0, 2);
     const to = uci.slice(2, 4);

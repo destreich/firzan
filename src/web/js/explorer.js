@@ -281,6 +281,7 @@ mixinMethods(FirzanApp, class ExplorerMethods {
       });
       this._updateFreePlayIndicator();
     } catch (err) {
+      this.board._renderPieces();
       this.showToast(`Free-play move error: ${err.message}`, "bad");
     }
   }
