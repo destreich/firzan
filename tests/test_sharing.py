@@ -53,6 +53,7 @@ class TwoComputers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
+        self._apps = {}
         self.folder = os.path.join(tmp.name, "OneDrive", "Firzan")
         os.mkdir(os.path.dirname(self.folder))
         self.addCleanup(mock.patch.stopall)
@@ -68,6 +69,7 @@ class TwoComputers(unittest.TestCase):
                 settings_path=os.path.join(data, "settings.json"), progress_path=os.path.join(data, "drill_progress.json"),
                 sync_state_path=os.path.join(data, "sync_state.json"))
         self.addCleanup(app.evals.close)
+        self._apps.setdefault(name, []).append(app)
         app.load_books()
         app.sharing._keep_looking = lambda: None   # the tests say when it looks
         if share:
@@ -351,9 +353,14 @@ class TwoComputers(unittest.TestCase):
         return home, away
 
     def lose(self, name, *what):
+        for app in self._apps.get(name, ()):
+            app.evals.close()
         for n in what:
             path = os.path.join(self.tmp, name, n)
-            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            elif os.path.exists(path):
+                os.remove(path)
 
     def whole(self, *apps):
         for app in apps:
