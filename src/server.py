@@ -723,6 +723,29 @@ class AppState:
         out, _ = self.explorer.tree_with_board(db, moves, band, era, start, annotate=annotate)
         return out
 
+    def explorer_game_detail(self, db, number):
+        """Build a temporary Guess-the-Move detail payload directly from a reference DB game."""
+        game_data = self.explorer.game(db, number)
+        pgn = explore_mod.game_to_pgn(game_data)
+        parsed, _ = games_mod.load_games_pgn_text(pgn, "Explorer")
+        if not parsed:
+            raise ValueError("Could not read that game")
+        g = parsed[0]
+        with self.lock:
+            row = self._serialize_game_row(g)
+            row["db_label"] = "Explorer (unsaved)"
+            row["temporary"] = True
+            row["explorer_game"] = {"db": db, "id": number}
+            row["tree"] = serialize_tree(g.root)
+            row["pgn"] = pgn
+            row["last_attempt"] = None
+            if self._rep_index is None:
+                self._rep_index = games_mod.build_repertoire_index(self.openings)
+            row["repertoire_exit"] = {
+                side: games_mod.repertoire_exit(g.root, self._rep_index[side], side) for side in ("White", "Black")
+            }
+            return row
+
     @atomic
     def _carry_over_opening_progress(self, line_history):
         """Move FSRS progress to opening lines whose IDs changed after a repertoire was edited.

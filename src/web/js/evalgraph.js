@@ -107,7 +107,7 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
   _evalGraphStart() {
     const g = this.game;
     const d = this.currentDetail;
-    if (!g || !d) return;
+    if (!g || !d || d.temporary) return;
     this._evalGraphHide();
     const marks = new Map();
     for (const r of g.results) {

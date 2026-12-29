@@ -466,6 +466,37 @@ class Explorer:
         return {**game, "san": sans, "fens": fens, "checks": checks, "at": at or 0}
 
 
+def game_to_pgn(game):
+    """Format an Explorer game dict (`Explorer.game()` output) as a clean standard PGN string."""
+    def esc(val):
+        return str(val or "?").replace("\\", "\\\\").replace('"', '\\"')
+
+    y = f"{game['year']:04d}" if game.get("year") else "????"
+    m = f"{game['month']:02d}" if game.get("month") else "??"
+    d = f"{game['day']:02d}" if game.get("day") else "??"
+    headers = [
+        ("Event", game.get("event") or "?"),
+        ("Site", game.get("site") or "?"),
+        ("Date", f"{y}.{m}.{d}"),
+        ("Round", game.get("round") or "?"),
+        ("White", game.get("white") or "?"),
+        ("Black", game.get("black") or "?"),
+        ("Result", game.get("result") or "*"),
+    ]
+    if game.get("white_elo"):
+        headers.append(("WhiteElo", str(game["white_elo"])))
+    if game.get("black_elo"):
+        headers.append(("BlackElo", str(game["black_elo"])))
+    tokens = []
+    for ply, san in enumerate(game.get("san") or ()):
+        if ply % 2 == 0:
+            tokens.append(f"{ply // 2 + 1}.")
+        tokens.append(san)
+    tokens.append(game.get("result") or "*")
+    head = "\n".join(f'[{k} "{esc(v)}"]' for k, v in headers)
+    return f"{head}\n\n{' '.join(tokens)}\n"
+
+
 def move_list(text):
     """The moves of a request: UCI, separated by commas."""
     return [m for m in (text or "").split(",") if m]

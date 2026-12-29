@@ -665,6 +665,31 @@ class TestExplorerSynthetic(unittest.TestCase):
         self.assertEqual(top_2010, [2])
         self.assertEqual(top_2020, [2])
 
+    def test_game_to_pgn_and_explorer_game_detail_endpoint(self):
+        state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings_gd.json"),
+            progress_path=os.path.join(self.tmp.name, "progress_gd.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_gd.json"),
+        )
+        state.refdb = self.library
+        state.explorer = self.explorer
+        srv = server.DrillsServer(app_state=state, remote_options={
+            "discover": lambda: {"state": "stopped"}, "keep_awake": lambda on: None,
+        })
+        url = urllib.parse.urlparse(srv.start())
+        self.addCleanup(srv.stop)
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=15)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/explore/game-detail?db=mini&id=0")
+        resp = conn.getresponse()
+        detail = json.loads(resp.read())
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(detail["temporary"])
+        self.assertEqual(detail["kind"], "game")
+        self.assertIn('[White "', detail["pgn"])
+        self.assertIn("tree", detail)
+        self.assertIn("repertoire_exit", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

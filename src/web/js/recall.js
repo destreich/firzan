@@ -48,8 +48,24 @@ mixinMethods(FirzanApp, class Recall {
     box.replaceChildren();
     const chips = document.getElementById("study-chips");
     chips.replaceChildren();
-    if (!this.currentDetail || this.isGamesMode() || this._isLearning() ||
-        ["loading","idle"].includes(this.drillState)) return;
+    if (!this.currentDetail || this._isLearning() || ["loading", "idle"].includes(this.drillState)) return;
+    if (this.isGamesMode()) {
+      if (this.currentDetail.temporary) {
+        const c = document.createElement("span");
+        c.className = "study-chip is-ungraded";
+        c.textContent = this.currentDetail.savedToBook ? "Saved" : "Temporary";
+        c.title = "Opened from the Explorer as a temporary game; results aren't recorded unless you save it.";
+        chips.append(c);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-xs";
+        btn.textContent = this.currentDetail.savedToBook ? "Save to another book…" : "Save to a book…";
+        btn.title = "Copy this Explorer game into one of your Master Games or My Games books";
+        btn.onclick = () => this._xpSaveGameDialog(this.currentDetail.pgn, this.currentDetail.players || "this game");
+        box.append(btn);
+      }
+      return;
+    }
     // What kind of attempt this is, beside the title: a full review or ungraded practice
     const chip = (label, title, cls) => {
       const c = document.createElement("span");

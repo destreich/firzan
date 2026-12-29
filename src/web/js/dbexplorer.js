@@ -117,7 +117,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
       _abort: null, _treeAbort: null, _treePending: null, _treeGen: 0, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
-      sort: "games", sortDir: "desc", gameResult: "all", gameSort: "rating",
+      sort: "games", sortDir: "desc", gameResult: "all", gameSort: "rating", treeColor: "memory",
     };
     this.xpBoard = new window.ChessBoardWidget(document.getElementById("xp-board"), {
       onMove: (uci, san) => this._xpPlay([{ uci, san }]),
@@ -589,6 +589,19 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       xp.gameSort = el.dataset.xpGsort;
       xp.allGames = false;
       this._renderExplorer();
+    } else if ((el = hit("xp-tcolor"))) {
+      xp.treeColor = el.dataset.xpTcolor;
+      this._renderExplorer();
+    } else if ((el = hit("xp-drill-due"))) {
+      const ids = (el.dataset.xpDrillDue || "").split(",").filter(Boolean);
+      if (ids.length) {
+        const last = xp.at ? this._xpLabel(xp.at - 1) : "";
+        this._bkFresh().then((ok) => ok && this.drillLines(ids, this._xpSideName(), last));
+      }
+    } else if (hit("xp-guess")) this._xpGuessGame();
+    else if (hit("xp-save-game")) {
+      const g = xp.game?.data;
+      if (g) this._xpSaveGameDialog(this._xpGamePgn(g), `${g.white || "Unknown"} – ${g.black || "Unknown"}`);
     } else if (hit("xp-all-games")) {
       xp.allGames = !xp.allGames;
       this._renderExplorer();
@@ -940,7 +953,9 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       `<button type="button" class="scope-btn${v === on ? " active" : ""}" data-xp-${name}="${v}" aria-pressed="${v === on}"${can && !can.includes(v) ? ` disabled title="Too few games to compare"` : ""}>${label}</button>`).join("")}</div>`;
     const movesHint = view === "moves"
       ? `<small class="xp-moves-hint"><kbd>1</kbd>–<kbd>9</kbd> play a move · click a heading to sort</small>`
-      : `<small>coloured by ${side === "white" ? "White" : "Black"}'s score</small>`;
+      : `<small>${this._xpHasRepertoire() && (this.xp.treeColor || "memory") === "memory"
+        ? "coloured by how well you remember your lines"
+        : `coloured by ${side === "white" ? "White" : "Black"}'s score`}</small>`;
     return `${head(figures, `<div ${hudAttrs(xpBarHud(name, result, side), "")}>${xpBar(result)}</div>`)}
       <div class="xp-pane"><div class="xp-head"><h2>Moves</h2>${movesHint}${toggle("view", [["moves", "Table"], ["tree", "Tree"]], view)}</div>
         ${view === "tree" ? `<div class="xp-tree" id="${this.xp.treeId}"></div>` : this._xpTableHtml(moves, ended, total, result)}${this._xpRepertoireHtml(moves)}</div>
@@ -1323,6 +1338,85 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return `<div class="xp-pane"><div class="xp-head xp-games-head"><h2>${every ? "Games" : "Model games"}</h2><small>${sub}</small><div class="xp-games-ctrl">${pills("xp-gres", resOpts, gameResult)}${pills("xp-gsort", sortOpts, gameSort)}</div></div>${body}</div>`;
   }
 
+  _xpGamePgn(g) {
+    const esc = (v) => String(v || "?").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const y = g.year ? String(g.year).padStart(4, "0") : "????";
+    const m = g.month ? String(g.month).padStart(2, "0") : "??";
+    const d = g.day ? String(g.day).padStart(2, "0") : "??";
+    const tags = [
+      ["Event", g.event || "?"],
+      ["Site", g.site || "?"],
+      ["Date", `${y}.${m}.${d}`],
+      ["Round", g.round || "?"],
+      ["White", g.white || "?"],
+      ["Black", g.black || "?"],
+      ["Result", g.result || "*"],
+      ...(g.white_elo ? [["WhiteElo", String(g.white_elo)]] : []),
+      ...(g.black_elo ? [["BlackElo", String(g.black_elo)]] : []),
+    ];
+    const moves = (g.san || []).map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(" ");
+    return `${tags.map(([k, v]) => `[${k} "${esc(v)}"]`).join("\n")}\n\n${moves} ${g.result || "*"}\n`;
+  }
+
+  async _xpGuessGame() {
+    const { game, db, side } = this.xp;
+    if (!game) return;
+    const gameId = game.data.id;
+    const atPly = game.at;
+    try {
+      const detail = await apiGet(`/api/explore/game-detail?${new URLSearchParams({ db, id: gameId })}`);
+      const startMove = Math.max(1, Math.floor(atPly / 2) + 1);
+      this.startTemporaryGame(detail, { side: side === "black" ? "Black" : "White", startMove });
+    } catch (err) {
+      this.showToast(`Could not start Guess the Move: ${err.message}`, "bad", 6000);
+    }
+  }
+
+  _xpSaveGameDialog(pgn, label = "this game") {
+    const master = this._books("game");
+    const mine = this._books("mine");
+    const opts = [
+      master.length ? `<optgroup label="Master games">${master.map((b) => `<option value="game:${escapeHtml(b.name)}">${escapeHtml(b.display_name)}</option>`).join("")}</optgroup>` : "",
+      mine.length ? `<optgroup label="My games">${mine.map((b) => `<option value="mine:${escapeHtml(b.name)}">${escapeHtml(b.display_name)}</option>`).join("")}</optgroup>` : "",
+      `<option value="__new__">+ New book…</option>`,
+    ].join("");
+    const hasExisting = master.length + mine.length > 0;
+    const { dlg } = this._libraryDialog("Save game to a book", `
+      <p>Copy <strong>${escapeHtml(label)}</strong> into one of your game books.</p>
+      <label class="lib-field"><span>Book</span><select name="target">${opts}</select></label>
+      <div class="lib-row xp-save-new${hasExisting ? " hidden" : ""}" data-save-new>
+        <label class="lib-field"><span>New book name</span><input type="text" name="title" maxlength="80" autocomplete="off" placeholder="e.g. Model games"></label>
+        <label class="lib-field"><span>Kind</span><select name="kind"><option value="game">Master games</option><option value="mine">My games</option></select></label>
+      </div>`,
+    "Save", async () => {
+      const form = new FormData(dlg.querySelector("form"));
+      const target = String(form.get("target") || "");
+      if (target === "__new__") {
+        const title = String(form.get("title") || "").trim().replace(/\s+/g, " ");
+        const kind = String(form.get("kind") || "game");
+        if (!title) throw new Error("Give the new book a name");
+        await this._libraryAction({ action: "add", kind, title, text: pgn }, `Saved to new book "${title}".`, true);
+      } else {
+        const idx = target.indexOf(":");
+        const kind = target.slice(0, idx);
+        const name = target.slice(idx + 1);
+        const book = this._books(kind).find((b) => b.name === name);
+        await this._libraryAction({ action: "append", kind, name, text: pgn }, `Saved to ${book?.display_name || name}.`, true);
+      }
+      if (this.currentDetail?.temporary) {
+        this.currentDetail.savedToBook = true;
+        this._recallControls();
+      }
+    });
+    const sel = dlg.querySelector('select[name="target"]');
+    const newRow = dlg.querySelector("[data-save-new]");
+    const sync = () => {
+      newRow.classList.toggle("hidden", sel.value !== "__new__");
+    };
+    sel.addEventListener("change", sync);
+    sync();
+  }
+
   _xpGameHtml() {
     const { data: g, at } = this.xp.game;
     const date = [g.year || "", g.month ? String(g.month).padStart(2, "0") : "", g.day ? String(g.day).padStart(2, "0") : ""].filter(Boolean).join("-");
@@ -1330,8 +1424,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const round = g.round && g.round !== "?" ? `round ${g.round}` : "";
     return `<div class="xp-pane xp-opening"><h2>${escapeHtml(g.white || "Unknown")} ${g.white_elo ? `<small>${g.white_elo}</small>` : ""} – ${escapeHtml(g.black || "Unknown")} ${g.black_elo ? `<small>${g.black_elo}</small>` : ""}</h2>
       <div class="xp-facts"><b>${g.result.replaceAll("1/2", "½")}</b>${[place, round, date].filter(Boolean).map((x) => `<span>${escapeHtml(x)}</span>`).join("")}</div>
-      <div class="xp-buttons"><button type="button" class="btn btn-primary btn-xs" data-xp-close-game title="Back to the position you came from (Esc)">Back to the explorer</button>
-      <button type="button" class="btn btn-secondary btn-xs" data-xp-from-game title="See what else was played from the position on the board">Explore this position</button></div></div>
+      <div class="xp-buttons"><button type="button" class="btn btn-ghost btn-xs" data-xp-close-game title="Back to the position you came from (Esc)">← Explorer</button>
+      <button type="button" class="btn btn-secondary btn-xs" data-xp-from-game title="See what else was played from the position on the board">Explore this position</button>
+      <button type="button" class="btn btn-primary btn-xs" data-xp-guess title="Play Guess the Move from this position as a temporary game">Guess the Move from here</button>
+      <button type="button" class="btn btn-secondary btn-xs" data-xp-save-game title="Copy this game into a Master Games or My Games book">Save to a book…</button></div></div>
       <div class="xp-pane xp-score">${xpMoveButtons(g.san, "data-game-ply", (ply) => (ply === at ? "is-current" : ""))} <b class="xp-result">${g.result.replaceAll("1/2", "½")}</b></div>`;
   }
 
@@ -1389,34 +1485,96 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const total = xpSum([...this._xpMoves().map((m) => m.n), ...xpResults(data.ended, band, era)]) || 1;
     const who = side === "white" ? "White" : "Black";
     const book = this._xpHasRepertoire();
+    const useMemory = book && (this.xp.treeColor || "memory") === "memory";
+    const rootIds = this._xpYours().lines || [];
+    const rootMoves = this.xp.line.slice(0, this.xp.at).map((m) => m.uci);
     const inBook = (node) => book && Boolean(node.book?.includes(who));
     const COLS = this.xp.columns;
-    const W = COLS === 4 ? 14 : 20; // a card's width, and from one column to the next, in %
-    const STEP = COLS === 4 ? 17.4 : 23.5;
+    const W = COLS === 4 ? 14.5 : 20; // a card's width, and from one column to the next, in %
+    const STEP = COLS === 4 ? 17.3 : 23.5;
     let rows = 0;
     let covered = 0;
     let cards = "";
     let links = "";
     let ends = "";
+    let gapCount = 0;
+    const dueIds = new Set();
+
     // Returns the row a move is drawn in: its most played reply's
-    const draw = (node, before) => {
+    const draw = (node, before, parentInBook, parentIds, parentN) => {
       const depth = before.length;
       const line = [...before, node];
       const x = depth * STEP;
       const next = depth < COLS - 1 ? node.kids : [];
-      const kids = next.map((k) => draw(k, line));
+      const nodeInBook = inBook(node);
+      const nodeIds = book ? (node.lines?.[who] || []) : [];
+      const nodeRows = nodeInBook ? this._xpRows(nodeIds) : [];
+      const dueRows = nodeRows.filter((r) => r.state === "due");
+      for (const r of dueRows) dueIds.add(r.id);
+
+      const kids = next.map((k) => draw(k, line, nodeInBook, nodeIds, node.n));
       const row = kids.length ? kids[0] : rows++;
       next.forEach((k, i) => {
         const [a, b] = [x + W, x + STEP];
         const mid = (a + b) / 2;
         links += `<path d="M${a},${row + 0.5}C${mid},${row + 0.5} ${mid},${kids[i] + 0.5} ${b},${kids[i] + 0.5}" stroke-width="${(1.5 + (9 * k.n) / total).toFixed(1)}"${inBook(k) ? ` class="is-book"` : ""}/>`;
       });
+
+      const rootWhite = data.fen.split(" ")[1] === "w";
+      const moveIsWhite = depth % 2 === 0 ? rootWhite : !rootWhite;
+      const isOppMove = moveIsWhite !== (who === "White");
+      const ready = Boolean(node.ready?.includes(who));
+      const via = book ? (node.via?.[who] || null) : null;
+      const viaCovers = this._xpViaCovers(via);
+      const isGap = book && parentInBook && isOppMove && !ready && !viaCovers
+        && node.share >= XP_GAP_SHARE && node.n >= this._xpGapFloor(parentN);
+      if (isGap) gapCount++;
+
       const text = line.map((m, i) => (i && (at + i) % 2 ? m.san : `${xpMoveNo(at + i)}${(at + i) % 2 ? "" : " "}${m.san}`)).join(" ");
       const hud = { ...xpBarHud(text, node.result, side) };
       hud.rows = [{ k: "Chosen", v: `${xpPct(node.share, 1)} of the time` }, ...hud.rows];
-      if (book) hud.note += `. ${inBook(node) ? "In" : "Not in"} your ${who} repertoire.`;
+      if (book) {
+        if (nodeInBook) {
+          const started = nodeRows.filter((r) => r.status).sort((a, b) => a.stability - b.stability);
+          const mid = started[Math.floor(started.length / 2)];
+          hud.note += `. In your ${who} repertoire (${nodeRows.length} line${nodeRows.length === 1 ? "" : "s"}${mid ? `, median memory ${mid.stability_text}` : ""}${dueRows.length ? `, ${dueRows.length} due` : ""}).`;
+        } else if (viaCovers) {
+          hud.note += `. ${this._xpViaTitle(via)}`;
+        } else if (isGap) {
+          hud.note += `. Gap: no prepared ${who} reply yet.${via ? ` (${this._xpViaTitle(via)})` : ""}`;
+        } else {
+          hud.note += `. Not in your ${who} repertoire.`;
+        }
+      }
+
+      let edgeColor = xpColor(xpScore(node.result, side), side);
+      if (useMemory) {
+        if (nodeInBook) {
+          const started = nodeRows.filter((r) => r.status).sort((a, b) => a.stability - b.stability);
+          const mid = started[Math.floor(started.length / 2)];
+          edgeColor = mid ? memoryColor({ ...mid, status: "solved" }) : "var(--border)";
+        } else {
+          edgeColor = "transparent";
+        }
+      }
+
       const top = `calc(${row} * var(--xp-row) + 0.2rem)`;
-      cards += `<button type="button" class="xp-card${inBook(node) ? " is-book" : ""}" style="left:${x}%;width:${W}%;top:${top};border-left-color:${xpColor(xpScore(node.result, side), side)}" data-line="${line.map((m) => m.uci).join(" ")}" data-sans="${escapeHtml(line.map((m) => m.san).join(" "))}" data-hud="${encodeHud(hud)}" data-hud-wait><b>${escapeHtml(node.san)}</b><i>${xpPct(node.share, 1)}</i></button>`;
+      const lineUcis = line.map((m) => m.uci).join(" ");
+      const lineSans = line.map((m) => m.san).join(" ");
+      const cls = `xp-card${nodeInBook ? " is-book" : isGap ? " is-gap" : viaCovers ? " is-via" : ""}`;
+      const dueDot = useMemory && dueRows.length ? `<span class="xp-due-dot" title="${dueRows.length} due now"></span>` : "";
+      let rightPart = `<i>${xpPct(node.share, 1)}</i>`;
+      if (viaCovers) {
+        rightPart = `<i class="xp-card-via" title="${escapeHtml(this._xpViaTitle(via))}">via ${escapeHtml(via.san[0])}</i>`;
+      }
+      const style = `left:${x}%;width:${W}%;top:${top};${isGap ? "" : `border-left-color:${edgeColor}`}`;
+      if (isGap) {
+        const parentUcis = [...rootMoves, ...before.map((m) => m.uci)].join(" ");
+        const pIds = (parentIds.length ? parentIds : rootIds).join(",");
+        cards += `<div class="${cls}" style="${style}" data-hud="${encodeHud(hud)}" data-hud-wait><button type="button" class="xp-card-main" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}"><b>${escapeHtml(node.san)}</b></button><button type="button" class="xp-card-reply" data-xp-reply="${node.uci}" data-xp-parent="${parentUcis}" data-xp-lines="${escapeHtml(pIds)}" title="Open repertoire editor to add a reply">+ Reply</button></div>`;
+      } else {
+        cards += `<button type="button" class="${cls}" style="${style}" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}" data-hud="${encodeHud(hud)}" data-hud-wait><span class="xp-card-move"><b>${escapeHtml(node.san)}</b>${dueDot}</span>${rightPart}</button>`;
+      }
       if (!next.length) {
         covered += node.n;
         if (depth < COLS - 1) links += `<path class="is-dotted" d="M${x + W},${row + 0.5}L${(COLS - 1) * STEP + W},${row + 0.5}"/>`;
@@ -1424,10 +1582,26 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       }
       return row;
     };
-    lines.forEach((node) => draw(node, []));
-    return `<div class="xp-tree-head">${Array.from({ length: COLS }, (_, i) => `<span style="left:${i * STEP}%">${xpMoveNo(at + i)} ${(at + i) % 2 ? "Black" : "White"}</span>`).join("")}<span style="left:69%">${XP_WDL_HEAD}</span><span style="right:0">Games</span></div>
+    lines.forEach((node) => draw(node, [], rootIds.length > 0, rootIds, total));
+
+    const treeBar = book ? `<div class="xp-tree-bar">
+      <span class="xp-tree-bar-lbl">Colour by</span>
+      <div class="scope-switcher">
+        <button type="button" class="scope-btn${useMemory ? " active" : ""}" data-xp-tcolor="memory" aria-pressed="${useMemory}">Memory</button>
+        <button type="button" class="scope-btn${!useMemory ? " active" : ""}" data-xp-tcolor="score" aria-pressed="${!useMemory}">Database score</button>
+      </div>
+      <div class="xp-tree-summary">
+        ${gapCount ? `<span class="xp-gap">${gapCount} gap${gapCount === 1 ? "" : "s"}</span>` : ""}
+        ${dueIds.size ? `${gapCount ? " · " : ""}<span class="xp-tree-due">${dueIds.size} line${dueIds.size === 1 ? "" : "s"} due</span><button type="button" class="btn btn-secondary btn-xs" data-xp-drill-due="${escapeHtml([...dueIds].join(","))}" title="Drill these due lines on the Openings page">Drill ${dueIds.size} due</button>` : ""}
+      </div>
+    </div>` : "";
+
+    const key = useMemory
+      ? `<span>Median memory of your lines:</span><i class="is-mem"></i><span>1 day to 3 weeks</span><span class="xp-due-dot"></span><span>due</span><span class="xp-swatch is-gap"></span><span>5%+ of games, no reply yet</span>`
+      : `${book ? `<span class="xp-swatch is-book"></span><span>In your repertoire</span><span class="xp-swatch"></span><span>Not in it</span>` : ""}<span>Left edge: ${who} scores ${Math.round(100 * xpUsual(side) - 8)}%</span><i></i><span>${Math.round(100 * xpUsual(side) + 8)}%</span>`;
+
+    return `${treeBar}<div class="xp-tree-head">${Array.from({ length: COLS }, (_, i) => `<span style="left:${i * STEP}%">${xpMoveNo(at + i)} ${(at + i) % 2 ? "Black" : "White"}</span>`).join("")}<span style="left:69%">${XP_WDL_HEAD}</span><span style="right:0">Games</span></div>
       <div class="xp-tree-body" style="height:calc(${rows} * var(--xp-row))"><svg viewBox="0 0 100 ${rows}" preserveAspectRatio="none" aria-hidden="true">${links}</svg>${cards}${ends}</div>
-      <div class="xp-key">${book ? `<span class="xp-swatch is-book"></span><span>In your repertoire</span><span class="xp-swatch"></span><span>Not in it</span>` : ""}<span>Left edge: ${who} scores ${Math.round(100 * xpUsual(side) - 8)}%</span><i></i><span>${Math.round(100 * xpUsual(side) + 8)}%</span>
-      <span class="xp-key-note">Percentages: how often each move is chosen. ${rows === 1 ? "This line covers" : `These ${rows} lines cover`} ${xpPct(covered, total)} of the games.</span></div>`;
+      <div class="xp-key">${key}<span class="xp-key-note">Percentages: how often each move is chosen. ${rows === 1 ? "This line covers" : `These ${rows} lines cover`} ${xpPct(covered, total)} of the games.</span></div>`;
   }
 });

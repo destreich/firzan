@@ -443,7 +443,13 @@ mixinMethods(FirzanApp, class ViewerMethods {
       let el;
       if ((el = hit("xp-view"))) this._xpSave({ view: el.dataset.xpView });
       else if ((el = hit("xp-sort"))) this.gvXp._xpToggleSort(el.dataset.xpSort);
-      else if (hit("xp-clear")) this._xpSave({ band: 0, era: 0 });
+      else if ((el = hit("xp-tcolor"))) this.gvXp.xp.treeColor = el.dataset.xpTcolor;
+      else if ((el = hit("xp-drill-due"))) {
+        const ids = (el.dataset.xpDrillDue || "").split(",").filter(Boolean);
+        const { xp } = this.gvXp;
+        if (ids.length) this.drillLines(ids, this.gvXp._xpSideName(), xp.at ? this.gvXp._xpLabel(xp.at - 1) : "");
+        return;
+      } else if (hit("xp-clear")) this._xpSave({ band: 0, era: 0 });
       else if (hit("xp-sources")) return void this.showPage("databases");
       else if (hit("xp-drill")) {
         const { xp } = this.gvXp;
