@@ -443,5 +443,85 @@ class TestBlunderPhaseAndSituation(unittest.TestCase):
         )
 
 
+class TestBatchOptimizations(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = blunders.BlunderStore(os.path.join(self.tmp.name, "blunders.json"))
+
+    def _fen_after(self, moves_str, n):
+        b = chess.Board()
+        for u in moves_str.split()[:n]:
+            b.push_uci(u)
+        return " ".join(b.fen().split()[:4])
+
+    def test_scan_reuses_eval_store_across_games_and_prunes_non_winning_multipv(self):
+        evals = engine_mod.EvalStore(None)
+        calls = []
+
+        class CountingFakeEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                calls.append((" ".join(board.fen().split()[:4]), multipv))
+                return super().analysis(board, limit, multipv=multipv)
+
+        g1 = {k: v for k, v in _game("shared1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("shared2").items() if k not in ("analyzed", "blunders")}
+        eng = CountingFakeEngine(
+            {self._fen_after(TRAP, 10): (40, ["e2e3", "f8e7"]), self._fen_after(TRAP, 11): (-420, TRAP_LINE)},
+            {self._fen_after(TRAP, 10): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["before"]],
+             self._fen_after(TRAP, 11): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["after"]]},
+        )
+
+        b1 = blunders.scan_game_blunders(eng, g1, depth=18, threshold=5, evals=evals)
+        first_calls = len(calls)
+        self.assertEqual(len(b1), 1)
+        # Scanning a second game with identical moves hits EvalStore on every ply -> 0 new engine calls
+        b2 = blunders.scan_game_blunders(eng, g2, depth=18, threshold=5, evals=evals)
+        self.assertEqual(b2, b1)
+        self.assertEqual(len(calls), first_calls)
+
+        # check_blunder on TRAP: `before` is +40cp (< 60% win chance) and already in EvalStore at depth 18,
+        # so `before` is pruned (0 searches) while `after` (+420cp >= 60%) still runs multipv=2!
+        calls.clear()
+        board = chess.Board()
+        for u in TRAP.split()[:-1]:
+            board.push_uci(u)
+        checked = blunders.check_blunder(eng, board, "c3d5", depth=18, evals=evals)
+        self.assertEqual(calls, [(self._fen_after(TRAP, 11), 2)])
+        # Lesson output is 100% identical to full unpruned check
+        self.assertEqual(blunders.lesson(board, "c3d5", checked), ("punish", TRAP_LINE[:7]))
+
+    def test_parallel_blunder_scanner_uses_multiple_workers_and_closes_all_engines(self):
+        evals = engine_mod.EvalStore(None)
+        made = []
+
+        def open_engine(_p):
+            eng = FakeEngine(
+                {self._fen_after(TRAP, 10): (40, ["e2e3", "f8e7"]), self._fen_after(TRAP, 11): (-420, TRAP_LINE)},
+                {self._fen_after(TRAP, 10): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["before"]],
+                 self._fen_after(TRAP, 11): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["after"]]},
+            )
+            made.append(eng)
+            return eng
+
+        g1 = {k: v for k, v in _game("par1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("par2").items() if k not in ("analyzed", "blunders")}
+        scanner = blunders.BlunderScanner(self.store, open_engine=open_engine, evals=evals)
+        opts = engine_mod.Options(depth=18, batch_workers=2)
+
+        def pending():
+            found = blunders.find_blunders([g1, g2], self.store, ["rapid"], 12, now_ms=NOW)
+            return blunders.unchecked(found, self.store)
+
+        self.assertTrue(scanner.start([g1, g2], "fake-sf", options=opts, pending=pending))
+        scanner._thread.join(5)
+        self.assertEqual(scanner.status()["state"], "idle")
+        self.assertTrue(len(made) >= 2)
+        self.assertTrue(all(e.closed for e in made))
+        self.assertTrue(self.store.is_scanned("par1") and self.store.is_scanned("par2"))
+        self.assertIsNotNone(self.store.check("blunder:par1:11"))
+        self.assertIsNotNone(self.store.check("blunder:par2:11"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -292,7 +292,10 @@ class AppState:
         )
         self.blunder_store = blunders_mod.BlunderStore(blunders_path)
         self.blunders = []
-        self.blunder_scanner = blunders_mod.BlunderScanner(self.blunder_store, on_change=self._on_blunders_changed)
+        self.blunder_scanner = blunders_mod.BlunderScanner(
+            self.blunder_store, on_change=self._on_blunders_changed,
+            evals=self.evals, interactive=self._engine_gate,
+        )
         self._openings_gen = 0  # bumped whenever self.openings is replaced
         self._lichess_cache = (None, None)
 
