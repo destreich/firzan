@@ -145,11 +145,25 @@ class Other:
                 raise ValueError(f"{os.path.basename(self.path)} is too big")
             for i in infos:
                 parts = i.filename.split("/")
-                if re.search(r'[\\:<>"|?*\x00-\x1f]', i.filename) or any(p.strip(". ") != p or not p for p in parts):
+                if not _is_safe_zip_path(i.filename, parts):
                     raise ValueError(f"{os.path.basename(self.path)} has a file with an odd name")
                 if parts[0] == "library" and not i.filename.lower().endswith((".pgn", ".json")):
                     raise ValueError(f"{os.path.basename(self.path)} has a file that isn't a book")
             return {i.filename: z.read(i) for i in infos}
+
+
+_WINDOWS_DEVICE_RE = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$", re.IGNORECASE)
+
+
+def _is_safe_zip_path(filename, parts):
+    if re.search(r'[\\:<>"|?*\x00-\x1f]', filename):
+        return False
+    for p in parts:
+        if not p or p in (".", "..") or p.strip(". ") != p:
+            return False
+        if _WINDOWS_DEVICE_RE.match(p.split(".", 1)[0].rstrip(" ")):
+            return False
+    return True
 
 
 class Sharing:
@@ -505,25 +519,41 @@ class Sharing:
 
     def _put_library(self, files):
         app, root = self.app, self.app.library.root
+        root_norm = os.path.realpath(root)
         there = self._library_files()
-        wanted = {n: data for n, data in files.items() if n.startswith("library/") or n == MIGRATIONS}
-        for name, data in wanted.items():
-            path = app.rep_migration_log_path if name == MIGRATIONS else os.path.join(root, *name.split("/")[1:])
+        wanted = {}
+        for name, data in files.items():
+            if name == MIGRATIONS:
+                wanted[name] = (app.rep_migration_log_path, data)
+            elif name.startswith("library/"):
+                parts = name.split("/")[1:]
+                if not parts or not _is_safe_zip_path(name, parts):
+                    continue
+                target = os.path.realpath(os.path.join(root_norm, *parts))
+                try:
+                    if os.path.commonpath([root_norm, target]) != root_norm or target == root_norm:
+                        continue
+                except ValueError:
+                    continue
+                wanted[name] = (target, data)
+        for name, (path, data) in wanted.items():
             if name not in there or self._file_hash(path) != _sha(data):
                 common.atomic_write_bytes(path, data)
         for name, path in there.items():
             if name not in wanted:
-                os.remove(path)
+                common.remove_with_retry(path)
         for name, path in self._seen_files().items():
             if name in files:
                 common.atomic_write_bytes(path, files[name])
         app.library.reload()
 
     # ------------------------------------------------------------------ writing this computer's file
-    def _pack(self):
+    def _pack(self, notice=False):
         """This computer's zip, as bytes."""
         app, state = self.app, self.state
         with app.lock:
+            if notice:
+                self._notice()
             paths = {**self._library_files(), **self._seen_files()}
             files = {}
             for name, path in paths.items():
@@ -556,9 +586,7 @@ class Sharing:
         self._dirty_since = self._dirty_since or t
         if not now and t - self._last_change < SAVE_AFTER_QUIET_S and t - self._dirty_since < SAVE_AT_LATEST_S:
             return
-        with self.app.lock:
-            self._notice()
-            data, about = self._pack()
+        data, about = self._pack(notice=True)
         common.atomic_write_bytes(own, data)
         state.update(pushed=_dumps(about["counts"]), lichess=about["lichess"], saved=about["saved"])
         self._dirty_since = 0.0
@@ -571,7 +599,10 @@ class Sharing:
         for other in self.others:
             if other.id in self.state["was"] and all(
                     newest(counts.get(p, {}), other.counts[p]) in ("same", "mine") for p in PARTS):
-                os.remove(other.path)
+                try:
+                    os.remove(other.path)
+                except OSError:
+                    pass
 
     def _back_up(self):
         """A copy of what's here, before another computer's data goes in its place."""
@@ -581,7 +612,10 @@ class Sharing:
         data, _ = self._pack()
         common.atomic_write_bytes(os.path.join(folder, time.strftime("before-sharing-%Y-%m-%d-%H%M%S.zip")), data)
         for old in sorted(glob.glob(os.path.join(glob.escape(folder), "before-sharing-*.zip")))[:-KEEP_BACKUPS]:
-            os.remove(old)
+            try:
+                os.remove(old)
+            except OSError:
+                pass
 
     # ------------------------------------------------------------------ running
     def round(self, now=False):

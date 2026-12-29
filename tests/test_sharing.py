@@ -567,6 +567,87 @@ class TwoComputers(unittest.TestCase):
             t.join(5)
         self.assertEqual(errors, [])
 
+    def test_put_library_ignores_path_traversal_entries(self):
+        home = self.home()
+        root = home.library.root
+        escaped_posix = os.path.normpath(os.path.join(root, "..", "escaped_posix.pgn"))
+        escaped_win = os.path.normpath(os.path.join(root, "..", "escaped_win.pgn"))
+        with home.lock:
+            home.sharing._put_library({
+                "library/../escaped_posix.pgn": b"bad",
+                "library/..\\escaped_win.pgn": b"bad",
+                "library/D:/drive_abs.pgn": b"bad",
+                "library/C:drive_rel.pgn": b"bad",
+                "library/repertoire/safe.pgn:ads": b"bad",
+                "library/repertoire/NUL.pgn": b"bad",
+                "library/repertoire/con.pgn": b"bad",
+                "library//empty_seg.pgn": b"bad",
+                "library/./dot_seg.pgn": b"bad",
+                "library/repertoire/safe.pgn": b'[Event "Safe"]\n\n1. e4 *\n',
+            })
+        self.assertFalse(os.path.exists(escaped_posix))
+        self.assertFalse(os.path.exists(escaped_win))
+        pgns = {
+            os.path.relpath(os.path.join(dp, fn), root).replace("\\", "/")
+            for dp, _, fns in os.walk(root)
+            for fn in fns
+            if fn.endswith(".pgn")
+        }
+        self.assertEqual(pgns, {"repertoire/safe.pgn"})
+
+    def test_recent_ratings_cache_updates_and_isolates_callers(self):
+        home = self.home()
+        ex_id = home.exercises[0].id
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [])
+        self.drill(home, 0, solved=True)
+        got = home.ledger.recent_ratings(ex_id)
+        self.assertEqual(got, [3])
+        # Mutating the returned list or map must not corrupt cached entries
+        got.append(1)
+        m = home.ledger.recent_ratings_map()
+        m[ex_id].append(2)
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [3])
+
+        # Regrading (same event count!) must invalidate the cache
+        home.regrade_last_record_easy(ex_id, easy=True)
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [4])
+
+        # Recording another review and undoing it must invalidate the cache
+        self.drill(home, 0, solved=False)
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [4, 1])
+        home.undo_last_record(ex_id)
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [4])
+
+        # Failed atomic operation after add_moves() must roll back moves and cache cleanly
+        def boom(app):
+            app.ledger.add_moves(9_999_999_997, {ex_id: "rolled-back"})
+            raise RuntimeError("abort")
+
+        with self.assertRaises(RuntimeError):
+            home.ledger.execute(boom, (), {}, {})
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [4])
+        self.assertEqual(home.ledger.recent_ratings("rolled-back"), [])
+
+        # Adding a live migration via add_moves() must invalidate immediately
+        home.ledger.add_moves(9_999_999_998, {ex_id: "live-moved"})
+        self.assertEqual(home.ledger.recent_ratings("live-moved"), [4])
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [])
+
+        # Loading repertoire line migrations must also invalidate the cache
+        mig_path = os.path.join(self.tmp, "HOME", "migrations.jsonl")
+        with open(mig_path, "w", encoding="utf-8") as f:
+            f.write(f'{{"ts": 9999999999, "from": "{ex_id}", "to": "moved-id"}}\n')
+        home.ledger.load_moves(mig_path)
+        self.assertEqual(home.ledger.recent_ratings("moved-id"), [4])
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [])
+
+        # ledger.replace() must invalidate cached ratings
+        docs = home.ledger.documents()
+        docs["events"] = [{"id": ex_id, "ts": 10_000_000_000, "rating": 2}]
+        home.ledger.replace(docs)
+        self.assertEqual(home.ledger.recent_ratings(ex_id), [2])
+        self.assertEqual(home.ledger.recent_ratings("moved-id"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

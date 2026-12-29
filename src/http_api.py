@@ -617,6 +617,9 @@ class _LocalHTTPServer(ThreadingHTTPServer):
     request_queue_size = 64
     daemon_threads = True
 
+    def serve_forever(self, poll_interval=0.05):
+        return super().serve_forever(poll_interval=poll_interval)
+
 
 class _RemoteHTTPServer(_LocalHTTPServer):
     # A fixed port: never share it with another program (SO_REUSEADDR would allow that on Windows)

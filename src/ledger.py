@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import closing
@@ -30,8 +31,10 @@ class Ledger:
         self.meta = {}
         self.extra = {}
         self.moves = []  # (time, {old id: new id}) for each time edited lines were found
+        self._moves_version = 0
+        self._ratings_cache = {}
         self.log = Path(app.review_log_path)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self._connect()) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS documents(name TEXT PRIMARY KEY, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, response TEXT NOT NULL)")
             saved = dict(db.execute("SELECT name, body FROM documents"))
@@ -70,6 +73,9 @@ class Ledger:
             store.ledger = self
         self.export()
 
+    def _connect(self, path=None):
+        return sqlite3.connect(self.path if path is None else path, timeout=15.0)
+
     def align_reviews(self, hour):
         """Migrate legacy times once and keep both queues on the configured local boundary."""
         app = self.app
@@ -84,7 +90,7 @@ class Ledger:
                     for entry in progress.data.values():
                         progress.align_review(entry, old_hour, hour)
                 self.extra["review_hour"] = hour
-                with closing(sqlite3.connect(self.path)) as db, db:
+                with closing(self._connect()) as db, db:
                     self.persist(db)
             except Exception:
                 for progress, original in zip(schedules, originals, strict=True):
@@ -123,11 +129,13 @@ class Ledger:
             self.events, self.extra = docs["events"], docs["extra"]
 
         put({name: data[name] for name in saved})
+        self._ratings_cache.clear()
         try:
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(self._connect()) as db, db:
                 self.persist(db)
         except Exception:
             put(saved)
+            self._ratings_cache.clear()
             raise
         app._last_record_undo = app._last_opening_undo = None
         self.export()
@@ -138,23 +146,31 @@ class Ledger:
             folder.mkdir(exist_ok=True)
             target = folder / time.strftime("training-%Y-%m-%d.sqlite3")
             if not target.exists():
-                tmp = target.with_suffix(".tmp")
-                with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(tmp)) as dest:
-                    source.backup(dest)
-                os.replace(tmp, target)
+                tmp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+                try:
+                    with closing(self._connect()) as source, closing(self._connect(tmp)) as dest:
+                        source.backup(dest)
+                    common.replace_with_retry(tmp, target)
+                finally:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 for old in sorted(folder.glob("training-*.sqlite3"))[:-10]:
-                    old.unlink()
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
             for store in self.stores.values():
                 if store.data or Path(store.path).exists():
                     common.atomic_write_json(store.path, store.data)
                     if hasattr(store, "_maybe_backup"):
                         store._maybe_backup()
             if self.events or self.log.exists():
-                temp = self.log.with_suffix(".tmp")
-                temp.write_text(
-                    "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in self.events), encoding="utf8"
+                common.atomic_write_bytes(
+                    str(self.log),
+                    "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in self.events).encode("utf-8"),
                 )
-                os.replace(temp, self.log)
             common.atomic_write_json(str(self.path.parent / "training-extra.json"), self.extra)
             self.warning = ""
         except (OSError, sqlite3.Error) as exc:
@@ -162,14 +178,14 @@ class Ledger:
 
     def flush(self):
         if not self.busy:
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(self._connect()) as db, db:
                 self.persist(db)
             self.export()
 
     def execute(self, operation, args, kwargs, request):
         app = self.app
         req_id = str(request.get("request_id") or "")
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self._connect()) as db:
             if req_id:
                 hit = db.execute("SELECT response FROM requests WHERE id=?", (req_id,)).fetchone()
                 if hit:
@@ -177,6 +193,7 @@ class Ledger:
                     result["training"] = training.dashboard(app)
                     return result
             saved = copy.deepcopy(self.documents())
+            saved_moves = list(self.moves)
             undo = app._last_record_undo, app._last_opening_undo
             cards = app.exercises, app.exercises_by_id, app._missed_new_ids.copy()
             self.busy = True
@@ -210,6 +227,10 @@ class Ledger:
                 for key, store in self.stores.items():
                     store.data = saved[key]
                 self.events, self.extra = saved["events"], saved["extra"]
+                if len(self.moves) != len(saved_moves) or self.moves != saved_moves:
+                    self.moves = saved_moves
+                    self._moves_version += 1
+                self._ratings_cache.clear()
                 app._last_record_undo, app._last_opening_undo = undo
                 app.exercises, app.exercises_by_id, app._missed_new_ids = cards
                 raise
@@ -226,6 +247,7 @@ class Ledger:
         prog = self.app.rep_progress if event["kind"] == "opening" else self.app.progress
         prog.data[event["id"]].update(version=uuid.uuid4().hex, attempt_id=event["attempt_id"])
         self.events.append(event)
+        self._ratings_cache.clear()
         self.flush()
 
     def load_moves(self, path):
@@ -239,6 +261,14 @@ class Ledger:
             ]
         except (OSError, ValueError, KeyError, TypeError):
             self.moves = []  # none yet, or unreadable: edited lines then show only their later reviews
+        self._moves_version += 1
+        self._ratings_cache.clear()
+
+    def add_moves(self, ts, mapping):
+        """Record a batch of repertoire line id migrations and invalidate cached ratings."""
+        self.moves.append((ts, dict(mapping)))
+        self._moves_version += 1
+        self._ratings_cache.clear()
 
     def item_id(self, event):
         """The id a review's item has now. Editing a line in the repertoire gives it a new id, and
@@ -249,8 +279,11 @@ class Ledger:
                 item_id = moved.get(item_id, item_id)
         return item_id
 
-    def recent_ratings_map(self, limit=5):
-        """Return {item_id: [r1, ..., rk]} (oldest -> newest) of up to `limit` ratings."""
+    def _recent_ratings_cached(self, limit):
+        key = (limit, self.version, len(self.events), self._moves_version)
+        cached = self._ratings_cache.get(key)
+        if cached is not None:
+            return cached
         out = {}
         for ev in self.events:
             item_id = self.item_id(ev)
@@ -264,17 +297,26 @@ class Ledger:
                 bucket.append(rating)
                 if len(bucket) > limit:
                     del bucket[:-limit]
-        return out
+        frozen = {k: tuple(v) for k, v in out.items()}
+        if len(self._ratings_cache) > 8:
+            self._ratings_cache.clear()
+        self._ratings_cache[key] = frozen
+        return frozen
+
+    def recent_ratings_map(self, limit=5):
+        """Return {item_id: [r1, ..., rk]} (oldest -> newest) of up to `limit` ratings."""
+        return {k: list(v) for k, v in self._recent_ratings_cached(limit).items()}
 
     def recent_ratings(self, item_id, limit=5):
         """Return up to `limit` recent ratings (oldest -> newest) for one item."""
-        return self.recent_ratings_map(limit).get(item_id, [])
+        return list(self._recent_ratings_cached(limit).get(item_id, ()))
 
     def undo(self, key):
         for i in range(len(self.events) - 1, -1, -1):
             event = self.events[i]
             if event.get("id") == key:
                 self.events.pop(i)
+                self._ratings_cache.clear()
                 self.meta.update(attempt_id=event.get("attempt_id"), study=event.get("study", {}))
                 self.flush()
                 return True

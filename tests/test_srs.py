@@ -6,9 +6,11 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import common
 import exercises
 import srs
 
@@ -406,6 +408,41 @@ class TestCorruptProgressRecovery(unittest.TestCase):
         # Solving a brand-new card increments reviewed_today too
         prog.record("e2", solved=True, now=t_today + 10)
         self.assertEqual(prog.summary(exs, now=t_today + 10, new_per_day=2)["reviewed_today"], 2)
+
+    def test_atomic_write_bytes_cleans_up_temp_on_failure(self):
+        target = os.path.join(self.tmp.name, "atomic.json")
+        # Persistent PermissionError cleans up temp and fsyncs only once (no write amplification)
+        with (
+            mock.patch("common.time.sleep"),
+            mock.patch("common.os.fsync") as fsync_mock,
+            mock.patch("common.os.replace", side_effect=PermissionError("locked")),
+        ):
+            with self.assertRaises(PermissionError):
+                common.atomic_write_bytes(target, b'{"ok": true}')
+        self.assertEqual(fsync_mock.call_count, 1)
+        leftovers = [n for n in os.listdir(self.tmp.name) if n.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
+
+        # Transient PermissionError on replace succeeds on retry without rewriting
+        real_replace = os.replace
+        calls = [0]
+
+        def flaky_replace(src, dst):
+            calls[0] += 1
+            if calls[0] == 1:
+                raise PermissionError("busy once")
+            return real_replace(src, dst)
+
+        with (
+            mock.patch("common.time.sleep"),
+            mock.patch("common.os.fsync") as fsync_mock2,
+            mock.patch("common.os.replace", side_effect=flaky_replace),
+        ):
+            common.atomic_write_bytes(target, b'{"ok": 2}')
+        self.assertEqual(fsync_mock2.call_count, 1)
+        self.assertEqual(calls[0], 2)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b'{"ok": 2}')
 
 
 if __name__ == "__main__":

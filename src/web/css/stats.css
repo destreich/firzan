@@ -386,7 +386,6 @@
 .kpi-value.warn, .kpi-value .warn { color: var(--warn); }
 .kpi-value.bad, .kpi-value .bad { color: var(--bad); }
 .kpi-value.is-dim, .kpi-value .is-dim { color: var(--text-muted); opacity: 0.55; }
-.kpi-sep { color: var(--text-muted); opacity: 0.55; font-weight: 400; font-size: var(--fs-xl); margin: 0 0.06rem; }
 .kpi-unit { font-size: var(--fs-lg); font-weight: 500; opacity: 0.85; }
 
 .kpi-sub {
