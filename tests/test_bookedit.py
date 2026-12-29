@@ -32,9 +32,11 @@ class BookEdit(unittest.TestCase):
             self.app.library_action({"action": "add", "kind": kind, "title": title, "text": text, "side": "White"})
 
     def start(self):
-        return server.AppState(
+        app = server.AppState(
             settings_path=os.path.join(self.dir, "settings.json"), progress_path=os.path.join(self.dir, "progress.json"),
             sync_state_path=os.path.join(self.dir, "sync_state.json"))
+        self.addCleanup(app.evals.close)
+        return app
 
     def text(self, kind="exercise", name="Mates"):
         return self.app.library.read(kind, name)

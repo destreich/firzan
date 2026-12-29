@@ -422,10 +422,12 @@ class TestGamesApi(unittest.TestCase):
             progress_path=os.path.join(self.tmp.name, "progress.json"),
             sync_state_path=os.path.join(self.tmp.name, "sync_state.json"),
         )
-        self.addCleanup(restarted.evals.close)
-        restarted.load_books()
-        self.assertIn(card["id"], restarted.exercises_by_id)
-        self.assertEqual(restarted.progress.attempts(card["id"]), 1)
+        try:
+            restarted.load_books()
+            self.assertIn(card["id"], restarted.exercises_by_id)
+            self.assertEqual(restarted.progress.attempts(card["id"]), 1)
+        finally:
+            restarted.evals.close()
 
     def test_grade_endpoint(self):
         start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

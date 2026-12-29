@@ -540,16 +540,7 @@ class TestBatchOptimizations(unittest.TestCase):
         )
 
     def test_scan_short_circuits_terminal_blunder_with_clean_schema(self):
-        # Fool's mate: 1. f3 e5 2. g4 Qh4# -> White's 2. g4 leads to mate on board (1. f3 e5 2. g4??)
-        # Here after 1. f3 e5 2. g4 Qh4#, White's blunder at ply 3 leaves Black to play Qh4#.
-        # Instead test a direct stalemate blunder from a 2-move legal sequence? Simpler:
-        # Black plays 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7# — test terminal check on Fool's mate for Black
-        # where White plays 1. f3 e5 2. g4 Qh4# and we scan for White's move? Wait: White's last move isn't
-        # terminal. Let's have Black's move lead directly to checkmate against Black (self-mate doesn't exist,
-        # stalemate does!). Construct game from start where White stalemates? Not needed: test scan directly
-        # via a mock position where `board.push(mv)` is checkmate/stalemate — even better, a short legal game
-        # ending in stalemate: 1. e3 a5 2. Qh5 Ra6 3. Qxa5 h5 4. h4 Rah6 5. Qxc7 f6 6. Qxd7+ Kf7 7. Qxb7 Qd3
-        # 8. Qxb8 Qh7 9. Qxc8 Kg6 10. Qe6 (10-move Sam Loyd stalemate!).
+        # 10-move Sam Loyd stalemate where White's final move Qe6 immediately stalemates Black
         loyd = "e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6"
         g = {"id": "loyd1", "c": "w", "m": loyd, "s": "rapid", "t": NOW}
         before_stalemate = self._fen_after(loyd, 18)

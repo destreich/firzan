@@ -434,6 +434,7 @@ class TestGameAnalyzer(unittest.TestCase):
 
     def test_parallel_workers_analyze_game_with_one_thread_each_and_close_cleanly(self):
         configured = []
+        barrier = threading.Barrier(3, timeout=5)
 
         class ConfigGatedEngine(GatedEngine):
             def configure(self, options):
@@ -442,8 +443,10 @@ class TestGameAnalyzer(unittest.TestCase):
         made = []
 
         def open_engine(_p):
-            made.append(ConfigGatedEngine())
-            return made[-1]
+            eng = ConfigGatedEngine()
+            made.append(eng)
+            barrier.wait()  # deterministically prove all 3 workers run concurrently
+            return eng
 
         evals = engine.EvalStore(self.store)
         self.addCleanup(evals.close)
@@ -516,11 +519,7 @@ class TestGameAnalyzer(unittest.TestCase):
         self.assertEqual(res["evals"][0]["pv"][0]["uci"], only.uci())
 
     def test_forced_chain_orders_child_first_and_verifies_continuity(self):
-        # 2-ply forced sequence: White only move Kb1, Black only move (give Black a forced move)
-        # Position: White Ka1 checked by Ra8 & Rh2 -> only Kb1; then Black Kh8 checked by White Qa1? No,
-        # simpler: White Ka1 checked by Ra8 (only Kb1), Black moves, let's build an exact 2-ply forced chain:
-        # Ply 0 (White): r5k1/5p1p/8/8/8/8/7r/K7 w - - 0 1 -> only Kb1 (a1b1)
-        # Ply 1 (Black): r5k1/5p1p/8/8/8/8/7r/1K6 b - - 1 1 -> not forced; check 1-ply cold chain + non-contiguous!
+        # White Ka1 checked by Ra8 & Rh2 -> only legal move is Kb1 (a1b1)
         forced0 = "r6k/8/8/8/8/8/7r/K7 w - - 0 1"
         b0 = chess.Board(forced0)
         mv0 = next(iter(b0.legal_moves))
