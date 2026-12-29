@@ -18,7 +18,7 @@ const XP_GAP_SHARE = 0.05; // opponent moves played in >= 5% of games with no pr
 const XP_GAP_MIN_GAMES = 100; // minimum games for a gap on large databases (lowered when filtered/small)
 const XP_VIA_MIN_SHARE = 0.70; // 2-ply conditional transpositions suppress gap warnings at >= 70% reply share
 const XP_TOP_SHOWN = 10;
-const XP_LINE_COLORS = ["#d8dce2", "#5b9bd5", "#e09f3e", "#6bc48d"];
+const XP_LINE_COLORS = ["#d8dde4", "#5b9bd5", "#dba35c", "#5ec49f"];
 const XP_WDL_HEAD = `<span class="xp-wide">White / draw / Black</span><span class="xp-tight" title="White won, drawn, Black won">W/D/B</span>`;
 
 // Spread right-edge line-chart labels vertically so close shares never collide
@@ -1013,7 +1013,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         : few ? `<span class="xp-delta is-few" title="Only ${m.n} game${m.n === 1 ? "" : "s"}: small sample">n=${m.n}</span>`
           : `<span class="xp-delta${delta >= 0.5 ? " is-pos" : delta <= -0.5 ? " is-neg" : ""}" title="${delta > 0 ? "+" : ""}${delta.toFixed(1)}% vs position average (${(100 * posScore).toFixed(1)}%)">${delta > 0 ? "+" : ""}${delta.toFixed(1)}</span>`;
       const scoreCell = m.n
-        ? `<span class="xp-score-wrap"><span class="xp-chip${xpPlace(score, side) < 0.3 && !few ? " is-low" : ""}${few ? " is-few" : ""}"${few ? "" : ` style="background:${xpColor(score, side)}"`}${few ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>${!isDocked ? deltaHtml : ""}</span>`
+        ? `<span class="xp-score-wrap"><span class="xp-chip${few ? " is-few" : " is-score"}"${few ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>${!isDocked ? deltaHtml : ""}</span>`
         : `<span class="is-muted">·</span>`;
       return `<tr tabindex="0" data-uci="${m.uci}" data-san="${escapeHtml(m.san)}">
         <td class="xp-move-cell">${keycap}<span class="xp-move">${escapeHtml(m.san)}</span></td><td class="num xp-ev xp-ev-col" data-ev="${m.uci}"></td>
@@ -1057,7 +1057,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       due && `${due} due now.`,
     ].filter(Boolean).join(" ");
     const chip = middle
-      ? `<span class="xp-chip${middle.stability < 2 ? " is-low" : ""}" style="background:${memoryColor({ ...middle, status: "solved" })}">${escapeHtml(middle.stability_text)}</span>`
+      ? `<span class="xp-chip is-mem" style="--tile:${memoryColor({ ...middle, status: "solved" })}">${escapeHtml(middle.stability_text)}</span>`
       : `<span class="xp-chip is-new">new</span>`;
     return `<div class="xp-book${m.yours.direct ? "" : " is-transposed"}" ${hudAttrs(memoryHud(label, rows, "line", note), "")}>${chip}<span class="xp-line-cnt">${rows.length}</span></div>`;
   }

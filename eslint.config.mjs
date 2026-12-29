@@ -12,7 +12,7 @@ const UTIL = [
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
   "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
-  "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml",
+  "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml", "gridCellWidth",
   "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",
   "dcAccClass", "dcScoreClass", "dcLapseClass", "dcStabClass", "formatStability", "dcRecallClass",
   "BOOK_KINDS", "many", "moveListHtml", "evalGraphDraw", "evalGraphPlyAt", "EnginePanel", "gvDate", "gvKeep", "gvKept", "gvResult", "gvPasses", "gvTagName", "XP_BANDS", "XP_ERAS", "xpResults", "xpSum", "xpCount", "xpBar", "xpBarHud", "ratingsText", "recentPipsHtml", "encodeHud", "hudAttrs", "setHud", "memoryHud", "initHoverHud",

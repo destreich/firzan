@@ -235,10 +235,10 @@
   color: var(--text-muted);
 }
 .gm-timeline-empty { margin: auto; }
-/* One viridis step per phase, from the same per-theme steps as the difficulty bands */
-.gm-phases .diff-bar.opening { background: var(--diff-hard); }
-.gm-phases .diff-bar.middlegame { background: var(--diff-medium); }
-.gm-phases .diff-bar.endgame { background: var(--diff-easy); }
+/* One cool Fjord Glass progression step per phase: Opening -> Middlegame -> Endgame */
+.gm-phases .diff-bar.opening { background: var(--hm-s1); }
+.gm-phases .diff-bar.middlegame { background: var(--hm-s2); }
+.gm-phases .diff-bar.endgame { background: var(--hm-s3); }
 .gm-phases .diff-val { min-width: 2.6rem; }
 .stats-table-games { width: 100%; table-layout: fixed; }
 .stats-table-games .col-name { width: auto; }
@@ -492,11 +492,9 @@
   display: block;
   border: 1px solid transparent;
 }
-/* A day with reviews gets an inline colour mixed from the --hm-s* stops (stats.js). The dark
-   stops are the upper range of matplotlib's viridis (t = 0.38, 0.58, 0.79, 1.0), blue-teal to
-   yellow, then on to white for very busy days. The darkest quarter of viridis is skipped so a
-   light day doesn't sink into the dark card. Lightness rises the whole way, so the scale stays in
-   order for colour-blind readers. */
+/* A day with reviews gets an inline colour mixed from the single-hue --act-1..5 ramp (stats.js),
+   decoupled from the Memory stops so volume intensity never collides with mastery or series hues.
+   Lightness rises steadily across all five stops so the scale stays ordered for colour-blind readers. */
 .hm-cell.lv-0 { background: var(--bg); border-color: var(--border-subtle); }
 
 .hm-cell.future { opacity: 0.25; }
@@ -772,7 +770,7 @@
 }
 .lc-res.is-w { background: var(--good-bg); color: var(--good); }
 .lc-res.is-d { background: var(--surface-hi); color: var(--text-muted); }
-.lc-res.is-l { background: var(--bad-bg); color: var(--bad); }
+.lc-res.is-l { background: color-mix(in srgb, var(--bad) 15%, var(--field)); color: var(--bad); }
 .lc-opening {
   color: var(--text-strong);
   font-weight: 500;
@@ -790,7 +788,7 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0;
-  background: var(--warn-bg);
+  background: color-mix(in srgb, var(--warn) 14%, var(--field));
   color: var(--warn);
   flex-shrink: 0;
 }
@@ -821,7 +819,7 @@
   padding: 0.04rem 0.36rem;
   border-radius: var(--radius);
   border: none;
-  background: var(--bad-bg);
+  background: color-mix(in srgb, var(--bad) 15%, var(--field));
   color: var(--bad);
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -831,7 +829,8 @@
 }
 .lc-blunder-btn.is-plain { cursor: default; }
 .lc-blunder-btn:not(.is-plain):hover {
-  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  background: color-mix(in srgb, var(--bad) 22%, var(--field));
+  color: color-mix(in srgb, var(--bad) 72%, white);
 }
 .lc-div-top {
   display: flex;
@@ -850,7 +849,7 @@
   flex-shrink: 0;
 }
 .lc-who.is-you {
-  background: var(--warn-bg);
+  background: color-mix(in srgb, var(--warn) 14%, var(--field));
   color: var(--warn);
 }
 .lc-who.is-opp {
@@ -2167,7 +2166,7 @@
 
 
 /* ==========================================================================
-   Stats -> Lichess: Collapsible Blunders by Phase Pane (Viridis-Unified)
+   Stats -> Lichess: Collapsible Blunders by Phase Pane
    ========================================================================== */
 .lc-blunders-pane {
   flex-shrink: 0;
@@ -2237,9 +2236,9 @@
   transition: filter 110ms ease;
 }
 .lc-bp-seg:hover { filter: brightness(1.18); }
-.lc-bp-seg.open, .lc-bp-dot.open, .lc-bp-fill.open { background: var(--diff-hard); }
-.lc-bp-seg.mid,  .lc-bp-dot.mid,  .lc-bp-fill.mid  { background: var(--diff-medium); }
-.lc-bp-seg.end,  .lc-bp-dot.end,  .lc-bp-fill.end  { background: var(--diff-easy); }
+.lc-bp-seg.open, .lc-bp-dot.open, .lc-bp-fill.open { background: var(--hm-s1); }
+.lc-bp-seg.mid,  .lc-bp-dot.mid,  .lc-bp-fill.mid  { background: var(--hm-s2); }
+.lc-bp-seg.end,  .lc-bp-dot.end,  .lc-bp-fill.end  { background: var(--hm-s3); }
 
 .lc-bp-legend {
   display: flex;

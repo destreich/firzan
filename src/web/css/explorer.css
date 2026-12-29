@@ -240,8 +240,14 @@
 .xp-delta.is-pos { color: var(--good); }
 .xp-delta.is-neg { color: var(--bad); }
 .xp-delta.is-few { font-weight: 500; opacity: 0.85; }
-.xp-chip { display: inline-block; min-width: 2.6rem; padding: 0.03rem 0.28rem; border-radius: var(--radius-sm); text-align: center; color: var(--tile-ink); font-weight: 600; font-size: var(--fs-sm); }
-.xp-chip.is-low { color: #fff; }
+.xp-chip { display: inline-block; min-width: 2.6rem; padding: 0.03rem 0.28rem; border-radius: var(--radius-sm); text-align: center; color: var(--text-strong); font-weight: 600; font-size: var(--fs-sm); }
+.xp-chip.is-score { min-width: 2.3rem; padding-inline: 0; background: transparent; }
+.xp-chip.is-mem {
+  background: color-mix(in srgb, var(--tile) 17%, var(--field));
+  border: 1px solid color-mix(in srgb, var(--tile) 42%, transparent);
+  color: color-mix(in srgb, var(--tile) 76%, white);
+  font-weight: 500;
+}
 .xp-chip.is-few { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); opacity: 0.82; }
 .xp-note { padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-sm); }
 /* What your training says: your lines after a move, your own results, and the bar under the moves */
@@ -250,10 +256,10 @@
 .xp-moves :is(th, td).xp-own { padding-left: 0.5rem; }
 .xp-book { display: inline-flex; align-items: center; gap: 0.35rem; }
 .xp-line-cnt { color: var(--text-muted); font-size: var(--fs-sm); }
-.xp-book.is-transposed .xp-chip { opacity: 0.6; }
+.xp-book.is-transposed .xp-chip { border-style: dashed; opacity: 0.88; }
 .xp-own-cell { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.3rem; }
 .xp-own-of { font-size: var(--fs-xs); min-width: 1.4rem; text-align: right; }
-.xp-chip.is-new { background: var(--field); color: var(--text-muted); }
+.xp-chip.is-new { background: var(--field); border: 1px solid var(--border-subtle); color: var(--text-muted); }
 .xp-via { color: var(--text-muted); font-size: var(--fs-sm); }
 .xp-via b { color: var(--text); font-weight: 600; }
 .xp-reply-btn {
@@ -262,7 +268,7 @@
   padding: 0.04rem 0.42rem;
   border: 1px dashed color-mix(in srgb, var(--warn) 65%, transparent);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--field));
   color: var(--warn);
   font: inherit;
   font-size: var(--fs-xs);
@@ -271,8 +277,9 @@
   white-space: nowrap;
 }
 .xp-reply-btn:hover {
-  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  background: color-mix(in srgb, var(--warn) 22%, var(--field));
   border-color: var(--warn);
+  color: color-mix(in srgb, var(--warn) 72%, white);
 }
 .xp-reply-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .xp-rep { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; min-height: 2.2rem; padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-md); }
@@ -384,7 +391,7 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.xp-card-reply:hover { background: color-mix(in srgb, var(--warn) 22%, transparent); }
+.xp-card-reply:hover { background: color-mix(in srgb, var(--warn) 22%, var(--field)); color: color-mix(in srgb, var(--warn) 72%, white); }
 .xp-card.is-via { border-left: 2px solid var(--border); background: var(--field); }
 .xp-card-via { color: var(--text-muted); font-size: var(--fs-2xs); }
 .xp-due-dot {

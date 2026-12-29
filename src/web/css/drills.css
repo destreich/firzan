@@ -761,12 +761,12 @@
   background: var(--accent);
   color: var(--accent-fg) !important;
 }
-.mv-btn.active.nag-brilliant { background: #0c8599; color: #fff !important; }
-.mv-btn.active.nag-good { background: #099268; color: #fff !important; }
-.mv-btn.active.nag-interesting { background: #66a80f; color: #fff !important; }
-.mv-btn.active.nag-dubious { background: #d97706; color: #fff !important; }
-.mv-btn.active.nag-mistake { background: #d9480f; color: #fff !important; }
-.mv-btn.active.nag-blunder { background: #c92a2a; color: #fff !important; }
+.mv-btn.active.nag-brilliant { background: color-mix(in srgb, var(--nag-brilliant) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-good { background: color-mix(in srgb, var(--nag-good) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-interesting { background: color-mix(in srgb, var(--nag-interesting) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-dubious { background: color-mix(in srgb, var(--nag-dubious) 60%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-mistake { background: color-mix(in srgb, var(--nag-mistake) 62%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-blunder { background: color-mix(in srgb, var(--nag-blunder) 62%, var(--seam)); color: #fff !important; }
 
 .btn-reply-mode,
 .btn-start-mode {
@@ -965,9 +965,10 @@ input.queue-search {
 .queue-view-btn:hover { color: var(--text-strong); }
 .queue-view-btn.active { background: var(--accent-soft); color: var(--text-strong); }
 
-/* Grid view: one tile per item, grouped by book and chapter. Tile colours come from the theme's
-   own due/new/maturity colours so all three themes read the same way. */
+/* Grid view: one uniform tile per item, grouped by book and chapter. Tile colours follow the
+   Fjord Glass translucent memory palette. */
 .queue-grid {
+  container: queue-grid / inline-size;
   flex: 1;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -1021,15 +1022,28 @@ input.queue-search {
   line-clamp: 3;
   overflow-wrap: anywhere;
 }
-.qg-tiles { display: flex; flex-wrap: wrap; gap: 4px; }
-/* An opening line and the ones that branch off it */
-.qg-branch { display: flex; flex-wrap: wrap; gap: 1px; }
-.qg-ch-games { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.6rem; text-align: right; white-space: nowrap; }
-/* On a phone: the name (and games) above the tiles */
+.qg-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--qg-cell, 2.4rem));
+  gap: 4px;
+  align-items: stretch;
+}
+.queue-grid.is-op .qg-tiles {
+  grid-template-columns: repeat(auto-fill, 4.65rem);
+}
+/* DOM wrapper for an opening line and its sub-branches; display: contents lets every tile snap to the uniform column grid */
+.qg-branch { display: contents; }
+.qg-ch-games { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.65rem; text-align: right; white-space: nowrap; }
+/* On narrow viewports or zoomed side panes: stack chapter name (and games) above the tiles */
 @media (max-width: 700px) {
   .queue-grid .qg-chapter,
   .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
   .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
+}
+@container queue-grid (max-width: 26rem) {
+  .queue-grid .qg-chapter,
+  .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
+  .queue-grid .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
 }
 /* Book and chapter names filter the queue to themselves; the one in use is underlined in the accent */
 .qg-filter { cursor: pointer; border-radius: var(--radius-sm); }
@@ -1038,30 +1052,86 @@ input.queue-search {
 .qg-filter.on { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-text); text-underline-offset: 3px; }
 .qg-tile {
   --tile: var(--text-muted);
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 1.65rem;
+  padding: 0 0.24rem;
   border: 1px solid transparent;
   background: var(--tile);
   border-radius: var(--radius-sm);
-  min-width: 1.6rem;
-  height: 1.6rem;
-  padding: 0 0.28rem;
   color: var(--text-strong);
-  font-family: inherit;
-  font-size: var(--fs-xs);
+  font-family: var(--mono);
+  font-size: 0.72rem;
   line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background 90ms ease, border-color 90ms ease;
 }
-.qg-tile:hover { background: color-mix(in srgb, var(--tile) 82%, white); }
-.qg-tile.is-later { --tile: var(--hm-s1); color: var(--tile-ink); }
-.qg-tile.is-weak { color: var(--text-strong); }
-.qg-tile.is-mastered { --tile: var(--mat-mastered); color: var(--tile-ink); }
-.qg-tile.is-failed { --tile: var(--bad); color: var(--tile-ink); font-weight: 600; }
-.qg-tile.is-due { position: relative; z-index: 1; box-shadow: 0 0 0 2px var(--text-strong); font-weight: 600; }
-.qg-tile.is-new { --tile: var(--field); }
-.qg-tile.is-new { color: var(--text-muted); }
-.qg-tile.is-new:hover { background: var(--surface-hover); color: var(--text-strong); }
-.qg-tile.is-added { color: var(--due-new); font-weight: 600; }
-.qg-tile.is-retired { --tile: transparent; border-color: var(--border); color: var(--text-muted); opacity: 0.6; }
+.qg-tile:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+  z-index: 3;
+}
+.qg-tile:where(:not(.is-new):not(.is-retired):not(.active)) {
+  background: color-mix(in srgb, var(--tile) 20%, var(--bg));
+  border-color: color-mix(in srgb, var(--tile) 46%, transparent);
+  color: color-mix(in srgb, var(--tile) 74%, white);
+  font-weight: 500;
+}
+.qg-tile:where(:not(.is-new):not(.is-retired):not(.active)):hover {
+  background: color-mix(in srgb, var(--tile) 30%, var(--bg));
+  border-color: color-mix(in srgb, var(--tile) 68%, transparent);
+  color: color-mix(in srgb, var(--tile) 52%, white);
+}
+.qg-tile.is-later { --tile: var(--hm-s1); }
+.qg-tile.is-weak:not(.active):not(:hover) { color: color-mix(in srgb, var(--tile) 66%, white); }
+.qg-tile.is-mastered { --tile: var(--mat-mastered); }
+.qg-tile.is-mastered:not(.active) {
+  background: color-mix(in srgb, var(--mat-mastered) 22%, var(--bg));
+  border-color: color-mix(in srgb, var(--mat-mastered) 52%, transparent);
+  color: color-mix(in srgb, var(--mat-mastered) 82%, white);
+}
+.qg-tile.is-mastered:not(.active):hover {
+  background: color-mix(in srgb, var(--mat-mastered) 32%, var(--bg));
+  border-color: color-mix(in srgb, var(--mat-mastered) 72%, transparent);
+  color: color-mix(in srgb, var(--mat-mastered) 58%, white);
+}
+.qg-tile.is-failed { --tile: var(--bad); }
+.qg-tile.is-failed:not(.active) {
+  background: color-mix(in srgb, var(--bad) 24%, var(--bg));
+  border-color: color-mix(in srgb, var(--bad) 58%, transparent);
+  color: color-mix(in srgb, var(--bad) 72%, white);
+  font-weight: 600;
+}
+.qg-tile.is-failed:not(.active):hover {
+  background: color-mix(in srgb, var(--bad) 34%, var(--bg));
+  border-color: color-mix(in srgb, var(--bad) 75%, transparent);
+  color: color-mix(in srgb, var(--bad) 55%, white);
+}
+.qg-tile.is-due:not(.active)::after {
+  content: "";
+  position: absolute;
+  top: 1.5px;
+  right: 1.5px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--seam) 80%, transparent);
+}
+.qg-tile.is-new {
+  --tile: var(--field);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+.qg-tile.is-new:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text-strong); }
+.qg-tile.is-added:not(.active):not(:hover) { color: var(--due-now); border-color: color-mix(in srgb, var(--due-now) 40%, transparent); font-weight: 600; }
+.qg-tile.is-retired { --tile: transparent; border: 1px dashed var(--border); color: var(--text-muted); }
+.qg-tile.is-retired:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text-strong); }
 /* The tile on the board is solid white, with a blue ring set off from it, whatever its state */
 .qg-tile.active,
 .qg-tile.active:hover {
@@ -1070,10 +1140,13 @@ input.queue-search {
   color: var(--bg);
   font-weight: 600;
   opacity: 1;
-  outline: none;
   position: relative;
   z-index: 2;
   box-shadow: 0 0 0 1px var(--bg), 0 0 0 3px var(--accent-text);
+}
+.qg-tile.active:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 3px;
 }
 .qg-empty { padding: 1.2rem 1.05rem; color: var(--text-muted); text-align: center; }
 
@@ -1198,9 +1271,19 @@ input.queue-search {
   border-radius: 0;
   background: transparent;
 }
-.due-tag.now { color: var(--due-now); font-weight: 600; }
-.due-tag.new { color: var(--due-new); font-weight: 500; }
-.due-tag.new.added { color: var(--due-new); font-weight: 600; }
+.due-tag.now { color: var(--text-strong); font-weight: 600; }
+.due-tag.now::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--due-now);
+  margin-right: 0.35rem;
+  vertical-align: 0.08rem;
+}
+.due-tag.new { color: var(--text-muted); font-weight: 400; }
+.due-tag.new.added { color: var(--text); font-weight: 500; }
 .due-tag.later { color: var(--text); }
 .due-tag.mastered { color: var(--mat-mastered); font-weight: 600; }
 .due-tag.retired { color: var(--text-muted); font-style: italic; opacity: 0.6; }
@@ -1660,12 +1743,28 @@ input.queue-search {
   border-radius: var(--radius);
   display: inline-block;
 }
-.ql-sw.due { box-shadow: inset 0 0 0 2px var(--text-strong); }
+.ql-sw.due {
+  position: relative;
+  width: 0.65rem;
+  height: 0.65rem;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+}
+.ql-sw.due::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text-strong);
+}
 .ql-sw.fail { background: var(--bad); }
 .ql-sw.good { width: 2.2rem; background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3)); }
 .ql-sw.mastered { background: var(--mat-mastered); }
 .ql-sw.new { background: var(--field); border: 1px solid var(--border); }
-.ql-sw.retired { background: transparent; border: 1px solid var(--border); }
+.ql-sw.retired { background: transparent; border: 1px dashed var(--border); }
 
 /* Stripe-style hover-revealed row action menu (still clickable by keyboard/automation) */
 .queue-table tbody tr .row-menu-btn {
@@ -1892,16 +1991,16 @@ input.queue-search {
   background: var(--field);
 }
 #page-drills .feedback-box.good {
-  background: color-mix(in srgb, var(--good) 20%, var(--field));
-  color: color-mix(in srgb, var(--good) 72%, white);
+  background: color-mix(in srgb, var(--good) 15%, var(--field));
+  color: color-mix(in srgb, var(--good) 76%, white);
 }
 #page-drills .feedback-box.bad {
-  background: color-mix(in srgb, var(--bad) 22%, var(--field));
-  color: color-mix(in srgb, var(--bad) 72%, white);
+  background: color-mix(in srgb, var(--bad) 17%, var(--field));
+  color: color-mix(in srgb, var(--bad) 78%, white);
 }
 #page-drills .feedback-box.warn {
-  background: color-mix(in srgb, var(--warn) 20%, var(--field));
-  color: color-mix(in srgb, var(--warn) 72%, white);
+  background: color-mix(in srgb, var(--warn) 16%, var(--field));
+  color: color-mix(in srgb, var(--warn) 78%, white);
 }
 
 /* Variation Explorer pane */
@@ -2045,8 +2144,8 @@ input.queue-search {
 /* A slice per card, by memory (memoryColors); on Games a cell per game, by best score */
 .memory-strip {
   flex: none;
-  height: 8px;
-  margin: 0.55rem 1.05rem;
+  height: 6px;
+  margin: 0.5rem 1.05rem;
   border-radius: var(--radius-sm);
   background-color: var(--surface-hi);
 }
@@ -2054,18 +2153,25 @@ input.queue-search {
   mask-image: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--n) - 1px), transparent calc(100% / var(--n) - 1px) calc(100% / var(--n)));
 }
 
-/* A value in a list on its own colour, as a queue tile is */
+/* Fjord Glass tinted jewel pill (shared across Drills, Openings, Games, and Book Editor) */
 .heat-chip {
   display: inline-block;
   min-width: 3.1rem;
-  padding: 0.06rem 0.3rem;
+  padding: 0.05rem 0.3rem;
   border-radius: var(--radius-sm);
-  background: var(--tile);
-  color: var(--tile-ink);
+  background: color-mix(in srgb, var(--tile) 16%, var(--field));
+  border: 1px solid color-mix(in srgb, var(--tile) 38%, transparent);
+  color: color-mix(in srgb, var(--tile) 82%, white);
   font-weight: 500;
   text-align: center;
 }
-.heat-chip.is-weak { color: var(--text-strong); }
+.heat-chip.is-weak { color: color-mix(in srgb, var(--tile) 78%, white); }
+.heat-chip.is-failed {
+  background: color-mix(in srgb, var(--bad) 20%, var(--field));
+  border-color: color-mix(in srgb, var(--bad) 48%, transparent);
+  color: color-mix(in srgb, var(--bad) 85%, white);
+  font-weight: 600;
+}
 
 /* Review rating strip (1 Again / 2 Hard / 3 Good / 4 Easy) */
 #review-tools:not(:empty) {
@@ -2138,9 +2244,9 @@ input.queue-search {
   border: 1px solid var(--border-subtle);
 }
 .pip-sq.p1 { background: var(--bad); }
-.pip-sq.p2 { background: var(--diff-hard); }
-.pip-sq.p3 { background: var(--mat-young); }
-.pip-sq.p4 { background: var(--mat-mastered); }
+.pip-sq.p2 { background: var(--warn); }
+.pip-sq.p3 { background: var(--good); }
+.pip-sq.p4 { background: var(--easy-pip); }
 
 /* Column widths for Hist (Queue) */
 .queue-table .col-hist,

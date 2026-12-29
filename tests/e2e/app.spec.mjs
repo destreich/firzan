@@ -221,13 +221,27 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   await expect(page.locator("#page-stats")).toBeVisible();
   await expect(page.locator("#stats-kpi-grid")).not.toBeEmpty();
   await expect(page.locator("#stats-forecast-chart")).not.toBeEmpty();
-  // The heatmap legend samples the Viridis scale: 1 review is --hm-s1, 250+ is --hm-s5
+  // The heatmap legend samples the single-hue Activity ramp: 1 review is --act-1, 250+ is --act-5
   const legend = page.locator("#stats-heatmap-legend .hm-cell");
   await expect(legend).toHaveCount(7);
   const bg = (i) => legend.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await bg(1)).toBe("rgb(44, 116, 142)");
-  expect(await bg(6)).toBe("rgb(255, 255, 255)");
+  const tokRgb = (name) => page.evaluate((v) => {
+    const s = document.createElement("span");
+    s.style.backgroundColor = `var(${v})`;
+    document.body.appendChild(s);
+    const rgb = getComputedStyle(s).backgroundColor;
+    s.remove();
+    return rgb;
+  }, name);
+  const act1 = await tokRgb("--act-1");
+  const act5 = await tokRgb("--act-5");
+  expect(act1).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(act5).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(await bg(1)).toBe(act1);
+  expect(await bg(6)).toBe(act5);
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
+  // Last-5 hover HUD legend on Stats matches the Fjord Glass Easy cyan pip token
+  await expect(page.locator("#page-stats th.col-hist")).toHaveAttribute("data-hud", /var\(--easy-pip\)/);
 
   await page.click("#nav-databases");
   await expect(page.locator("#library")).toContainText("Endgames");
@@ -468,26 +482,39 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   await expect(tile(first)).toHaveClass(/\bis-later\b/);
   await expect(newCount).toHaveText("3 new");
 
-  // A learned tile's colour is its memory: a stronger one is another colour, and a due one keeps
-  // its colour and gets a ring
+  // A learned tile's colour is its memory: a stronger one is another colour, a due one keeps
+  // its colour and gets a corner dot, and failed/mastered styles win over base tile specificity
   const looks = await page.evaluate((id) => {
     const app = window.app;
     const ex = app.state.exercises.find((e) => e.id === id);
-    const old = { stability: ex.stability, state: ex.state };
-    const look = (change) => {
+    const old = { stability: ex.stability, state: ex.state, status: ex.status, mastered: ex.mastered };
+    const look = (change, active = id) => {
       Object.assign(ex, change);
-      app._renderQueueGrid(id);
+      app._renderQueueGrid(active);
       const t = document.querySelector(`#queue-grid .qg-tile[data-id="${id}"]`);
-      return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due") };
+      const cs = getComputedStyle(t);
+      return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due"), fw: cs.fontWeight, bg: cs.backgroundColor };
     };
-    const out = [look({ stability: 1 }), look({ stability: 12 }), look({ stability: 12, state: "due" })];
+    const out = [
+      look({ stability: 1, mastered: false }),
+      look({ stability: 12, mastered: false }),
+      look({ stability: 12, state: "due", mastered: false }),
+      look({ stability: 1, state: "due", status: "failed", mastered: false }, null),
+      look({ stability: 30, state: "later", status: "solved", mastered: true }, null),
+    ];
     look(old);
     return out;
   }, first);
-  expect(looks[0]).toEqual({ fill: "var(--hm-s1)", due: false });
+  expect(looks[0]).toMatchObject({ fill: "var(--hm-s1)", due: false });
   expect(looks[1].fill).toContain("color-mix");
   expect(looks[1].due).toBe(false);
-  expect(looks[2]).toEqual({ fill: looks[1].fill, due: true });
+  expect(looks[2]).toMatchObject({ fill: looks[1].fill, due: true });
+  expect(looks[3].fw).toBe("600");
+  expect(looks[3].bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(looks[4].bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(looks[3].bg).not.toBe(looks[4].bg);
+  // Last-5 hover HUD legend on Queue matches the Fjord Glass Easy cyan pip token
+  await expect(page.locator("#queue-table th.col-hist")).toHaveAttribute("data-hud", /var\(--easy-pip\)/);
 
   // Clicking another tile opens it
   const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");
@@ -603,20 +630,37 @@ test("openings grid: a tile shows its line's own move, the same in any order", a
   }, [all, view, order]);
   const tiles = page.locator("#queue-grid .qg-tile");
   await show(["main", "7.Nc3", "7.Nc3 / 9.bxc3", "4...d6", "4...d6 / 5...Bg4", "5...Bg4 / 6...Bh5", "4...d6 / 5...Nf6"]);
-  await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4...d6", "5...Bg4", "6...Bh5", "5...Nf6"]);
-  await expect(page.locator("#queue-grid .qg-branch")).toHaveText(["7.Nc39.bxc3", "4...d65...Bg46...Bh55...Nf6"]);
+  await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4…d6", "5…Bg4", "6…Bh5", "5…Nf6"]);
+  await expect(page.locator("#queue-grid .qg-branch")).toHaveText(["7.Nc39.bxc3", "4…d65…Bg46…Bh55…Nf6"]);
   // The chapter's code stands apart from its name
   await expect(page.locator("#queue-grid .qg-ch-code")).toHaveText("E4");
   await expect(page.locator("#queue-grid .qg-ch-title")).toHaveText("Italian - 4.c3 Nf6");
 
-  // Two lines ending in the same move: the longer one also says where it leaves from. Another order,
-  // or the line it branches off not being in view, changes no tile's text
+  // Uniform 1-cell matrix: every tile shows its single concise branch move with identical width
+  // regardless of order, while the full disambiguated path stays in both title and hover HUD
   const lines = ["main", "5...b5", "5...b5 / 6...Bb7", "5...b5 / 7...O-O", "7...O-O"];
   await show(lines);
-  await expect(tiles).toHaveText(["main", "5...b5", "6...Bb7", "5...b5 / 7...O-O", "7...O-O"]);
+  await expect(tiles).toHaveText(["main", "5…b5", "6…Bb7", "7…O-O", "7…O-O"]);
+  await expect(tiles.nth(3)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
+  const hudTitle = await tiles.nth(3).evaluate((el) => JSON.parse(el.dataset.hud).title);
+  expect(hudTitle).toContain("5...b5 / 7...O-O");
+  const widths = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+  expect(new Set(widths).size).toBe(1);
   await show(lines, ["5...b5 / 7...O-O", "7...O-O", "5...b5 / 6...Bb7", "main"], "hardest");
-  await expect(tiles).toHaveText(["5...b5 / 7...O-O", "7...O-O", "6...Bb7", "main"]);
+  await expect(tiles).toHaveText(["7…O-O", "7…O-O", "6…Bb7", "main"]);
+  await expect(tiles.nth(0)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
   await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
+  // Navigating from Openings grid directly into an empty Exercises grid clears .is-op via the empty early return
+  await page.click("#nav-drills");
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await page.selectOption("#filter-status", "retired");
+  await expect(page.locator("#queue-grid .qg-empty")).toBeVisible();
+  await page.click("#nav-openings");
+  await expect(page.locator("#queue-grid")).toHaveClass(/\bis-op\b/);
+  await page.click("#nav-drills");
+  await expect(page.locator("#queue-grid .qg-empty")).toBeVisible();
+  await expect(page.locator("#queue-grid")).not.toHaveClass(/\bis-op\b/);
+  await page.selectOption("#filter-status", "all");
 });
 
 test("openings grid: a chapter name picks its whole opening family, then just itself", async ({ app: page }) => {
