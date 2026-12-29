@@ -124,6 +124,70 @@ class TestGames(unittest.TestCase):
         self.assertEqual(out["White"]["moves"]["a2a3"], {"lines": [], "you": [0, 0, 1]})
         self.assertEqual(out["Black"]["moves"]["e2e4"]["you"], [0, 1, 0])
 
+    def test_repeated_position_counts_once_per_game_and_links_caches_by_version(self):
+        # 1. Nf3 Nf6 2. Ng1 Ng8 3. e4 returns to start position: start counts only once (with g1f3)
+        rep = links.Games([{"m": "g1f3 g8f6 f3g1 f6g8 e2e4", "c": "w", "res": "w", "t": 10},
+                           {"m": "e2e4", "c": "x", "res": "w", "t": 10},      # unknown color ignored
+                           {"m": "d2d4", "c": "w", "res": "?", "t": 10}])     # unknown result ignored
+        start = rep.from_position(links._key(chess.Board()))
+        # Repeated game counts only g1f3; unknown color skipped; non-w/l result defaults to draw
+        self.assertEqual(start["White"], {"g1f3": [1, 0, 0], "d2d4": [0, 1, 0]})
+
+        # An illegal move must not be indexed before push_uci rejects it
+        bad = links.Games([{"m": "e2e4 z9z9", "c": "w", "res": "w", "t": 10}])
+        after_e4 = chess.Board()
+        after_e4.push_uci("e2e4")
+        self.assertEqual(bad.from_position(links._key(chess.Board()))["White"], {"e2e4": [1, 0, 0]})
+        self.assertEqual(bad.from_position(links._key(after_e4))["White"], {})
+
+        cache = links.Links()
+        rep_lines = lines()
+        b1 = cache.repertoire(1, rep_lines)
+        b2 = cache.repertoire(1, rep_lines)
+        self.assertIs(b1, b2)
+        self.assertIsNot(cache.repertoire(2, rep_lines), b1)
+        loads = 0
+
+        def load_games():
+            nonlocal loads
+            loads += 1
+            return []
+
+        g1 = cache.games(1, load_games)
+        g2 = cache.games(1, load_games)
+        self.assertIs(g1, g2)
+        self.assertEqual(loads, 1)
+        self.assertIsNot(cache.games(2, load_games), g1)
+        self.assertEqual(loads, 2)
+        now_ms = 1_800_000_000_000
+        self.assertEqual(links.since(0, now_ms), 0)
+        self.assertGreater(links.since(12, now_ms), 0)
+        self.assertLess(links.since(12, now_ms), now_ms)
+
+    def test_step_cache_distinguishes_en_passant_castling_and_illegal_moves(self):
+        # Same piece placement with vs without legal en passant capture (d5e6ep)
+        ep_allowed = "e2e4 a7a6 e4e5 d7d5 e5d6"
+        no_ep = "e2e4 d7d6 e4e5 d6d5 e5d6"  # e5d6 is illegal here (no en passant)
+        # Same piece placement with vs without kingside castling rights
+        can_castle = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1"
+        no_castle = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1f1 g8f6 f1e1 f6g8 e1g1"  # e1g1 illegal
+        # Illegal move after a cached prefix must stop cleanly without indexing the illegal move
+        games = links.Games([
+            {"m": ep_allowed, "c": "w", "res": "w", "t": 1},
+            {"m": no_ep, "c": "w", "res": "l", "t": 2},
+            {"m": can_castle, "c": "w", "res": "w", "t": 3},
+            {"m": no_castle, "c": "w", "res": "l", "t": 4},
+            {"m": "e2e4 e7e5 e1e8", "c": "w", "res": "l", "t": 5},
+        ])
+        b_ep = after("e4 a6 e5 d5")
+        self.assertEqual(games.from_position(links._key(b_ep))["White"], {"e5d6": [1, 0, 0]})
+        b_no_ep = after("e4 d6 e5 d5")
+        self.assertEqual(games.from_position(links._key(b_no_ep))["White"], {})
+        b_castle = after("e4 e5 Nf3 Nc6 Bc4 Bc5")
+        self.assertEqual(games.from_position(links._key(b_castle))["White"]["e1g1"], [1, 0, 0])
+        b_after_e4_e5 = after("e4 e5")
+        self.assertNotIn("e1e8", games.from_position(links._key(b_after_e4_e5))["White"])
+
 
 class TestApp(unittest.TestCase):
     def setUp(self):
@@ -154,6 +218,9 @@ class TestApp(unittest.TestCase):
         version = self.state.get_state_payload()["links_version"]
         self.state.cfg["lichess_username"] = "someone"
         self.assertNotEqual(self.state.get_state_payload()["links_version"], version)
+        # _explorer_repertoire() must not trigger building the Games index
+        self.state._explorer_repertoire()
+        self.assertNotIn("games", self.state.links._built)
         self.assertIsNotNone(self.state._explorer_indexes()[1])
 
 

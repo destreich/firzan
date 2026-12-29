@@ -130,8 +130,10 @@ class LibraryInTheApp(unittest.TestCase):
         return os.path.join(self.dir, *parts)
 
     def start(self):
-        return server.AppState(settings_path=self.path("settings.json"), progress_path=self.path("progress.json"),
-                               sync_state_path=self.path("sync_state.json"))
+        app = server.AppState(settings_path=self.path("settings.json"), progress_path=self.path("progress.json"),
+                              sync_state_path=self.path("sync_state.json"))
+        self.addCleanup(app.evals.close)
+        return app
 
     def act(self, action, kind, name="", **more):
         return self.app.library_action({"action": action, "kind": kind, "name": name, **more})

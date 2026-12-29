@@ -49,8 +49,8 @@ const BOARD_PALETTES = {
   classic: ["#e7decb", "#7a98a8"],
 };
 
-async function apiGet(path) {
-  const res = await fetch(path, { cache: "no-store" });
+async function apiGet(path, signal) {
+  const res = await fetch(path, signal ? { cache: "no-store", signal } : { cache: "no-store" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
@@ -410,7 +410,7 @@ function hudAttrs(payload, title) {
 }
 
 // The same, on an element already on the page (its title may be put away while the popup is open)
-function setHud(el, payload, title) {
+function setHud(el, payload, title = "") {
   el.dataset.hud = typeof payload === "string" ? payload : JSON.stringify(payload);
   el.dataset.hudWait = "";
   if ("_savedTitle" in el.dataset) el.dataset._savedTitle = title;

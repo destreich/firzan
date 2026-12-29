@@ -530,6 +530,7 @@ mixinMethods(FirzanApp, class GameMethods {
     let end = d.tree;
     while (getMainlineChild(end)) end = getMainlineChild(end);
     const side = a.side === "Black" ? "Black" : "White";
+    d.side = side;
     const startNode = getNodeAtPly(d.tree, a.start_ply || 0);
     this.game = {
       id: d.id, side, turn: this._gameUserTurn(side), startPly: a.start_ply || 0, live: end,

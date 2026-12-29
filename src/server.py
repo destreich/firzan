@@ -35,6 +35,7 @@ import games as games_mod
 import library as library_mod
 import lichess as lichess_mod
 import links as links_mod
+import opening_names
 import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
@@ -264,12 +265,13 @@ class AppState:
         self.ledger.load_moves(self.rep_migration_log_path)
         self.ledger.align_reviews(self.cfg.get("training", {}).get("hour", 4))
         self._missed_new_ids = set()  # cards added since the app started ("New")
-        self.grader = engine_mod.Grader()
+        self._engine_gate = engine_mod.InteractiveGate()
         # The evaluation graph after guess the move: every position of a game, in the background
         self.evals = engine_mod.EvalStore(os.path.join(base_data_dir, "evaluations.sqlite3"))
+        self.grader = engine_mod.Grader(evals=self.evals, interactive=self._engine_gate)
         self.old_analysis_path = os.path.join(base_data_dir, "game_analysis.json")
-        self.live = engine_mod.LiveEngine(evals=self.evals)
-        self.analyzer = engine_mod.GameAnalyzer(self.evals)
+        self.live = engine_mod.LiveEngine(evals=self.evals, interactive=self._engine_gate)
+        self.analyzer = engine_mod.GameAnalyzer(self.evals, interactive=self._engine_gate)
         self._rep_index = None  # repertoire moves by position, built when first needed
         self.mistakes_stale = False  # a book was edited since the "Game mistakes" cards were made
         # Big game collections, copied into the app's own indexed files
@@ -291,7 +293,10 @@ class AppState:
         )
         self.blunder_store = blunders_mod.BlunderStore(blunders_path)
         self.blunders = []
-        self.blunder_scanner = blunders_mod.BlunderScanner(self.blunder_store, on_change=self._on_blunders_changed)
+        self.blunder_scanner = blunders_mod.BlunderScanner(
+            self.blunder_store, on_change=self._on_blunders_changed,
+            evals=self.evals, interactive=self._engine_gate,
+        )
         self._openings_gen = 0  # bumped whenever self.openings is replaced
         self._lichess_cache = (None, None)
 
@@ -412,6 +417,7 @@ class AppState:
                 with self.lock:
                     self._starting = False
                 self.bump_revision()
+                self._warm_explorer_indexes()
 
         threading.Thread(target=_run, name="load-books", daemon=True).start()
 
@@ -522,16 +528,19 @@ class AppState:
         """The name of the book your games from the web go to; made when there is none."""
         def find():
             return next((d["name"] for d in self.discovered_mine
-                         if d["name"].casefold() in ("online_games", "online")), None)
+                         if d["name"].casefold() in ("online_games", "online")
+                         or d.get("display_name", "").casefold() == "online"), None)
 
-        if find() is None:
-            self._add_book("mine", "Online", "", None)
+        name = find()
+        if name is None:
+            name = self._add_book("mine", "Online", "", None)
             self.load_books()
-        return find()
+        return name
 
     def _on_lichess_fetch_done(self):
         self._on_blunders_changed()
         self.start_blunder_checks()
+        self._warm_explorer_indexes()
 
     def _on_blunders_changed(self):
         with self.lock:
@@ -635,6 +644,22 @@ class AppState:
         return (f"{self._openings_gen}:{self._games_gen}:{self.lichess.version}:{username.lower()}:"
                 f"{','.join(speeds)}:{rated}:{months}")
 
+    def _explorer_repertoire(self):
+        with self.lock:
+            gen, lines = self._openings_gen, self.openings
+        return self.links.repertoire(gen, lines)
+
+    def _warm_explorer_indexes(self):
+        """Pre-warm Explorer links and opening names off the request path so cold opens are instant."""
+        def _warm():
+            try:
+                opening_names.names()
+                self._explorer_indexes()
+            except Exception:
+                pass
+
+        threading.Thread(target=_warm, name="explorer-warm", daemon=True).start()
+
     def _explorer_indexes(self):
         """(your repertoire by position, your own games by position or None, Lichess games counted since)"""
         with self.lock:
@@ -653,19 +678,16 @@ class AppState:
         games = self.links.games((games_gen, self.lichess.version, username.lower(), tuple(speeds), rated), load)
         return repertoire, games, links_mod.since(months, int(time.time() * 1000))
 
-    def explorer_position(self, db, moves, search=False, start=""):
+    def explorer_position(self, db, moves, search=False, start="", games=True):
         """A position on the Explorer page, with what your training has on it."""
-        out = self.explorer.position(db, moves, search=search, start=start)
-        repertoire, games, since = self._explorer_indexes()
-        out["yours"] = links_mod.position(chess.Board(out["fen"]), repertoire, games, since)
+        out, board = self.explorer.position_with_board(db, moves, search=search, start=start, games=games)
+        repertoire, my_games, since = self._explorer_indexes()
+        out["yours"] = links_mod.position(board, repertoire, my_games, since)
         return out
 
     def explorer_tree(self, db, moves, band, era, start=""):
-        out = self.explorer.tree(db, moves, band, era, start)
-        board = explore_mod.start_board(start)
-        for uci in moves:
-            board.push_uci(uci)
-        links_mod.mark_tree(out["lines"], board, self._explorer_indexes()[0])
+        out, board = self.explorer.tree_with_board(db, moves, band, era, start)
+        links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
         return out
 
     @atomic
@@ -941,6 +963,7 @@ class AppState:
     def bump_revision(self):
         with self._revision_lock:
             self.revision += 1
+            return self.revision
 
     def get_state_payload(self):
         # Read before building: a change that lands meanwhile shows up as a newer revision
@@ -1008,6 +1031,7 @@ class AppState:
                     "path": engine_mod.resolve_engine(self.cfg.get("engine_path")),
                     "detected": engine_mod.DETECTED_ENGINE,
                     "thread_choices": engine_mod.THREAD_CHOICES,
+                    "default_batch_workers": engine_mod.DEFAULT_BATCH_WORKERS,
                 },
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now, recent_map) for e in self.exercises],
@@ -1231,12 +1255,12 @@ class AppState:
         with self.lock:
             return engine_mod.resolve_engine(self.cfg.get("engine_path"))
 
-    def grade_guess(self, fen, move_uci, game_uci):
+    def grade_guess(self, fen, move_uci, game_uci, need_best=True):
         """Engine verdict on a guess that isn't the game move (outside the app lock: it takes a
         second or more, and the engine process is started and closed inside the grader)."""
         with self.lock:
             options = engine_mod.Options.from_settings(self.cfg)
-        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options)
+        return self.grader.grade(self.engine_path(), fen, move_uci, game_uci, options, need_best=need_best)
 
     def game_analysis(self, game_id, **how):
         """Progress of the engine's look at every position of a game (started if need be), for the
@@ -1543,6 +1567,7 @@ class AppState:
         if kind == "exercise":
             self.cfg["excluded_dbs"] = sorted(self._excluded_names() - {name})
         self.save_cfg()
+        return name
 
     def update_databases(self, payload):
         action = payload.get("action")
@@ -1572,8 +1597,9 @@ class AppState:
                 rebuild_blunders = True
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
-                "engine_path",
-                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_threads", "engine_strictness",
+                "engine_path", "engine_syzygy_path",
+                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_live_lines",
+                "engine_threads", "engine_batch_workers", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1708,17 +1734,31 @@ class AppState:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
                     continue
-                elif key == "engine_path":
-                    val = str(val or "").strip()  # empty: use the detected engine
+                elif key in ("engine_path", "engine_syzygy_path"):
+                    val = str(val or "").strip()  # empty: use default / disabled
                 elif key in ("engine_depth", "engine_check_depth", "engine_live_depth"):
                     val = engine_mod.clean_depth(val)
+                    if val is None:
+                        continue
+                elif key == "engine_live_lines":
+                    val = engine_mod.clean_live_lines(val, default=None)
                     if val is None:
                         continue
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue
                 elif key == "engine_threads":
+                    if isinstance(val, bool):
+                        continue
                     try:
                         val = max(1, min(engine_mod.MAX_THREADS, int(val)))
+                    except (TypeError, ValueError):
+                        continue
+                elif key == "engine_batch_workers":
+                    if isinstance(val, bool):
+                        continue
+                    try:
+                        n = int(val)
+                        val = 0 if n <= 0 else min(engine_mod.MAX_THREADS, n)
                     except (TypeError, ValueError):
                         continue
                 elif key == "marker_pattern":
@@ -1927,6 +1967,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
     The set may be filled in after the server binds its ephemeral port.
     """
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 15
+
         def log_message(self, fmt, *args):
             # Quiet local desktop server
             pass
@@ -1949,10 +1992,18 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
         def _send_json(self, obj, status=HTTPStatus.OK):
+            if (getattr(self, "_post_changing", False) and not getattr(self, "_post_bumped", False)
+                    and status == HTTPStatus.OK):
+                new_rev = app_state.bump_revision()
+                self._post_bumped = True
+                if isinstance(obj, dict) and obj.get("revision") == new_rev - 1:
+                    obj = {**obj, "revision": new_rev}
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
@@ -1967,7 +2018,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 elif path.endswith("game"):
                     out = explorer.game(db, int(q.get("id", -1)), moves, start)
                 else:
-                    out = app_state.explorer_position(db, moves, search=path.endswith("search"), start=start)
+                    games = str(q.get("games", "1")) != "0"
+                    out = app_state.explorer_position(
+                        db, moves, search=path.endswith("search"), start=start, games=games)
             except explore_mod.Superseded:
                 out = {"superseded": True}
             except (ValueError, IndexError) as exc:
@@ -1977,13 +2030,20 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
         def _read_body(self):
             """Read the request body up front so a rejection never resets a half-sent request."""
+            if self.headers.get("Transfer-Encoding"):
+                self.close_connection = True
+                return b""
             try:
                 length = int(self.headers.get("Content-Length", "0") or 0)
             except ValueError:
-                length = 0
+                self.close_connection = True
+                return b""
             if length <= 0:
                 return b""
-            return self.rfile.read(min(length, MAX_BODY_BYTES))
+            if length > MAX_BODY_BYTES:
+                self.close_connection = True   # unread tail stays on the socket: don't reuse it
+                return self.rfile.read(MAX_BODY_BYTES)
+            return self.rfile.read(length)
 
         @staticmethod
         def _parse_json(raw):
@@ -2106,6 +2166,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -2131,6 +2193,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
             # How a window has its Games page laid out changes nothing in the others
             changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
+            self._post_changing = changing
+            self._post_bumped = False
             try:
                 if path == "/api/record":
                     res = app_state.record_result(
@@ -2293,7 +2357,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
                 if path == "/api/game/grade":
                     try:
-                        res = app_state.grade_guess(body.get("fen"), body.get("move"), body.get("game_move"))
+                        res = app_state.grade_guess(
+                            body.get("fen"), body.get("move"), body.get("game_move"),
+                            need_best=body.get("need_best", True) is not False,
+                        )
                     except ValueError as exc:
                         self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                         return
@@ -2416,11 +2483,15 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                if changing:
+                if changing and not self._post_bumped:
                     app_state.bump_revision()
+                self._post_changing = False
+                self._post_bumped = False
 
     return Handler
 
@@ -2479,6 +2550,7 @@ class DrillsServer:
         self.app_state.live.stop(wait=5.0)
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
+        self.app_state.evals.close()
         self.app_state.lichess.stop(timeout=2)
         self.app_state.explorer.close()
         self.app_state.refdb.close()

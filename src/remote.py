@@ -131,8 +131,9 @@ class RemoteAccess:
                 self._owner = me.get("user")
                 self._visitors.clear()
         if self._bound == (ip, port) and self._httpd is not None:
-            self._hosts.clear()
-            self._hosts.update(hosts)
+            if hosts != self._hosts:
+                self._hosts.update(hosts)
+                self._hosts.intersection_update(hosts)
             self._set(state="on", url=url, ip_url=ip_url)
             return
         self._close()

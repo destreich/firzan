@@ -177,7 +177,7 @@ class TestRemoteListener(ServerCase):
         self.assertEqual(json.loads(raw), {"ok": True, "url": "https://lichess.org/abc", "open_here": True})
         opened.assert_not_called()  # the laptop's browser opens it, not this PC's
         for path in ("/api/dialog/folder", "/api/dialog/file", "/api/open-cache", "/api/app/show",
-                     "/api/refdb/import", "/api/refdb/remove", "/api/sharing/folder"):
+                     "/api/refdb/import", "/api/refdb/remove", "/api/refdb/rename", "/api/sharing/folder"):
             self.assertEqual(self.request("POST", path, {})[0], 403, path)
         # Settings: everything but whether this PC stays reachable
         status, raw = self.request("POST", "/api/settings", {
@@ -387,6 +387,39 @@ class TestVisitorLookups(unittest.TestCase):
         now[0] += remote.ALLOW_S
         ra.allows("100.1.1.1")
         self.assertEqual(asked[-1], "100.1.1.1")
+
+    def test_serve_updates_hosts_without_emptying_allowed_set(self):
+        class DummyServer:
+            def serve_forever(self):
+                pass
+
+            def shutdown(self):
+                pass
+
+            def server_close(self):
+                pass
+
+        ra = remote.RemoteAccess(lambda ip, port, hosts: DummyServer())
+        me = {"ip": "100.1.1.1", "dns": "pc.ts.net", "name": "pc", "user": ME}
+        ra._serve(me, 8765)
+        try:
+            seen_empty = []
+            orig_hosts = ra._hosts
+
+            class SpySet(set):
+                def clear(self):
+                    seen_empty.append(True)
+                    super().clear()
+
+            ra._hosts = SpySet(orig_hosts)
+            # Updating dns hostname adds the new host and removes only the stale one without clear()
+            ra._serve({**me, "dns": "pc2.ts.net"}, 8765)
+            self.assertEqual(seen_empty, [])
+            self.assertIn("100.1.1.1:8765", ra._hosts)
+            self.assertIn("pc2.ts.net:8765", ra._hosts)
+            self.assertNotIn("pc.ts.net:8765", ra._hosts)
+        finally:
+            ra._close()
 
 
 if __name__ == "__main__":
