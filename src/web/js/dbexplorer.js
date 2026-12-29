@@ -182,6 +182,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (e.key === "Enter" && e.target.matches("tr[tabindex]")) e.target.click();
     });
     on("xp-right", "pointerover", (e) => {
+      if (this.xp.loading || this.xp.game) return;
       const row = e.target.closest("[data-uci],[data-line]");
       const uci = row?.dataset.uci || row?.dataset.line?.split(" ")[0] || null;
       if (uci !== this._xpHot) {
@@ -473,6 +474,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (!stay) document.getElementById("xp-right").scrollTop = 0;
     };
     if (sound) this._playMoveSound(sound.san, sound, this.xpBoard);
+    if (this._xpHot) {
+      this._xpHot = null;
+      this._xpArrows();
+    }
     xp.loading = true;
     const where = this._xpWhere();
     if (xp.view === "tree" && !xp.game) {
@@ -823,6 +828,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     document.getElementById("xp-clear").disabled = !line.length && !game && !xp.start;
     document.getElementById("xp-fwd").disabled = game ? atEnd : atEnd && !this._xpMoves()[0]?.n;
 
+    this._xpHot = null;
     this._renderExplorerBoard();
     const lineEl = document.getElementById("xp-line");
     document.getElementById("xp-type-box").classList.toggle("hidden", Boolean(game));
@@ -838,7 +844,6 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         : `<span class="xp-hint">${xp.start ? "Set-up position" : "Start position"}</span>`;
       lineEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
     }
-    this._xpHot = null;
     document.getElementById("xp-right").innerHTML = game ? this._xpGameHtml() : this._xpPositionHtml();
     if (game) this._xpShowGameMove();
     else if (xp.view === "tree" && !xp.data.search) this._xpLoadTree();
@@ -866,7 +871,9 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     if (!data) return [];
     if (game) return this.xpEngine.arrow();
     const arrow = (m, width, opacity) => ({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: "var(--accent)", width, opacity });
-    if (this._xpHot) return [arrow({ uci: this._xpHot }, 15, 0.92)];
+    // Only draw a hovered move if it is legal in the position currently on the board
+    const hot = this._xpHot && data.legal?.[this._xpHot] ? this._xpHot : null;
+    if (hot) return [arrow({ uci: hot }, 15, 0.92)];
     const moves = this._xpMoves();
     const total = xpSum(moves.map((m) => m.n)) || 1;
     return [...moves.slice(0, 4).filter((m) => m.n / total > 0.04)
