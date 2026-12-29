@@ -522,12 +522,14 @@ class AppState:
         """The name of the book your games from the web go to; made when there is none."""
         def find():
             return next((d["name"] for d in self.discovered_mine
-                         if d["name"].casefold() in ("online_games", "online")), None)
+                         if d["name"].casefold() in ("online_games", "online")
+                         or d.get("display_name", "").casefold() == "online"), None)
 
-        if find() is None:
-            self._add_book("mine", "Online", "", None)
+        name = find()
+        if name is None:
+            name = self._add_book("mine", "Online", "", None)
             self.load_books()
-        return find()
+        return name
 
     def _on_lichess_fetch_done(self):
         self._on_blunders_changed()
@@ -941,6 +943,7 @@ class AppState:
     def bump_revision(self):
         with self._revision_lock:
             self.revision += 1
+            return self.revision
 
     def get_state_payload(self):
         # Read before building: a change that lands meanwhile shows up as a newer revision
@@ -1543,6 +1546,7 @@ class AppState:
         if kind == "exercise":
             self.cfg["excluded_dbs"] = sorted(self._excluded_names() - {name})
         self.save_cfg()
+        return name
 
     def update_databases(self, payload):
         action = payload.get("action")
@@ -1717,6 +1721,8 @@ class AppState:
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue
                 elif key == "engine_threads":
+                    if isinstance(val, bool):
+                        continue
                     try:
                         val = max(1, min(engine_mod.MAX_THREADS, int(val)))
                     except (TypeError, ValueError):
@@ -1953,6 +1959,12 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             self.wfile.write(body)
 
         def _send_json(self, obj, status=HTTPStatus.OK):
+            if (getattr(self, "_post_changing", False) and not getattr(self, "_post_bumped", False)
+                    and status == HTTPStatus.OK):
+                new_rev = app_state.bump_revision()
+                self._post_bumped = True
+                if isinstance(obj, dict) and obj.get("revision") == new_rev - 1:
+                    obj = {**obj, "revision": new_rev}
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
@@ -2131,6 +2143,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
             # How a window has its Games page laid out changes nothing in the others
             changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
+            self._post_changing = changing
+            self._post_bumped = False
             try:
                 if path == "/api/record":
                     res = app_state.record_result(
@@ -2419,8 +2433,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                if changing:
+                if changing and not self._post_bumped:
                     app_state.bump_revision()
+                self._post_changing = False
+                self._post_bumped = False
 
     return Handler
 

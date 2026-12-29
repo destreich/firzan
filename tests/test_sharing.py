@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -196,9 +197,11 @@ class TwoComputers(unittest.TestCase):
         self.look(home, away)
         old = away.openings[0].id
         away.record_opening_result(old, solved=True)
-        with open(home.library.path("repertoire", "white"), "w", encoding="utf-8") as f:
+        path = home.library.path("repertoire", "white")
+        with open(path, "w", encoding="utf-8") as f:
             f.write(LONGER)
-        time.sleep(0.01)
+        later = time.time() + 5
+        os.utime(path, (later, later))
         home.load_books()
         new = home.openings[0].id
         self.assertNotEqual(old, new)
@@ -511,6 +514,50 @@ class TwoComputers(unittest.TestCase):
         self.drill(home)
         home.sharing.round(now=True)
         self.assertEqual(home.sharing.status()["folder"], "")
+
+    def test_training_hash_updates_even_when_file_stat_is_unchanged(self):
+        home = self.home()
+        h1 = home.sharing._training_hash()
+        st = os.stat(home.ledger.path)
+        # Replace dismissed set with same length -> dismissed_version changes even though stat & len match
+        home.blunder_store.set_dismissed(["b1"])
+        h2 = home.sharing._training_hash()
+        home.blunder_store.set_dismissed(["b2"])
+        h3 = home.sharing._training_hash()
+        self.assertNotEqual(h1, h2)
+        self.assertNotEqual(h2, h3)
+        # Force identical stat result across a ledger.replace -> ledger.version still invalidates cache
+        with mock.patch("os.stat", return_value=st):
+            before = home.sharing._training_hash()
+            docs = home.ledger.documents()
+            docs["events"] = [*docs["events"], {"id": "e1", "ts": 1, "rating": 3}]
+            home.ledger.replace(docs)
+            after = home.sharing._training_hash()
+            self.assertNotEqual(before, after)
+
+    def test_pack_uses_thread_safe_blunder_snapshot(self):
+        home = self.home()
+        errors = []
+        stop = threading.Event()
+
+        def writer():
+            i = 0
+            while not stop.is_set():
+                home.blunder_store.record_check(f"g{i}:1", {"before": [], "after": []})
+                i += 1
+
+        t = threading.Thread(target=writer, daemon=True)
+        t.start()
+        try:
+            for _ in range(15):
+                try:
+                    home.sharing._pack()
+                except Exception as exc:
+                    errors.append(exc)
+        finally:
+            stop.set()
+            t.join(5)
+        self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

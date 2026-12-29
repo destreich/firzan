@@ -351,6 +351,110 @@ class TestSetUpPositions(unittest.TestCase):
         self.assertEqual(explore.read_moves("1. Ra8#", [], 0, self.FIRST), (["a1a8"], 1, self.FIRST))
         self.assertEqual(explore.read_moves("1. e4", [], 0, self.FIRST), (["e2e4"], 1, ""))
 
+    def test_queenside_castling_promotion_draw_result_and_custom_material(self):
+        # Queenside castling spellings (0-0-0, o-o-o, 000)
+        fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1"
+        for text in ("O-O-O", "0-0-0", "o-o-o", "000"):
+            self.assertEqual(explore.read_moves(text, [], 0, fen), (["e1c1"], 1, fen))
+        # Promotion + result token
+        promo = "7k/P7/8/8/8/8/8/7K w - - 0 1"
+        self.assertEqual(explore.read_moves("1. a8=Q+ 1/2-1/2", [], 0, promo), (["a7a8q"], 1, promo))
+        self.assertEqual(explore.read_moves("1. a8=N ½-½", [], 0, promo), (["a7a8n"], 1, promo))
+        # Custom exercise with extra pieces (STATUS_TOO_MUCH_MATERIAL) is accepted
+        many_n = "k7/8/8/8/8/2NNNNNN/2NNNNNN/7K w - - 0 1"
+        self.assertEqual(explore.start_board(many_n).fen(), many_n)
+
+
+class TestExplorerCrossPlatform(unittest.TestCase):
+    """Cross-platform Explorer tests backed by a synthetic FORMAT=1 DB (no Windows csc.exe needed)."""
+
+    def setUp(self):
+        import refdb_sample
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = os.path.join(self.tmp.name, "databases")
+        self.bin = os.path.join(self.tmp.name, "bin")
+        games = [
+            {"moves": "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6", "white": "Alpha", "black": "Beta",
+             "event": "Cup", "white_elo": 2650, "black_elo": 2620, "year": 2023, "result": "1-0"},
+            {"moves": "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6", "white": "Gamma", "black": "Delta",
+             "event": "Cup", "white_elo": 2500, "black_elo": 2480, "year": 2015, "result": "1/2-1/2"},
+            {"moves": "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5", "white": "Eps", "black": "Zeta",
+             "event": "Open", "white_elo": 2300, "black_elo": 2280, "year": 2000, "result": "0-1"},
+            {"moves": "e2e4 c7c5 g1f3 d7d6", "white": "Sic1", "black": "Sic2",
+             "event": "Open", "white_elo": 2450, "black_elo": 2440, "year": 2021, "result": "1-0"},
+            {"moves": "e2e4 c7c5 g1f3 d7d6", "white": "Sic3", "black": "Sic4",
+             "event": "Open", "white_elo": 2450, "black_elo": 2440, "year": 2021, "result": "0-1"},
+            {"moves": "e2e4 c7c5 g1f3 d7d6", "white": "Sic5", "black": "Sic6",
+             "event": "Open", "white_elo": 2450, "black_elo": 2440, "year": 2021, "result": "1/2-1/2"},
+            # Rare line (only 1 game -> below MIN_GAMES)
+            {"moves": "a2a4 h7h5", "white": "RareW", "black": "RareB",
+             "event": "Rare", "white_elo": 2100, "black_elo": 2100, "year": 2022, "result": "1-0"},
+        ]
+        refdb_sample.build_refdb(os.path.join(self.root, "sample"), games, name="Sample")
+        self.lib = refdb.Library(self.root, self.bin)
+        self.addCleanup(self.lib.close)
+        self.xp = explore.Explorer(self.lib)
+        self.addCleanup(self.xp.close)
+
+    def test_position_tree_and_game_playback(self):
+        out = self.xp.position("sample", ["e2e4"])
+        self.assertFalse(out["search"])
+        self.assertEqual({m["uci"] for m in out["moves"]}, {"e7e5", "c7c5"})
+        self.assertEqual(len(out["games"]), 6)
+        self.assertEqual(out["top"][0][0], 0)  # highest rated game (2650+2620) first
+
+        # Tree view returns ranked opening lines, and rejects invalid era
+        tree = self.xp.tree("sample", ["e2e4"], band=0, era=0)
+        self.assertTrue(tree["lines"])
+        with self.assertRaises(ValueError):
+            self.xp.tree("sample", ["e2e4"], band=0, era=99)
+
+        # Rare position reports search=True until searched
+        rare = self.xp.position("sample", ["a2a4"])
+        self.assertTrue(rare["search"])
+        self.assertEqual(rare["moves"], [])
+
+        # Opening a game lands at the position requested
+        g = self.xp.game("sample", 0, ["e2e4", "e7e5"])
+        self.assertEqual((g["white"], g["at"]), ("Alpha", 2))
+
+    def test_rare_search_caches_invalidates_and_handles_errors(self):
+        calls = []
+
+        def fake_find(_folder, _board, _key):
+            calls.append(1)
+            return [6]
+
+        self.xp._find = fake_find
+        first = self.xp.position("sample", ["a2a4"], search=True)
+        self.assertFalse(first["search"])
+        self.assertEqual(first["moves"][0]["uci"], "h7h5")
+        self.assertEqual(set(first["games"]), {6})
+
+        second = self.xp.position("sample", ["a2a4"], search=True)
+        self.assertEqual(len(calls), 1)  # served from _rare cache
+        self.assertEqual(set(second["games"]), {6})
+
+        # Calling position(search=False) now finds the cached rare result
+        pos = self.xp.position("sample", ["a2a4"], search=False)
+        self.assertFalse(pos["search"])
+        self.assertEqual(set(pos["games"]), {6})
+
+        # Updating imported timestamp invalidates _rare cache
+        self.lib.reader("sample").meta["imported"] += 1
+        self.xp.position("sample", ["a2a4"], search=True)
+        self.assertEqual(len(calls), 2)
+
+        # Error from _find propagates cleanly
+        def boom(_folder, _board, _key):
+            raise RuntimeError("finder crashed")
+
+        self.xp._find = boom
+        self.lib.reader("sample").meta["imported"] += 1
+        with self.assertRaisesRegex(RuntimeError, "finder crashed"):
+            self.xp.position("sample", ["a2a4"], search=True)
+
 
 class TestOptions(unittest.TestCase):
     def test_only_known_choices_are_kept(self):

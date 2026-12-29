@@ -874,6 +874,8 @@ class FirzanApp {
     // No engine left thinking behind another page, and no note left unsaved
     this.xpEngine.sync();
     this._gvLeave();
+    if (page !== "games") this._evalGraphPause();
+    else if (resume || (!browse && !skipRebuild && this.trainerMode === "games")) this._evalGraphResume();
     const sectionId = (page === "openings" || page === "games") ? "page-drills" : page === "book" ? "page-viewer" : `page-${page}`;
     const navPage = page === "book" ? "databases" : page;
     document.querySelectorAll(".page").forEach((s) => s.classList.toggle("active", s.id === sectionId));

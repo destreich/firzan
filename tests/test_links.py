@@ -124,6 +124,46 @@ class TestGames(unittest.TestCase):
         self.assertEqual(out["White"]["moves"]["a2a3"], {"lines": [], "you": [0, 0, 1]})
         self.assertEqual(out["Black"]["moves"]["e2e4"]["you"], [0, 1, 0])
 
+    def test_repeated_position_counts_once_per_game_and_links_caches_by_version(self):
+        # 1. Nf3 Nf6 2. Ng1 Ng8 3. e4 returns to start position: start counts only once (with g1f3)
+        rep = links.Games([{"m": "g1f3 g8f6 f3g1 f6g8 e2e4", "c": "w", "res": "w", "t": 10},
+                           {"m": "e2e4", "c": "x", "res": "w", "t": 10},      # unknown color ignored
+                           {"m": "d2d4", "c": "w", "res": "?", "t": 10}])     # unknown result ignored
+        start = rep.from_position(links._key(chess.Board()))
+        # Repeated game counts only g1f3; unknown color skipped; non-w/l result defaults to draw
+        self.assertEqual(start["White"], {"g1f3": [1, 0, 0], "d2d4": [0, 1, 0]})
+
+        # An illegal move must not be indexed before push_uci rejects it
+        bad = links.Games([{"m": "e2e4 z9z9", "c": "w", "res": "w", "t": 10}])
+        after_e4 = chess.Board()
+        after_e4.push_uci("e2e4")
+        self.assertEqual(bad.from_position(links._key(chess.Board()))["White"], {"e2e4": [1, 0, 0]})
+        self.assertEqual(bad.from_position(links._key(after_e4))["White"], {})
+
+        cache = links.Links()
+        rep_lines = lines()
+        b1 = cache.repertoire(1, rep_lines)
+        b2 = cache.repertoire(1, rep_lines)
+        self.assertIs(b1, b2)
+        self.assertIsNot(cache.repertoire(2, rep_lines), b1)
+        loads = 0
+
+        def load_games():
+            nonlocal loads
+            loads += 1
+            return []
+
+        g1 = cache.games(1, load_games)
+        g2 = cache.games(1, load_games)
+        self.assertIs(g1, g2)
+        self.assertEqual(loads, 1)
+        self.assertIsNot(cache.games(2, load_games), g1)
+        self.assertEqual(loads, 2)
+        now_ms = 1_800_000_000_000
+        self.assertEqual(links.since(0, now_ms), 0)
+        self.assertGreater(links.since(12, now_ms), 0)
+        self.assertLess(links.since(12, now_ms), now_ms)
+
 
 class TestApp(unittest.TestCase):
     def setUp(self):

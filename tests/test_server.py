@@ -1019,5 +1019,132 @@ class TestNewLineOrder(unittest.TestCase):
                 self.assertEqual(self._suggested(), suggested)
 
 
+class TestAdditionalRoutesAndSettings(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        sample_books.put(self.tmp.name, "repertoire", "White_Repertoire")
+        self.state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync.json"),
+        )
+        self.state.cfg["engine_path"] = os.path.join(self.tmp.name, "no_engine")
+        self.state.load_books()
+        self.srv = server.DrillsServer(app_state=self.state, port=0)
+        self.url = self.srv.start()
+        self.addCleanup(self.srv.stop)
+
+    def _post(self, path, payload):
+        req = Request(
+            self.url.rstrip("/") + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-SCID-Token": self.srv.api_token},
+            method="POST",
+        )
+        with urlopen(req) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def test_live_engine_blunder_scan_and_error_http_routes(self):
+        # /api/engine/live without Stockfish returns available=False; bad FEN returns 400; stop returns stopped
+        res = self._post("/api/engine/live", {"client": "c1", "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "start": True})
+        self.assertFalse(res["available"])
+        with self.assertRaises(HTTPError) as bad_fen:
+            self._post("/api/engine/live", {"client": "c1", "fen": "not-a-fen", "start": True})
+        self.assertEqual(bad_fen.exception.code, 400)
+        bad_fen.exception.close()
+        self.assertIn("stopped", self._post("/api/engine/live/stop", {"client": "c1"}))
+
+        # /api/lichess/blunders/scan and /stop respond cleanly
+        scan = self._post("/api/lichess/blunders/scan", {})
+        self.assertFalse(scan["started"])
+        stop = self._post("/api/lichess/blunders/stop", {})
+        self.assertEqual(stop["lichess"]["blunders"]["state"], "idle")
+
+        # Static path traversal and unknown routes return 404; invalid JSON returns 400
+        for path in ("/static/../server.py", "/api/does_not_exist"):
+            with self.assertRaises(HTTPError) as ctx:
+                urlopen(self.url.rstrip("/") + path)
+            self.assertEqual(ctx.exception.code, 404)
+            ctx.exception.close()
+
+        raw_req = Request(
+            self.url.rstrip("/") + "/api/settings",
+            data=b"{bad json",
+            headers={"Content-Type": "application/json", "X-SCID-Token": self.srv.api_token},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as bad_json:
+            urlopen(raw_req)
+        self.assertEqual(bad_json.exception.code, 400)
+        bad_json.exception.close()
+
+    def test_opening_record_easy_and_games_page_revision(self):
+        ln = self.state.openings[0]
+        rec = self._post("/api/opening/record", {"line_id": ln.id, "solved": True, "hinted": False})
+        self.assertEqual(rec["opening"]["recent_ratings"], [3])
+        # Regrading to Easy succeeds on a clean solve
+        easy = self._post("/api/opening/record/easy", {"line_id": ln.id, "easy": True})
+        self.assertEqual(easy["opening"]["recent_ratings"], [4])
+        # Regrading an unrecorded/unknown opening fails with 409 Conflict
+        with self.assertRaises(HTTPError) as ctx:
+            self._post("/api/opening/record/easy", {"line_id": "missing", "easy": True})
+        self.assertEqual(ctx.exception.code, 409)
+        ctx.exception.close()
+
+        # Updating only games_page must not bump revision
+        rev_before = self.state.revision
+        self._post("/api/settings", {"games_page": {"panes": {"left": 38.0}}})
+        self.assertEqual(self.state.revision, rev_before)
+
+    def test_update_settings_clamps_ranges_and_rejects_invalid_choices(self):
+        st = self._post("/api/settings", {
+            "fsrs_retention": 95,          # percent > 1.0 converted to 0.95
+            "fsrs_max_interval": 99999,    # clamped to 3650
+            "fsrs_relearn_minutes": 0,     # clamped to 1
+            "ui_scale": 5.0,               # clamped to 1.50
+            "theme": "invalid_theme",      # rejected
+            "board_theme": "nope",         # rejected
+            "board_coords": "nowhere",     # rejected
+            "opening_start_mode": "bad",   # rejected
+            "stats_ch_side": "purple",     # rejected
+            "engine_threads": True,        # bool rejected
+            "lichess_blunder_speeds": ["bullet", "bogus"],
+        })["settings"]
+        self.assertAlmostEqual(st["fsrs_retention"], 0.95)
+        self.assertEqual(st["fsrs_max_interval"], 3650)
+        self.assertEqual(st["fsrs_relearn_minutes"], 1)
+        self.assertAlmostEqual(st["ui_scale"], 1.50)
+        self.assertEqual(st["theme"], "slate")
+        self.assertEqual(st["board_theme"], "encroissant")
+        self.assertEqual(st["board_coords"], "inside")
+        self.assertEqual(st["opening_start_mode"], "branch")
+        self.assertEqual(st["stats_ch_side"], "all")
+        self.assertEqual(st["engine_threads"], 1)
+        self.assertEqual(st["lichess_blunder_speeds"], ["bullet"])
+
+    def test_changing_post_returns_post_bump_revision_and_online_book_survives_delete(self):
+        # State-returning POST must include the incremented revision so the client doesn't refetch immediately
+        before_rev = self.state.revision
+        res = self._post("/api/settings", {"new_per_day": 11})
+        self.assertEqual(res["revision"], before_rev + 1)
+        self.assertEqual(self.state.revision, res["revision"])
+
+        # Deleting the Online book must not break adding a future Lichess game
+        pgn = '[Event "Rapid"]\n[Site "https://lichess.org/abc12345"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
+        pgn2 = '[Event "Rapid"]\n[Site "https://lichess.org/def67890"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. d4 d5 1-0\n'
+        with mock.patch("lichess.fetch_pgn", side_effect=[pgn, pgn2]):
+            first = self.state.add_lichess_game("abc12345")
+            self.state.library.delete("mine", first["book"], "Online")
+            self.state.load_books()
+            second = self.state.add_lichess_game("def67890")
+            self.assertNotEqual(second["book"], first["book"])
+            # Adding a third game reuses the recreated Online book by display name
+            pgn3 = '[Event "Rapid"]\n[Site "https://lichess.org/ghi11111"]\n[White "Me"]\n[Black "Opp"]\n[Result "1-0"]\n\n1. c4 e5 1-0\n'
+            with mock.patch("lichess.fetch_pgn", return_value=pgn3):
+                third = self.state.add_lichess_game("ghi11111")
+            self.assertEqual(third["book"], second["book"])
+
+
 if __name__ == "__main__":
     unittest.main()

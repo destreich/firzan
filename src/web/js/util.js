@@ -410,7 +410,7 @@ function hudAttrs(payload, title) {
 }
 
 // The same, on an element already on the page (its title may be put away while the popup is open)
-function setHud(el, payload, title) {
+function setHud(el, payload, title = "") {
   el.dataset.hud = typeof payload === "string" ? payload : JSON.stringify(payload);
   el.dataset.hudWait = "";
   if ("_savedTitle" in el.dataset) el.dataset._savedTitle = title;

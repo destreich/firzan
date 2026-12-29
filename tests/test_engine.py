@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import chess
 import chess.engine
@@ -68,6 +69,48 @@ class FakeEngine:
         self.closed = True
 
 
+def _wait_until(check, seconds=5.0):
+    """Poll `check()` until truthy or fail after `seconds` (avoids brittle fixed sleeps)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        out = check()
+        if out:
+            return out
+        time.sleep(0.01)
+    raise AssertionError("condition was not met in time")
+
+
+class BlockingAnalysis:
+    """Fake analysis stream that blocks until `release` is set, for deterministic stop/close tests."""
+
+    def __init__(self, infos=None, entered=None, release=None, fail_on_next=False):
+        self.multipv = infos or []
+        self.entered = entered
+        self.release = release or threading.Event()
+        self.fail_on_next = fail_on_next
+        self.exited = False
+        self._done = False
+
+    def __enter__(self):
+        if self.entered is not None:
+            self.entered.set()
+        return self
+
+    def __exit__(self, *_):
+        self.exited = True
+
+    def would_block(self):
+        return not self.release.is_set()
+
+    def next(self):
+        if self.fail_on_next:
+            raise chess.engine.EngineTerminatedError("crashed mid-search")
+        if self._done:
+            return None
+        self._done = True
+        return None
+
+
 class TestFindEngine(unittest.TestCase):
     def test_only_files_named_like_stockfish(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,6 +138,74 @@ class TestFindEngine(unittest.TestCase):
         # Gaining a little on the game move is still "as good"; more is "better"
         self.assertEqual(engine.classify(0.0, engine.EQUAL_LOSS), "equal")
         self.assertEqual(engine.classify(0.0, engine.EQUAL_LOSS + 0.1), "better")
+
+    def test_find_engine_checks_engines_subfolder_and_picks_newest_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = os.path.join(tmp, "engines")
+            os.makedirs(sub)
+            older = os.path.join(sub, "stockfish-16.exe")
+            newer = os.path.join(sub, "stockfish-19")
+            for p in (older, newer):
+                with open(p, "w") as f:
+                    f.write("")
+            self.assertEqual(engine.find_engine(tmp), newer)
+            self.assertEqual(engine.find_engine(newer), newer)
+
+    def test_detect_engine_prefers_newest_stockfish_folder_over_scid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel in (
+                os.path.join("SCID 5", "engines", "stockfish-15.exe"),
+                os.path.join("stockfish-9", "stockfish.exe"),
+                os.path.join("stockfish-19", "stockfish-19.exe"),
+            ):
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w") as f:
+                    f.write("")
+            old_env = {k: os.environ.get(k) for k in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")}
+            try:
+                os.environ["ProgramFiles"] = tmp
+                os.environ.pop("ProgramW6432", None)
+                os.environ.pop("ProgramFiles(x86)", None)
+                self.assertEqual(engine.detect_engine(), os.path.join(tmp, "stockfish-19", "stockfish-19.exe"))
+                # Removing stockfish* folders falls back to SCID's bundled engine
+                os.remove(os.path.join(tmp, "stockfish-19", "stockfish-19.exe"))
+                os.remove(os.path.join(tmp, "stockfish-9", "stockfish.exe"))
+                self.assertEqual(engine.detect_engine(), os.path.join(tmp, "SCID 5", "engines", "stockfish-15.exe"))
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_hash_mb_scales_across_all_depth_tiers(self):
+        self.assertEqual(engine.hash_mb(12), 16)
+        self.assertEqual(engine.hash_mb(16), 16)
+        self.assertEqual(engine.hash_mb(18), 64)
+        self.assertEqual(engine.hash_mb(20), 64)
+        self.assertEqual(engine.hash_mb(21), 128)
+        self.assertEqual(engine.hash_mb(30), 128)
+
+    def test_search_raises_stopped_and_propagates_mid_search_crash(self):
+        class StreamEngine:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def analysis(self, board, limit, **kwargs):
+                return self.stream
+
+        stream = BlockingAnalysis()
+        with self.assertRaises(engine.Stopped):
+            engine.search(StreamEngine(stream), chess.Board(START), 16, stopped=lambda: True)
+        self.assertTrue(stream.exited)
+
+        rel = threading.Event()
+        rel.set()
+        crash_stream = BlockingAnalysis(release=rel, fail_on_next=True)
+        with self.assertRaises(chess.engine.EngineTerminatedError):
+            engine.search(StreamEngine(crash_stream), chess.Board(START), 16)
+        self.assertTrue(crash_stream.exited)
 
 
 class TestGrader(unittest.TestCase):
@@ -130,8 +241,116 @@ class TestGrader(unittest.TestCase):
         grader.grade("sf", START, "d2d4", "e2e4")
         self.assertEqual(len(made), 1)
         self.assertFalse(made[0].closed)
-        time.sleep(0.15)
+        _wait_until(lambda: made[0].closed)
         self.assertTrue(made[0].quit_called and made[0].closed)
+
+    def test_zero_idle_timeout_closes_engine_immediately_after_grade(self):
+        grader, made = self._grader({"e2e4": 30, "d2d4": 25}, idle_timeout=0)
+        res = grader.grade("sf", START, "d2d4", "e2e4")
+        self.assertTrue(res["available"])
+        self.assertTrue(made[0].quit_called and made[0].closed)
+
+    def test_close_interrupts_in_flight_grade_and_closes_engine(self):
+        entered = threading.Event()
+        made = []
+
+        class BlockingGraderEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                return BlockingAnalysis(entered=entered)
+
+        def open_engine(_path):
+            made.append(BlockingGraderEngine({}))
+            return made[-1]
+
+        grader = engine.Grader(open_engine=open_engine)
+        out = []
+        worker = threading.Thread(target=lambda: out.append(grader.grade("sf", START, "d2d4", "e2e4")))
+        worker.start()
+        self.assertTrue(entered.wait(5))
+        grader.close()
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(out[0]["available"])
+        self.assertIn("closed", out[0]["error"])
+        self.assertTrue(made[0].quit_called and made[0].closed)
+
+    def test_mate_scores_black_pov_tie_break_and_configure_error(self):
+        class MateEngine(FakeEngine):
+            def configure(self, options):
+                raise chess.engine.EngineError("unsupported option")
+
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                if root_moves:
+                    # Both moves tie at Mate(+2) for Black to move
+                    return Done([
+                        {"pv": [m], "score": chess.engine.PovScore(chess.engine.Mate(2), board.turn)}
+                        for m in root_moves
+                    ])
+                return Done([
+                    {"pv": [chess.Move.from_uci("d7d5")],
+                     "score": chess.engine.PovScore(chess.engine.Mate(2), board.turn)}
+                ])
+
+        black_to_move = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        grader = engine.Grader(open_engine=lambda _p: MateEngine({}))
+        self.addCleanup(grader.close)
+        res = grader.grade("sf", black_to_move, "d7d5", "e7e5")
+        self.assertTrue(res["available"])
+        self.assertEqual(res["verdict"], "equal")
+        # White POV is -2 (Black mates in 2); mover POV is +2
+        self.assertEqual((res["move"]["mate"], res["move"]["mover_mate"]), (-2, 2))
+        self.assertEqual(res["best"]["uci"], "d7d5")
+
+    def test_incomplete_pair_scores_report_unavailable_and_close_engine(self):
+        class PartialEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                return Done([{"pv": [chess.Move.from_uci("e2e4")],
+                              "score": chess.engine.PovScore(chess.engine.Cp(20), board.turn)}])
+
+        made = []
+
+        def open_engine(_p):
+            made.append(PartialEngine({}))
+            return made[-1]
+
+        grader = engine.Grader(open_engine=open_engine)
+        res = grader.grade("sf", START, "d2d4", "e2e4")
+        self.assertFalse(res["available"])
+        self.assertTrue(made[0].closed)
+
+    def test_concurrent_grades_serialize_and_reuse_cache(self):
+        calls = []
+
+        class CountingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                calls.append(root_moves)
+                return super().analysis(board, limit, multipv=multipv, root_moves=root_moves)
+
+        grader = engine.Grader(open_engine=lambda _p: CountingEngine({"e2e4": 30, "d2d4": 25}))
+        self.addCleanup(grader.close)
+        results = []
+        threads = [
+            threading.Thread(target=lambda: results.append(grader.grade("sf", START, "d2d4", "e2e4")))
+            for _ in range(4)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(len(results), 4)
+        self.assertTrue(all(r["verdict"] == "equal" for r in results))
+        self.assertEqual(len(calls), 2)  # only the first caller searched; the other 3 hit the cache
+
+    def test_cache_evicts_oldest_entries_beyond_cache_size(self):
+        board = chess.Board(START)
+        moves = [m.uci() for m in board.legal_moves]
+        table = {u: 10 for u in moves}
+        grader, _ = self._grader(table)
+        with mock.patch.object(engine, "CACHE_SIZE", 2):
+            grader.grade("sf", START, moves[1], moves[0])
+            grader.grade("sf", START, moves[2], moves[0])
+            grader.grade("sf", START, moves[3], moves[0])
+            self.assertEqual(len(grader._cache), 2)
 
     def test_a_clearly_better_move_than_the_game(self):
         grader, _ = self._grader({"e2e4": 30, "a2a3": -60, "d2d4": 25})
@@ -226,6 +445,8 @@ class TestGrader(unittest.TestCase):
         self.assertEqual((bad.threads, bad.strictness), (engine.MAX_THREADS, "normal"))
         self.assertEqual(engine.Options.from_settings({}), engine.Options())
         self.assertEqual(engine.Options.from_settings({"engine_threads": "many"}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_threads": True}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_threads": False}).threads, 1)
         self.assertEqual(engine.THREAD_CHOICES[0], 1)
         self.assertLessEqual(engine.THREAD_CHOICES[-1], engine.MAX_THREADS)
 
@@ -361,23 +582,135 @@ class TestGameAnalyzer(unittest.TestCase):
         gate = threading.Semaphore(0)
         analyzer, made = self._analyzer(gate, idle_stop=0.05)
         analyzer.request("g1", self.fens, "sf")
-        time.sleep(0.15)
+        _wait_until(lambda: time.monotonic() - analyzer._job["last_request"] > 0.06)
         gate.release(1)
         self._join(analyzer)
         self.assertTrue(made[0].closed)
         self.assertTrue(analyzer._job["todo"])
 
         # A request for another game stops the one running
-        analyzer, made = self._analyzer(gate)
+        gate2 = threading.Semaphore(0)
+        analyzer, made = self._analyzer(gate2)
         analyzer.request("g1", self.fens, "sf")
         first = analyzer._job
         analyzer.request("g2", self.fens, "sf")
-        gate.release(20)
+        gate2.release(20)
         first["thread"].join(5)
         self._join(analyzer)
         self.assertTrue(all(e.closed for e in made))
         self.assertTrue(first["todo"])
         self.assertTrue(analyzer.request("g2", self.fens, "sf")["done"])
+
+    def test_stalemate_insufficient_material_and_black_mate_need_no_engine(self):
+        stalemate = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
+        insuff = "8/8/8/4k3/8/8/8/4K3 w - - 0 1"
+        black_mate = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3"
+        analyzer, made = self._analyzer()
+        res = analyzer.request("endings", [stalemate, insuff, black_mate], None)
+        self.assertTrue(res["done"])
+        self.assertEqual(res["evals"], [
+            {"cp": 0, "mate": None, "over": "1/2-1/2"},
+            {"cp": 0, "mate": None, "over": "1/2-1/2"},
+            {"cp": -engine.MATE_CP, "mate": None, "over": "0-1"},
+        ])
+        self.assertEqual(made, [])
+
+    def test_mid_game_crash_preserves_already_saved_plies(self):
+        class CrashOnThirdEngine:
+            def __init__(self):
+                self.searches = 0
+                self.closed = False
+
+            def configure(self, _opts):
+                pass
+
+            def analysis(self, board, limit):
+                self.searches += 1
+                if self.searches == 3:
+                    raise chess.engine.EngineTerminatedError("died on ply 2")
+                return Done([{"score": chess.engine.PovScore(chess.engine.Cp(25), board.turn),
+                              "pv": [next(iter(board.legal_moves))]}])
+
+            def quit(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        eng = CrashOnThirdEngine()
+        evals = engine.EvalStore(self.store)
+        analyzer = engine.GameAnalyzer(evals, open_engine=lambda _p: eng)
+        analyzer.request("g1", self.fens, "sf")
+        self._join(analyzer)
+        res = analyzer.request("g1", self.fens, "sf")
+        self.assertFalse(res["available"])
+        self.assertIn("died on ply 2", res["error"])
+        self.assertTrue(eng.closed)
+        # First two plies were persisted before the crash
+        saved = evals.get(self.fens)
+        self.assertIn(engine.eval_key(self.fens[0]), saved)
+        self.assertIn(engine.eval_key(self.fens[1]), saved)
+        self.assertNotIn(engine.eval_key(self.fens[2]), saved)
+
+    def test_lines_true_upgrades_pvless_evals_and_truncates_long_pvs(self):
+        evals = engine.EvalStore(self.store)
+        evals.put(self.fens[0], {"cp": 10, "mate": None, "depth": 22})
+
+        class LongPvEngine:
+            def __init__(self):
+                self.searches = 0
+
+            def configure(self, _opts):
+                pass
+
+            def analysis(self, board, limit):
+                self.searches += 1
+                b, pv = board.copy(stack=False), []
+                for _ in range(engine.SAVED_PV_PLIES + 4):
+                    if b.is_game_over():
+                        break
+                    mv = next(iter(b.legal_moves))
+                    pv.append(mv)
+                    b.push(mv)
+                return Done([{"score": chess.engine.PovScore(chess.engine.Cp(15), board.turn), "pv": pv}])
+
+            def quit(self):
+                pass
+
+            def close(self):
+                pass
+
+        eng = LongPvEngine()
+        analyzer = engine.GameAnalyzer(evals, open_engine=lambda _p: eng)
+        analyzer.request("g1", self.fens[:2], "sf", lines=True)
+        self._join(analyzer)
+        self.assertEqual(eng.searches, 2)  # ply 0 upgraded because it lacked "pv"
+        res = analyzer.request("g1", self.fens[:2], None, lines=True)
+        self.assertEqual(len(res["evals"][0]["pv"]), engine.SAVED_PV_PLIES)
+
+    def test_stop_with_wait_cancels_blocking_search(self):
+        entered = threading.Event()
+        closed = []
+
+        class BlockingGameEngine:
+            def configure(self, _opts):
+                pass
+
+            def analysis(self, board, limit):
+                return BlockingAnalysis(entered=entered)
+
+            def quit(self):
+                pass
+
+            def close(self):
+                closed.append(True)
+
+        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=lambda _p: BlockingGameEngine())
+        analyzer.request("g1", self.fens, "sf")
+        self.assertTrue(entered.wait(5))
+        self.assertTrue(analyzer.stop("g1", wait=5.0))
+        self.assertFalse(analyzer.running())
+        self.assertEqual(closed, [True])
 
     def test_no_engine_or_a_broken_one(self):
         analyzer, _ = self._analyzer()
@@ -474,6 +807,45 @@ class TestEvalStore(unittest.TestCase):
         store.adopt(old, lambda g: [self.A, self.B])
         self.assertFalse(os.path.exists(old))
         store.adopt(old, lambda g: None)
+
+    def test_in_memory_all_batch_chunking_and_same_batch_dedup(self):
+        mem = engine.EvalStore(None)
+        mem.put_all([
+            (self.A, {"cp": 10, "mate": None, "pv": [], "depth": 14}),
+            (self.A, {"cp": 25, "mate": None, "pv": [], "depth": 20}),
+            (self.A, {"cp": 30, "mate": None, "pv": [], "depth": 12}),
+        ])
+        self.assertEqual(mem.all(), {engine.eval_key(self.A): {"cp": 25, "mate": None, "pv": [], "depth": 20}})
+
+        # More than 500 genuinely distinct keys exercises SQLite IN-clause chunking
+        def rank_with(piece, col):
+            return (f"{col}" if col else "") + piece + (f"{7 - col}" if col < 7 else "")
+
+        store = engine.EvalStore(self.path)
+        fens = [
+            f"8/8/8/8/8/{rank_with('p', i // 64)}/{rank_with('k', (i // 8) % 8)}/{rank_with('K', i % 8)} w - - 0 1"
+            for i in range(520)
+        ]
+        self.assertEqual(len({engine.eval_key(f) for f in fens}), 520)
+        store.put_all([(f, {"cp": idx, "mate": None, "pv": [], "depth": 16}) for idx, f in enumerate(fens)])
+        got = store.get(fens)
+        self.assertEqual(len(got), 520)
+        self.assertEqual(len(store.all()), 520)
+
+    def test_adopt_skips_over_entries_and_ignores_corrupt_json(self):
+        old = os.path.join(self.tmp.name, "game_analysis.json")
+        with open(old, "w", encoding="utf-8") as f:
+            json.dump({"g": {"evals": [{"cp": 10, "mate": None}, {"cp": 100000, "mate": None, "over": "1-0"}]}}, f)
+        store = engine.EvalStore(self.path)
+        store.adopt(old, lambda _g: [self.A, self.B])
+        self.assertIn(engine.eval_key(self.A), store.get([self.A, self.B]))
+        self.assertNotIn(engine.eval_key(self.B), store.get([self.A, self.B]))
+
+        bad = os.path.join(self.tmp.name, "corrupt.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        store.adopt(bad, lambda _g: [self.A])
+        self.assertTrue(os.path.exists(bad))
 
 
 @unittest.skipUnless(engine.DETECTED_ENGINE, "Stockfish is not installed")
@@ -710,6 +1082,81 @@ class TestLiveEngine(unittest.TestCase):
             with self.assertRaises(ValueError):
                 live.request("a", bad, "sf", start=True)
         self.assertEqual(self.engines, [])
+
+    def test_saves_deep_enough_result_to_eval_store_and_skips_shallow(self):
+        evals = engine.EvalStore(None)
+        engines = []
+
+        def open_engine(_path):
+            engines.append(FakeLive())
+            return engines[-1]
+
+        live = engine.LiveEngine(open_engine, idle_stop=60, evals=evals)
+        self.addCleanup(live.stop, wait=5)
+        # Below LIVE_SAVED_DEPTH (12): not saved to EvalStore
+        shallow = engine.Options(live_depth=engine.LIVE_SAVED_DEPTH - 2)
+        live.request("a", START, "sf", shallow, start=True)
+        self.until(lambda: live.request("a", START, "sf", shallow)["done"])
+        self.assertEqual(evals.get([START]), {})
+
+        # At or above LIVE_SAVED_DEPTH: saved to EvalStore
+        deep = engine.Options(live_depth=engine.LIVE_SAVED_DEPTH)
+        live.request("a", START, "sf", deep, start=True)
+        self.until(lambda: live.request("a", START, "sf", deep)["done"])
+        saved = evals.get([START]).get(engine.eval_key(START))
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved["depth"], engine.LIVE_SAVED_DEPTH)
+        self.assertTrue(saved["pv"])
+
+    def test_same_fen_takeover_stalemate_stop_and_open_failure(self):
+        live = self.make()
+        live.request("a", START, "sf", start=True)
+        self.until(lambda: live.request("a", START, "sf")["lines"])
+        # Client b takes over the exact same FEN without spawning a second engine
+        res = live.request("b", START, "sf", start=True)
+        self.assertNotIn("elsewhere", res)
+        self.assertTrue(live.request("a", START, "sf")["elsewhere"])
+        self.assertEqual(len(self.engines), 1)
+
+        # Requesting a stalemate position stops the active search cleanly
+        stalemate = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
+        over = live.request("b", stalemate, "sf", start=True)
+        self.assertEqual((over["over"], over["done"]), ("1/2-1/2", True))
+        self.assertAllClosed(live)
+
+        # Open-time failure reports unavailable
+        failing = engine.LiveEngine(lambda _p: (_ for _ in ()).throw(OSError("exec failed")))
+        self.addCleanup(failing.stop, wait=5)
+        failing.request("a", START, "sf", start=True)
+        err = self.until(lambda: (r := failing.request("a", START, "sf")).get("error") and r)
+        self.assertFalse(err["available"])
+        self.assertIn("exec failed", err["error"])
+
+    def test_live_kept_evicts_oldest_positions(self):
+        with mock.patch.object(engine, "LIVE_KEPT", 2):
+            live = self.make()
+            four = engine.Options(live_depth=4)
+            fens = [START, self.after("e4"), self.after("d4")]
+            for fen in fens:
+                live.request("a", fen, "sf", four, start=True)
+                self.until(lambda f=fen: live.request("a", f, "sf", four)["done"])
+            self.assertEqual(len(live._found), 2)
+
+    def test_deeper_search_interrupted_preserves_prior_done_depth(self):
+        live = self.make()
+        four = engine.Options(live_depth=4)
+        live.request("a", START, "sf", four, start=True)
+        self.until(lambda: live.request("a", START, "sf", four)["done"])
+        # Ask for depth 20 and wait until depth >= 5 so _keep() actually runs with done=0
+        twenty = engine.Options(live_depth=20)
+        live.request("a", START, "sf", twenty, start=True)
+        self.until(lambda: live.request("a", START, "sf", twenty)["depth"] >= 5)
+        live.stop("a", wait=5)
+        self.assertLess(live._found[("sf", START)]["depth"], 20)
+        # Returning to depth 4 must still see the position as done (done=4 was not wiped to 0)
+        res = live.request("a", START, "sf", four, start=True)
+        self.assertTrue(res["done"])
+        self.assertFalse(live.running())
 
 
 if __name__ == "__main__":
