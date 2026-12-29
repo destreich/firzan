@@ -439,3 +439,161 @@ test("explorer overhaul: Drill N due at start position preserves due line scope"
   await expect(page.locator("#line-scope")).toBeVisible();
   await expect(page.locator("#line-scope")).toContainText("1 due line");
 });
+
+test("explorer: hovered move and stale engine arrows never persist onto the next position", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  const arrows = () => page.evaluate(() => window.app.xpBoard.arrows.map((a) => a.from + a.to));
+  const rowA6 = page.locator('#page-explorer .xp-moves tr[data-uci="a7a6"]');
+  await rowA6.hover();
+  await expect.poll(arrows).toEqual(["a7a6"]);
+
+  // Record every arrow list ever passed to xpBoard.show() so even a single-frame flash is caught
+  await page.evaluate(() => {
+    window.__shownArrows = [];
+    const orig = window.app.xpBoard.show.bind(window.app.xpBoard);
+    window.app.xpBoard.show = (opts) => {
+      window.__shownArrows.push((opts.arrows || []).map((a) => a.from + a.to));
+      return orig(opts);
+    };
+    // Simulate Stockfish having a cached best move for the previous position
+    window.app.xpEngine.on = true;
+    window.app.xpEngine.fen = window.app.xp.data.fen;
+    window.app.xpEngine.found = {
+      available: true,
+      done: true,
+      name: "Stockfish",
+      depth: 18,
+      lines: [{ cp: 20, pv: [{ uci: "a7a6", san: "a6" }] }],
+    };
+  });
+
+  // Delay the next position (after 3...a6) where a7 is now empty and only White moves are legal
+  let release;
+  const waiting = new Promise((ok) => { release = ok; });
+  await page.route("**/api/explore?*", async (route) => {
+    await waiting;
+    await route.fulfill({
+      json: {
+        db: "masters",
+        start: "",
+        fen: "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+        path: [
+          { uci: "e2e4", san: "e4" },
+          { uci: "e7e5", san: "e5" },
+          { uci: "g1f3", san: "Nf3" },
+          { uci: "b8c6", san: "Nc6" },
+          { uci: "f1b5", san: "Bb5" },
+          { uci: "a7a6", san: "a6" },
+        ],
+        opening: { eco: "C70", name: "Ruy Lopez: Morphy Defense" },
+        check: null,
+        legal: { b5a4: "Ba4", b5c6: "Bxc6" },
+        moves: [
+          { uci: "b5a4", san: "Ba4", cells: makeCells([[3, 15, 400, 200, 400]]), ratings: { 11: 2520 } },
+          { uci: "b5c6", san: "Bxc6", cells: makeCells([[3, 15, 100, 60, 140]]), ratings: { 11: 2480 } },
+        ],
+        ended: [],
+        top: [[], [], []],
+        games: {},
+        yours: { White: { lines: [], moves: {}, via: {} }, Black: { lines: [], moves: {}, via: {} } },
+        search: false,
+      },
+    });
+  });
+  await page.route("**/api/engine/live", (route) => route.fulfill({ json: { available: false, error: "off" } }));
+
+  await rowA6.click();
+  // While loading, clicking cleared the hover arrow and hovering another stale row is ignored
+  expect(await page.evaluate(() => window.app._xpHot)).toBeNull();
+  await page.locator('#page-explorer .xp-moves tr[data-uci="d7d6"]').hover();
+  expect(await page.evaluate(() => window.app._xpHot)).toBeNull();
+  expect(await arrows()).not.toEqual(["d7d6"]);
+
+  // Release the new position and verify a7a6 (now an empty square) was never drawn on show()
+  release();
+  await expect(page.locator('#page-explorer .xp-moves tr[data-uci="b5a4"]')).toBeVisible();
+  const shown = await page.evaluate(() => window.__shownArrows);
+  expect(shown.length).toBeGreaterThan(0);
+  for (const list of shown) {
+    expect(list).not.toContain("a7a6");
+    expect(list).not.toContain("d7d6");
+  }
+  expect(await arrows()).toEqual(["b5a4", "b5c6"]);
+
+  // Even if _xpHot holds an illegal move, _xpArrowList ignores it; stale engine FEN yields []
+  const guardCheck = await page.evaluate(() => {
+    window.app._xpHot = "a7a6";
+    const list = window.app._xpArrowList().map((a) => a.from + a.to);
+    window.app._xpHot = null;
+    window.app.xpEngine.on = true;
+    window.app.xpEngine.fen = "8/8/8/8/8/8/8/8 w - - 0 1";
+    window.app.xpEngine.found = { available: true, lines: [{ cp: 10, pv: [{ uci: "a7a6", san: "a6" }] }] };
+    return { list, staleEngineArrow: window.app.xpEngine.arrow() };
+  });
+  expect(guardCheck.list).toEqual(["b5a4", "b5c6"]);
+  expect(guardCheck.staleEngineArrow).toEqual([]);
+});
+
+test("board: piece reconciliation keeps unchanged SVG nodes, deduplicates overlays, and cleans drag drops", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  const check = await page.evaluate(() => {
+    const b = window.app.xpBoard;
+    const keepBefore = ["e1", "e8", "e4", "e5"].map((sq) => b._pieceEls[sq]);
+    const overlayChildBefore = b.svgOverlay.firstElementChild;
+
+    // Redrawing overlay with identical arrows must not rebuild SVG child nodes
+    b._renderOverlay();
+    const overlayUnchanged = b.svgOverlay.firstElementChild === overlayChildBefore;
+
+    // Advance by 3...a6: only a7/a6 change; all other piece DOM nodes stay identical
+    b.show({
+      fen: "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+      flipped: false,
+      interactive: true,
+      legal: { b5a4: "Ba4", e1g1: "O-O" },
+      lastMove: "a7a6",
+      arrows: [{ from: "b5", to: "a4", color: "var(--accent)", width: 12, opacity: 0.8 }],
+    });
+    const keptIdentity = ["e1", "e8", "e4", "e5"].every((sq, i) => b._pieceEls[sq] === keepBefore[i]);
+    const a7Gone = !b.pieceLayer.querySelector('.piece-node[data-sq="a7"]');
+    const a6Count = b.pieceLayer.querySelectorAll('.piece-node[data-sq="a6"]').length;
+    const overlayUpdated = b.svgOverlay.firstElementChild !== overlayChildBefore;
+
+    // Flipping rebuilds pieces cleanly at mirrored coordinates
+    b.flip();
+    const flippedA6Left = b._pieceEls.a6.style.left;
+
+    // Cancelling a promotion drag leaves the pawn cleanly at its origin square with empty transform
+    b.show({
+      fen: "8/4P3/8/8/8/8/8/4K2k w - - 0 1",
+      flipped: false,
+      interactive: true,
+      legal: { e7e8q: "e8=Q", e7e8r: "e8=R", e7e8b: "e8=B", e7e8n: "e8=N" },
+    });
+    const pawn = b._pieceEls.e7;
+    const origLeft = pawn.style.left;
+    const origTop = pawn.style.top;
+    const rect = b.el.getBoundingClientRect();
+    b._drag = { from: "e7", pieceEl: pawn, startX: 0, startY: 0, moved: true };
+    pawn.classList.add("dragging");
+    pawn.style.transform = "translate(0px, -60px) scale(1.06)";
+    // Drop onto e8 (col 4, row 0)
+    b._onPointerUp({ button: 0, clientX: rect.left + rect.width * (4.5 / 8), clientY: rect.top + rect.height * (0.5 / 8) });
+    const promoOpen = Boolean(b._promoEl);
+    b._cancelPromotion();
+    const promoClean = pawn.style.transform === "" && pawn.style.left === origLeft && pawn.style.top === origTop;
+
+    return { overlayUnchanged, keptIdentity, a7Gone, a6Count, overlayUpdated, flippedA6Left, promoOpen, promoClean };
+  });
+
+  expect(check).toEqual({
+    overlayUnchanged: true,
+    keptIdentity: true,
+    a7Gone: true,
+    a6Count: 1,
+    overlayUpdated: true,
+    flippedA6Left: "87.5%",
+    promoOpen: true,
+    promoClean: true,
+  });
+});
