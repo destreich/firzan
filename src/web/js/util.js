@@ -186,9 +186,14 @@ function scaleColor(stops, value) {
   return `color-mix(in oklab, var(${loVar}) ${Math.round((1 - f) * 1000) / 10}%, var(${hiVar}))`;
 }
 
-// A learned card's colour, by its memory in days: blue, teal, then green as it nears mastered (21 days,
-// yellow). Its queue tile, its Memory value and its slice of a memory strip all use it.
+// A learned card's colour, by its memory in days: cerulean, sea-teal, then emerald as it nears
+// mastered (21 days, seafoam). Its queue tile, its Memory pill and its memory strip slice use it.
 const TILE_STOPS = [[1, "--hm-s1"], [5, "--hm-s2"], [21, "--hm-s3"]];
+
+// Uniform column width tier for exercise/TOC grids, sized from a book's longest tile label
+function gridCellWidth(maxLen) {
+  return maxLen <= 2 ? "2.25rem" : maxLen <= 4 ? "3.1rem" : "3.6rem";
+}
 
 // "" for a card you have not started
 function memoryColor(ex) {
@@ -222,11 +227,11 @@ function progBarHtml(colors) {
   return `<span class="prog-track" style="background-image: ${stripBackground(colors)}"></span>`;
 }
 
-// Clean recall in percent, from blue (a quarter or less) to yellow (all of it)
+// Clean recall in percent, from cerulean (a quarter or less) to seafoam (all of it)
 const RECALL_STOPS = [[25, "--hm-s1"], [50, "--hm-s2"], [80, "--hm-s3"], [100, "--hm-s4"]];
 
-// Viridis score scale (blue -> teal -> green -> yellowish-green, never white) using theme --hm-s1..s4 stops.
-// Anchored around realistic guess-the-move scores (<=50% blue, 75% teal, 90% green, 100% yellow-green).
+// Fjord Glass score scale (cerulean -> sea-teal -> emerald -> seafoam) using --hm-s1..s4 stops.
+// Anchored around realistic guess-the-move scores (<=50% cerulean, 75% sea-teal, 90% emerald, 100% seafoam).
 function gameScoreColor(score) {
   const s = Math.max(0, Math.min(100, Number(score) || 0));
   const top = "color-mix(in oklab, var(--hm-s3) 40%, var(--hm-s4))";

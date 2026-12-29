@@ -761,12 +761,12 @@
   background: var(--accent);
   color: var(--accent-fg) !important;
 }
-.mv-btn.active.nag-brilliant { background: color-mix(in srgb, var(--nag-brilliant) 68%, #0e0f11); color: #fff !important; }
-.mv-btn.active.nag-good { background: color-mix(in srgb, var(--nag-good) 68%, #0e0f11); color: #fff !important; }
-.mv-btn.active.nag-interesting { background: color-mix(in srgb, var(--nag-interesting) 68%, #0e0f11); color: #fff !important; }
-.mv-btn.active.nag-dubious { background: color-mix(in srgb, var(--nag-dubious) 72%, #0e0f11); color: #fff !important; }
-.mv-btn.active.nag-mistake { background: color-mix(in srgb, var(--nag-mistake) 72%, #0e0f11); color: #fff !important; }
-.mv-btn.active.nag-blunder { background: color-mix(in srgb, var(--nag-blunder) 74%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-brilliant { background: color-mix(in srgb, var(--nag-brilliant) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-good { background: color-mix(in srgb, var(--nag-good) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-interesting { background: color-mix(in srgb, var(--nag-interesting) 58%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-dubious { background: color-mix(in srgb, var(--nag-dubious) 60%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-mistake { background: color-mix(in srgb, var(--nag-mistake) 62%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-blunder { background: color-mix(in srgb, var(--nag-blunder) 62%, var(--seam)); color: #fff !important; }
 
 .btn-reply-mode,
 .btn-start-mode {
@@ -965,9 +965,10 @@ input.queue-search {
 .queue-view-btn:hover { color: var(--text-strong); }
 .queue-view-btn.active { background: var(--accent-soft); color: var(--text-strong); }
 
-/* Grid view: one tile per item, grouped by book and chapter. Tile colours come from the theme's
-   own due/new/maturity colours so all three themes read the same way. */
+/* Grid view: one uniform tile per item, grouped by book and chapter. Tile colours follow the
+   Fjord Glass translucent memory palette. */
 .queue-grid {
+  container-type: inline-size;
   flex: 1;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -1023,18 +1024,23 @@ input.queue-search {
 }
 .qg-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, var(--qg-cell, 2.3rem));
+  grid-template-columns: repeat(auto-fill, var(--qg-cell, 2.4rem));
   gap: 4px;
   align-items: stretch;
 }
 .queue-grid.is-op .qg-tiles {
-  grid-template-columns: repeat(auto-fill, 4.25rem);
+  grid-template-columns: repeat(auto-fill, 4.65rem);
 }
-/* An opening line and the ones that branch off it stay grouped while snapping to the grid */
+/* DOM wrapper for an opening line and its sub-branches; display: contents lets every tile snap to the uniform column grid */
 .qg-branch { display: contents; }
 .qg-ch-games { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.65rem; text-align: right; white-space: nowrap; }
-/* On a phone: the name (and games) above the tiles */
+/* On narrow viewports or zoomed side panes: stack chapter name (and games) above the tiles */
 @media (max-width: 700px) {
+  .queue-grid .qg-chapter,
+  .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
+  .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
+}
+@container (max-width: 26rem) {
   .queue-grid .qg-chapter,
   .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
   .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
@@ -1065,41 +1071,57 @@ input.queue-search {
   cursor: pointer;
   transition: background 90ms ease, border-color 90ms ease;
 }
-.qg-tile:not(.is-new):not(.is-retired):not(.active) {
-  background: color-mix(in srgb, var(--tile) 21%, #1a1d22);
+.qg-tile:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+  z-index: 3;
+}
+.qg-tile:where(:not(.is-new):not(.is-retired):not(.active)) {
+  background: color-mix(in srgb, var(--tile) 20%, var(--bg));
   border-color: color-mix(in srgb, var(--tile) 46%, transparent);
-  color: color-mix(in srgb, var(--tile) 80%, white);
+  color: color-mix(in srgb, var(--tile) 74%, white);
   font-weight: 500;
 }
-.qg-tile:not(.is-new):not(.is-retired):not(.active):hover {
-  background: color-mix(in srgb, var(--tile) 32%, #1a1d22);
+.qg-tile:where(:not(.is-new):not(.is-retired):not(.active)):hover {
+  background: color-mix(in srgb, var(--tile) 30%, var(--bg));
   border-color: color-mix(in srgb, var(--tile) 68%, transparent);
+  color: color-mix(in srgb, var(--tile) 52%, white);
 }
 .qg-tile.is-later { --tile: var(--hm-s1); }
-.qg-tile.is-weak:not(.active) { color: color-mix(in srgb, var(--tile) 78%, white); }
+.qg-tile.is-weak:not(.active) { color: color-mix(in srgb, var(--tile) 66%, white); }
 .qg-tile.is-mastered { --tile: var(--mat-mastered); }
 .qg-tile.is-mastered:not(.active) {
-  background: color-mix(in srgb, var(--mat-mastered) 23%, #1a1d22);
+  background: color-mix(in srgb, var(--mat-mastered) 22%, var(--bg));
   border-color: color-mix(in srgb, var(--mat-mastered) 52%, transparent);
-  color: color-mix(in srgb, var(--mat-mastered) 84%, white);
+  color: color-mix(in srgb, var(--mat-mastered) 82%, white);
+}
+.qg-tile.is-mastered:not(.active):hover {
+  background: color-mix(in srgb, var(--mat-mastered) 32%, var(--bg));
+  border-color: color-mix(in srgb, var(--mat-mastered) 72%, transparent);
+  color: color-mix(in srgb, var(--mat-mastered) 58%, white);
 }
 .qg-tile.is-failed { --tile: var(--bad); }
 .qg-tile.is-failed:not(.active) {
-  background: color-mix(in srgb, var(--bad) 26%, #1a1d22);
+  background: color-mix(in srgb, var(--bad) 24%, var(--bg));
   border-color: color-mix(in srgb, var(--bad) 58%, transparent);
-  color: color-mix(in srgb, var(--bad) 86%, white);
+  color: color-mix(in srgb, var(--bad) 72%, white);
   font-weight: 600;
+}
+.qg-tile.is-failed:not(.active):hover {
+  background: color-mix(in srgb, var(--bad) 34%, var(--bg));
+  border-color: color-mix(in srgb, var(--bad) 75%, transparent);
+  color: color-mix(in srgb, var(--bad) 55%, white);
 }
 .qg-tile.is-due:not(.active)::after {
   content: "";
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 5px;
-  height: 5px;
+  top: 1.5px;
+  right: 1.5px;
+  width: 4.5px;
+  height: 4.5px;
   border-radius: 50%;
   background: var(--text-strong);
-  box-shadow: 0 0 0 1px rgba(14, 15, 17, 0.8);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--seam) 80%, transparent);
 }
 .qg-tile.is-new {
   --tile: var(--field);
@@ -1117,7 +1139,6 @@ input.queue-search {
   color: var(--bg);
   font-weight: 600;
   opacity: 1;
-  outline: none;
   position: relative;
   z-index: 2;
   box-shadow: 0 0 0 1px var(--bg), 0 0 0 3px var(--accent-text);

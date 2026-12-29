@@ -65,18 +65,18 @@
 
   /* Fjord Glass: steel-cerulean interactive accent, warm parchment commentary, analogous
      ocean-to-seafoam memory scale, and grounded warm alerts */
-  --accent: #4d88b5;
+  --accent: #3f78a3;
   --accent-fg: #ffffff;
-  --accent-hover: #3c77a3;
+  --accent-hover: #346890;
   --accent-soft: rgba(77, 136, 181, 0.22);
   --accent-border: rgba(138, 190, 226, 0.38);
   --accent-text: #8abee2;
-  /* Card states: due is marked with a subtle sky-blue dot and strong text; new is quiet muted
-     slate; relearn is terracotta-rose (--bad); memory progresses from cerulean (--hm-s1) through
-     sea-teal (--hm-s2) and emerald (--hm-s3) to luminous seafoam (--mat-mastered). */
-  --tile-ink: #0d1114;
+  /* Card states: due is marked with a quiet dot (sky-blue in lists/explorer, bright corner dot
+     on grid tiles); new is quiet muted slate; relearn is terracotta-rose (--bad); memory progresses
+     from cerulean (--hm-s1) through sea-teal (--hm-s2) and emerald (--hm-s3) to luminous seafoam
+     (--mat-mastered). */
   --due-now: #8abee2;
-  --due-new: #87909c;
+  --due-new: #9ca5b2;
   --note-text: #cdc7bb;
   /* Distinct categorical triad for Stats (Exercises, Openings, Games) — separate from Memory */
   --series-ex: #5b9bd5;
@@ -94,14 +94,14 @@
   --hm-s4: #7adbb8;
   --hm-s5: #a8ead0;
   /* Single-hue activity heatmap ramp (decoupled from Memory stops) */
-  --act-1: #1d3a3c;
-  --act-2: #296966;
-  --act-3: #3b9c8d;
+  --act-1: #265c62;
+  --act-2: #2f7877;
+  --act-3: #3e9c90;
   --act-4: #63cfa9;
   --act-5: #9be8cb;
   --good: #5ec49f;
   --good-bg: color-mix(in srgb, var(--good) 12%, transparent);
-  --bad: #dc7276;
+  --bad: #e58589;
   --bad-bg: color-mix(in srgb, var(--bad) 12%, transparent);
   --warn: #dba35c;
   --warn-bg: color-mix(in srgb, var(--warn) 12%, transparent);
@@ -113,7 +113,7 @@
   --sq-last-dark: #a6b76c;
   --sq-sel-light: #9fd7c8;
   --sq-sel-dark: #69b1a0;
-  --sq-hint: rgba(230, 167, 76, 0.52);
+  --sq-hint: rgba(219, 163, 92, 0.52);
 }
 
 /* Silver & Slate board palette (default across all app themes) */
@@ -153,7 +153,7 @@
   --nag-interesting: #8cc272;
   --nag-dubious: #dba35c;
   --nag-mistake: #dc8652;
-  --nag-blunder: #dc7276;
+  --nag-blunder: #e58589;
 }
 
 * {
@@ -1382,7 +1382,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   color: var(--text-muted);
 }
 
-/* Scope switcher: recessed slate track + Viridis Gold armed button */
+/* Scope switcher: recessed slate track + cerulean armed button */
 .scope-switcher {
   background: var(--field);
   border: none;
@@ -1733,7 +1733,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
   padding: 0.03rem 0.34rem;
   border-radius: var(--radius);
   background: var(--surface-hi);
-  border: none;
+  border: 1px solid transparent;
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;

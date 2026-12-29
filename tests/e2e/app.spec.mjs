@@ -233,9 +233,15 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
     s.remove();
     return rgb;
   }, name);
-  expect(await bg(1)).toBe(await tokRgb("--act-1"));
-  expect(await bg(6)).toBe(await tokRgb("--act-5"));
+  const act1 = await tokRgb("--act-1");
+  const act5 = await tokRgb("--act-5");
+  expect(act1).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(act5).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(await bg(1)).toBe(act1);
+  expect(await bg(6)).toBe(act5);
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
+  // Last-5 hover HUD legend on Stats matches the Fjord Glass Easy cyan pip token
+  await expect(page.locator("#page-stats th.col-hist")).toHaveAttribute("data-hud", /var\(--easy-pip\)/);
 
   await page.click("#nav-databases");
   await expect(page.locator("#library")).toContainText("Endgames");
@@ -476,26 +482,39 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   await expect(tile(first)).toHaveClass(/\bis-later\b/);
   await expect(newCount).toHaveText("3 new");
 
-  // A learned tile's colour is its memory: a stronger one is another colour, and a due one keeps
-  // its colour and gets a ring
+  // A learned tile's colour is its memory: a stronger one is another colour, a due one keeps
+  // its colour and gets a corner dot, and failed/mastered styles win over base tile specificity
   const looks = await page.evaluate((id) => {
     const app = window.app;
     const ex = app.state.exercises.find((e) => e.id === id);
-    const old = { stability: ex.stability, state: ex.state };
-    const look = (change) => {
+    const old = { stability: ex.stability, state: ex.state, status: ex.status };
+    const look = (change, active = id) => {
       Object.assign(ex, change);
-      app._renderQueueGrid(id);
+      app._renderQueueGrid(active);
       const t = document.querySelector(`#queue-grid .qg-tile[data-id="${id}"]`);
-      return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due") };
+      const cs = getComputedStyle(t);
+      return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due"), fw: cs.fontWeight, bg: cs.backgroundColor };
     };
-    const out = [look({ stability: 1 }), look({ stability: 12 }), look({ stability: 12, state: "due" })];
+    const out = [
+      look({ stability: 1 }),
+      look({ stability: 12 }),
+      look({ stability: 12, state: "due" }),
+      look({ stability: 1, state: "due", status: "failed" }, null),
+      look({ stability: 12, state: "later", status: "passed" }, null),
+    ];
     look(old);
     return out;
   }, first);
-  expect(looks[0]).toEqual({ fill: "var(--hm-s1)", due: false });
+  expect(looks[0]).toMatchObject({ fill: "var(--hm-s1)", due: false });
   expect(looks[1].fill).toContain("color-mix");
   expect(looks[1].due).toBe(false);
-  expect(looks[2]).toEqual({ fill: looks[1].fill, due: true });
+  expect(looks[2]).toMatchObject({ fill: looks[1].fill, due: true });
+  expect(looks[3].fw).toBe("600");
+  expect(looks[3].bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(looks[4].bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(looks[3].bg).not.toBe(looks[4].bg);
+  // Last-5 hover HUD legend on Queue matches the Fjord Glass Easy cyan pip token
+  await expect(page.locator("#queue-table th.col-hist")).toHaveAttribute("data-hud", /var\(--easy-pip\)/);
 
   // Clicking another tile opens it
   const other = await page.locator("#queue-grid .qg-tile:not(.active)").first().getAttribute("data-id");
@@ -617,16 +636,26 @@ test("openings grid: a tile shows its line's own move, the same in any order", a
   await expect(page.locator("#queue-grid .qg-ch-code")).toHaveText("E4");
   await expect(page.locator("#queue-grid .qg-ch-title")).toHaveText("Italian - 4.c3 Nf6");
 
-  // Uniform 1-cell matrix: every tile shows its single concise branch move regardless of order,
-  // while the full disambiguated path stays in the tile's title and hover HUD
+  // Uniform 1-cell matrix: every tile shows its single concise branch move with identical width
+  // regardless of order, while the full disambiguated path stays in both title and hover HUD
   const lines = ["main", "5...b5", "5...b5 / 6...Bb7", "5...b5 / 7...O-O", "7...O-O"];
   await show(lines);
   await expect(tiles).toHaveText(["main", "5…b5", "6…Bb7", "7…O-O", "7…O-O"]);
   await expect(tiles.nth(3)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
+  const hudTitle = await tiles.nth(3).evaluate((el) => JSON.parse(decodeURIComponent(el.dataset.hud)).title);
+  expect(hudTitle).toContain("5...b5 / 7...O-O");
+  const widths = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+  expect(new Set(widths).size).toBe(1);
   await show(lines, ["5...b5 / 7...O-O", "7...O-O", "5...b5 / 6...Bb7", "main"], "hardest");
   await expect(tiles).toHaveText(["7…O-O", "7…O-O", "6…Bb7", "main"]);
   await expect(tiles.nth(0)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
   await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
+  // Switching back to an empty Exercises grid clears .is-op cleanly
+  await page.click("#nav-drills");
+  await page.click('.queue-view-btn[data-queue-view="grid"]');
+  await page.fill("#queue-search", "zzz-no-such-exercise");
+  await expect(page.locator("#queue-grid")).not.toHaveClass(/\bis-op\b/);
+  await page.fill("#queue-search", "");
 });
 
 test("openings grid: a chapter name picks its whole opening family, then just itself", async ({ app: page }) => {

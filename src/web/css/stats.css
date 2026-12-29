@@ -235,10 +235,10 @@
   color: var(--text-muted);
 }
 .gm-timeline-empty { margin: auto; }
-/* One viridis step per phase, from the same per-theme steps as the difficulty bands */
-.gm-phases .diff-bar.opening { background: var(--diff-hard); }
-.gm-phases .diff-bar.middlegame { background: var(--diff-medium); }
-.gm-phases .diff-bar.endgame { background: var(--diff-easy); }
+/* One cool Fjord Glass progression step per phase: Opening -> Middlegame -> Endgame */
+.gm-phases .diff-bar.opening { background: var(--hm-s1); }
+.gm-phases .diff-bar.middlegame { background: var(--hm-s2); }
+.gm-phases .diff-bar.endgame { background: var(--hm-s3); }
 .gm-phases .diff-val { min-width: 2.6rem; }
 .stats-table-games { width: 100%; table-layout: fixed; }
 .stats-table-games .col-name { width: auto; }
@@ -830,6 +830,7 @@
 .lc-blunder-btn.is-plain { cursor: default; }
 .lc-blunder-btn:not(.is-plain):hover {
   background: color-mix(in srgb, var(--bad) 22%, transparent);
+  color: color-mix(in srgb, var(--bad) 72%, white);
 }
 .lc-div-top {
   display: flex;
@@ -2165,7 +2166,7 @@
 
 
 /* ==========================================================================
-   Stats -> Lichess: Collapsible Blunders by Phase Pane (Viridis-Unified)
+   Stats -> Lichess: Collapsible Blunders by Phase Pane
    ========================================================================== */
 .lc-blunders-pane {
   flex-shrink: 0;
@@ -2235,9 +2236,9 @@
   transition: filter 110ms ease;
 }
 .lc-bp-seg:hover { filter: brightness(1.18); }
-.lc-bp-seg.open, .lc-bp-dot.open, .lc-bp-fill.open { background: var(--diff-hard); }
-.lc-bp-seg.mid,  .lc-bp-dot.mid,  .lc-bp-fill.mid  { background: var(--diff-medium); }
-.lc-bp-seg.end,  .lc-bp-dot.end,  .lc-bp-fill.end  { background: var(--diff-easy); }
+.lc-bp-seg.open, .lc-bp-dot.open, .lc-bp-fill.open { background: var(--hm-s1); }
+.lc-bp-seg.mid,  .lc-bp-dot.mid,  .lc-bp-fill.mid  { background: var(--hm-s2); }
+.lc-bp-seg.end,  .lc-bp-dot.end,  .lc-bp-fill.end  { background: var(--hm-s3); }
 
 .lc-bp-legend {
   display: flex;

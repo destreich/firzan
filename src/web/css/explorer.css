@@ -245,7 +245,7 @@
 .xp-chip.is-mem {
   background: color-mix(in srgb, var(--tile) 17%, var(--field));
   border: 1px solid color-mix(in srgb, var(--tile) 42%, transparent);
-  color: color-mix(in srgb, var(--tile) 82%, white);
+  color: color-mix(in srgb, var(--tile) 76%, white);
   font-weight: 500;
 }
 .xp-chip.is-few { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); opacity: 0.82; }
@@ -256,10 +256,10 @@
 .xp-moves :is(th, td).xp-own { padding-left: 0.5rem; }
 .xp-book { display: inline-flex; align-items: center; gap: 0.35rem; }
 .xp-line-cnt { color: var(--text-muted); font-size: var(--fs-sm); }
-.xp-book.is-transposed .xp-chip { opacity: 0.6; }
+.xp-book.is-transposed .xp-chip { border-style: dashed; opacity: 0.88; }
 .xp-own-cell { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 0.3rem; }
 .xp-own-of { font-size: var(--fs-xs); min-width: 1.4rem; text-align: right; }
-.xp-chip.is-new { background: var(--field); color: var(--text-muted); }
+.xp-chip.is-new { background: var(--field); border: 1px solid var(--border-subtle); color: var(--text-muted); }
 .xp-via { color: var(--text-muted); font-size: var(--fs-sm); }
 .xp-via b { color: var(--text); font-weight: 600; }
 .xp-reply-btn {

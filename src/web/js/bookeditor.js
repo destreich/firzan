@@ -303,6 +303,7 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     const hit = (text) => text.toLowerCase().includes(words);
     const list = document.getElementById("bk-list");
     if (book.kind === "repertoire") {
+      list.style.removeProperty("--qg-cell");
       list.innerHTML = book.items.map((item) => {
         const name = item.event || `Chapter ${item.index}`;
         const cards = book.byGame.get(item.index) || [];
@@ -311,24 +312,29 @@ mixinMethods(FirzanApp, class BookEditorMethods {
       }).join("") || this._bkNothing(words);
       return;
     }
+    const shortLabel = (ref) => String(ref || "").replace(/\s*\(.*\)$/, "");
+    let maxLen = 1;
     const chapters = new Map();
     for (const item of book.items) {
       const event = item.event || "No chapter";
       const cards = book.byGame.get(item.index) || [];
-      const tiles = (cards.length ? cards.map((c) => [c.ref, c]) : [[item.site || `#${item.index}`, null]])
-        .filter(([ref]) => hit(`${event} ${ref}`));
+      const raw = cards.length ? cards.map((c) => [c.ref, c]) : [[item.site || `#${item.index}`, null]];
+      for (const [ref] of raw) {
+        const len = shortLabel(ref).length;
+        if (len > maxLen) maxLen = len;
+      }
+      const tiles = raw.filter(([ref]) => hit(`${event} ${ref}`));
       if (!chapters.has(event)) chapters.set(event, []);
       chapters.get(event).push(...tiles.map(([ref, card]) => ({ ref, card, index: item.index })));
     }
-    const shortLabel = (ref) => ref.replace(/\s*\(.*\)$/, "");
-    const maxLen = Math.max(1, ...[...chapters.values()].flat().map((t) => shortLabel(t.ref).length));
-    list.style.setProperty("--qg-cell", maxLen <= 2 ? "2.15rem" : maxLen <= 4 ? "2.85rem" : "3.45rem");
+    list.style.setProperty("--qg-cell", gridCellWidth(maxLen));
     const now = this._bkStart()?.start.id;
     const tile = ({ ref, card, index }) => {
       const on = index === open?.index && (!card || card.id === now || (book.byGame.get(index) || []).length === 1);
-      const fill = !card?.status ? "new" : card.status === "failed" ? "failed" : card.mastered ? "mastered" : "later";
+      const fill = card?.state === "retired" ? "retired" : !card?.status ? "new" : card.status === "failed" ? "failed" : card.mastered ? "mastered" : "later";
       const colour = fill === "later" ? ` style="--tile:${memoryColor(card)}"` : "";
-      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" ${card ? `data-hud="@bookcard"` : `title="No solution yet"`}>${escapeHtml(shortLabel(ref))}</button>`;
+      const bareTitle = `${String(ref || "")} · No solution yet`;
+      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" ${card ? `data-hud="@bookcard"` : `title="${escapeHtml(bareTitle)}"`}>${escapeHtml(shortLabel(ref))}</button>`;
     };
     list.innerHTML = [...chapters].filter(([, tiles]) => tiles.length).map(([event, tiles]) =>
       `<h3>${escapeHtml(event)}<small>${tiles.length}</small></h3><div class="qg-tiles">${tiles.map(tile).join("")}</div>`).join("") || this._bkNothing(words);
@@ -398,6 +404,7 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     for (let n = node; n._parent; n = n._parent) ucis.unshift(n.uci);
     const card = open.book.cards.get(open.ends.get(ucis.join(" ")));
     if (!card) return "";
+    if (card.state === "retired") return `<span class="bk-new" data-card="${escapeHtml(card.id)}" title="Retired line" data-hud="@bookcard" data-hud-wait>retired</span>`;
     return card.status ? `<span class="heat-chip${card.status === "failed" ? " is-failed" : card.stability < 1.5 ? " is-weak" : ""}" style="--tile:${memoryColor(card)}" data-card="${escapeHtml(card.id)}" title="How long you'll remember this line" data-hud="@bookcard" data-hud-wait>${escapeHtml(card.stability_text || "")}</span>`
       : `<span class="bk-new" title="A line you haven't started yet">new</span>`;
   }

@@ -1132,7 +1132,9 @@ mixinMethods(FirzanApp, class QueueMethods {
     const grid = document.getElementById("queue-grid");
     const isOp = this.isOpeningMode();
     const noun = isOp ? "lines" : "exercises";
+    grid.classList.toggle("is-op", isOp);
     if (!this.filtered.length) {
+      grid.classList.remove("has-games");
       this._gridOrdered = [];
       const query = document.getElementById("queue-search")?.value.trim();
       grid.innerHTML = `<div class="qg-empty">${query
@@ -1232,7 +1234,7 @@ mixinMethods(FirzanApp, class QueueMethods {
     const tileHtml = (ex, label) => {
       const st = this._queueTileState(ex);
       seen.add(st);
-      // The fill says how well you know it, so a due tile keeps its own and gets a ring
+      // The fill says how well you know it, so a due tile keeps its own and gets a corner dot
       const fill = st === "due" ? (ex.mastered ? "mastered" : "later") : st;
       const known = fill === "later" ? scaleColor(TILE_STOPS, ex.stability) : "";
       const cls = ["qg-tile", `is-${fill}`, ex.state === "due" ? "is-due" : "",
@@ -1248,7 +1250,7 @@ mixinMethods(FirzanApp, class QueueMethods {
     // remains in the 0ms hover HUD and native title.
     const ownMove = (ex) => String(ex.ref || "").split(" / ").pop();
     const lineLabel = (ex) => ownMove(ex).replaceAll("...", "…");
-    // A line that branches off one before it sits right against it
+    // Keep a line and its direct sub-branches grouped in DOM order (display: contents snaps them to the uniform grid)
     const lineTiles = (items) => {
       const groups = [];
       for (const ex of items) {
@@ -1275,7 +1277,7 @@ mixinMethods(FirzanApp, class QueueMethods {
         if (len > (maxLens.get(ex.db_name) || 0)) maxLens.set(ex.db_name, len);
       }
       for (const [dbName, len] of maxLens) {
-        bookCellW.set(dbName, len <= 2 ? "2.15rem" : len <= 4 ? "2.85rem" : "3.45rem");
+        bookCellW.set(dbName, gridCellWidth(len));
       }
     }
     // Repertoire chapters start with a code ("E8 Four Knights"): it gets its own column
