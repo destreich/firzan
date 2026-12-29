@@ -300,16 +300,6 @@ class BlunderStore:
         with self._lock:
             return sorted(self.data["scanned"]), sorted(self.data["checks"])
 
-    def shared(self):
-        """Thread-safe shallow snapshot of the store for sharing exports."""
-        with self._lock:
-            return {
-                "version": self.data["version"],
-                "scanned": dict(self.data["scanned"]),
-                "dismissed": list(self.data["dismissed"]),
-                "checks": dict(self.data["checks"]),
-            }
-
     def merge(self, other):
         """Add the scans and checks another computer did, where this one has none."""
         with self._lock:

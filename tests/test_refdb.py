@@ -453,20 +453,21 @@ class TestSyntheticRefDBCrossPlatform(unittest.TestCase):
     def test_reader_decodes_positions_names_and_top_from_records(self):
         import refdb_sample
         folder = os.path.join(self.root, "big")
-        # Build enough identical-opening games to exceed TOP_FROM (5000) so the `top` branch runs
+        # Build enough identical-opening games to exceed TOP_FROM and fill all 3 eras (50+ in 2020+)
+        n_games = max(refdb.TOP_FROM + 5, 200)
         games = [
             {"moves": "e2e4 e7e5", "white": "Carlsen", "black": "Nakamura", "event": "World",
              "white_elo": 2700 + (i % 150), "black_elo": 2700 + (i % 120),
              "year": 2005 + (i % 21), "result": ("1-0", "0-1", "1/2-1/2")[i % 3]}
-            for i in range(refdb.TOP_FROM + 5)
+            for i in range(n_games)
         ]
         refdb_sample.build_refdb(folder, games, name="Big DB")
         reader = refdb.Reader(folder)
         self.addCleanup(reader.close)
-        self.assertEqual(reader.game_count, refdb.TOP_FROM + 5)
+        self.assertEqual(reader.game_count, n_games)
         pos = reader.position(chess.Board())
         self.assertIsNotNone(pos)
-        self.assertEqual(pos["games"], refdb.TOP_FROM + 5)
+        self.assertEqual(pos["games"], n_games)
         self.assertIsNotNone(pos["top"])
         self.assertEqual([len(era) for era in pos["top"]], [50, 50, 50])
         # Era 2 (2020+) top games must all be from >= 2020
