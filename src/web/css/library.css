@@ -1,0 +1,214 @@
+/* Library & Reference Databases */
+/* ==========================================================================
+   Databases Page — Precision Print Sheet (Flat Ledger × Hairline Toolbar)
+   ========================================================================== */
+/* On wide screens the page is a centred column, so names and numbers stay close together */
+#page-databases > * {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.db-delta {
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--due-new);
+  margin-left: 0.5rem;
+}
+
+.db-issues {
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--warn);
+  margin-left: 0.5rem;
+  cursor: help;
+}
+
+
+.db-empty {
+  padding: 1.4rem 0;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+}
+.db-empty code {
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  color: var(--text-strong);
+}
+
+
+/* Library page: compact Lichess status bar */
+.db-lichess-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.15rem;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+.db-lichess-status {
+  min-width: 0;
+}
+.db-lichess-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+
+/* Library page flat docked aesthetic */
+#page-databases {
+  background: var(--seam);
+  padding: 0;
+  gap: 2px;
+}
+#page-databases > * {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+#page-databases .topbar {
+  background: var(--sidebar);
+  padding: 0.34rem 0.9rem;
+  border-bottom: none;
+}
+#page-databases .db-lichess-bar {
+  padding: 0.5rem 0.72rem;
+  background: var(--field);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+
+/* ==========================================================================
+   Library: every database, by what it's for (library.js, refdb.js)
+   ========================================================================== */
+.lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem;
+  background: var(--bg);
+}
+.lib-section { flex-shrink: 0; padding: 0.6rem 0.95rem 0.45rem; background: var(--surface); border-radius: var(--radius); }
+.lib-head { display: flex; align-items: center; gap: 0.7rem; min-height: 1.9rem; }
+.lib-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+.lib-head small { font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-head .btn { margin-left: auto; }
+.lib-section .db-empty { padding: 0.4rem 0 0.6rem; font-size: var(--fs-md); }
+.lib-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.lib-table th {
+  padding: 0.2rem 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+.lib-table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-table .num { text-align: right; }
+.lib-table tr:last-child td { border-bottom: 0; }
+.lib-table tbody tr { cursor: pointer; }
+.lib-table tbody tr:hover { background: var(--surface-hi); }
+.lib-table .is-off .lib-name strong { opacity: 0.55; }
+.lib-table .is-muted { color: var(--text-muted); }
+.lib-table .is-zero { color: var(--text-muted); opacity: 0.7; }
+.lib-table .due-now { color: var(--due-now); font-weight: 600; }
+.lib-table .memory-strip { display: block; margin: 0; background-color: var(--field); }
+.lib-table .switch { vertical-align: middle; }
+.lib-name strong { font-weight: 600; color: var(--text-strong); }
+.lib-sub { margin-left: 0.6rem; font-size: var(--fs-sm); color: var(--text-muted); }
+.lib-used {
+  display: inline-block;
+  margin-left: 0.6rem;
+  padding: 0.02rem 0.4rem;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.lib-col-switch { width: 4.1rem; }
+.lib-col-memory { width: 13rem; }
+.lib-col-num { width: 6.4rem; }
+.lib-col-num.is-wide { width: 8rem; }
+.lib-col-date { width: 8.5rem; }
+.lib-col-menu { width: 2.8rem; }
+.lib-deleted { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.2rem; padding: 0 0.95rem; font-size: var(--fs-sm); color: var(--text-muted); }
+
+.lib-dialog {
+  width: min(37rem, 94vw);
+  max-height: 92vh;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.lib-dialog::backdrop { background: rgba(0, 0, 0, 0.58); }
+.lib-dialog h2 { margin: 0; padding: 0.8rem 1.05rem; background: var(--sidebar); font-size: var(--fs-lg); font-weight: 600; color: var(--text-strong); }
+.lib-dialog-body { display: flex; flex-direction: column; gap: 0.9rem; padding: 1rem 1.05rem; font-size: var(--fs-md); }
+.lib-dialog p { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.lib-dialog .lib-error { color: var(--bad); }
+.lib-error:empty { display: none; }
+.lib-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+.lib-kinds label { padding: 0.55rem 0.7rem; background: var(--field); border: 1px solid transparent; border-radius: var(--radius); cursor: pointer; }
+.lib-kinds label:hover { background: var(--surface-hi); }
+.lib-kinds label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.lib-kinds label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-kinds input { position: absolute; opacity: 0; pointer-events: none; }
+.lib-kinds strong { font-weight: 600; color: var(--text-strong); }
+.lib-kinds small { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-row { display: flex; align-items: center; gap: 0.7rem; }
+.lib-field { display: flex; flex-direction: column; gap: 0.2rem; flex: 1; min-width: 0; }
+.lib-field span { font-size: var(--fs-xs); color: var(--text-muted); }
+.lib-field select { width: 100%; }
+[data-for-side] { flex: 0 0 8rem; }
+.lib-file { position: relative; overflow: hidden; flex: none; }
+.lib-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.lib-file:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.lib-versions { margin: 0; padding: 0; list-style: none; }
+.lib-versions li { display: flex; align-items: center; gap: 0.9rem; padding: 0.4rem 0; border-top: 1px solid var(--border-subtle); }
+.lib-versions time { min-width: 10rem; color: var(--text-strong); }
+.lib-versions span { color: var(--text-muted); }
+.lib-versions .btn { margin-left: auto; }
+
+@media (max-width: 1500px) {
+  .lib-col-memory { width: 9rem; }
+  .lib-col-num { width: 5.4rem; }
+}
+@media (max-width: 760px) {
+  .lib-scroll { padding: 0.5rem; }
+  .lib-section { padding-inline: 0.6rem; }
+  .lib-table :is(.lib-memory, .lib-date, .lib-col-memory, .lib-col-date), .lib-head small, .lib-sub { display: none; }
+  .lib-col-switch { width: 3.2rem; }
+  .lib-col-num { width: 4rem; }
+  .lib-col-num.is-wide { width: 6.2rem; }
+  .lib-table :is(th, td) { padding-inline: 0.25rem; }
+  .lib-table .lib-name { white-space: normal; }
+  .lib-used { display: block; width: max-content; margin-left: 0; }
+  .lib-kinds { grid-template-columns: 1fr; }
+  #page-databases .db-lichess-bar, .lib-section .db-lichess-actions { flex-wrap: wrap; }
+  .lib-section .db-lichess-actions { flex-shrink: 1; }
+}
+
