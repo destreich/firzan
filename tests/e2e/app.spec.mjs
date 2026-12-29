@@ -1160,7 +1160,7 @@ test("games: after a game, the evaluation graph fills in, marks the misses and m
   await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
   await page.waitForFunction(() => window.app.drillState === "game_setup" && window.app.currentDetail.white === "Patzer");
   await page.click('[data-game-side="White"]');
-  await page.keyboard.press("Space");
+  await page.click("#btn-game-start");
   await page.waitForFunction(() => window.app.drillState === "guessing" && window.app.board.interactive);
   await page.keyboard.press("s");
   await page.keyboard.press("Space");

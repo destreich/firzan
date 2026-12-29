@@ -257,6 +257,7 @@ class TestFetching(unittest.TestCase):
 
     def test_unknown_account_and_rate_limit(self):
         err404 = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        self.addCleanup(err404.close)
         f = self.fetcher(FakeAPI(error=err404))
         f.run_now("nobody", ["blitz"], True, 12, now_ms=NOW)
         st = f.status()
@@ -265,6 +266,7 @@ class TestFetching(unittest.TestCase):
 
         # One 429: wait, then try again
         err429 = urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+        self.addCleanup(err429.close)
         api = FakeAPI([api_record("g1", "e4", created=NOW - DAY)], error=err429)
         f = self.fetcher(api)
         f.run_now("me", ["blitz"], True, 12, now_ms=NOW)

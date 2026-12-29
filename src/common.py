@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import time
 
 # Lichess's centipawn -> winning-chance slope (shared by engine grading and the eval graph)
@@ -91,17 +92,26 @@ def atomic_write_json(path, payload, **how):
 def atomic_write_bytes(path, data):
     """Replace a file in one go. A sync service or virus scanner may hold it for a moment."""
     ensure_parent_dir(path)
-    tmp = path + ".tmp"
-    for wait in (0.2, 0.5, 1.0, None):
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        for wait in (0.2, 0.5, 1.0, None):
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    finally:
         try:
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if wait is None:
-                raise
-            time.sleep(wait)
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
 
 
 def pgn_comment(node):

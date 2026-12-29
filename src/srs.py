@@ -791,11 +791,7 @@ class Progress:
             if last.get("id") != ex_id:
                 return False
             lines.pop()
-            tmp = self.log_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                for ln in lines:
-                    f.write(ln + "\n")
-            os.replace(tmp, self.log_path)
+            common.atomic_write_bytes(self.log_path, "".join(ln + "\n" for ln in lines).encode("utf-8"))
             return True
         except (OSError, ValueError):
             return False

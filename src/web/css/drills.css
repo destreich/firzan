@@ -625,14 +625,6 @@
   padding-top: 0.15rem;
 }
 
-.action-divider {
-  width: 1px;
-  height: 1.15rem;
-  background: var(--border);
-  margin: 0 0.28rem;
-  flex-shrink: 0;
-}
-
 /* ==========================================================================
    Variation & Comments Explorer (Docked Section)
    ========================================================================== */
@@ -1352,9 +1344,6 @@ input.queue-search {
     padding: 0.26rem 0.4rem;
     font-size: var(--fs-xs);
   }
-  .action-divider {
-    margin: 0 0.14rem;
-  }
   #btn-flip span {
     display: none;
   }
@@ -1410,15 +1399,6 @@ input.queue-search {
   .action-row {
     flex-wrap: wrap;
   }
-}
-
-/* Grid view caption when Next follows a non-book order */
-.qg-order-note {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  padding: 0.15rem 0.25rem 0.45rem;
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 0.35rem;
 }
 
 /* "Drill misses" button beside the missed-move chips after a finished game */

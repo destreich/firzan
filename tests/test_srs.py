@@ -6,9 +6,11 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import common
 import exercises
 import srs
 
@@ -406,6 +408,14 @@ class TestCorruptProgressRecovery(unittest.TestCase):
         # Solving a brand-new card increments reviewed_today too
         prog.record("e2", solved=True, now=t_today + 10)
         self.assertEqual(prog.summary(exs, now=t_today + 10, new_per_day=2)["reviewed_today"], 2)
+
+    def test_atomic_write_bytes_cleans_up_temp_on_failure(self):
+        target = os.path.join(self.tmp.name, "atomic.json")
+        with mock.patch("common.time.sleep"), mock.patch("common.os.replace", side_effect=PermissionError("locked")):
+            with self.assertRaises(PermissionError):
+                common.atomic_write_bytes(target, b'{"ok": true}')
+        leftovers = [n for n in os.listdir(self.tmp.name) if n.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
 
 
 if __name__ == "__main__":

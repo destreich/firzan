@@ -13,7 +13,6 @@ import datetime
 import json
 import os
 import re
-import shutil
 import threading
 import time
 
@@ -221,11 +220,13 @@ class Library:
             if not always:
                 return
             target = os.path.join(folder, f"{now:%Y-%m-%d %H%M%S}.pgn")
-        os.makedirs(folder, exist_ok=True)
-        shutil.copy2(source, target + ".tmp")
-        os.replace(target + ".tmp", target)
+        with open(source, "rb") as f:
+            common.atomic_write_bytes(target, f.read())
         for old in self._files(folder)[:-KEEP_VERSIONS]:
-            os.remove(os.path.join(folder, f"{old}.pgn"))
+            try:
+                os.remove(os.path.join(folder, f"{old}.pgn"))
+            except OSError:
+                pass
 
     def versions(self, kind, name):
         """Earlier versions of a book, newest first: {"id", "games", "size"}."""
@@ -246,9 +247,10 @@ class Library:
             if version not in self._files(folder):
                 raise ValueError("That version isn't there any more")
             target = self.path(kind, name)
-            shutil.copyfile(os.path.join(folder, f"{version}.pgn"), target + ".tmp")
+            with open(os.path.join(folder, f"{version}.pgn"), "rb") as f:
+                data = f.read()
             self._keep_version(kind, name, always=True)
-            os.replace(target + ".tmp", target)
+            common.atomic_write_bytes(target, data)
             book.update(edited=time.time())
             self._save()
 
@@ -258,10 +260,7 @@ class Library:
         with self._lock:
             name = file_name_for(title, [*self._names(kind), *taken])
             target = self.path(kind, name)
-            common.ensure_parent_dir(target)
-            with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
-            os.replace(target + ".tmp", target)
+            common.atomic_write_bytes(target, text.encode("utf-8"))
             self._put(kind, name, side=side if kind == "repertoire" else "")
             self._save()
             return name
@@ -272,9 +271,8 @@ class Library:
             book, target = self._need(kind, name), self.path(kind, name)
             before = self.read(kind, name).rstrip()
             self._keep_version(kind, name)
-            with open(target + ".tmp", "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
-                f.write(f"{before}\n\n{text.strip()}\n")
-            os.replace(target + ".tmp", target)
+            payload = f"{before}\n\n{text.strip()}\n".encode("utf-8", "surrogateescape")
+            common.atomic_write_bytes(target, payload)
             book.update(edited=time.time())
             self._save()
 
@@ -290,9 +288,7 @@ class Library:
         with self._lock:
             book, target = self._need(kind, name), self.path(kind, name)
             self._keep_version(kind, name)
-            with open(target + ".tmp", "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
-                f.write(text)
-            os.replace(target + ".tmp", target)
+            common.atomic_write_bytes(target, text.encode("utf-8", "surrogateescape"))
             book.update(edited=time.time())
             self._save()
 
