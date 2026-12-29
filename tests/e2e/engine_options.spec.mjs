@@ -11,7 +11,9 @@ test("settings: live lines (1-3) and optional Syzygy tablebases folder persist a
 
   await page.selectOption("#set-engine-live-lines", "1");
   await page.fill("#set-engine-syzygy-path", "/tmp/syzygy-tb");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.ok());
   await page.click("#btn-save-settings");
+  await saved;
   await expect(page.locator("#settings-modal")).toHaveClass(/hidden/);
 
   await page.reload();

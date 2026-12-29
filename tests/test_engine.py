@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import chess
 import chess.engine
@@ -85,20 +86,61 @@ class TestFindEngine(unittest.TestCase):
             self.assertEqual(engine.resolve_engine(""), engine.DETECTED_ENGINE)
             self.assertEqual(engine.resolve_engine(tmp), sf)
 
-    def test_find_engine_prefers_universal_and_faster_simd_over_sse41(self):
+    def test_find_engine_ranks_version_before_simd_and_probes_for_cpu_support(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in (
-                "stockfish-windows-x86-64-sse41-popcnt.exe",
-                "stockfish-windows-x86-64-avx2.exe",
-                "stockfish-windows-x86-64.exe",
+                "stockfish-16-avx2.exe",
+                "stockfish-17-sse41-popcnt.exe",
+                "stockfish-17-avx2.exe",
+                "stockfish-17-vnni512.exe",
             ):
                 with open(os.path.join(tmp, name), "w") as f:
                     f.write("")
-            self.assertTrue(engine.find_engine(tmp).endswith("avx2.exe"))
-            uni = os.path.join(tmp, "stockfish-windows-x86-64-universal.exe")
-            with open(uni, "w") as f:
-                f.write("")
-            self.assertEqual(engine.find_engine(tmp), uni)
+            files = [os.path.basename(p) for p in engine._engine_files(tmp)]
+            self.assertEqual(files, [
+                "stockfish-17-vnni512.exe",
+                "stockfish-17-avx2.exe",
+                "stockfish-17-sse41-popcnt.exe",
+                "stockfish-16-avx2.exe",
+            ])
+            # On a CPU without AVX-512, probing skips vnni512 and picks avx2
+            with mock.patch.object(engine, "_probe_engine", side_effect=lambda p: "vnni512" not in p):
+                self.assertTrue(engine.find_engine(tmp).endswith("stockfish-17-avx2.exe"))
+
+    def test_configure_engine_supports_multi_folder_syzygy_and_tolerates_errors(self):
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            eng = FakeEngine({})
+            missing = os.path.join(d1, "does-not-exist")
+            engine.configure_engine(eng, 2, 128, os.pathsep.join([d1, missing, d2]))
+            self.assertEqual(eng.options["Threads"], 2)
+            self.assertEqual(eng.options["Hash"], 128)
+            self.assertEqual(eng.options["SyzygyPath"], os.pathsep.join([d1, d2]))
+
+            class FailingSyzygy(FakeEngine):
+                def configure(self, options):
+                    if "SyzygyPath" in options:
+                        raise chess.engine.EngineError("unsupported")
+                    super().configure(options)
+
+            eng2 = FailingSyzygy({})
+            engine.configure_engine(eng2, 1, 64, d1)
+            self.assertEqual(eng2.options, {"Threads": 1, "Hash": 64})
+
+    def test_score_out_from_eval_preserves_mate_distance(self):
+        # White to move: #1 (99999) strictly beats #5 (99995); -#5 (-99995) strictly beats -#1 (-99999)
+        m1 = engine._score_out_from_eval({"cp": None, "mate": 1}, chess.WHITE)
+        m5 = engine._score_out_from_eval({"cp": None, "mate": 5}, chess.WHITE)
+        lm1 = engine._score_out_from_eval({"cp": None, "mate": -1}, chess.WHITE)
+        lm5 = engine._score_out_from_eval({"cp": None, "mate": -5}, chess.WHITE)
+        self.assertEqual(m1["mover_cp"], engine.MATE_CP - 1)
+        self.assertEqual(m5["mover_cp"], engine.MATE_CP - 5)
+        self.assertGreater(m1["mover_cp"], m5["mover_cp"])
+        self.assertEqual(lm1["mover_cp"], -engine.MATE_CP + 1)
+        self.assertEqual(lm5["mover_cp"], -engine.MATE_CP + 5)
+        self.assertGreater(lm5["mover_cp"], lm1["mover_cp"])
+        # Black to move: White-POV mate -2 means Black mates in 2 -> mover_cp = MATE_CP - 2
+        bm2 = engine._score_out_from_eval({"cp": None, "mate": -2}, chess.BLACK)
+        self.assertEqual((bm2["mover_mate"], bm2["mover_cp"]), (2, engine.MATE_CP - 2))
 
     def test_hash_mb_scales_with_depth_and_threads(self):
         self.assertEqual((engine.hash_mb(16, 1), engine.hash_mb(18, 1), engine.hash_mb(24, 1)), (16, 64, 128))
@@ -757,6 +799,47 @@ class TestLiveEngine(unittest.TestCase):
             found = self.until(lambda: (r := live.request("a", START, "sf", one))["done"] and r)
             self.assertEqual(len(found["lines"]), 1)
             self.assertEqual(self.engines[0].options.get("SyzygyPath"), tb_dir)
+
+    def test_other_client_stop_does_not_kill_warm_idle_engine_and_hash_reconfigures(self):
+        live = self.make(warm_idle=5.0)
+        four = engine.Options(live_depth=4, threads=4)
+        live.request("a", START, "sf", four, start=True)
+        self.until(lambda: live.request("a", START, "sf", four)["done"])
+        self.assertTrue(live.running())
+        # Client "b" stopping must NOT kill client "a"'s warm-idle process
+        self.assertFalse(live.stop("b"))
+        self.assertTrue(live.running())
+        # Raising live_depth into a larger hash tier restarts with the new Hash size
+        deep = engine.Options(live_depth=24, threads=4)
+        live.request("a", self.after("e4"), "sf", deep, start=True)
+        self.until(lambda: len(self.engines) == 2)
+        self.assertEqual(self.engines[0].options["Hash"], 128)
+        self.assertEqual(self.engines[1].options["Hash"], 512)
+        live.stop("a", wait=5)
+        self.assertAllClosed(live)
+
+    def test_grader_persists_best_to_eval_store_and_handles_need_best_upgrade(self):
+        evals = engine.EvalStore(None)
+        calls = []
+
+        class RecordingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                calls.append(tuple(m.uci() for m in root_moves) if root_moves else "all")
+                return super().analysis(board, limit, multipv=multipv, root_moves=root_moves)
+
+        grader = engine.Grader(open_engine=lambda _p: RecordingEngine({"e2e4": 30, "d2d4": 25, "c2c4": 40}),
+                               evals=evals)
+        self.addCleanup(grader.close)
+        r1 = grader.grade("sf", START, "d2d4", "e2e4", need_best=False)
+        self.assertIsNone(r1["best"])
+        self.assertEqual(calls, [("d2d4", "e2e4")])
+        # Upgrading same pair to need_best=True reuses cached move scores and only runs unrestricted best,
+        # which is also persisted to EvalStore.
+        r2 = grader.grade("sf", START, "d2d4", "e2e4", need_best=True)
+        self.assertEqual(r2["best"]["uci"], "c2c4")
+        self.assertEqual(calls, [("d2d4", "e2e4"), "all"])
+        stored = evals.get([START])[engine.eval_key(START)]
+        self.assertEqual(stored["pv"][0]["uci"], "c2c4")
 
     def test_closes_when_nobody_asks(self):
         live = self.make(idle_stop=0.3)

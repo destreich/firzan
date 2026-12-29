@@ -2,7 +2,7 @@
  * Firzan: the live engine, on the Explorer and Games pages.
  *
  * While its switch is on, Stockfish (on the PC, see engine.LiveEngine) thinks about the position on
- * the board: the evaluation bar, its three best lines, their evaluations in the Explorer's Engine column,
+ * the board: the evaluation bar, its top lines (1–3), their evaluations in the Explorer's Engine column,
  * and an arrow for the best one. The page asks how far it got a few times a second. Leaving the page or
  * hiding the window stops it, and the server closes it by itself when nobody asks any more.
  */
@@ -10,6 +10,7 @@
 const XP_ENGINE_FIRST_POLL_MS = 80;
 const XP_ENGINE_POLL_MS = 250;
 const XP_ENGINE_DEBOUNCE_MS = 90;
+const XP_ENGINE_RAPID_MS = 200; // debounce only when stepping faster than this
 
 /* The panel's elements are `${id}-engine`, `-engine-on`, `-engine-info`, `-engine-lines` and `-evalbar`.
  * The page says, in `host`:
@@ -27,14 +28,14 @@ class EnginePanel {
       const ev = on && evals.get(el.dataset.ev);
       el.textContent = ev || "·";
       el.classList.toggle("is-muted", !ev);
-      el.title = ev || !evals.size ? "" : "Not one of Stockfish's three best moves here";
+      el.title = ev || !evals.size ? "" : "Not one of Stockfish's top moves here";
     }
   }
 
   constructor(app, id, host) {
     Object.assign(this, {
       app, id, host,
-      on: false, fen: null, found: null, timer: 0, startTimer: 0, asked: 0, // `fen`: what the engine was last asked about
+      on: false, fen: null, found: null, timer: 0, startTimer: 0, lastSync: 0, asked: 0, // `fen`: what the engine was last asked about
       client: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""),
     });
     this.el("engine-on").addEventListener("change", (e) => this.toggle(e.target.checked));
@@ -73,12 +74,16 @@ class EnginePanel {
       return;
     }
     const hadFen = Boolean(this.fen);
+    const now = performance.now();
+    const rapid = hadFen && now - this.lastSync < XP_ENGINE_RAPID_MS;
+    this.lastSync = now;
     this.fen = fen;
     this.found = null;
-    if (hadFen) {
-      // Short debounce when scrubbing rapidly through moves; still renders saved eval immediately
+    if (rapid) {
+      // Short debounce only when scrubbing rapidly; render immediately so stale lines never linger
       clearTimeout(this.timer);
       this.asked++;
+      this.render();
       this.startTimer = setTimeout(() => this.ask(true), XP_ENGINE_DEBOUNCE_MS);
     } else {
       this.ask(true);
