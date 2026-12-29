@@ -14,6 +14,9 @@ const XP_ERA_SINCE = [0, 2010, 2020];
 const XP_ERA_PERIOD = [0, 13, 15]; // the first period of each era
 const XP_PERIODS = 17; // 0 undated, 1 up to 1954, then five years each
 const XP_FEW = 20; // below this a share says little, so the popularity graphs leave it out
+const XP_GAP_SHARE = 0.05; // opponent moves played in >= 5% of games with no prepared reply
+const XP_GAP_MIN_GAMES = 100; // minimum games for a gap on large databases (lowered when filtered/small)
+const XP_VIA_MIN_SHARE = 0.70; // 2-ply conditional transpositions suppress gap warnings at >= 70% reply share
 const XP_TOP_SHOWN = 10;
 const XP_WDL_HEAD = `<span class="xp-wide">White / draw / Black</span><span class="xp-tight" title="White won, drawn, Black won">W/D/B</span>`;
 
@@ -530,7 +533,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     let el;
     if (hit("xp-sources")) this.showPage("databases");
     else if (hit("xp-drill")) this._xpDrillLines();
-    else if (hit("xp-clear")) {
+    else if ((el = hit("xp-reply"))) {
+      e.stopPropagation();
+      const parentLine = el.dataset.xpParent ? el.dataset.xpParent.split(" ").filter(Boolean) : null;
+      const parentLines = el.dataset.xpLines ? el.dataset.xpLines.split(",").filter(Boolean) : null;
+      this._xpAddReply(el.dataset.xpReply, parentLine, parentLines);
+    } else if (hit("xp-clear")) {
       this._xpSave({ band: 0, era: 0 });
       this._renderExplorer();
     } else if ((el = hit("xp-view"))) this._xpSet("view", el.dataset.xpView);
@@ -598,7 +606,59 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
 
   // What your training has on the position, for the side you're looking from (see links.py)
   _xpYours() {
-    return this.xp.data?.yours?.[this._xpSideName()] || { lines: [], moves: {} };
+    return this.xp.data?.yours?.[this._xpSideName()] || { lines: [], moves: {}, via: {} };
+  }
+
+  _xpGapFloor(total) {
+    return total >= 2000 ? XP_GAP_MIN_GAMES : total >= 400 ? 20 : 5;
+  }
+
+  // Whether `via` covers a move: 1-ply forced always counts; 2-ply conditional counts at >= 70% reply share
+  _xpViaCovers(via) {
+    return Boolean(via && (via.forced || (via.share || 0) >= XP_VIA_MIN_SHARE));
+  }
+
+  _xpViaTitle(via) {
+    if (!via) return "";
+    if (via.forced) return `Transposes into your repertoire via ${via.san[0]}.`;
+    const pct = Math.round((via.share || 0) * 100);
+    return `Transposes into your repertoire via ${via.san.join(" ")} (${pct}% of replies).`;
+  }
+
+  // Classify an unanswered opponent move at the current position: "via", "gap", or null
+  _xpMoveGap(m, total, isOppTurn, hasParentLines) {
+    if (!isOppTurn || !hasParentLines || !m.n || m.yours?.ready) return null;
+    const via = this._xpYours().via?.[m.uci] || null;
+    if (this._xpViaCovers(via)) return { kind: "via", via };
+    if (total > 0 && m.n / total >= XP_GAP_SHARE && m.n >= this._xpGapFloor(total)) {
+      return { kind: "gap", via };
+    }
+    return null;
+  }
+
+  // Open the repertoire book editor at the current (or tree-parent) position and branch the gap move
+  _xpAddReply(gapUci, parentMoves = null, parentLineIds = null) {
+    const xp = this.xp;
+    const ids = parentLineIds?.length ? parentLineIds : this._xpYours().lines;
+    const rows = this._xpRows(ids);
+    const side = this._xpSideName();
+    const candidates = rows.length ? rows : (this.state?.openings || []).filter((r) => r.side === side && r.state !== "retired");
+    if (!candidates.length) {
+      this.showToast(`Add a ${side} repertoire book in the Library first.`, "info", 4000);
+      return;
+    }
+    const counts = new Map();
+    for (const r of candidates) counts.set(r.db_name, (counts.get(r.db_name) || 0) + 1);
+    const bestBook = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const targetRow = candidates.find((r) => r.db_name === bestBook);
+    const uciPath = parentMoves ?? xp.line.slice(0, xp.at).map((m) => m.uci);
+    const fen = parentMoves ? "" : (xp.data?.fen || "");
+    this.openBookEditor("repertoire", bestBook, {
+      gameIndex: targetRow?.game_index || 1,
+      uciPath,
+      fen,
+      addUci: gapUci,
+    });
   }
 
   _xpSideName() {
@@ -782,17 +842,20 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const own = Boolean(this.state?.lichess?.games || this.state?.my_games?.length);
     const stopped = xpSum(ended);
     const who = this._xpSideName();
+    const isOppTurn = Boolean(this.xp.data?.fen) && ((this.xp.data.fen.split(" ")[1] === "w") !== (who === "White"));
+    const hasParentLines = this._xpYours().lines.length > 0;
     const row = (m) => {
       const score = xpScore(m.result, side);
       const label = this._xpLabel(at, m.san);
       const rating = this._xpRating(m);
+      const gap = book ? this._xpMoveGap(m, total, isOppTurn, hasParentLines) : null;
       return `<tr tabindex="0" data-uci="${m.uci}" data-san="${escapeHtml(m.san)}">
         <td class="xp-move">${escapeHtml(m.san)}</td><td class="num xp-ev xp-ev-col" data-ev="${m.uci}"></td>
         <td><div class="xp-share" ${hudAttrs({ title: label, badge: `${xpCount(m.n)} game${m.n === 1 ? "" : "s"}`, rows: [{ k: "Played", v: `${((100 * m.n) / (total || 1)).toFixed(1)}% of the time` }] }, "")}><span>${xpShort(m.n)}</span><i><b style="width:${(100 * m.n) / most}%"></b></i></div></td>
         <td class="c-wdl">${m.n ? `<div ${hudAttrs(xpBarHud(label, m.result, side), "")}>${xpBar(m.result, book || own ? 0.17 : 0.11)}</div>` : `<span class="is-muted">No games</span>`}</td>
         <td class="num">${m.n ? `<span class="xp-chip${xpPlace(score, side) < 0.3 ? " is-low" : ""}${m.n < 50 ? " is-few" : ""}" style="background:${xpColor(score, side)}"${m.n < 50 ? ` title="Only ${m.n} game${m.n === 1 ? "" : "s"}: this score says little"` : ""}>${Math.round(100 * score)}%</span>` : `<span class="is-muted">·</span>`}</td>
         <td class="num is-muted xp-rating">${rating || "·"}</td>
-        ${book ? `<td class="xp-bk">${this._xpBookCell(m, label)}</td>` : ""}${own ? `<td class="num xp-own">${this._xpOwnCell(m, label)}</td>` : ""}</tr>`;
+        ${book ? `<td class="xp-bk">${this._xpBookCell(m, label, gap)}</td>` : ""}${own ? `<td class="num xp-own">${this._xpOwnCell(m, label)}</td>` : ""}</tr>`;
     };
     const notes = [
       rest && `${xpCount(rest)} more game${rest === 1 ? "" : "s"} with other moves`,
@@ -803,10 +866,20 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       <tbody>${shown.map(row).join("")}</tbody></table>` : ""}${notes ? `<div class="xp-note">${notes}</div>` : ""}`;
   }
 
-  // Your lines after a move: the memory of the middle one, and how many
-  _xpBookCell(m, label) {
+  // Your lines after a move: the memory of the middle one, and how many; or a transposition / gap button
+  _xpBookCell(m, label, gap = null) {
     const ids = m.yours?.lines || [];
-    if (!ids.length) return `<span class="is-muted">·</span>`;
+    if (!ids.length) {
+      if (gap?.kind === "via") {
+        return `<span class="xp-via" title="${escapeHtml(this._xpViaTitle(gap.via))}">via <b>${escapeHtml(gap.via.san[0])}</b></span>`;
+      }
+      if (gap?.kind === "gap") {
+        const extra = gap.via ? ` (${this._xpViaTitle(gap.via)})` : "";
+        const tip = `No prepared reply to ${label} yet.${extra} Open in the repertoire editor to add a reply.`;
+        return `<button type="button" class="xp-reply-btn" data-xp-reply="${m.uci}" title="${escapeHtml(tip)}">+ Reply</button>`;
+      }
+      return `<span class="is-muted">·</span>`;
+    }
     const rows = this._xpRows(ids);
     if (!rows.length) return `<span class="is-muted">Retired</span>`;
     const started = rows.filter((r) => r.status).sort((a, b) => a.stability - b.stability);
@@ -860,8 +933,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     else if (mine) text = `Your move here: ${names(direct)}`;
     else {
       const total = xpSum(moves.map((m) => m.n));
-      const covered = xpSum(moves.filter((m) => m.yours?.ready).map((m) => m.n));
-      const gap = moves.find((m) => m.n && !m.yours?.ready);
+      const viaMap = yours.via || {};
+      const isCovered = (m) => Boolean(m.yours?.ready || this._xpViaCovers(viaMap[m.uci]));
+      const covered = xpSum(moves.filter(isCovered).map((m) => m.n));
+      const gap = moves.find((m) => m.n && !isCovered(m));
       if (!total) text = `You've prepared for ${names(direct)}.`;
       else {
         // Rounded down, so it only says 100% when nothing is missing

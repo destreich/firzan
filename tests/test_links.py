@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import chess
+import chess.polyglot
 
 import links
 import repertoire
@@ -90,6 +91,51 @@ class TestRepertoire(unittest.TestCase):
         links.mark_tree(tree, chess.Board(), self.book)
         self.assertEqual([tree[0]["book"], *(k["book"] for k in tree[0]["kids"]), tree[1]["book"]],
                          [["White"], ["White"], [], ["Black"]])
+
+    def test_one_ply_forced_and_two_ply_conditional_transpositions(self):
+        # Black repertoire covers 1. d4 d5 2. c4 e6 3. Nf3 Nf6 (QGD).
+        # If White plays 1. d4 d5 2. Nf3 Nf6 3. c4, Black's 3...e6 forces a 1-ply transposition!
+        qgd = (
+            '[Event "QGD"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 *\n\n'
+            '[Event "London"]\n[Result "*"]\n\n1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 *\n'
+        )
+        pirc = '[Event "Pirc"]\n[Result "*"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Nf3 Bg7 5. Be2 *\n'
+        rep = links.Repertoire(
+            repertoire.load_repertoire_pgn_text(pirc, "White_Rep")[0]
+            + repertoire.load_repertoire_pgn_text(qgd, "Black_Rep")[0]
+        )
+        # 1-ply forced transposition for Black after 1. d4 d5 2. Nf3 Nf6 (3. c4)
+        b1 = after("d4 d5 Nf3 Nf6")
+        res1 = links.position(b1, rep)
+        via_c4 = res1["Black"]["via"].get("c2c4")
+        self.assertIsNotNone(via_c4)
+        self.assertTrue(via_c4["forced"])
+        self.assertEqual(via_c4["san"], ["e6"])
+        self.assertEqual(via_c4["share"], 1.0)
+
+        # 2-ply conditional transposition for White after 1. e4 d6 2. d4 (2...g6)
+        # After 2...g6, White's 3. Nc3 followed by Black's 3...Nf6 (80%) transposes into Pirc; 3...a6 (20%) does not.
+        b2 = after("e4 d6 d4")
+        after_g6 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6"))
+        after_nc3 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6 Nc3"))
+        fake_db = {
+            after_g6: [("b1c3", 1000)],
+            after_nc3: [("g8f6", 800), ("a7a6", 200)],
+        }
+        res2 = links.position(
+            b2, rep, db_moves={"g7g6"}, db_moves_fn=lambda b: fake_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        via_g6 = res2["White"]["via"].get("g7g6")
+        self.assertIsNotNone(via_g6)
+        self.assertFalse(via_g6["forced"])
+        self.assertEqual(via_g6["san"], ["Nc3", "Nf6"])
+        self.assertAlmostEqual(via_g6["share"], 0.8)
+
+        # mark_tree annotates lines, ready, and via on tree nodes too
+        tree = [{"uci": "g7g6", "kids": []}]
+        links.mark_tree(tree, b2.copy(), rep, db_moves_fn=lambda b: fake_db.get(chess.polyglot.zobrist_hash(b), []))
+        self.assertEqual(tree[0]["via"]["White"]["san"], ["Nc3", "Nf6"])
+        self.assertAlmostEqual(tree[0]["via"]["White"]["share"], 0.8)
 
 
 class TestGames(unittest.TestCase):

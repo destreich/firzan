@@ -448,6 +448,12 @@ mixinMethods(FirzanApp, class ViewerMethods {
         const { xp } = this.gvXp;
         this.drillLines(this.gvXp._xpYours().lines, this.gvXp._xpSideName(), xp.at ? this.gvXp._xpLabel(xp.at - 1) : "");
         return;
+      } else if ((el = hit("xp-reply"))) {
+        e.stopPropagation();
+        const parentLine = el.dataset.xpParent ? el.dataset.xpParent.split(" ").filter(Boolean) : null;
+        const parentLines = el.dataset.xpLines ? el.dataset.xpLines.split(",").filter(Boolean) : null;
+        this.gvXp._xpAddReply(el.dataset.xpReply, parentLine, parentLines);
+        return;
       } else if ((el = hit("line"))) return void this._gvPlay(el.dataset.line.split(" "));
       else if ((el = hit("uci"))) return void this._gvPlay([el.dataset.uci]);
       else return;

@@ -85,8 +85,9 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     this._initBoardSetup();
   }
 
-  // `card`: open the book at this exercise or line; `create`: it's empty, so begin with the first
-  openBookEditor(kind, name, { card = "", create = false } = {}) {
+  // `card`: open the book at this exercise or line; `create`: it's empty, so begin with the first;
+  // `gameIndex` + `fen`/`uciPath`/`addUci`: jump straight to a position and optionally branch a reply
+  openBookEditor(kind, name, { card = "", create = false, gameIndex = null, fen = "", uciPath = null, addUci = "" } = {}) {
     const { gv } = this;
     const open = gv.page === "book" ? gv.open : gv.kept;
     const same = open?.book && open.book.kind === kind && open.book.name === name;
@@ -95,8 +96,36 @@ mixinMethods(FirzanApp, class BookEditorMethods {
       gv.book = { kind, name, display_name: row?.display_name || name, items: [], cards: new Map(), removed: [] };
       document.getElementById("bk-find").value = "";
     } else open.book.display_name = this._books(kind).find((b) => b.name === name)?.display_name || name;
-    gv.want = { card, create, fresh: !same };
+    gv.want = { card, create, gameIndex, fen, uciPath, addUci, fresh: !same };
     this.showPage("book");
+  }
+
+  // Find a node in `root` matching a UCI path or board position (first 4 FEN fields)
+  _bkFindPositionNode(root, uciPath, fen) {
+    if (!root) return null;
+    if (Array.isArray(uciPath)) {
+      let cur = root;
+      let ok = true;
+      for (const uci of uciPath) {
+        const next = cur.children?.find((c) => c.uci === uci);
+        if (!next) {
+          ok = false;
+          break;
+        }
+        cur = next;
+      }
+      if (ok) return cur;
+    }
+    if (fen) {
+      const target = fen.split(" ").slice(0, 4).join(" ");
+      const stack = [root];
+      while (stack.length) {
+        const node = stack.pop();
+        if (node.fen && node.fen.split(" ").slice(0, 4).join(" ") === target) return node;
+        for (let i = (node.children?.length || 0) - 1; i >= 0; i--) stack.push(node.children[i]);
+      }
+    }
+    return null;
   }
 
   // The page is shown: with what was asked for, or as it was left
@@ -117,8 +146,16 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     document.getElementById("bk-new").textContent = BK_NAMES[gv.book.kind].add;
     this._xpOpenDb().then(() => this._gvTree(true));
     const row = want.card && [...this.state.exercises, ...this.state.openings].find((c) => c.id === want.card);
-    await this._bkOpen(row ? row.game_index : gv.open?.index || 1, { card: want.card, again: true });
+    const targetIdx = want.gameIndex || (row ? row.game_index : gv.open?.index || 1);
+    await this._bkOpen(targetIdx, { card: want.card, again: true });
     if (want.create && !gv.open) this._bkNew();
+    if (gv.open && (want.uciPath || want.fen || want.addUci)) {
+      const parent = this._bkFindPositionNode(gv.open.tree, want.uciPath, want.fen);
+      if (parent) {
+        this._gvShow(parent, true);
+        if (want.addUci) await this._gvPlay([want.addUci]);
+      }
+    }
   }
 
   // ------------------------------------------------------------- opening an exercise or a chapter

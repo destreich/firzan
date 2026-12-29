@@ -196,7 +196,27 @@ class Explorer:
         games ("search": true) until it's asked for with search=True."""
         return self.position_with_board(db_id, moves, search=search, start=start, games=games)[0]
 
-    def position_with_board(self, db_id, moves, search=False, start="", games=True):
+    @staticmethod
+    def _moves_lookup(reader):
+        """Memoized Zobrist -> [(uci, total_games)] lookup for fast transposition checks."""
+        cache = {}
+
+        def lookup(board):
+            key = chess.polyglot.zobrist_hash(board)
+            cached = cache.get(key)
+            if cached is not None:
+                return cached
+            found = reader.position_cells(key)
+            rows = sorted(
+                ((uci, sum(cells.values())) for uci, cells in found if uci),
+                key=lambda item: -item[1],
+            ) if found else []
+            cache[key] = rows
+            return rows
+
+        return lookup
+
+    def position_with_board(self, db_id, moves, search=False, start="", games=True, annotate=None):
         """Like `position`, also returning the final `chess.Board` so callers don't re-parse FEN."""
         board, keys, sans = _board(moves, start)
         name = opening_names.latest(keys)
@@ -215,6 +235,8 @@ class Explorer:
                 ids = self._rare(reader, db_id, board, keys, moves, search)
                 if ids is None:
                     out["search"] = True
+                    if annotate is not None:
+                        annotate(out, board, self._moves_lookup(reader))
                     return out, board
                 found = self._replayed(reader, ids, keys[-1])
             for m in found["moves"]:
@@ -227,6 +249,8 @@ class Explorer:
             if games:
                 out["top"] = found["top"] or self._top(reader, reader.game_ids(found) if ids is None else ids)
                 out["games"] = {i: reader.game_summary(i) for i in {i for top in out["top"] for i in top}}
+            if annotate is not None:
+                annotate(out, board, self._moves_lookup(reader))
         return out, board
 
     @staticmethod
@@ -361,13 +385,16 @@ class Explorer:
         moves deep. The line with the most games is always the next to grow."""
         return self.tree_with_board(db_id, moves, band=band, era=era, start=start)[0]
 
-    def tree_with_board(self, db_id, moves, band=0, era=0, start=""):
+    def tree_with_board(self, db_id, moves, band=0, era=0, start="", annotate=None):
         """Like `tree`, also returning the starting `chess.Board` for `links.mark_tree`."""
         if band not in BANDS or era not in (0, 1, 2):
             raise ValueError("No such filter")
         board, _, _ = _board(moves, start)
         with self.library.using(db_id) as reader:
-            return {"lines": self._grow(reader, board, band, era)}, board
+            out = {"lines": self._grow(reader, board, band, era)}
+            if annotate is not None:
+                annotate(out, board, self._moves_lookup(reader))
+            return out, board
 
     @staticmethod
     def _grow(reader, start, band, era):

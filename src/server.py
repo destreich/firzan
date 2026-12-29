@@ -701,14 +701,26 @@ class AppState:
 
     def explorer_position(self, db, moves, search=False, start="", games=True):
         """A position on the Explorer page, with what your training has on it."""
-        out, board = self.explorer.position_with_board(db, moves, search=search, start=start, games=games)
         repertoire, my_games, since = self._explorer_indexes()
-        out["yours"] = links_mod.position(board, repertoire, my_games, since)
+
+        def annotate(out, board, db_moves_fn):
+            played = {m["uci"] for m in out["moves"]}
+            out["yours"] = links_mod.position(
+                board, repertoire, my_games, since, db_moves=played, db_moves_fn=db_moves_fn,
+            )
+
+        out, _ = self.explorer.position_with_board(
+            db, moves, search=search, start=start, games=games, annotate=annotate,
+        )
         return out
 
     def explorer_tree(self, db, moves, band, era, start=""):
-        out, board = self.explorer.tree_with_board(db, moves, band, era, start)
-        links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
+        repertoire = self._explorer_repertoire()
+
+        def annotate(out, board, db_moves_fn):
+            links_mod.mark_tree(out["lines"], board, repertoire, db_moves_fn=db_moves_fn)
+
+        out, _ = self.explorer.tree_with_board(db, moves, band, era, start, annotate=annotate)
         return out
 
     @atomic

@@ -200,6 +200,26 @@
 .xp-book > span:last-child { color: var(--text-muted); font-size: var(--fs-sm); }
 .xp-book.is-transposed .xp-chip { opacity: 0.6; }
 .xp-chip.is-new { background: var(--field); color: var(--text-muted); }
+.xp-via { color: var(--text-muted); font-size: var(--fs-sm); }
+.xp-via b { color: var(--text); font-weight: 600; }
+.xp-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.42rem;
+  border: 1px dashed color-mix(in srgb, var(--warn) 65%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.xp-reply-btn:hover {
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  border-color: var(--warn);
+}
 .xp-rep { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; min-height: 2.2rem; padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-md); }
 .xp-rep > span:first-child { margin-right: auto; }
 .xp-rep b { color: var(--text-strong); font-weight: 600; }
