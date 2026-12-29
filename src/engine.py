@@ -19,7 +19,6 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict
-from contextlib import closing
 from dataclasses import dataclass
 
 import chess
@@ -192,15 +191,19 @@ def _score_out(score, turn):
     }
 
 
-def _open_engine(path):
+def _open_engine(path, *, low_priority=False):
     kwargs = {"timeout": OPEN_TIMEOUT}
     if os.name == "nt":
-        # No console window from the windowed app
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # No console window from the windowed app; background batch workers yield CPU via BelowNormal
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if low_priority:
+            flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        kwargs["creationflags"] = flags
     return chess.engine.SimpleEngine.popen_uci(path, **kwargs)
 
 
-SEARCH_TICK = 0.02     # how often a running search is looked at
+SEARCH_TICK_MIN = 0.002    # fast initial wake-up so short searches don't waste 20-31ms sleeping
+SEARCH_TICK = 0.01         # max sleep interval while polling `stopped()` during long searches
 
 
 class Stopped(Exception):
@@ -211,13 +214,23 @@ def search(eng, board, depth, stopped=None, **kwargs):
     """Look at `board` to `depth`: python-chess's info for each line, best first. A depth can take long in
     a difficult position, so `stopped()` is asked all along; once it's true, the search ends with Stopped."""
     with eng.analysis(board, chess.engine.Limit(depth=depth), **kwargs) as analysis:
+        if stopped is None:
+            while analysis.next() is not None:
+                pass
+            return analysis.multipv
+        tick = SEARCH_TICK_MIN
         while True:
+            got_info = False
             while not analysis.would_block():
+                got_info = True
                 if analysis.next() is None:      # raises if the engine died
                     return analysis.multipv
-            if stopped and stopped():
+            if stopped():
                 raise Stopped
-            time.sleep(SEARCH_TICK)
+            if got_info:
+                tick = SEARCH_TICK_MIN
+            time.sleep(tick)
+            tick = min(SEARCH_TICK, tick * 2)
 
 
 class Grader:
@@ -422,39 +435,68 @@ class EvalStore:
     def __init__(self, path=None):
         self._path = path
         self._memory = None if path else {}
+        self._db = None
         self._lock = threading.Lock()
 
-    def _connect(self):
+    def _connect_locked(self):
+        if self._db is not None:
+            return self._db
         common.ensure_parent_dir(self._path)
-        db = sqlite3.connect(self._path)
+        db = sqlite3.connect(self._path, timeout=10.0, check_same_thread=False)
         try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("CREATE TABLE IF NOT EXISTS evals(pos TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID")
         except sqlite3.Error:
             db.close()
             raise
+        self._db = db
         return db
+
+    def close(self):
+        with self._lock:
+            db, self._db = self._db, None
+        if db is not None:
+            try:
+                db.close()
+            except sqlite3.Error:
+                pass
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def _give_up(self, exc):
         """The file can't be used: keep what is found for this session only."""
+        db, self._db = self._db, None
+        if db is not None:
+            try:
+                db.close()
+            except sqlite3.Error:
+                pass
         common.log_event(f"Saved evaluations can't be used: {exc!r}", os.path.dirname(self._path))
         self._memory = {}
 
     def _read(self, keys):
         """Results from when searches were timed ("seconds") count as depth 0: each went as deep as it got,
         so the next analysis replaces them."""
+        if not keys:
+            return {}
         if self._memory is None:
             try:
-                with closing(self._connect()) as db:
-                    out = {}
-                    for i in range(0, len(keys), 500):
-                        part = keys[i:i + 500]
-                        marks = ",".join("?" * len(part))
-                        for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
-                            ev = json.loads(body)
-                            if ev.pop("seconds", None) is not None:
-                                ev["depth"] = 0
-                            out[pos] = ev
-                    return out
+                db = self._connect_locked()
+                out = {}
+                for i in range(0, len(keys), 500):
+                    part = keys[i:i + 500]
+                    marks = ",".join("?" * len(part))
+                    for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
+                        ev = json.loads(body)
+                        if ev.pop("seconds", None) is not None:
+                            ev["depth"] = 0
+                        out[pos] = ev
+                return out
             except (sqlite3.Error, OSError, ValueError) as exc:
                 self._give_up(exc)
         return {k: self._memory[k] for k in keys if k in self._memory}
@@ -469,8 +511,8 @@ class EvalStore:
         with self._lock:
             if self._memory is None:
                 try:
-                    with closing(self._connect()) as db:
-                        return {pos: json.loads(body) for pos, body in db.execute("SELECT pos, body FROM evals")}
+                    db = self._connect_locked()
+                    return {pos: json.loads(body) for pos, body in db.execute("SELECT pos, body FROM evals")}
                 except (sqlite3.Error, OSError, ValueError) as exc:
                     self._give_up(exc)
             return dict(self._memory)
@@ -480,6 +522,8 @@ class EvalStore:
         self.put_all([(fen, ev)])
 
     def put_all(self, found):
+        if not found:
+            return
         with self._lock:
             known = self._read(sorted({eval_key(f) for f, _ in found}))
             new = {}
@@ -491,7 +535,8 @@ class EvalStore:
                 new[key] = ev
             if self._memory is None:
                 try:
-                    with closing(self._connect()) as db, db:
+                    db = self._connect_locked()
+                    with db:
                         db.executemany("INSERT OR REPLACE INTO evals VALUES (?,?)",
                                        ((k, json.dumps(v, separators=(",", ":"))) for k, v in new.items()))
                     return

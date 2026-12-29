@@ -2479,6 +2479,7 @@ class DrillsServer:
         self.app_state.live.stop(wait=5.0)
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
+        self.app_state.evals.close()
         self.app_state.lichess.stop(timeout=2)
         self.app_state.explorer.close()
         self.app_state.refdb.close()

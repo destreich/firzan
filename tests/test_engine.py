@@ -475,6 +475,19 @@ class TestEvalStore(unittest.TestCase):
         self.assertFalse(os.path.exists(old))
         store.adopt(old, lambda g: None)
 
+    def test_persistent_connection_reuses_handle_and_survives_close_reopen(self):
+        store = engine.EvalStore(self.path)
+        self.addCleanup(store.close)
+        store.put(self.A, {"cp": 15, "mate": None, "pv": [], "depth": 18})
+        db1 = store._db
+        self.assertIsNotNone(db1)
+        store.put(self.B, {"cp": -12, "mate": None, "pv": [], "depth": 18})
+        self.assertIs(store._db, db1)  # single persistent connection reused
+        store.close()
+        self.assertIsNone(store._db)
+        # Reopening on next get/put works seamlessly
+        self.assertEqual(store.get([self.A, self.B])[engine.eval_key(self.B)]["cp"], -12)
+
 
 @unittest.skipUnless(engine.DETECTED_ENGINE, "Stockfish is not installed")
 class TestRealEngine(unittest.TestCase):
