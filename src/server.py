@@ -701,15 +701,59 @@ class AppState:
 
     def explorer_position(self, db, moves, search=False, start="", games=True):
         """A position on the Explorer page, with what your training has on it."""
-        out, board = self.explorer.position_with_board(db, moves, search=search, start=start, games=games)
         repertoire, my_games, since = self._explorer_indexes()
-        out["yours"] = links_mod.position(board, repertoire, my_games, since)
+
+        def annotate(out, board, db_moves_fn):
+            totals = sorted(((m["uci"], sum(m["cells"][1::2])) for m in out["moves"]), key=lambda item: -item[1])
+            played = {uci for uci, _ in totals[:20]}
+            out["yours"] = links_mod.position(
+                board, repertoire, my_games, since, db_moves=played, db_moves_fn=db_moves_fn,
+            )
+
+        out, _ = self.explorer.position_with_board(
+            db, moves, search=search, start=start, games=games, annotate=annotate,
+        )
         return out
 
     def explorer_tree(self, db, moves, band, era, start=""):
-        out, board = self.explorer.tree_with_board(db, moves, band, era, start)
-        links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
+        repertoire = self._explorer_repertoire()
+
+        def annotate(out, board, db_moves_fn):
+            links_mod.mark_tree(out["lines"], board, repertoire, db_moves_fn=db_moves_fn)
+
+        out, _ = self.explorer.tree_with_board(db, moves, band, era, start, annotate=annotate)
         return out
+
+    def explorer_game_detail(self, db, number):
+        """Build a temporary Guess-the-Move detail payload directly from a reference DB game."""
+        game_data = self.explorer.game(db, number)
+        pgn = explore_mod.game_to_pgn(game_data)
+        parsed, _ = games_mod.load_games_pgn_text(pgn, "__explorer__")
+        if not parsed:
+            raise ValueError("Could not read that game")
+        g = parsed[0]
+        tree = serialize_tree(g.root)
+        with self.lock:
+            row = self._serialize_game_row(g)
+            row.update({
+                "db_label": "Explorer (unsaved)",
+                "temporary": True,
+                "explorer_game": {"db": db, "id": number},
+                "tree": tree,
+                "pgn": pgn,
+                "last_attempt": None,
+                "attempts": 0,
+                "best_pct": None,
+                "last_pct": None,
+                "best_match_pct": None,
+                "best_side": None,
+                "last_played": None,
+            })
+            rep_idx = self._get_rep_index()
+            row["repertoire_exit"] = {
+                side: games_mod.repertoire_exit(g.root, rep_idx[side], side) for side in ("White", "Black")
+            }
+            return row
 
     @atomic
     def _carry_over_opening_progress(self, line_history):

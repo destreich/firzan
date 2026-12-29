@@ -14,6 +14,7 @@ import lichess
 
 SIDES = ("White", "Black")
 ALWAYS = 1 << 62   # the time of a game that counts whatever the period
+MIN_TWO_PLY_SAMPLES = 5  # ignore tiny filtered sidelines when estimating 2-ply transposition share
 
 
 def _key(board):
@@ -140,25 +141,153 @@ class Links:
         return self._get("games", version, lambda: Games(load()))
 
 
-def position(board, repertoire, games=None, since=0):
+def _ancestor_keys(board):
+    """Transposition keys for `board` and every earlier position on its move stack."""
+    keys = {_key(board)}
+    if board.move_stack:
+        walk = board.copy()
+        while walk.move_stack:
+            walk.pop()
+            keys.add(_key(walk))
+    return keys
+
+
+def _find_transposition(board, side, repertoire, db_moves_fn=None, exclude_keys=()):
+    """Find a 1-ply forced or 2-ply conditional way for `side` to transpose back into prepared lines.
+
+    `board` is the position after an opponent move (so it is `side`'s turn to move).
+    - 1-ply forced: `side` has a legal move landing directly in `repertoire.through[side]`.
+    - 2-ply conditional: one of `side`'s top DB replies leads to opponent replies where at least one
+      lands in `repertoire.through[side]` with a prepared move ready (`repertoire.moves[side]`); returns
+      the combined share of opponent replies that transpose so the UI suppresses gap warnings only when
+      `share >= 0.70`.
+    """
+    through = repertoire.through[side]
+    if not through:
+        return None
+    legal = list(board.legal_moves)
+    if not legal:
+        return None
+
+    # 1-ply forced transposition: side controls this move, so the opponent cannot stop it.
+    hits_1 = []  # [(move, lines)]
+    for r1 in legal:
+        board.push(r1)
+        try:
+            k1 = _key(board)
+            lines = through.get(k1) if k1 not in exclude_keys else None
+        finally:
+            board.pop()
+        if lines:
+            hits_1.append((r1, lines))
+    if hits_1:
+        if len(hits_1) == 1:
+            r1, lines = hits_1[0]
+        else:
+            db_counts = dict(db_moves_fn(board)) if db_moves_fn is not None else {}
+            r1, lines = max(hits_1, key=lambda item: (db_counts.get(item[0].uci(), 0), len(item[1])))
+        return {"san": [board.san(r1)], "uci": [r1.uci()], "forced": True, "share": 1.0, "lines": lines}
+
+    side_moves = repertoire.moves[side]
+    if db_moves_fn is None or not side_moves:
+        return None
+
+    # 2-ply conditional transposition: check top 6 DB moves for `side`, then opponent replies.
+    top_r1 = db_moves_fn(board)[:6]
+    best_2 = None  # ((share, n1, top_n2), r1, r2, share, lines2)
+    for uci1, n1 in top_r1:
+        if n1 < MIN_TWO_PLY_SAMPLES:
+            continue
+        try:
+            r1 = board.parse_uci(uci1)
+        except ValueError:
+            continue
+        if not r1:
+            continue
+        board.push(r1)
+        try:
+            opp_moves = db_moves_fn(board)
+            total_opp = sum(n for _, n in opp_moves)
+            covered_n = 0
+            top_r2 = None  # (n2, r2, lines2)
+            if total_opp >= MIN_TWO_PLY_SAMPLES:
+                for uci2, n2 in opp_moves:
+                    try:
+                        r2 = board.parse_uci(uci2)
+                    except ValueError:
+                        continue
+                    if not r2:
+                        continue
+                    board.push(r2)
+                    try:
+                        k2 = _key(board)
+                        lines2 = through.get(k2) if (k2 in side_moves and k2 not in exclude_keys) else None
+                    finally:
+                        board.pop()
+                    if lines2:
+                        covered_n += n2
+                        if top_r2 is None or n2 > top_r2[0]:
+                            top_r2 = (n2, r2, lines2)
+        finally:
+            board.pop()
+        if top_r2 is not None and covered_n > 0:
+            share = covered_n / total_opp
+            cand = ((share, n1, top_r2[0]), r1, top_r2[1], share, top_r2[2])
+            if best_2 is None or cand[0] > best_2[0]:
+                best_2 = cand
+    if best_2 is not None:
+        _, r1, r2, share, lines2 = best_2
+        san1 = board.san(r1)
+        board.push(r1)
+        try:
+            san2 = board.san(r2)
+        finally:
+            board.pop()
+        return {
+            "san": [san1, san2],
+            "uci": [r1.uci(), r2.uci()],
+            "forced": False,
+            "share": round(share, 3),
+            "lines": lines2,
+        }
+    return None
+
+
+def position(board, repertoire, games=None, since=0, db_moves=None, db_moves_fn=None):
     """For each side: the lines through a position ("lines"), and for each move that matters to you
     ("moves"): the lines it leads into, whether your lines play it from here ("direct") or get to the
     same position by another move order, whether you have a move ready after it ("ready"), and your
-    own results with it ("you")."""
+    own results with it ("you"). Also includes "via" for unanswered opponent replies that transpose
+    back into the repertoire within 1–2 plies."""
     here = _key(board)
-    out = {side: {"lines": repertoire.through[side].get(here, []), "moves": {}} for side in SIDES}
+    ancestors = _ancestor_keys(board)
+    turn_is_white = board.turn == chess.WHITE
+    out = {side: {"lines": repertoire.through[side].get(here, []), "moves": {}, "via": {}} for side in SIDES}
     for move in board.legal_moves:
+        uci = move.uci()
         board.push(move)
-        after = _key(board)
-        board.pop()
-        for side in SIDES:
-            lines = repertoire.through[side].get(after)
-            if lines:
-                out[side]["moves"][move.uci()] = {
-                    "lines": lines,
-                    "direct": move.uci() in repertoire.moves[side].get(here, ()),
-                    "ready": after in repertoire.moves[side],
-                }
+        try:
+            after = _key(board)
+            for side in SIDES:
+                lines = repertoire.through[side].get(after)
+                ready = after in repertoire.moves[side]
+                if lines:
+                    out[side]["moves"][uci] = {
+                        "lines": lines,
+                        "direct": uci in repertoire.moves[side].get(here, ()),
+                        "ready": ready,
+                    }
+                if (
+                    not ready
+                    and out[side]["lines"]
+                    and (turn_is_white != (side == "White"))
+                    and (db_moves is None or uci in db_moves)
+                ):
+                    trans = _find_transposition(board, side, repertoire, db_moves_fn, exclude_keys=ancestors)
+                    if trans is not None:
+                        out[side]["via"][uci] = trans
+        finally:
+            board.pop()
     if games is not None:
         for side, played in games.from_position(here, since).items():
             for uci, result in played.items():
@@ -166,14 +295,41 @@ def position(board, repertoire, games=None, since=0):
     return out
 
 
-def mark_tree(nodes, board, repertoire):
-    """Adds to each move of an Explorer tree the sides whose lines reach the position after it."""
+def mark_tree(nodes, board, repertoire, db_moves_fn=None, _ancestors=None):
+    """Adds to each move of an Explorer tree the sides whose lines reach the position after it,
+    along with line ids, whether a reply is ready, and any 1–2 ply transposition back into book."""
+    if not nodes:
+        return
+    parent_key = _key(board)
+    parent_fen = board.fen()
+    parent_turn_white = board.turn == chess.WHITE
+    ancestors = _ancestor_keys(board) if _ancestors is None else _ancestors
     for node in nodes:
         board.push_uci(node["uci"])
-        key = _key(board)
-        node["book"] = [side for side in SIDES if key in repertoire.through[side]]
-        mark_tree(node["kids"], board, repertoire)
-        board.pop()
+        try:
+            key = _key(board)
+            node["book"] = [side for side in SIDES if key in repertoire.through[side]]
+            node["lines"] = {side: repertoire.through[side][key] for side in SIDES if key in repertoire.through[side]}
+            node["ready"] = [side for side in SIDES if key in repertoire.moves[side]]
+            via = {}
+            unanswered = False
+            for side in SIDES:
+                if (
+                    parent_key in repertoire.through[side]
+                    and (parent_turn_white != (side == "White"))
+                    and key not in repertoire.moves[side]
+                ):
+                    unanswered = True
+                    trans = _find_transposition(board, side, repertoire, db_moves_fn, exclude_keys=ancestors)
+                    if trans is not None:
+                        via[side] = trans
+            if unanswered:
+                node["parent_fen"] = parent_fen
+            if via:
+                node["via"] = via
+            mark_tree(node["kids"], board, repertoire, db_moves_fn, ancestors | {key})
+        finally:
+            board.pop()
 
 
 def since(months, now_ms):

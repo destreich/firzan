@@ -3381,8 +3381,9 @@ test("explorer: your repertoire, your games, drilling the lines through a positi
   await play("e2e4", "e7e5", "g1f3", "b8c6");
   const mine = page.locator('.xp-moves tr[data-uci="f1b5"]');
   await expect(mine).toContainText("No games");
-  await expect(mine.locator(".xp-book")).toContainText("2 lines");
-  await expect(mine).toContainText("100% of 4");
+  await expect(mine.locator(".xp-book")).toContainText("2");
+  await expect(mine.locator(".xp-own")).toContainText("100%");
+  await expect(mine.locator(".xp-own-of")).toHaveText("4");
   await play("f1b5");
   await expect(page.locator(".xp-rep")).toContainText(/You've prepared for (a6, Nf6|Nf6, a6)/);
   await page.click('#xp-side [data-v="black"]'); // no Black repertoire here
@@ -3621,7 +3622,10 @@ test("explorer: popularity only shows where there are enough games to compare", 
       app.xp.data = { fen: "8/8/8/8/8/8/8/8 w - - 0 1", legal: {}, path: [], moves: [{ uci: "e2e4", san: "e4", cells, ratings: {} }], ended: [], top: [[], [], []], games: {}, opening: null };
       const el = document.createElement("div");
       el.innerHTML = app._xpPositionHtml();
-      return [el.querySelectorAll(".xp-charts").length, el.querySelectorAll("[data-xp-chart]:disabled").length];
+      return [
+        el.querySelectorAll(".xp-pop-card .xp-lg-svg").length,
+        el.querySelectorAll(".xp-pop-card h3").length === 1 && el.querySelector(".xp-pop-card h3")?.textContent === "Popularity by year" ? 1 : 0,
+      ];
     };
     app.xp.current = { games: 1000 };
     return [at(5, 9), at(20, 2), at(20, 3)];

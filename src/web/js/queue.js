@@ -272,6 +272,11 @@ mixinMethods(FirzanApp, class QueueMethods {
     this.renderQueueTable();
 
     if (this._browsing) return;
+    if (keepCurrent && this.isGamesMode() && this.currentDetail?.temporary) {
+      this._highlightQueueRow(null);
+      this._updateBoardFooter();
+      return;
+    }
     if (keepCurrent && this.currentRow) {
       const updated = this.filtered.find((e) => e.id === this.currentRow.id);
       if (updated) {
@@ -513,7 +518,7 @@ mixinMethods(FirzanApp, class QueueMethods {
   // Openings with only some lines in the queue: the ones through a position on the Explorer page.
   // The ones giving you most trouble come first, then the weakest memory; new ones come last.
   // `move`: what the lines have in common ("" for every line); `label`: what to call that
-  drillLines(ids, side, move, label = `Through ${move}`) {
+  drillLines(ids, side, move, label = null) {
     const rows = this.state.openings.filter((r) => ids.includes(r.id) && r.state !== "retired");
     if (!rows.length) return;
     this.showPage("openings", true);
@@ -524,7 +529,8 @@ mixinMethods(FirzanApp, class QueueMethods {
     document.getElementById("filter-order").value = "hardest";
     document.getElementById("filter-hide-retired").checked = true;
     // Not saved: your own filters come back with the next page you open
-    if (move) this._lineScope = { ids: new Set(rows.map((r) => r.id)), move, label };
+    const scopeLabel = label || (move ? `Through ${move}` : "");
+    if (scopeLabel) this._lineScope = { ids: new Set(rows.map((r) => r.id)), move: move || "", label: scopeLabel };
     this._renderLineScope();
     this.startQueue();
   }

@@ -196,7 +196,32 @@ class Explorer:
         games ("search": true) until it's asked for with search=True."""
         return self.position_with_board(db_id, moves, search=search, start=start, games=games)[0]
 
-    def position_with_board(self, db_id, moves, search=False, start="", games=True):
+    @staticmethod
+    def _moves_lookup(reader, band=0, era=0):
+        """Memoized Zobrist -> [(uci, total_games)] lookup for fast transposition checks."""
+        cache = {}
+        filtered = band != 0 or era != 0
+
+        def lookup(board):
+            key = chess.polyglot.zobrist_hash(board)
+            cached = cache.get(key)
+            if cached is not None:
+                return cached
+            found = reader.position_cells(key)
+            if found:
+                rows = [
+                    (uci, sum(_count(cells, band, era)) if filtered else sum(cells.values()))
+                    for uci, cells in found if uci
+                ]
+                rows = sorted((r for r in rows if r[1] > 0), key=lambda item: -item[1])
+            else:
+                rows = []
+            cache[key] = rows
+            return rows
+
+        return lookup
+
+    def position_with_board(self, db_id, moves, search=False, start="", games=True, annotate=None):
         """Like `position`, also returning the final `chess.Board` so callers don't re-parse FEN."""
         board, keys, sans = _board(moves, start)
         name = opening_names.latest(keys)
@@ -215,6 +240,8 @@ class Explorer:
                 ids = self._rare(reader, db_id, board, keys, moves, search)
                 if ids is None:
                     out["search"] = True
+                    if annotate is not None:
+                        annotate(out, board, self._moves_lookup(reader))
                     return out, board
                 found = self._replayed(reader, ids, keys[-1])
             for m in found["moves"]:
@@ -227,14 +254,20 @@ class Explorer:
             if games:
                 out["top"] = found["top"] or self._top(reader, reader.game_ids(found) if ids is None else ids)
                 out["games"] = {i: reader.game_summary(i) for i in {i for top in out["top"] for i in top}}
+            if annotate is not None:
+                annotate(out, board, self._moves_lookup(reader))
         return out, board
 
     @staticmethod
     def _top(reader, ids):
-        """The highest-rated games of each era; those without both ratings come last."""
-        rows = [(-(we + be) if we and be else 0, i, year) for i, we, be, year in reader.ratings(ids)]
+        """The highest-rated games of each era; dated rated games outrank undated ones, and unrated come last."""
+        rows = [
+            (0 if (we and be and year) else 1 if (we and be) else 2 if year else 3,
+             -(we + be) if (we and be) else 0, i, year)
+            for i, we, be, year in reader.ratings(ids)
+        ]
         rows.sort()
-        return [[i for _, i, year in rows if not since or year >= since][:TOP_COUNT] for since in (0, 2010, 2020)]
+        return [[i for _, _, i, year in rows if not since or year >= since][:TOP_COUNT] for since in (0, 2010, 2020)]
 
     # ------------------------------------------------------------------ rare positions
 
@@ -361,13 +394,16 @@ class Explorer:
         moves deep. The line with the most games is always the next to grow."""
         return self.tree_with_board(db_id, moves, band=band, era=era, start=start)[0]
 
-    def tree_with_board(self, db_id, moves, band=0, era=0, start=""):
+    def tree_with_board(self, db_id, moves, band=0, era=0, start="", annotate=None):
         """Like `tree`, also returning the starting `chess.Board` for `links.mark_tree`."""
         if band not in BANDS or era not in (0, 1, 2):
             raise ValueError("No such filter")
         board, _, _ = _board(moves, start)
         with self.library.using(db_id) as reader:
-            return {"lines": self._grow(reader, board, band, era)}, board
+            out = {"lines": self._grow(reader, board, band, era)}
+            if annotate is not None:
+                annotate(out, board, self._moves_lookup(reader, band, era))
+            return out, board
 
     @staticmethod
     def _grow(reader, start, band, era):
@@ -437,6 +473,40 @@ class Explorer:
                 board.push(move)
                 fens.append(board.fen())
         return {**game, "san": sans, "fens": fens, "checks": checks, "at": at or 0}
+
+
+def game_to_pgn(game):
+    """Format an Explorer game dict (`Explorer.game()` output) as a clean standard PGN string."""
+    def esc(val):
+        clean = re.sub(r"[\r\n\x00-\x1f]+", " ", str(val or "?")).strip() or "?"
+        return clean.replace("\\", "\\\\").replace('"', '\\"')
+
+    raw_res = str(game.get("result") or "*").strip()
+    result = raw_res if raw_res in ("1-0", "0-1", "1/2-1/2", "*") else "*"
+    y = f"{game['year']:04d}" if game.get("year") else "????"
+    m = f"{game['month']:02d}" if game.get("month") else "??"
+    d = f"{game['day']:02d}" if game.get("day") else "??"
+    headers = [
+        ("Event", game.get("event") or "?"),
+        ("Site", game.get("site") or "?"),
+        ("Date", f"{y}.{m}.{d}"),
+        ("Round", game.get("round") or "?"),
+        ("White", game.get("white") or "?"),
+        ("Black", game.get("black") or "?"),
+        ("Result", result),
+    ]
+    if game.get("white_elo"):
+        headers.append(("WhiteElo", str(game["white_elo"])))
+    if game.get("black_elo"):
+        headers.append(("BlackElo", str(game["black_elo"])))
+    tokens = []
+    for ply, san in enumerate(game.get("san") or ()):
+        if ply % 2 == 0:
+            tokens.append(f"{ply // 2 + 1}.")
+        tokens.append(san)
+    tokens.append(result)
+    head = "\n".join(f'[{k} "{esc(v)}"]' for k, v in headers)
+    return f"{head}\n\n{' '.join(tokens)}\n"
 
 
 def move_list(text):

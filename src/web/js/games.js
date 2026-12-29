@@ -251,6 +251,37 @@ mixinMethods(FirzanApp, class GameMethods {
     return (name || "").split(",")[0].trim() || side;
   }
 
+  // Launch an unsaved Explorer model game directly in Guess the Move (temporary: optional save)
+  startTemporaryGame(detail, { side = "", startMove = 1 } = {}) {
+    this.showPage("games", true, false, false);
+    this._setBrowsing(false);
+    this.filtered = this._computeFilteredQueue();
+    this.renderSummary();
+    this.renderQueueTable();
+    this._calc = null;
+    this._evalGraphHide();
+    this._clearTimers();
+    this._drillToken++;
+    this._queuePanel = null;
+    this._drillTouched = false;
+    this.currentRow = detail;
+    this._highlightQueueRow(null);
+    this.currentDetail = detail;
+    this._newAttempt(detail, true);
+    this.nodeIndex = indexTree(detail.tree);
+    this._startGameSetup(detail);
+    if (this._gamePrefs) {
+      if (side) this._gamePrefs.side = side === "Black" ? "Black" : "White";
+      this._gamePrefs.fromRep = false;
+      this._gamePrefs.startMove = Math.max(1, startMove || 1);
+      this._gameRenderSetup(true, true);
+      if (this._gameStartNode(this._gamePrefs.side, this._gamePrefs.startMove)) {
+        this.gameStart();
+      }
+    }
+    this._recallControls();
+  }
+
   _startGameSetup(d) {
     this._clearPausedGame();
     this._gameVarCollapsed = false;
@@ -944,7 +975,7 @@ mixinMethods(FirzanApp, class GameMethods {
     const box = document.getElementById("feedback-box");
     const wrap = document.createElement("span");
     wrap.className = "fb-misses";
-    const drillBtn = `<button type="button" class="btn btn-secondary btn-xs miss-drill-btn" ` +
+    const drillBtn = d.temporary ? "" : `<button type="button" class="btn btn-secondary btn-xs miss-drill-btn" ` +
       `title="Open these missed moves on the Drills page">Drill misses</button>`;
     wrap.innerHTML = `<span class="fb-misses-label">Missed:</span>` + missed
       .map((n) => `<button type="button" class="miss-chip" title="Jump to this missed move on the game board." data-nid="${n.nid}">${escapeHtml(n.move_label)}</button>`)
@@ -982,7 +1013,7 @@ mixinMethods(FirzanApp, class GameMethods {
 
   async _recordGameAttempt() {
     const g = this.game;
-    if (!g || g.recorded) return null;
+    if (!g || g.recorded || this.currentDetail?.temporary) return null;
     g.recorded = true;
     try {
       const res = await this._reliablePost("/api/game/record", {

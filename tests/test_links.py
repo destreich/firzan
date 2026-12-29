@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import chess
+import chess.polyglot
 
 import links
 import repertoire
@@ -90,6 +91,124 @@ class TestRepertoire(unittest.TestCase):
         links.mark_tree(tree, chess.Board(), self.book)
         self.assertEqual([tree[0]["book"], *(k["book"] for k in tree[0]["kids"]), tree[1]["book"]],
                          [["White"], ["White"], [], ["Black"]])
+
+    def test_one_ply_forced_and_two_ply_conditional_transpositions(self):
+        # Black repertoire covers 1. d4 d5 2. c4 e6 3. Nf3 Nf6 (QGD).
+        # If White plays 1. d4 d5 2. Nf3 Nf6 3. c4, Black's 3...e6 forces a 1-ply transposition!
+        qgd = (
+            '[Event "QGD"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 *\n\n'
+            '[Event "London"]\n[Result "*"]\n\n1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 *\n'
+        )
+        pirc = '[Event "Pirc"]\n[Result "*"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Nf3 Bg7 5. Be2 *\n'
+        rep = links.Repertoire(
+            repertoire.load_repertoire_pgn_text(pirc, "White_Rep")[0]
+            + repertoire.load_repertoire_pgn_text(qgd, "Black_Rep")[0]
+        )
+        # 1-ply forced transposition for Black after 1. d4 d5 2. Nf3 Nf6 (3. c4)
+        b1 = after("d4 d5 Nf3 Nf6")
+        res1 = links.position(b1, rep)
+        via_c4 = res1["Black"]["via"].get("c2c4")
+        self.assertIsNotNone(via_c4)
+        self.assertTrue(via_c4["forced"])
+        self.assertEqual(via_c4["san"], ["e6"])
+        self.assertEqual(via_c4["share"], 1.0)
+
+        # 2-ply conditional transposition for White after 1. e4 d6 2. d4 (2...g6)
+        # After 2...g6, White's 3. Nc3 followed by Black's 3...Nf6 (80%) transposes into Pirc; 3...a6 (20%) does not.
+        b2 = after("e4 d6 d4")
+        after_g6 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6"))
+        after_nc3 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6 Nc3"))
+        fake_db = {
+            after_g6: [("b1c3", 1000)],
+            after_nc3: [("g8f6", 800), ("a7a6", 200)],
+        }
+        res2 = links.position(
+            b2, rep, db_moves={"g7g6"}, db_moves_fn=lambda b: fake_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        via_g6 = res2["White"]["via"].get("g7g6")
+        self.assertIsNotNone(via_g6)
+        self.assertFalse(via_g6["forced"])
+        self.assertEqual(via_g6["san"], ["Nc3", "Nf6"])
+        self.assertAlmostEqual(via_g6["share"], 0.8)
+
+        # mark_tree annotates lines, ready, parent_fen, and via on tree nodes too
+        tree = [{"uci": "g7g6", "kids": []}]
+        links.mark_tree(tree, b2.copy(), rep, db_moves_fn=lambda b: fake_db.get(chess.polyglot.zobrist_hash(b), []))
+        self.assertEqual(tree[0]["via"]["White"]["san"], ["Nc3", "Nf6"])
+        self.assertAlmostEqual(tree[0]["via"]["White"]["share"], 0.8)
+        self.assertEqual(tree[0]["parent_fen"], b2.fen())
+
+    def test_transposition_edge_cases_and_ancestor_cycle_exclusion(self):
+        # 1. Ancestor cycle exclusion: retreating Nf3->g1 after Nf6->g8 must NOT count as a 2-ply transposition
+        # back to the starting position!
+        rep = links.Repertoire(repertoire.load_repertoire_pgn_text(
+            '[Event "Reti"]\n[Result "*"]\n\n1. Nf3 d5 2. c4 *\n', "White_Rep",
+        )[0])
+        b_nf3 = after("Nf3")
+        after_nf6 = chess.polyglot.zobrist_hash(after("Nf3 Nf6"))
+        after_ng1 = chess.polyglot.zobrist_hash(after("Nf3 Nf6 Ng1"))
+        cycle_db = {
+            after_nf6: [("f3g1", 500), ("0000", 999)],   # includes null move "0000" which must be ignored
+            after_ng1: [("f6g8", 500)],                  # returns to start position (an ancestor!)
+        }
+        res_cycle = links.position(
+            b_nf3, rep, db_moves={"g8f6"}, db_moves_fn=lambda b: cycle_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        self.assertNotIn("g8f6", res_cycle["White"]["via"])
+
+        # 2. 2-ply leaf rejection: landing at the END of a line (no prepared reply at k2) must NOT suppress a gap
+        short_rep = links.Repertoire(repertoire.load_repertoire_pgn_text(
+            '[Event "Leaf"]\n[Result "*"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 *\n', "White_Rep",
+        )[0])
+        b2 = after("e4 d6 d4")
+        after_g6 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6"))
+        after_nc3 = chess.polyglot.zobrist_hash(after("e4 d6 d4 g6 Nc3"))
+        leaf_db = {after_g6: [("b1c3", 1000)], after_nc3: [("g8f6", 1000)]}
+        res_leaf = links.position(
+            b2, short_rep, db_moves={"g7g6"}, db_moves_fn=lambda b: leaf_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        self.assertNotIn("g7g6", res_leaf["White"]["via"])
+
+        # 3. Checkmate / no legal moves returns None cleanly
+        mate_board = chess.Board("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3")
+        self.assertIsNone(links._find_transposition(mate_board, "White", rep))
+
+        # 4. 1-ply forced skips calling db_moves_fn when there is only 1 candidate, and restores board on error
+        calls = 0
+
+        def exploding_db(_b):
+            nonlocal calls
+            calls += 1
+            raise RuntimeError("boom")
+
+        qgd = (
+            '[Event "QGD"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 *\n\n'
+            '[Event "London"]\n[Result "*"]\n\n1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 *\n'
+        )
+        rep_qgd = links.Repertoire(repertoire.load_repertoire_pgn_text(qgd, "Black_Rep")[0])
+        b1 = after("d4 d5 Nf3 Nf6")
+        res_fast = links.position(b1, rep_qgd, db_moves={"c2c4"}, db_moves_fn=exploding_db)
+        self.assertEqual(calls, 0)  # single 1-ply hit never called db_moves_fn!
+        self.assertEqual(res_fast["Black"]["via"]["c2c4"]["san"], ["e6"])
+
+        # 5. 2-ply conditional ignores tiny (< 5 game) sidelines so 1-game noise cannot hijack best_2
+        pirc_rep = links.Repertoire(repertoire.load_repertoire_pgn_text(
+            '[Event "Pirc"]\n[Result "*"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Nf3 Bg7 5. Be2 *\n', "White_Rep",
+        )[0])
+        noisy_db = {
+            after_g6: [("b1c3", 2)],      # below MIN_TWO_PLY_SAMPLES (5)
+            after_nc3: [("g8f6", 2)],
+        }
+        res_noisy = links.position(
+            b2, pirc_rep, db_moves={"g7g6"}, db_moves_fn=lambda b: noisy_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        self.assertNotIn("g7g6", res_noisy["White"]["via"])
+
+        # Exception during 2-ply lookup must restore the board stack cleanly
+        b2_fen = b2.fen()
+        with self.assertRaises(RuntimeError):
+            links.position(b2, short_rep, db_moves={"g7g6"}, db_moves_fn=exploding_db)
+        self.assertEqual(b2.fen(), b2_fen)
 
 
 class TestGames(unittest.TestCase):

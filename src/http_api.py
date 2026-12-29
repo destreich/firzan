@@ -131,6 +131,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 start = str(q.get("start") or "")
                 if path.endswith("tree"):
                     out = app_state.explorer_tree(db, moves, int(q.get("band", 0)), int(q.get("era", 0)), start)
+                elif path.endswith("game-detail"):
+                    out = app_state.explorer_game_detail(db, int(q.get("id", -1)))
                 elif path.endswith("game"):
                     out = explorer.game(db, int(q.get("id", -1)), moves, start)
                 else:
@@ -237,7 +239,7 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     self._send_json(app_state.refdb_payload())
                     return
 
-                if path in ("/api/explore", "/api/explore/tree", "/api/explore/game"):
+                if path in ("/api/explore", "/api/explore/tree", "/api/explore/game", "/api/explore/game-detail"):
                     self._send_explorer(path, {k: v[0] for k, v in parse_qs(parsed.query).items()})
                     return
 
