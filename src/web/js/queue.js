@@ -272,7 +272,7 @@ mixinMethods(FirzanApp, class QueueMethods {
     this.renderQueueTable();
 
     if (this._browsing) return;
-    if (keepCurrent && this.currentDetail?.temporary) {
+    if (keepCurrent && this.isGamesMode() && this.currentDetail?.temporary) {
       this._highlightQueueRow(null);
       this._updateBoardFooter();
       return;

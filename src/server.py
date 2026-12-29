@@ -705,8 +705,7 @@ class AppState:
 
         def annotate(out, board, db_moves_fn):
             totals = sorted(((m["uci"], sum(m["cells"][1::2])) for m in out["moves"]), key=lambda item: -item[1])
-            cap = 100 if (totals and totals[0][1] >= 100) else 1
-            played = {uci for idx, (uci, n) in enumerate(totals) if idx < 20 and n >= cap}
+            played = {uci for uci, _ in totals[:20]}
             out["yours"] = links_mod.position(
                 board, repertoire, my_games, since, db_moves=played, db_moves_fn=db_moves_fn,
             )

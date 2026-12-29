@@ -61,7 +61,13 @@ mixinMethods(FirzanApp, class Recall {
         btn.className = "btn btn-secondary btn-xs";
         btn.textContent = this.currentDetail.savedToBook ? "Save to another book…" : "Save to a book…";
         btn.title = "Copy this Explorer game into one of your Master Games or My Games books";
-        btn.onclick = () => this._xpSaveGameDialog(this.currentDetail.pgn, this.currentDetail.players || "this game");
+        const detail = this.currentDetail;
+        btn.onclick = () => this._xpSaveGameDialog(detail.pgn, detail.players || "this game", () => {
+          if (this.currentDetail === detail) {
+            detail.savedToBook = true;
+            this._recallControls();
+          }
+        });
         box.append(btn);
       }
       return;

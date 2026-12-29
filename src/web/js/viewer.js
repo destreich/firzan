@@ -60,6 +60,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     // The Explorer's own drawing, with a line, a side and a place of its own: `this.xp` in there is this
     const pane = Object.assign(Object.create(this.xp), {
       treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0,
+      sort: "games", sortDir: "desc", treeColor: "memory",
       _abort: null, _treeAbort: null, _treePending: null, _movesCache: null,
     });
     this.gvXp = Object.create(this, { xp: { value: pane } });

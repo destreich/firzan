@@ -14,6 +14,7 @@ import lichess
 
 SIDES = ("White", "Black")
 ALWAYS = 1 << 62   # the time of a game that counts whatever the period
+MIN_TWO_PLY_SAMPLES = 5  # ignore tiny filtered sidelines when estimating 2-ply transposition share
 
 
 def _key(board):
@@ -195,6 +196,8 @@ def _find_transposition(board, side, repertoire, db_moves_fn=None, exclude_keys=
     top_r1 = db_moves_fn(board)[:6]
     best_2 = None  # ((share, n1, top_n2), r1, r2, share, lines2)
     for uci1, n1 in top_r1:
+        if n1 < MIN_TWO_PLY_SAMPLES:
+            continue
         try:
             r1 = board.parse_uci(uci1)
         except ValueError:
@@ -207,7 +210,7 @@ def _find_transposition(board, side, repertoire, db_moves_fn=None, exclude_keys=
             total_opp = sum(n for _, n in opp_moves)
             covered_n = 0
             top_r2 = None  # (n2, r2, lines2)
-            if total_opp > 0:
+            if total_opp >= MIN_TWO_PLY_SAMPLES:
                 for uci2, n2 in opp_moves:
                     try:
                         r2 = board.parse_uci(uci2)
@@ -295,6 +298,8 @@ def position(board, repertoire, games=None, since=0, db_moves=None, db_moves_fn=
 def mark_tree(nodes, board, repertoire, db_moves_fn=None, _ancestors=None):
     """Adds to each move of an Explorer tree the sides whose lines reach the position after it,
     along with line ids, whether a reply is ready, and any 1–2 ply transposition back into book."""
+    if not nodes:
+        return
     parent_key = _key(board)
     parent_fen = board.fen()
     parent_turn_white = board.turn == chess.WHITE

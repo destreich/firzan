@@ -191,6 +191,19 @@ class TestRepertoire(unittest.TestCase):
         self.assertEqual(calls, 0)  # single 1-ply hit never called db_moves_fn!
         self.assertEqual(res_fast["Black"]["via"]["c2c4"]["san"], ["e6"])
 
+        # 5. 2-ply conditional ignores tiny (< 5 game) sidelines so 1-game noise cannot hijack best_2
+        pirc_rep = links.Repertoire(repertoire.load_repertoire_pgn_text(
+            '[Event "Pirc"]\n[Result "*"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Nf3 Bg7 5. Be2 *\n', "White_Rep",
+        )[0])
+        noisy_db = {
+            after_g6: [("b1c3", 2)],      # below MIN_TWO_PLY_SAMPLES (5)
+            after_nc3: [("g8f6", 2)],
+        }
+        res_noisy = links.position(
+            b2, pirc_rep, db_moves={"g7g6"}, db_moves_fn=lambda b: noisy_db.get(chess.polyglot.zobrist_hash(b), []),
+        )
+        self.assertNotIn("g7g6", res_noisy["White"]["via"])
+
         # Exception during 2-ply lookup must restore the board stack cleanly
         b2_fen = b2.fen()
         with self.assertRaises(RuntimeError):

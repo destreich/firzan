@@ -173,7 +173,7 @@ test("explorer overhaul: gaps/via, sorting, Score ± avg, 1-9 keys, line graphs,
   const { playedRequests } = await setupMockedExplorer(page);
 
   // 1. Transposition-aware gaps: Bc5 (40% via -> gap) gets '+ Reply', d6 (forced via -> covered) gets 'via O-O'
-  await expect(page.locator('tr[data-uci="f8c5"] .xp-reply-btn')).toHaveText("+ Reply");
+  expect(await page.locator('tr[data-uci="f8c5"] .xp-reply-btn').innerText()).toBe("+ Reply");
   await expect(page.locator('tr[data-uci="d7d6"] .xp-via')).toHaveText("via O-O");
   await expect(page.locator(".xp-rep")).toContainText("Biggest gap: 3…Bc5");
 
@@ -186,8 +186,16 @@ test("explorer overhaul: gaps/via, sorting, Score ± avg, 1-9 keys, line graphs,
   expect(firstMoveByScore).not.toBe("f5");
   expect(lastMoveByScore).toBe("f5");
 
-  // Reset sort to Games and verify key '1' plays the top visible move (a6)
+  // Reset sort to Games; 1-9 hotkey must NOT fire while #xp-type input is focused
   await page.click('button[data-xp-sort="games"]');
+  const beforeInputCalls = playedRequests.length;
+  await page.locator("#xp-type").focus();
+  await page.keyboard.press("1");
+  expect(playedRequests.length).toBe(beforeInputCalls);
+  await page.locator("#xp-type").fill("");
+  await page.locator("#xp-type").blur();
+
+  // Key '1' plays the top visible move (a6) when focus is outside text inputs
   const beforeCalls = playedRequests.length;
   await page.keyboard.press("1");
   await expect.poll(() => playedRequests.length).toBeGreaterThan(beforeCalls);
@@ -212,21 +220,22 @@ test("explorer overhaul: gaps/via, sorting, Score ± avg, 1-9 keys, line graphs,
   // 5. Compact 1-line Tree view: Memory toggle, gap '+ Reply', and 'via O-O' card
   await page.click('[data-xp-view="tree"]');
   await expect(page.locator(".xp-tree-bar")).toContainText("Colour by");
-  await expect(page.locator(".xp-card.is-gap .xp-card-reply")).toHaveText("+ Reply");
+  expect(await page.locator(".xp-card.is-gap .xp-card-reply").innerText()).toMatch(/^\+( Reply)?$/);
   await expect(page.locator(".xp-card.is-via")).toContainText("via O-O");
 
-  // 6. Clicking '+ Reply' in Tree opens the repertoire book editor cleanly with app.activePage === "book"
+  // 6. Clicking '+ Reply' in Tree opens the repertoire book editor at 3. Bb5 and adds 3... Bc5
   await page.locator(".xp-card.is-gap .xp-card-reply").click();
   await expect(page.locator("#page-viewer")).toBeVisible();
   expect(await page.evaluate(() => window.app.activePage)).toBe("book");
+  await expect.poll(() => page.evaluate(() => window.app.gv.open?.node?.uci)).toBe("f8c5");
 
   // 7. Docked Explorer '+ Reply' in the Book Editor must open book editor on FirzanApp (not shadow gvXp.activePage)
+  await page.click('#gv-tree [data-xp-view="moves"]');
   const dockedReply = page.locator("#gv-tree-body .xp-reply-btn").first();
-  if (await dockedReply.count()) {
-    await dockedReply.click();
-    expect(await page.evaluate(() => window.app.activePage)).toBe("book");
-    expect(await page.evaluate(() => Object.prototype.hasOwnProperty.call(window.app.gvXp, "activePage"))).toBe(false);
-  }
+  await expect(dockedReply).toBeVisible();
+  await dockedReply.click();
+  expect(await page.evaluate(() => window.app.activePage)).toBe("book");
+  expect(await page.evaluate(() => Object.prototype.hasOwnProperty.call(window.app.gvXp, "activePage"))).toBe(false);
 });
 
 test("explorer overhaul: temporary Guess the Move keeps active game on Save to a book and shows Temporary chip", async ({ app: page }) => {

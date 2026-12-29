@@ -156,6 +156,7 @@
   .gv-tree .xp-own { display: none; }
   .gv-tree .xp-moves .xp-wdl { font-size: 0; }
   .gv-tree .xp-card { justify-content: center; }
+  .gv-tree .xp-card.is-gap { justify-content: space-between; }
   .gv-tree .xp-card i { display: none; }
   .gv-tree .gv-head { column-gap: 0.4rem; }
 }

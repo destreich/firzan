@@ -718,6 +718,31 @@ class TestExplorerSynthetic(unittest.TestCase):
         self.assertIn("tree", detail)
         self.assertIn("repertoire_exit", detail)
 
+        # Non-ASCII player names survive cleanly in game_to_pgn
+        pgn_utf8 = explore.game_to_pgn({
+            "white": "Müller, Hans", "black": "Østergaard, Bo",
+            "year": 2024, "month": 1, "day": 2, "result": "1-0", "san": ["e4", "e5"],
+        })
+        self.assertIn('[White "Müller, Hans"]', pgn_utf8)
+        self.assertIn('[Black "Østergaard, Bo"]', pgn_utf8)
+
+        # Temporary Explorer game ID must be rejected by /api/game/record and never touch guess_history
+        conn.request(
+            "POST", "/api/game/record",
+            body=json.dumps({"id": detail["id"], "side": "White", "matched": 1, "total": 1}).encode(),
+            headers={"Content-Type": "application/json", "X-SCID-Token": srv.api_token},
+        )
+        resp_rec = conn.getresponse()
+        resp_rec.read()
+        self.assertEqual(resp_rec.status, 404)
+        self.assertEqual(state.guess_history.summary(detail["id"])["attempts"], 0)
+
+        # Missing db returns 400
+        conn.request("GET", "/api/explore/game-detail?id=0")
+        resp_nodb = conn.getresponse()
+        resp_nodb.read()
+        self.assertEqual(resp_nodb.status, 400)
+
         # Invalid id returns 400
         conn.request("GET", "/api/explore/game-detail?db=mini&id=notanumber")
         resp_bad = conn.getresponse()
@@ -729,6 +754,58 @@ class TestExplorerSynthetic(unittest.TestCase):
         resp_oob = conn.getresponse()
         resp_oob.read()
         self.assertIn(resp_oob.status, (400, 404))
+
+    def test_moves_lookup_respects_band_and_era_and_position_keeps_sub100_via(self):
+        # _moves_lookup must filter by band and era when passed non-zero filters
+        cell_low_old = explore.cell_of(2000, 2000, 1995, 1)
+        cell_high_new = explore.cell_of(2650, 2650, 2024, 1)
+
+        class FakeReader:
+            @staticmethod
+            def position_cells(_key):
+                return [
+                    ("e2e4", {cell_low_old: 50, cell_high_new: 10}),
+                    ("d2d4", {cell_low_old: 100}),
+                    (None, {cell_high_new: 5}),
+                ]
+
+        all_rows = explore.Explorer._moves_lookup(FakeReader(), band=0, era=0)(chess.Board())
+        self.assertEqual(all_rows, [("d2d4", 100), ("e2e4", 60)])
+        filtered_rows = explore.Explorer._moves_lookup(FakeReader(), band=4, era=2)(chess.Board())
+        self.assertEqual(filtered_rows, [("e2e4", 10)])
+
+        # AppState.explorer_position must still detect 1-ply transpositions on a 50-game move
+        # even when the #1 move has >= 100 games
+        import repertoire as rep_mod
+        state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings_via.json"),
+            progress_path=os.path.join(self.tmp.name, "progress_via.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync_via.json"),
+        )
+        qgd = (
+            '[Event "QGD"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 *\n\n'
+            '[Event "London"]\n[Result "*"]\n\n1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 *\n'
+        )
+        state.openings = rep_mod.load_repertoire_pgn_text(qgd, "Black_Rep")[0]
+        state.openings_by_id = {ln.id: ln for ln in state.openings}
+        b = chess.Board()
+        for san in ("d4", "d5", "Nf3", "Nf6"):
+            b.push_san(san)
+        fake_out = {
+            "moves": [
+                {"uci": "c1f4", "san": "Bf4", "cells": [cell_high_new, 300], "ratings": {}},
+                {"uci": "c2c4", "san": "c4", "cells": [cell_high_new, 50], "ratings": {}},
+            ],
+        }
+
+        def fake_pos_with_board(_db, _moves, **_kw):
+            _kw["annotate"](fake_out, b.copy(), lambda _b: [])
+            return fake_out, b
+
+        with unittest.mock.patch.object(state.explorer, "position_with_board", side_effect=fake_pos_with_board):
+            res = state.explorer_position("mini", ["d2d4", "d7d5", "g1f3", "g8f6"])
+        self.assertIn("c2c4", res["yours"]["Black"]["via"])
+        self.assertEqual(res["yours"]["Black"]["via"]["c2c4"]["san"], ["e6"])
 
 
 if __name__ == "__main__":

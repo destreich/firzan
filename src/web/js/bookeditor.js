@@ -148,7 +148,8 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     this._xpOpenDb().then(() => this._gvTree(true));
     const row = want.card && [...this.state.exercises, ...this.state.openings].find((c) => c.id === want.card);
     const targetIdx = want.gameIndex || (row ? row.game_index : gv.open?.index || 1);
-    await this._bkOpen(targetIdx, { card: want.card, again: true });
+    const ok = await this._bkOpen(targetIdx, { card: want.card, again: true });
+    if (!ok || this.activePage !== "book" || gv.page !== "book") return;
     if (want.create && !gv.open) this._bkNew();
     if (gv.open && (want.uciPath || want.fen || want.addUci)) {
       const parent = this._bkFindPositionNode(gv.open.tree, want.uciPath, want.fen);
@@ -171,7 +172,7 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     if (was?.index === index && !again) {
       const start = card && this._bkStarts().find((n) => n.start.id === card);
       if (start) this._gvShow(start);
-      return;
+      return true;
     }
     this._gvSaveNote();
     const request = (this._gvRequest = (this._gvRequest || 0) + 1);
@@ -182,12 +183,13 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     } catch (err) {
       res = { error: err.message };
     }
-    if (request !== this._gvRequest) return;
+    if (request !== this._gvRequest) return false;
     if (res.error) {
       this.showToast(`Could not open the book: ${res.error}`, "bad");
-      return;
+      return false;
     }
     this._bkTake(res, card);
+    return true;
   }
 
   // The book as the server has it now, with one of its games on the page

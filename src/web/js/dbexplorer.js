@@ -894,6 +894,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   _xpEngineNumeric(uci) {
     const engine = this._xpIsDocked() ? this.gvEngine : this.xpEngine;
     if (!engine?.on) return null;
+    if (engine.fen && this.xp.data?.fen && engine.fen !== this.xp.data.fen) return null;
     const ln = engine.lines().find((l) => l.pv?.[0]?.uci === uci);
     if (!ln) return null;
     if (ln.mate !== null && ln.mate !== undefined) return ln.mate > 0 ? 1e6 - ln.mate : -1e6 - ln.mate;
@@ -914,7 +915,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (col === "ev") return this._xpEngineNumeric(m.uci);
       if (col === "book") {
         const ids = m.yours?.lines || [];
-        return ids.length ? this._xpRows(ids).length : null;
+        return ids.length ? (this._xpRows(ids).length || null) : null;
       }
       if (col === "own") {
         const you = m.yours?.you;
@@ -1041,7 +1042,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (gap?.kind === "gap") {
         const extra = gap.via ? ` (${this._xpViaTitle(gap.via)})` : "";
         const tip = `No prepared reply to ${label} yet.${extra} Open in the repertoire editor to add a reply.`;
-        return `<button type="button" class="xp-reply-btn" data-xp-reply="${m.uci}" title="${escapeHtml(tip)}">+ Reply</button>`;
+        return `<button type="button" class="xp-reply-btn" data-xp-reply="${m.uci}" title="${escapeHtml(tip)}" aria-label="Add reply to ${escapeHtml(label)}"><span class="xp-wide">+ Reply</span><span class="xp-tight">+</span></button>`;
       }
       return `<span class="is-muted">·</span>`;
     }
@@ -1353,14 +1354,17 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       ? `<table class="xp-table xp-games"><colgroup><col><col><col class="c-result"><col class="c-moves"><col class="c-year"><col class="c-event"></colgroup>
         <thead><tr><th>White</th><th>Black</th><th>Result</th><th class="num">Moves</th><th class="num">Year</th><th class="xp-event">Event</th></tr></thead>
         <tbody>${shown.map((g) => `<tr tabindex="0" data-game="${g.id}"><td>${player(g.white, g.white_elo, g.result === "1-0")}</td><td>${player(g.black, g.black_elo, g.result === "0-1")}</td>
-          <td class="xp-result">${g.result.replaceAll("1/2", "½")}</td><td class="num is-muted">${g.plies ? Math.ceil(g.plies / 2) : "·"}</td><td class="num">${g.year || "·"}</td><td class="is-muted xp-event" title="${escapeHtml(g.event)}">${escapeHtml(g.event)}</td></tr>`).join("")}</tbody></table>
+          <td class="xp-result">${escapeHtml(String(g.result || "").replaceAll("1/2", "½"))}</td><td class="num is-muted">${g.plies ? Math.ceil(g.plies / 2) : "·"}</td><td class="num">${g.year || "·"}</td><td class="is-muted xp-event" title="${escapeHtml(g.event)}">${escapeHtml(g.event)}</td></tr>`).join("")}</tbody></table>
         ${games.length > XP_TOP_SHOWN ? `<div class="xp-games-foot"><button type="button" class="xp-link" data-xp-all-games>${allGames ? "Show fewer" : `Show all ${games.length}`}</button></div>` : ""}`
       : `<div class="xp-note">No ${escapeHtml(gameResult.replaceAll("1/2", "½"))} games among the ${baseGames.length} stored here.</div>`;
     return `<div class="xp-pane"><div class="xp-head xp-games-head"><h2>${every ? "Games" : "Model games"}</h2><small>${sub}</small><div class="xp-games-ctrl">${pills("xp-gres", resOpts, gameResult)}${pills("xp-gsort", sortOpts, gameSort)}</div></div>${body}</div>`;
   }
 
   _xpGamePgn(g) {
-    const esc = (v) => String(v || "?").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const esc = (v) => (String(v || "?").replace(/\p{Cc}+/gu, " ").trim() || "?")
+      .replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const rawRes = String(g.result || "*").trim();
+    const res = ["1-0", "0-1", "1/2-1/2", "*"].includes(rawRes) ? rawRes : "*";
     const y = g.year ? String(g.year).padStart(4, "0") : "????";
     const m = g.month ? String(g.month).padStart(2, "0") : "??";
     const d = g.day ? String(g.day).padStart(2, "0") : "??";
@@ -1371,12 +1375,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       ["Round", g.round || "?"],
       ["White", g.white || "?"],
       ["Black", g.black || "?"],
-      ["Result", g.result || "*"],
+      ["Result", res],
       ...(g.white_elo ? [["WhiteElo", String(g.white_elo)]] : []),
       ...(g.black_elo ? [["BlackElo", String(g.black_elo)]] : []),
     ];
     const moves = (g.san || []).map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(" ");
-    return `${tags.map(([k, v]) => `[${k} "${esc(v)}"]`).join("\n")}\n\n${moves} ${g.result || "*"}\n`;
+    return `${tags.map(([k, v]) => `[${k} "${esc(v)}"]`).join("\n")}\n\n${moves} ${res}\n`;
   }
 
   async _xpGuessGame() {
@@ -1388,14 +1392,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     try {
       const detail = await apiGet(`/api/explore/game-detail?${new URLSearchParams({ db, id: gameId })}`);
       if (request !== this.xp.request || this.activePage !== "explorer") return;
-      const startMove = Math.max(1, Math.floor(atPly / 2) + 1);
+      const startMove = Math.max(1, side === "black" ? Math.floor(atPly / 2) + 1 : Math.floor((atPly + 1) / 2) + 1);
       this.startTemporaryGame(detail, { side: side === "black" ? "Black" : "White", startMove });
     } catch (err) {
       if (request === this.xp.request) this.showToast(`Could not start Guess the Move: ${err.message}`, "bad", 6000);
     }
   }
 
-  _xpSaveGameDialog(pgn, label = "this game") {
+  _xpSaveGameDialog(pgn, label = "this game", onSaved = null) {
     const master = this._books("game");
     const mine = this._books("mine");
     const opts = [
@@ -1426,10 +1430,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         const book = this._books(kind).find((b) => b.name === name);
         await this._libraryAction({ action: "append", kind, name, text: pgn }, `Saved to ${book?.display_name || name}.`, true);
       }
-      if (this.currentDetail?.temporary) {
-        this.currentDetail.savedToBook = true;
-        this._recallControls();
-      }
+      onSaved?.();
     });
     const sel = dlg.querySelector('select[name="target"]');
     const newRow = dlg.querySelector("[data-save-new]");
@@ -1442,16 +1443,17 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
 
   _xpGameHtml() {
     const { data: g, at } = this.xp.game;
+    const resDisp = escapeHtml(String(g.result || "").replaceAll("1/2", "½"));
     const date = [g.year || "", g.month ? String(g.month).padStart(2, "0") : "", g.day ? String(g.day).padStart(2, "0") : ""].filter(Boolean).join("-");
     const place = [g.event, g.site].filter((s, i, all) => s && s !== "?" && all.indexOf(s) === i).join(", ");
     const round = g.round && g.round !== "?" ? `round ${g.round}` : "";
     return `<div class="xp-pane xp-opening"><h2>${escapeHtml(g.white || "Unknown")} ${g.white_elo ? `<small>${g.white_elo}</small>` : ""} – ${escapeHtml(g.black || "Unknown")} ${g.black_elo ? `<small>${g.black_elo}</small>` : ""}</h2>
-      <div class="xp-facts"><b>${g.result.replaceAll("1/2", "½")}</b>${[place, round, date].filter(Boolean).map((x) => `<span>${escapeHtml(x)}</span>`).join("")}</div>
+      <div class="xp-facts"><b>${resDisp}</b>${[place, round, date].filter(Boolean).map((x) => `<span>${escapeHtml(x)}</span>`).join("")}</div>
       <div class="xp-buttons"><button type="button" class="btn btn-ghost btn-xs" data-xp-close-game title="Back to the position you came from (Esc)">← Explorer</button>
       <button type="button" class="btn btn-secondary btn-xs" data-xp-from-game title="See what else was played from the position on the board">Explore this position</button>
       <button type="button" class="btn btn-primary btn-xs" data-xp-guess title="Play Guess the Move from this position as a temporary game">Guess the Move from here</button>
       <button type="button" class="btn btn-secondary btn-xs" data-xp-save-game title="Copy this game into a Master Games or My Games book">Save to a book…</button></div></div>
-      <div class="xp-pane xp-score">${xpMoveButtons(g.san, "data-game-ply", (ply) => (ply === at ? "is-current" : ""))} <b class="xp-result">${g.result.replaceAll("1/2", "½")}</b></div>`;
+      <div class="xp-pane xp-score">${xpMoveButtons(g.san, "data-game-ply", (ply) => (ply === at ? "is-current" : ""))} <b class="xp-result">${resDisp}</b></div>`;
   }
 
   _xpShowGameMove() {
@@ -1595,7 +1597,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         const parentUcis = [...rootMoves, ...before.map((m) => m.uci)].join(" ");
         const pIds = (parentIds.length ? parentIds : rootIds).join(",");
         const pFen = node.parent_fen || (!depth ? (data.fen || "") : "");
-        cards += `<div class="${cls}" style="${style}" data-hud="${encodeHud(hud)}" data-hud-wait><button type="button" class="xp-card-main" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}"><b>${escapeHtml(node.san)}</b></button><button type="button" class="xp-card-reply" data-xp-reply="${node.uci}" data-xp-parent="${parentUcis}" data-xp-lines="${escapeHtml(pIds)}" data-xp-fen="${escapeHtml(pFen)}" title="Open repertoire editor to add a reply">+ Reply</button></div>`;
+        cards += `<div class="${cls}" style="${style}" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}" data-hud="${encodeHud(hud)}" data-hud-wait><button type="button" class="xp-card-main" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}"><b>${escapeHtml(node.san)}</b></button><button type="button" class="xp-card-reply" data-xp-reply="${node.uci}" data-xp-parent="${parentUcis}" data-xp-lines="${escapeHtml(pIds)}" data-xp-fen="${escapeHtml(pFen)}" title="Open repertoire editor to add a reply" aria-label="Add reply to ${escapeHtml(node.san)}"><span class="xp-wide">+ Reply</span><span class="xp-tight">+</span></button></div>`;
       } else {
         cards += `<button type="button" class="${cls}" style="${style}" data-line="${lineUcis}" data-sans="${escapeHtml(lineSans)}" data-hud="${encodeHud(hud)}" data-hud-wait><span class="xp-card-move"><b>${escapeHtml(node.san)}</b>${dueDot}</span>${rightPart}</button>`;
       }
