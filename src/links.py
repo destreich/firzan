@@ -53,13 +53,13 @@ class Games:
             board, seen = chess.Board(), set()
             for ply, uci in enumerate(moves):
                 key = _key(board)
-                if key not in seen:   # a game that repeats a position counts once, as in a database
-                    seen.add(key)
-                    rows.append((key, i, ply))
                 try:
                     board.push_uci(uci)
                 except ValueError:
                     break
+                if key not in seen:   # a game that repeats a position counts once, as in a database
+                    seen.add(key)
+                    rows.append((key, i, ply))
         rows.sort()
         self.keys = array("q", (r[0] for r in rows))
         self.game = array("i", (r[1] for r in rows))

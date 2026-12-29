@@ -133,6 +133,13 @@ class TestGames(unittest.TestCase):
         # Repeated game counts only g1f3; unknown color skipped; non-w/l result defaults to draw
         self.assertEqual(start["White"], {"g1f3": [1, 0, 0], "d2d4": [0, 1, 0]})
 
+        # An illegal move must not be indexed before push_uci rejects it
+        bad = links.Games([{"m": "e2e4 z9z9", "c": "w", "res": "w", "t": 10}])
+        after_e4 = chess.Board()
+        after_e4.push_uci("e2e4")
+        self.assertEqual(bad.from_position(links._key(chess.Board()))["White"], {"e2e4": [1, 0, 0]})
+        self.assertEqual(bad.from_position(links._key(after_e4))["White"], {})
+
         cache = links.Links()
         rep_lines = lines()
         b1 = cache.repertoire(1, rep_lines)

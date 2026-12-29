@@ -178,3 +178,29 @@ test("settings engine tab: shows path hint, persists depths and threads, and kee
   expect(cfg.engine_depth).toBe(20);
   expect(cfg.engine_live_depth).toBe(24);
 });
+
+test("games: review last attempt flips the board to the side you actually played", async ({ app: page }) => {
+  await page.click("#nav-games");
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup");
+  // Play Patzer as Black (board flipped) and finish
+  await page.click('[data-game-side="Black"]');
+  await page.click("#btn-game-start");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game?.live?.san === "f3");
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => window.app.awaitingReply);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game?.live?.san === "g4");
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await page.waitForFunction(() => window.app.state.games.find((g) => g.white === "Patzer")?.attempts === 1);
+
+  // Return to game setup via Restart, toggle setup side to White, then click Review last attempt
+  await page.click("#btn-restart");
+  await page.waitForFunction(() => window.app.drillState === "game_setup");
+  await page.click('[data-game-side="White"]');
+  expect(await page.evaluate(() => window.app.board.flipped)).toBe(false);
+  await page.click("#btn-game-review");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  expect(await page.evaluate(() => window.app.board.flipped)).toBe(true);
+});
