@@ -169,11 +169,12 @@
 .gv-title h2 { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin: 0; color: var(--text-strong); font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; }
 .gv-title h2 small { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 500; }
 .gv-title h2 span { margin-left: auto; font-variant-numeric: tabular-nums; }
-.gv-title p { display: flex; align-items: center; gap: 0.6rem; margin: 0.1rem 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
-.gv-title p span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.gv-title p { display: flex; align-items: center; gap: 0.45rem; margin: 0.1rem 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.gv-title p span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gv-title p .btn { flex-shrink: 0; }
 .gv-title p span + .btn { margin-left: auto; }
-.gv-title [data-bk="delete"]:hover, .gv-title [data-delete]:hover { color: var(--bad); }
+.gv-title [data-bk="delete"], .gv-title [data-delete] { color: color-mix(in srgb, var(--bad) 65%, var(--text-muted)); }
+.gv-title [data-bk="delete"]:hover, .gv-title [data-delete]:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .gv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; min-height: 2.2rem; padding: 0.25rem 0.85rem; background: var(--sidebar); color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-head h2 { margin: 0; color: var(--text-strong); font-size: var(--fs-sm); font-weight: 600; }
 .gv-head > .btn, #gv-tools { margin-left: auto; }

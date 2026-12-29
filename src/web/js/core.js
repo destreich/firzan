@@ -745,7 +745,7 @@ class FirzanApp {
     if (!isOp) return;
     const fromBranch = this._openingStartMode() !== "start";
     const span = btn.querySelector("span");
-    if (span) span.textContent = fromBranch ? "From branch" : "From move 1";
+    if (span) span.textContent = fromBranch ? "Start: Branch" : "Start: Move 1";
     btn.classList.toggle("manual", !fromBranch);
     btn.title = fromBranch
       ? "Starts at each line's branch point; main lines skip the first moves you know. Click for move 1."
@@ -1122,8 +1122,8 @@ class FirzanApp {
     if (!btn) return;
     const auto = this._isAutoReply();
     btn.innerHTML = auto
-      ? `${ICONS.autoReply}<span>Auto replies</span>`
-      : `${ICONS.manualReply}<span>Manual replies</span>`;
+      ? `${ICONS.autoReply}<span>Replies: Auto</span>`
+      : `${ICONS.manualReply}<span>Replies: Manual</span>`;
     btn.classList.toggle("manual", !auto);
     const delay = this.state?.settings?.opponent_delay_ms ?? 800;
     btn.title = auto

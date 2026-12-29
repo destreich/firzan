@@ -39,7 +39,9 @@
 .xp-left { --under: 11.2rem; }
 .xp-left.has-engine { --under: 16.2rem; }
 .xp-left > * { --board-size: round(down, min(100cqw - 4px, 100cqh - var(--under)), 8px); flex-shrink: 0; }
+.xp-left.has-engine > * { --board-size: round(down, min(100cqw - 20px, 100cqh - var(--under)), 8px); }
 [data-coords="outside"] .xp-left > * { --board-size: round(down, min(100cqw - 2.2rem, 100cqh - var(--under) - 2rem), 8px); }
+[data-coords="outside"] .xp-left.has-engine > * { --board-size: round(down, min(100cqw - 3.2rem, 100cqh - var(--under) - 2rem), 8px); }
 .xp-under {
   width: var(--board-size);
   display: flex;
@@ -67,7 +69,7 @@
 .xp-pair { white-space: nowrap; }
 .xp-board-wrap { position: relative; display: flex; }
 /* In the margin next to the board, so switching the engine on moves nothing */
-.xp-evalbar { position: absolute; top: 0; bottom: 0; left: calc(100% + 4px); width: 7px; background: var(--xp-b); display: flex; flex-direction: column-reverse; }
+.xp-evalbar { position: absolute; top: 0; bottom: 0; left: calc(100% + 5px); width: 8px; background: var(--xp-b); border: 1px solid var(--border-subtle); display: flex; flex-direction: column-reverse; }
 .xp-evalbar.is-flipped { flex-direction: column; }
 .xp-evalbar i { background: var(--xp-w); height: 50%; transition: height 300ms ease; }
 .xp-engine { width: var(--board-size); background: var(--surface); border-radius: var(--radius); font-size: var(--fs-md); }
