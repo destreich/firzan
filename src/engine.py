@@ -100,9 +100,6 @@ def configure_engine(eng, threads, memory_mb, syzygy_path=""):
                 pass
 
 
-_configure_engine = configure_engine
-
-
 @dataclass(frozen=True)
 class Options:
     """How deep Stockfish looks, and how close a move must be to count."""
@@ -168,8 +165,9 @@ def _simd_rank(name):
 
 
 def _base_version_key(name):
-    """Version sort key with SIMD suffixes stripped so newer versions always outrank older ones."""
-    return _version_key(_SIMD_TAG_RE.sub("", name))
+    """Version sort key with .exe and SIMD suffixes stripped so newer versions always outrank older ones."""
+    stem = re.sub(r"\.exe$", "", name, flags=re.IGNORECASE)
+    return _version_key(_SIMD_TAG_RE.sub("", stem))
 
 
 def _probe_engine(path):
@@ -181,12 +179,15 @@ def _probe_engine(path):
         return False
     if stamp in _probed_engines:
         return _probed_engines[stamp]
-    kwargs = {"input": b"uci\nquit\n", "capture_output": True, "timeout": 3, "check": False}
+    kwargs = {"input": b"uci\nquit\n", "capture_output": True, "timeout": 5, "check": False}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         done = subprocess.run([path], **kwargs)
         ok = done.returncode == 0 and b"uciok" in done.stdout
+    except subprocess.TimeoutExpired:
+        # Don't permanently blacklist a binary after a one-time AV scan delay
+        return False
     except (OSError, subprocess.SubprocessError):
         ok = False
     _probed_engines[stamp] = ok
@@ -408,7 +409,7 @@ class Grader:
             self._close_locked()
         if self._eng is None:
             eng = self._open(engine_path)
-            _configure_engine(eng, options.threads, memory, options.syzygy_path)
+            configure_engine(eng, options.threads, memory, options.syzygy_path)
             self._eng = eng
             self._eng_cfg = cfg
         return self._eng
@@ -829,7 +830,7 @@ class GameAnalyzer:
 
         try:
             eng = self._open(engine_path)
-            _configure_engine(eng, options.threads, hash_mb(depth, options.threads), options.syzygy_path)
+            configure_engine(eng, options.threads, hash_mb(depth, options.threads), options.syzygy_path)
             for ply in list(job["todo"]):
                 if stopped():
                     return
@@ -927,9 +928,10 @@ class LiveEngine:
                 self._found.move_to_end(cache_key)
             done = bool(found) and found["done"] >= options.live_depth
             if done:
-                self._want = None
-                self._owner = client
-                self._idle_since = time.monotonic()
+                if start or self._owner in (None, client):
+                    self._want = None
+                    self._owner = client
+                    self._idle_since = time.monotonic()
             elif not start and (not want or want["fen4"] != fen4):
                 return {"available": True, "name": name, "stopped": True}
             elif not want or (want["fen4"], want["path"], want["options"]) != (fen4, path, options):

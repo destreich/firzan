@@ -89,22 +89,27 @@ class TestFindEngine(unittest.TestCase):
     def test_find_engine_ranks_version_before_simd_and_probes_for_cpu_support(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in (
+                "stockfish.exe",
                 "stockfish-16-avx2.exe",
                 "stockfish-17-sse41-popcnt.exe",
                 "stockfish-17-avx2.exe",
                 "stockfish-17-vnni512.exe",
+                "stockfish-17.1-bmi2.exe",
             ):
                 with open(os.path.join(tmp, name), "w") as f:
                     f.write("")
             files = [os.path.basename(p) for p in engine._engine_files(tmp)]
             self.assertEqual(files, [
+                "stockfish-17.1-bmi2.exe",
                 "stockfish-17-vnni512.exe",
                 "stockfish-17-avx2.exe",
                 "stockfish-17-sse41-popcnt.exe",
                 "stockfish-16-avx2.exe",
+                "stockfish.exe",
             ])
-            # On a CPU without AVX-512, probing skips vnni512 and picks avx2
-            with mock.patch.object(engine, "_probe_engine", side_effect=lambda p: "vnni512" not in p):
+            # On a CPU without BMI2/AVX-512, probing skips unsupported builds and picks avx2
+            with mock.patch.object(engine, "_probe_engine",
+                                   side_effect=lambda p: "bmi2" not in p and "vnni512" not in p):
                 self.assertTrue(engine.find_engine(tmp).endswith("stockfish-17-avx2.exe"))
 
     def test_configure_engine_supports_multi_folder_syzygy_and_tolerates_errors(self):
@@ -349,6 +354,29 @@ class TestGrader(unittest.TestCase):
         with self.assertRaises(ValueError):
             grader.grade("sf", START, "e2e4", "e2e4")
         self.assertEqual(made, [])
+
+    def test_grader_persists_best_to_eval_store_and_handles_need_best_upgrade(self):
+        evals = engine.EvalStore(None)
+        calls = []
+
+        class RecordingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                calls.append(tuple(m.uci() for m in root_moves) if root_moves else "all")
+                return super().analysis(board, limit, multipv=multipv, root_moves=root_moves)
+
+        grader = engine.Grader(open_engine=lambda _p: RecordingEngine({"e2e4": 30, "d2d4": 25, "c2c4": 40}),
+                               evals=evals)
+        self.addCleanup(grader.close)
+        r1 = grader.grade("sf", START, "d2d4", "e2e4", need_best=False)
+        self.assertIsNone(r1["best"])
+        self.assertEqual(calls, [("d2d4", "e2e4")])
+        # Upgrading same pair to need_best=True reuses cached move scores and only runs unrestricted best,
+        # which is also persisted to EvalStore.
+        r2 = grader.grade("sf", START, "d2d4", "e2e4", need_best=True)
+        self.assertEqual(r2["best"]["uci"], "c2c4")
+        self.assertEqual(calls, [("d2d4", "e2e4"), "all"])
+        stored = evals.get([START])[engine.eval_key(START)]
+        self.assertEqual(stored["pv"][0]["uci"], "c2c4")
 
 
 def _scholars_mate_fens():
@@ -806,7 +834,10 @@ class TestLiveEngine(unittest.TestCase):
         live.request("a", START, "sf", four, start=True)
         self.until(lambda: live.request("a", START, "sf", four)["done"])
         self.assertTrue(live.running())
-        # Client "b" stopping must NOT kill client "a"'s warm-idle process
+        # Client "b" polling a cached done position with start=False must NOT steal warm-idle ownership
+        cached = live.request("b", START, "sf", four, start=False)
+        self.assertTrue(cached["done"])
+        # Client "b" stopping still must NOT kill client "a"'s warm-idle process
         self.assertFalse(live.stop("b"))
         self.assertTrue(live.running())
         # Raising live_depth into a larger hash tier restarts with the new Hash size
@@ -817,29 +848,6 @@ class TestLiveEngine(unittest.TestCase):
         self.assertEqual(self.engines[1].options["Hash"], 512)
         live.stop("a", wait=5)
         self.assertAllClosed(live)
-
-    def test_grader_persists_best_to_eval_store_and_handles_need_best_upgrade(self):
-        evals = engine.EvalStore(None)
-        calls = []
-
-        class RecordingEngine(FakeEngine):
-            def analysis(self, board, limit, multipv=None, root_moves=None):
-                calls.append(tuple(m.uci() for m in root_moves) if root_moves else "all")
-                return super().analysis(board, limit, multipv=multipv, root_moves=root_moves)
-
-        grader = engine.Grader(open_engine=lambda _p: RecordingEngine({"e2e4": 30, "d2d4": 25, "c2c4": 40}),
-                               evals=evals)
-        self.addCleanup(grader.close)
-        r1 = grader.grade("sf", START, "d2d4", "e2e4", need_best=False)
-        self.assertIsNone(r1["best"])
-        self.assertEqual(calls, [("d2d4", "e2e4")])
-        # Upgrading same pair to need_best=True reuses cached move scores and only runs unrestricted best,
-        # which is also persisted to EvalStore.
-        r2 = grader.grade("sf", START, "d2d4", "e2e4", need_best=True)
-        self.assertEqual(r2["best"]["uci"], "c2c4")
-        self.assertEqual(calls, [("d2d4", "e2e4"), "all"])
-        stored = evals.get([START])[engine.eval_key(START)]
-        self.assertEqual(stored["pv"][0]["uci"], "c2c4")
 
     def test_closes_when_nobody_asks(self):
         live = self.make(idle_stop=0.3)
