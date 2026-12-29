@@ -1162,10 +1162,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return out;
   }
 
-  _xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width = 320, plotRight = 250, alignLeft = false }) {
+  _xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width = 420, plotRight = 346, height = 108 }) {
     const left = 34;
     const top = 10;
-    const bottom = 74;
+    const bottom = height - 20;
     const nPts = totals.length;
     const peak = Math.max(0.05, ...series.flatMap((s) => s.shares.filter((v) => v !== null)));
     const maxY = xpAxisMax(peak);
@@ -1176,13 +1176,13 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       const y = yOf(v).toFixed(1);
       const label = v > 0 ? `${Math.round(v * 100)}%` : "";
       return `<line x1="${left}" y1="${y}" x2="${plotRight}" y2="${y}" class="xp-lg-grid"/>${
-        label ? `<text x="${left - 4}" y="${(Number(y) + 3).toFixed(1)}" class="xp-lg-y">${label}</text>` : ""}`;
+        label ? `<text x="${left - 5}" y="${(Number(y) + 3.5).toFixed(1)}" class="xp-lg-y">${label}</text>` : ""}`;
     }).join("");
 
     const xAxis = xTicks.map(({ i, text }) => {
       const x = xOf(i).toFixed(1);
       const anchor = i === 0 ? "start" : i === nPts - 1 ? "end" : "middle";
-      return `<text x="${x}" y="88" text-anchor="${anchor}" class="xp-lg-x">${escapeHtml(text)}</text>`;
+      return `<text x="${x}" y="${height - 4}" text-anchor="${anchor}" class="xp-lg-x">${escapeHtml(text)}</text>`;
     }).join("");
 
     let paths = "";
@@ -1203,7 +1203,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
           const prevOk = i > lo && s.shares[i - 1] !== null;
           const nextOk = i < hi && s.shares[i + 1] !== null;
           if (!prevOk && !nextOk) {
-            dots += `<circle cx="${x}" cy="${y}" r="2" fill="${s.color}"${isOut ? ` class="xp-lg-dot is-out"` : ""}/>`;
+            dots += `<circle cx="${x}" cy="${y}" r="2.2" fill="${s.color}"${isOut ? ` class="xp-lg-dot is-out"` : ""}/>`;
           } else {
             d += `${open ? "L" : "M"}${x},${y}`;
             open = true;
@@ -1232,14 +1232,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (lastIdx >= 0) {
         const lx = xOf(lastIdx).toFixed(1);
         const ly = yOf(s.shares[lastIdx]);
-        paths += `<circle cx="${lx}" cy="${ly.toFixed(1)}" r="2.2" fill="${s.color}"/>`;
-        rawLabels.push({ san: s.san, pct: xpPct(s.shares[lastIdx], 1), color: s.color, y: ly + 3 });
+        paths += `<circle cx="${lx}" cy="${ly.toFixed(1)}" r="2.5" fill="${s.color}"/>`;
+        rawLabels.push({ san: s.san, pct: xpPct(s.shares[lastIdx], 1), color: s.color, y: ly + 3.5 });
       }
     }
 
-    const placed = xpPlaceLabels(rawLabels, top + 2, bottom + 2, 13);
+    const placed = xpPlaceLabels(rawLabels, top + 3, bottom + 2, 14);
     const endLabels = placed.map((lb) =>
-      `<text x="${plotRight + 5}" y="${lb.y.toFixed(1)}" class="xp-lg-lbl"><tspan fill="${lb.color}" font-weight="700">${escapeHtml(lb.san)}</tspan> <tspan class="xp-lg-pct">${escapeHtml(lb.pct)}</tspan></text>`).join("");
+      `<text x="${plotRight + 6}" y="${lb.y.toFixed(1)}" class="xp-lg-lbl"><tspan fill="${lb.color}" font-weight="700">${escapeHtml(lb.san)}</tspan> <tspan class="xp-lg-pct">${escapeHtml(lb.pct)}</tspan></text>`).join("");
 
     const step = nPts > 1 ? (plotRight - left) / (nPts - 1) : plotRight - left;
     const hits = totals.map((_, i) => {
@@ -1250,10 +1250,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       return `<g class="xp-lg-col" data-hud="${encodeHud(hud)}"><line x1="${cx.toFixed(1)}" y1="${top}" x2="${cx.toFixed(1)}" y2="${bottom}" class="xp-lg-guide"/><rect x="${x0.toFixed(1)}" y="${top}" width="${Math.max(4, x1 - x0).toFixed(1)}" height="${bottom - top}" class="xp-lg-hit"/></g>`;
     }).join("");
 
-    return `<svg class="xp-lg-svg" viewBox="0 0 ${width} 92" preserveAspectRatio="${alignLeft ? "xMinYMid meet" : "xMidYMid meet"}" role="img" aria-label="Popularity line graph">${grid}${xAxis}${paths}${endLabels}${hits}</svg>`;
+    return `<svg class="xp-lg-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMid meet" role="img" aria-label="Popularity line graph">${grid}${xAxis}${paths}${endLabels}${hits}</svg>`;
   }
 
-  _xpYearLineGraph(topMoves, alignLeft = false) {
+  _xpYearLineGraph(topMoves, single = false) {
     const { era } = this.xp;
     const totals = this._xpYearTotals();
     const last = totals.length - 1;
@@ -1279,10 +1279,11 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       };
     };
     const xTicks = [{ i: 0, text: "1950" }, { i: 4, text: "1970" }, { i: 8, text: "1990" }, { i: 12, text: "2010" }, { i: last, text: "2025" }];
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 340, plotRight: 266, alignLeft });
+    const width = single ? 680 : 420;
+    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width, plotRight: width - 74 });
   }
 
-  _xpRatingLineGraph(topMoves, alignLeft = false) {
+  _xpRatingLineGraph(topMoves, single = false) {
     const { band, side } = this.xp;
     const bands = [1, 2, 3, 4];
     const totals = this._xpBandTotals();
@@ -1312,7 +1313,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       };
     };
     const xTicks = [{ i: 0, text: "<2200" }, { i: 1, text: "2200" }, { i: 2, text: "2400" }, { i: 3, text: "2600+" }];
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width: 250, plotRight: 180, alignLeft });
+    const width = single ? 680 : 300;
+    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width, plotRight: width - 74 });
   }
 
   _xpPopularityHtml(moves, graph, graphs, toggle) {
