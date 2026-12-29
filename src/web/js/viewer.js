@@ -359,6 +359,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
       if (sound && node._parent === open.node) this._playMoveSound(node.san, node, this.gvBoard);
     }
     const changed = open.shown !== node;
+    if (changed) this.gv.hot = null;
     open.node = open.shown = node;
     const badge = resolveNagBadge(node.nags);
     this.gvBoard.show({
@@ -396,9 +397,11 @@ mixinMethods(FirzanApp, class ViewerMethods {
   _gvArrows() {
     const node = this.gv.open?.node;
     if (!node) return [];
+    // Until the Explorer has looked up a new position, its rows are the moves of the one before
+    const hot = node.legal[this.gv.hot] ? this.gv.hot : null;
     return [...node.arrows.filter(([from, to]) => from !== to)
-      .map(([from, to, color]) => ({ from, to, color: GV_ARROWS[color] || GV_ARROWS.green, width: 11, opacity: 0.78 })), ...this.gvEngine.arrow(), ...(!this.gv.hot ? []
-      : [{ from: this.gv.hot.slice(0, 2), to: this.gv.hot.slice(2, 4), color: "var(--accent)", width: 15, opacity: 0.92 }])];
+      .map(([from, to, color]) => ({ from, to, color: GV_ARROWS[color] || GV_ARROWS.green, width: 11, opacity: 0.78 })), ...this.gvEngine.arrow(), ...(!hot ? []
+      : [{ from: hot.slice(0, 2), to: hot.slice(2, 4), color: "var(--accent)", width: 15, opacity: 0.92 }])];
   }
 
   _gvLabel(node) {

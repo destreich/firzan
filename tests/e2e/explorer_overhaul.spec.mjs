@@ -298,6 +298,38 @@ test("explorer: labels of popularity lines that end close together stay in order
   ]);
 });
 
+test("games: the arrow of a move you point at in the Explorer goes with its position", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  await page.click("#nav-viewer");
+  await page.locator(".gv-game").first().click();
+  await page.evaluate(() => {
+    window.app._xpSave({ view: "moves" });
+    window.app._gvShow(window.app.gv.open.tree);
+  });
+  const row = page.locator('#gv-tree-body tr[data-uci="a7a6"]');
+  await expect(row).toBeVisible();
+  const arrows = () => page.evaluate(() => window.app.gvBoard.arrows.filter((a) => a.color === "var(--accent)").map((a) => a.from + a.to));
+
+  // The mocked rows are Black's moves, so the first position where one can be pointed at is after a White move
+  await page.keyboard.press("ArrowRight");
+  await expect(row).toBeVisible();
+  await row.hover();
+  await expect.poll(arrows).toEqual(["a7a6"]);
+
+  // The next position takes its time to be looked up: the old rows are still there, but not their arrows
+  let answer;
+  const waiting = new Promise((ok) => { answer = ok; });
+  await page.route("**/api/explore?*", async (route) => {
+    await waiting;
+    await route.fallback();
+  });
+  await page.keyboard.press("ArrowRight");
+  expect(await arrows()).toEqual([]);
+  await page.locator('#gv-tree-body tr[data-uci="d7d6"]').hover();
+  expect(await arrows()).toEqual([]);
+  answer();
+});
+
 test("explorer overhaul: temporary Guess the Move keeps active game on Save to a book and shows Temporary chip", async ({ app: page }) => {
   await setupMockedExplorer(page);
   const recordCalls = [];
