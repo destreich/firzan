@@ -760,13 +760,14 @@ class GameAnalyzer:
 
 
 # ------------------------------------------------------------------ live analysis (Explorer and Games)
-LIVE_IDLE_STOP = 10.0    # seconds without the page asking before the engine closes
+LIVE_IDLE_STOP = 10.0    # seconds without the page asking before a running search stops
+LIVE_WARM_IDLE = 30.0    # seconds to keep the idle process + hash warm after reaching live_depth
 LIVE_LINES = 3
 LIVE_PV_PLIES = 12       # moves of each line sent to the page
 LIVE_HASH_MB = 128
 LIVE_SAVED_DEPTH = 12    # a shallower look isn't worth keeping between sessions
 LIVE_KEPT = 200          # positions whose result is remembered
-LIVE_TICK = 0.1          # how often the running search is looked at
+LIVE_TICK = 0.025        # how often the running search is drained while thinking
 
 
 class LiveEngine:
@@ -774,20 +775,24 @@ class LiveEngine:
 
     The page says which position it wants and then keeps asking how far it got. There is one engine
     process at most, whoever asks: the newest window or device to choose a position has it, and the
-    others are told so. The process closes when the page stops it, when nobody has asked for
-    `idle_stop` seconds (a closed laptop), and when it has reached the depth in Settings; results stay,
-    so coming back to a position shows what was found.
+    others are told so. Once it reaches the depth in Settings it stops searching and stays warm
+    for `warm_idle` seconds so stepping to the next move reuses the process and transposition table;
+    explicit `stop()`, leaving the page, or inactivity closes it cleanly.
     """
 
-    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None):
+    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None,
+                 warm_idle=LIVE_WARM_IDLE):
         self._open = open_engine
         self._idle_stop = idle_stop
+        self._warm_idle = max(0.0, float(warm_idle)) if warm_idle is not None else 0.0
         self._evals = evals             # where the best line found is kept for the Games page
         self._cond = threading.Condition()
         self._thread = None
-        self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
+        self._want = None               # {"client", "fen", "fen4", "path", "options"}; None: idle
+        self._close_now = False         # True on explicit stop() -> close warm process immediately
+        self._idle_since = 0.0
         self._asked = 0.0
-        self._found = OrderedDict()     # (path, fen) -> {"depth", "lines", "done": the depth it finished}
+        self._found = OrderedDict()     # (path, fen4) -> {"depth", "lines", "done": depth finished}
         self._names = {}                # path -> what the engine calls itself
         self._error = None              # (path, message) of an engine that failed
 
@@ -804,6 +809,7 @@ class LiveEngine:
         if not path:
             return {"available": False, "error": "Stockfish wasn't found"}
         fen, options = board.fen(), options or Options()
+        fen4 = eval_key(fen)
         name = self._names.get(path, "Stockfish")
         if ended(board):
             self.stop(client)
@@ -814,19 +820,21 @@ class LiveEngine:
                 return {"available": True, "name": name, "elsewhere": True}
             if start:
                 self._error = None
+                self._close_now = False
             if self._error and self._error[0] == path:
                 return {"available": False, "error": self._error[1]}
             self._asked = time.monotonic()
-            found = self._found.get((path, fen))
+            found = self._found.get((path, fen4))
             if found:
-                self._found.move_to_end((path, fen))
+                self._found.move_to_end((path, fen4))
             done = bool(found) and found["done"] >= options.live_depth
             if done:
                 self._want = None
-            elif not start and (not want or want["fen"] != fen):
+                self._idle_since = time.monotonic()
+            elif not start and (not want or want["fen4"] != fen4):
                 return {"available": True, "name": name, "stopped": True}
-            elif not want or (want["fen"], want["path"], want["options"]) != (fen, path, options):
-                self._want = {"client": client, "fen": fen, "path": path, "options": options}
+            elif not want or (want["fen4"], want["path"], want["options"]) != (fen4, path, options):
+                self._want = {"client": client, "fen": fen, "fen4": fen4, "path": path, "options": options}
                 if not self._thread:
                     self._thread = threading.Thread(target=self._run, daemon=True, name="live-engine")
                     self._thread.start()
@@ -842,6 +850,7 @@ class LiveEngine:
             if client is not None and self._want and self._want["client"] != client:
                 return False
             self._want = None
+            self._close_now = True
             self._cond.notify_all()
             thread = self._thread
         if wait and thread:
@@ -853,20 +862,26 @@ class LiveEngine:
             return self._thread is not None
 
     def _run(self):
-        """The engine's thread: one process at a time, from the first position until nothing is wanted."""
+        """The engine's thread: one process at a time, kept warm briefly between positions."""
         eng = opened = want = None
         try:
             while True:
                 with self._cond:
                     want = self._current()
-                    if not want and eng is None:
-                        # Decided under the lock, so a request from now on starts a new thread
-                        self._thread = None
-                        return
+                    if not want:
+                        if eng is not None and not self._close_now and self._warm_idle > 0:
+                            remaining = self._warm_idle - (time.monotonic() - self._idle_since)
+                            if remaining > 0:
+                                self._cond.wait(remaining)
+                                continue
+                        if eng is None:
+                            # Decided under the lock, so a request from now on starts a new thread
+                            self._thread = None
+                            return
                 cfg = want and (want["path"], want["options"].threads)
-                if eng is not None and opened != cfg:
+                if eng is not None and (not want or opened != cfg):
                     # Gone before the thread is, so there are never two
-                    old, eng = eng, None
+                    old, eng, opened = eng, None, None
                     self._shut(old)
                     continue
                 if eng is None:
@@ -889,6 +904,7 @@ class LiveEngine:
         """What to think about, or None once the page has stopped asking (the lock is held)."""
         if self._want and time.monotonic() - self._asked > self._idle_stop:
             self._want = None
+            self._close_now = True
         return self._want
 
     @staticmethod
@@ -900,7 +916,7 @@ class LiveEngine:
         eng.close()
 
     def _think(self, eng, want):
-        board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
+        board, key = chess.Board(want["fen"]), (want["path"], want["fen4"])
         depth = want["options"].live_depth
         with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
             while True:
@@ -918,6 +934,7 @@ class LiveEngine:
                     with self._cond:
                         if done and self._want is want:
                             self._want = None
+                            self._idle_since = time.monotonic()
                         found = self._found.get(key)
                     if self._evals and found and found["lines"] and found["depth"] >= LIVE_SAVED_DEPTH:
                         self._evals.put(want["fen"], {**found["lines"][0], "depth": found["depth"]})
@@ -928,9 +945,10 @@ class LiveEngine:
         depth = infos[0].get("depth", 0) if infos else 0
         with self._cond:
             old = self._found.get(key)
+            prev_done = old["done"] if old else 0
             if not old or (depth >= old["depth"] and infos):
-                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": 0}
-            old["done"] = max(old["done"], done)
+                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": prev_done}
+            old["done"] = max(prev_done, done)
             self._found[key] = old
             self._found.move_to_end(key)
             while len(self._found) > LIVE_KEPT:

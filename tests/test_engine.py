@@ -628,7 +628,7 @@ class FakeLive(FakeEngine):
 
 
 class TestLiveEngine(unittest.TestCase):
-    def make(self, idle_stop=60, **kwargs):
+    def make(self, idle_stop=60, warm_idle=0.0, **kwargs):
         self.engines = []
 
         def open_engine(path):
@@ -636,7 +636,7 @@ class TestLiveEngine(unittest.TestCase):
             self.assertTrue(all(e.closed for e in self.engines))
             self.engines.append(FakeLive(**kwargs))
             return self.engines[-1]
-        live = engine.LiveEngine(open_engine, idle_stop=idle_stop)
+        live = engine.LiveEngine(open_engine, idle_stop=idle_stop, warm_idle=warm_idle)
         self.addCleanup(live.stop, wait=5)
         return live
 
@@ -697,6 +697,32 @@ class TestLiveEngine(unittest.TestCase):
         self.assertFalse(live.request("a", START, "sf", six, start=True)["done"])
         self.until(lambda: live.request("a", START, "sf", six)["done"])
         self.assertEqual(live.request("a", START, "sf", six)["depth"], 6)
+
+    def test_stays_warm_after_reaching_depth_reusing_process_and_fen4_cache(self):
+        live = self.make(warm_idle=5.0)
+        four = engine.Options(live_depth=4)
+        live.request("a", START, "sf", four, start=True)
+        self.until(lambda: live.request("a", START, "sf", four)["done"])
+        # Process stays warm (not closed yet) after reaching live_depth
+        self.assertTrue(live.running())
+        self.assertEqual(len(self.engines), 1)
+        self.assertFalse(self.engines[0].closed)
+        # Same position with different move counters hits the fen4 cache
+        self.assertTrue(live.request("a", START.replace(" 0 1", " 2 5"), "sf", four, start=True)["done"])
+        # Stepping to a new position reuses the exact same warm engine process
+        e4 = self.after("e4")
+        live.request("a", e4, "sf", four, start=True)
+        self.until(lambda: live.request("a", e4, "sf", four)["done"])
+        self.assertEqual(len(self.engines), 1)
+        # Explicit stop closes the warm process immediately
+        self.assertTrue(live.stop("a", wait=5))
+        self.assertAllClosed(live)
+
+        # Short warm_idle closes the idle engine automatically without explicit stop
+        live2 = self.make(warm_idle=0.05)
+        live2.request("a", START, "sf", four, start=True)
+        self.until(lambda: live2.request("a", START, "sf", four)["done"])
+        self.assertAllClosed(live2)
 
     def test_closes_when_nobody_asks(self):
         live = self.make(idle_stop=0.3)

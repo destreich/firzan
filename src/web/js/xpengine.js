@@ -7,7 +7,9 @@
  * hiding the window stops it, and the server closes it by itself when nobody asks any more.
  */
 
-const XP_ENGINE_POLL_MS = 350;
+const XP_ENGINE_FIRST_POLL_MS = 80;
+const XP_ENGINE_POLL_MS = 250;
+const XP_ENGINE_DEBOUNCE_MS = 90;
 
 /* The panel's elements are `${id}-engine`, `-engine-on`, `-engine-info`, `-engine-lines` and `-evalbar`.
  * The page says, in `host`:
@@ -32,7 +34,7 @@ class EnginePanel {
   constructor(app, id, host) {
     Object.assign(this, {
       app, id, host,
-      on: false, fen: null, found: null, timer: 0, asked: 0, // `fen`: what the engine was last asked about
+      on: false, fen: null, found: null, timer: 0, startTimer: 0, asked: 0, // `fen`: what the engine was last asked about
       client: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""),
     });
     this.el("engine-on").addEventListener("change", (e) => this.toggle(e.target.checked));
@@ -65,16 +67,26 @@ class EnginePanel {
   sync() {
     const fen = this.on && !document.hidden ? this.host.fen() : null;
     if (fen === this.fen) return;
+    clearTimeout(this.startTimer);
     if (!fen) {
       this.stop();
       return;
     }
+    const hadFen = Boolean(this.fen);
     this.fen = fen;
     this.found = null;
-    this.ask(true);
+    if (hadFen) {
+      // Short debounce when scrubbing rapidly through moves; still renders saved eval immediately
+      clearTimeout(this.timer);
+      this.asked++;
+      this.startTimer = setTimeout(() => this.ask(true), XP_ENGINE_DEBOUNCE_MS);
+    } else {
+      this.ask(true);
+    }
   }
 
   stop() {
+    clearTimeout(this.startTimer);
     if (!this.fen) return;
     this.fen = null;
     this.asked++;
@@ -85,6 +97,7 @@ class EnginePanel {
   async ask(start = false) {
     const asked = ++this.asked;
     clearTimeout(this.timer);
+    clearTimeout(this.startTimer);
     let found;
     try {
       found = await apiPost("/api/engine/live", { client: this.client, fen: this.fen, start });
@@ -99,7 +112,8 @@ class EnginePanel {
     this.found = found;
     this.render();
     if (found.available && !found.done && !found.elsewhere) {
-      this.timer = setTimeout(() => this.ask(), XP_ENGINE_POLL_MS);
+      const wait = start && !found.lines?.length ? XP_ENGINE_FIRST_POLL_MS : XP_ENGINE_POLL_MS;
+      this.timer = setTimeout(() => this.ask(), wait);
     }
   }
 
