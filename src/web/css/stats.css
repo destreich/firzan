@@ -492,11 +492,9 @@
   display: block;
   border: 1px solid transparent;
 }
-/* A day with reviews gets an inline colour mixed from the --hm-s* stops (stats.js). The dark
-   stops are the upper range of matplotlib's viridis (t = 0.38, 0.58, 0.79, 1.0), blue-teal to
-   yellow, then on to white for very busy days. The darkest quarter of viridis is skipped so a
-   light day doesn't sink into the dark card. Lightness rises the whole way, so the scale stays in
-   order for colour-blind readers. */
+/* A day with reviews gets an inline colour mixed from the single-hue --act-1..5 ramp (stats.js),
+   decoupled from the Memory stops so volume intensity never collides with mastery or series hues.
+   Lightness rises steadily across all five stops so the scale stays ordered for colour-blind readers. */
 .hm-cell.lv-0 { background: var(--bg); border-color: var(--border-subtle); }
 
 .hm-cell.future { opacity: 0.25; }

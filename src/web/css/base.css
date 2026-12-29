@@ -1,6 +1,6 @@
 /* ==========================================================================
    Firzan — Ableton Live 12 Matte Slate × Sublime Merge × Rerun Workbench
-   Path 2: Viridis-Unified Signal System
+   Fjord Glass: Analogous Ocean-to-Seafoam Signal System
    ========================================================================== */
 
 @font-face {
@@ -63,40 +63,49 @@
   --text-strong: #f5f6f8;
   --text-muted: #9a9fa8;
 
-  /* Pre-redesign steel-blue accent, turquoise annotations, and viridis data palette */
-  --accent: #427ba1;
+  /* Fjord Glass: steel-cerulean interactive accent, warm parchment commentary, analogous
+     ocean-to-seafoam memory scale, and grounded warm alerts */
+  --accent: #4d88b5;
   --accent-fg: #ffffff;
-  --accent-hover: #296c97;
-  --accent-soft: rgba(66, 123, 161, 0.24);
-  --accent-border: rgba(145, 197, 234, 0.4);
-  --accent-text: #91c5ea;
-  /* Card states: in text, due is blue and new turquoise; relearn is --bad and mastered yellow
-     everywhere. A queue tile's fill is its memory, on the same scale as Stats: --hm-s1 to --hm-s3
-     while learned (TILE_STOPS in util.js), then --mat-mastered. A due one has a white ring. */
+  --accent-hover: #3c77a3;
+  --accent-soft: rgba(77, 136, 181, 0.22);
+  --accent-border: rgba(138, 190, 226, 0.38);
+  --accent-text: #8abee2;
+  /* Card states: due is marked with a subtle sky-blue dot and strong text; new is quiet muted
+     slate; relearn is terracotta-rose (--bad); memory progresses from cerulean (--hm-s1) through
+     sea-teal (--hm-s2) and emerald (--hm-s3) to luminous seafoam (--mat-mastered). */
   --tile-ink: #0d1114;
-  --due-now: #5cb3f0;
-  --due-new: #4fc8b8;
-  --note-text: #4fc8b8;
-  --series-ex: #22a486;
-  --series-op: #b2dd2d;
-  --series-game: #91c5ea;
-  --mat-learning: #2c748e;
-  --mat-young: #76cf55;
-  --mat-mastered: #fde725;
-  --diff-easy: #76cf55;
-  --diff-medium: #22a486;
-  --diff-hard: #2c748e;
-  --hm-s1: #2c748e;
-  --hm-s2: #22a486;
-  --hm-s3: #76cf55;
-  --hm-s4: #fde725;
-  --hm-s5: #ffffff;
-  --good: #76cf55;
-  --good-bg: color-mix(in srgb, var(--good) 11%, transparent);
-  --bad: #e56b6f;
-  --bad-bg: color-mix(in srgb, var(--bad) 10%, transparent);
-  --warn: #e6a74c;
-  --warn-bg: color-mix(in srgb, var(--warn) 11%, transparent);
+  --due-now: #8abee2;
+  --due-new: #87909c;
+  --note-text: #cdc7bb;
+  /* Distinct categorical triad for Stats (Exercises, Openings, Games) — separate from Memory */
+  --series-ex: #5b9bd5;
+  --series-op: #968de0;
+  --series-game: #dba35c;
+  --mat-learning: #4d88b5;
+  --mat-young: #54bf9e;
+  --mat-mastered: #7adbb8;
+  --diff-easy: #5ec49f;
+  --diff-medium: #3da39c;
+  --diff-hard: #dba35c;
+  --hm-s1: #4d88b5;
+  --hm-s2: #3da39c;
+  --hm-s3: #54bf9e;
+  --hm-s4: #7adbb8;
+  --hm-s5: #a8ead0;
+  /* Single-hue activity heatmap ramp (decoupled from Memory stops) */
+  --act-1: #1d3a3c;
+  --act-2: #296966;
+  --act-3: #3b9c8d;
+  --act-4: #63cfa9;
+  --act-5: #9be8cb;
+  --good: #5ec49f;
+  --good-bg: color-mix(in srgb, var(--good) 12%, transparent);
+  --bad: #dc7276;
+  --bad-bg: color-mix(in srgb, var(--bad) 12%, transparent);
+  --warn: #dba35c;
+  --warn-bg: color-mix(in srgb, var(--warn) 12%, transparent);
+  --easy-pip: #73c8dc;
   --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   --sq-light: #e7decb;
   --sq-dark: #7a98a8;
@@ -137,14 +146,14 @@
   --sq-sel-dark: #75a676;
 }
 
-/* Move-quality text colors in Solution & Variations */
+/* Move-quality text colors in Solution & Variations (harmonized matte slate chroma) */
 :root {
-  --nag-brilliant: #22b8cf;
-  --nag-good: #20c997;
-  --nag-interesting: #82c91e;
-  --nag-dubious: #fab005;
-  --nag-mistake: #fd7e14;
-  --nag-blunder: #fa5252;
+  --nag-brilliant: #5ec2d4;
+  --nag-good: #5ec49f;
+  --nag-interesting: #8cc272;
+  --nag-dubious: #dba35c;
+  --nag-mistake: #dc8652;
+  --nag-blunder: #dc7276;
 }
 
 * {
@@ -1795,6 +1804,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
 .hud-v.mastered { color: var(--mat-mastered); font-weight: 600; }
 .hud-v.series-ex { color: var(--series-ex); font-weight: 600; }
 .hud-v.series-op { color: var(--series-op); font-weight: 600; }
+.hud-v.series-game { color: var(--series-game); font-weight: 600; }
 .hud-v.is-dim { color: var(--text-muted); }
 .hud-dot {
   display: inline-block;

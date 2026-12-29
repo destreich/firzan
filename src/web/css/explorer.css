@@ -240,8 +240,14 @@
 .xp-delta.is-pos { color: var(--good); }
 .xp-delta.is-neg { color: var(--bad); }
 .xp-delta.is-few { font-weight: 500; opacity: 0.85; }
-.xp-chip { display: inline-block; min-width: 2.6rem; padding: 0.03rem 0.28rem; border-radius: var(--radius-sm); text-align: center; color: var(--tile-ink); font-weight: 600; font-size: var(--fs-sm); }
-.xp-chip.is-low { color: #fff; }
+.xp-chip { display: inline-block; min-width: 2.6rem; padding: 0.03rem 0.28rem; border-radius: var(--radius-sm); text-align: center; color: var(--text-strong); font-weight: 600; font-size: var(--fs-sm); }
+.xp-chip.is-score { min-width: 2.3rem; padding-inline: 0; background: transparent; }
+.xp-chip.is-mem {
+  background: color-mix(in srgb, var(--tile) 17%, var(--field));
+  border: 1px solid color-mix(in srgb, var(--tile) 42%, transparent);
+  color: color-mix(in srgb, var(--tile) 82%, white);
+  font-weight: 500;
+}
 .xp-chip.is-few { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); opacity: 0.82; }
 .xp-note { padding: 0.35rem 0.85rem; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--fs-sm); }
 /* What your training says: your lines after a move, your own results, and the bar under the moves */

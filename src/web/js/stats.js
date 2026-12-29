@@ -2,11 +2,10 @@
  * Firzan: Stats page: forecast, activity, maturity, difficulty, per-book/chapter breakdowns.
  */
 
-// Heatmap colour: a fixed, continuous scale. Each stop is a review count and a theme colour
-// (--hm-s1 to --hm-s5 in css/base.css); a day between two stops gets a mix of them, measured on a log
-// scale so each doubling moves the colour about the same amount. From 250 a day it is the top colour.
-// A busy day of 50-60 reviews sits a little past the middle stop, leaving room above it.
-const HEATMAP_STOPS = [[1, "--hm-s1"], [15, "--hm-s2"], [40, "--hm-s3"], [100, "--hm-s4"], [250, "--hm-s5"]];
+// Heatmap colour: a fixed, continuous single-hue scale (--act-1 to --act-5 in css/base.css),
+// decoupled from the Memory stops so activity intensity never collides with mastery. Each doubling
+// moves the colour about the same amount; from 250 a day it reaches the top stop.
+const HEATMAP_STOPS = [[1, "--act-1"], [15, "--act-2"], [40, "--act-3"], [100, "--act-4"], [250, "--act-5"]];
 const HEATMAP_LEGEND_COUNTS = [1, 15, 40, 70, 100, 250];
 
 const heatmapColor = (count) => scaleColor(HEATMAP_STOPS, count);
@@ -203,8 +202,8 @@ mixinMethods(FirzanApp, class StatsMethods {
                   rows.push({ k: "Openings", v: `${opC} (${opPct}%)`, cls: "series-op" });
                 }
                 if (gm > 0) {
-                  bar.push({ pct: gmPct, color: "var(--due-now)" });
-                  rows.push({ k: "Games", v: `${gm}`, cls: "due" });
+                  bar.push({ pct: gmPct, color: "var(--series-game)" });
+                  rows.push({ k: "Games", v: `${gm}`, cls: "series-game" });
                 }
               }
               const isPeak = day.count > 0 && day.count === bestDayCnt;

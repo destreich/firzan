@@ -395,7 +395,7 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     for (let n = node; n._parent; n = n._parent) ucis.unshift(n.uci);
     const card = open.book.cards.get(open.ends.get(ucis.join(" ")));
     if (!card) return "";
-    return card.status ? `<span class="heat-chip${card.stability < 1.5 && card.status !== "failed" ? " is-weak" : ""}" style="--tile:${memoryColor(card)}" data-card="${escapeHtml(card.id)}" title="How long you'll remember this line" data-hud="@bookcard" data-hud-wait>${escapeHtml(card.stability_text || "")}</span>`
+    return card.status ? `<span class="heat-chip${card.status === "failed" ? " is-failed" : card.stability < 1.5 ? " is-weak" : ""}" style="--tile:${memoryColor(card)}" data-card="${escapeHtml(card.id)}" title="How long you'll remember this line" data-hud="@bookcard" data-hud-wait>${escapeHtml(card.stability_text || "")}</span>`
       : `<span class="bk-new" title="A line you haven't started yet">new</span>`;
   }
 

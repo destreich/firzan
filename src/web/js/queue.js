@@ -929,7 +929,7 @@ mixinMethods(FirzanApp, class QueueMethods {
       const stabTxt = hasStab ? ex.stability_text : "·";
       const memCol = hasStab && ex.state !== "retired" ? memoryColor(ex) : "";
       const stabHtml = memCol
-        ? `<span class="heat-chip ${ex.stability < 1.5 && ex.status !== "failed" ? "is-weak" : ""}" style="--tile: ${memCol}">${escapeHtml(stabTxt)}</span>`
+        ? `<span class="heat-chip${ex.status === "failed" ? " is-failed" : ex.stability < 1.5 ? " is-weak" : ""}" style="--tile: ${memCol}">${escapeHtml(stabTxt)}</span>`
         : escapeHtml(stabTxt);
       const histHtml = recentPipsHtml(ex.recent_ratings, { withTitle: false });
       return `<tr data-id="${escapeHtml(ex.id)}" class="${ex.id === activeId ? "active" : ""}">

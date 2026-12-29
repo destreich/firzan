@@ -761,12 +761,12 @@
   background: var(--accent);
   color: var(--accent-fg) !important;
 }
-.mv-btn.active.nag-brilliant { background: #0c8599; color: #fff !important; }
-.mv-btn.active.nag-good { background: #099268; color: #fff !important; }
-.mv-btn.active.nag-interesting { background: #66a80f; color: #fff !important; }
-.mv-btn.active.nag-dubious { background: #d97706; color: #fff !important; }
-.mv-btn.active.nag-mistake { background: #d9480f; color: #fff !important; }
-.mv-btn.active.nag-blunder { background: #c92a2a; color: #fff !important; }
+.mv-btn.active.nag-brilliant { background: color-mix(in srgb, var(--nag-brilliant) 68%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-good { background: color-mix(in srgb, var(--nag-good) 68%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-interesting { background: color-mix(in srgb, var(--nag-interesting) 68%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-dubious { background: color-mix(in srgb, var(--nag-dubious) 72%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-mistake { background: color-mix(in srgb, var(--nag-mistake) 72%, #0e0f11); color: #fff !important; }
+.mv-btn.active.nag-blunder { background: color-mix(in srgb, var(--nag-blunder) 74%, #0e0f11); color: #fff !important; }
 
 .btn-reply-mode,
 .btn-start-mode {
@@ -1198,9 +1198,19 @@ input.queue-search {
   border-radius: 0;
   background: transparent;
 }
-.due-tag.now { color: var(--due-now); font-weight: 600; }
-.due-tag.new { color: var(--due-new); font-weight: 500; }
-.due-tag.new.added { color: var(--due-new); font-weight: 600; }
+.due-tag.now { color: var(--text-strong); font-weight: 600; }
+.due-tag.now::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--due-now);
+  margin-right: 0.35rem;
+  vertical-align: 0.08rem;
+}
+.due-tag.new { color: var(--text-muted); font-weight: 400; }
+.due-tag.new.added { color: var(--text); font-weight: 500; }
 .due-tag.later { color: var(--text); }
 .due-tag.mastered { color: var(--mat-mastered); font-weight: 600; }
 .due-tag.retired { color: var(--text-muted); font-style: italic; opacity: 0.6; }
@@ -1892,16 +1902,16 @@ input.queue-search {
   background: var(--field);
 }
 #page-drills .feedback-box.good {
-  background: color-mix(in srgb, var(--good) 20%, var(--field));
-  color: color-mix(in srgb, var(--good) 72%, white);
+  background: color-mix(in srgb, var(--good) 15%, var(--field));
+  color: color-mix(in srgb, var(--good) 76%, white);
 }
 #page-drills .feedback-box.bad {
-  background: color-mix(in srgb, var(--bad) 22%, var(--field));
-  color: color-mix(in srgb, var(--bad) 72%, white);
+  background: color-mix(in srgb, var(--bad) 17%, var(--field));
+  color: color-mix(in srgb, var(--bad) 78%, white);
 }
 #page-drills .feedback-box.warn {
-  background: color-mix(in srgb, var(--warn) 20%, var(--field));
-  color: color-mix(in srgb, var(--warn) 72%, white);
+  background: color-mix(in srgb, var(--warn) 16%, var(--field));
+  color: color-mix(in srgb, var(--warn) 78%, white);
 }
 
 /* Variation Explorer pane */
@@ -2045,8 +2055,8 @@ input.queue-search {
 /* A slice per card, by memory (memoryColors); on Games a cell per game, by best score */
 .memory-strip {
   flex: none;
-  height: 8px;
-  margin: 0.55rem 1.05rem;
+  height: 6px;
+  margin: 0.5rem 1.05rem;
   border-radius: var(--radius-sm);
   background-color: var(--surface-hi);
 }
@@ -2054,18 +2064,25 @@ input.queue-search {
   mask-image: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--n) - 1px), transparent calc(100% / var(--n) - 1px) calc(100% / var(--n)));
 }
 
-/* A value in a list on its own colour, as a queue tile is */
+/* Fjord Glass tinted jewel pill (shared across Drills, Openings, Games, and Book Editor) */
 .heat-chip {
   display: inline-block;
   min-width: 3.1rem;
-  padding: 0.06rem 0.3rem;
+  padding: 0.05rem 0.3rem;
   border-radius: var(--radius-sm);
-  background: var(--tile);
-  color: var(--tile-ink);
+  background: color-mix(in srgb, var(--tile) 16%, var(--field));
+  border: 1px solid color-mix(in srgb, var(--tile) 38%, transparent);
+  color: color-mix(in srgb, var(--tile) 82%, white);
   font-weight: 500;
   text-align: center;
 }
-.heat-chip.is-weak { color: var(--text-strong); }
+.heat-chip.is-weak { color: color-mix(in srgb, var(--tile) 78%, white); }
+.heat-chip.is-failed {
+  background: color-mix(in srgb, var(--bad) 20%, var(--field));
+  border-color: color-mix(in srgb, var(--bad) 48%, transparent);
+  color: color-mix(in srgb, var(--bad) 85%, white);
+  font-weight: 600;
+}
 
 /* Review rating strip (1 Again / 2 Hard / 3 Good / 4 Easy) */
 #review-tools:not(:empty) {
@@ -2138,9 +2155,9 @@ input.queue-search {
   border: 1px solid var(--border-subtle);
 }
 .pip-sq.p1 { background: var(--bad); }
-.pip-sq.p2 { background: var(--diff-hard); }
-.pip-sq.p3 { background: var(--mat-young); }
-.pip-sq.p4 { background: var(--mat-mastered); }
+.pip-sq.p2 { background: var(--warn); }
+.pip-sq.p3 { background: var(--good); }
+.pip-sq.p4 { background: var(--easy-pip); }
 
 /* Column widths for Hist (Queue) */
 .queue-table .col-hist,

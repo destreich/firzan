@@ -221,12 +221,20 @@ test("stats, databases and settings pages render", async ({ app: page }) => {
   await expect(page.locator("#page-stats")).toBeVisible();
   await expect(page.locator("#stats-kpi-grid")).not.toBeEmpty();
   await expect(page.locator("#stats-forecast-chart")).not.toBeEmpty();
-  // The heatmap legend samples the Viridis scale: 1 review is --hm-s1, 250+ is --hm-s5
+  // The heatmap legend samples the single-hue Activity ramp: 1 review is --act-1, 250+ is --act-5
   const legend = page.locator("#stats-heatmap-legend .hm-cell");
   await expect(legend).toHaveCount(7);
   const bg = (i) => legend.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await bg(1)).toBe("rgb(44, 116, 142)");
-  expect(await bg(6)).toBe("rgb(255, 255, 255)");
+  const tokRgb = (name) => page.evaluate((v) => {
+    const s = document.createElement("span");
+    s.style.backgroundColor = `var(${v})`;
+    document.body.appendChild(s);
+    const rgb = getComputedStyle(s).backgroundColor;
+    s.remove();
+    return rgb;
+  }, name);
+  expect(await bg(1)).toBe(await tokRgb("--act-1"));
+  expect(await bg(6)).toBe(await tokRgb("--act-5"));
   expect(new Set(await Promise.all([1, 2, 3, 4, 5, 6].map(bg))).size).toBe(6);
 
   await page.click("#nav-databases");
