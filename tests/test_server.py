@@ -1104,11 +1104,13 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
         # Regrading to Easy succeeds on a clean solve
         easy = self._post("/api/opening/record/easy", {"line_id": ln.id, "easy": True})
         self.assertEqual(easy["opening"]["recent_ratings"], [4])
-        # Regrading an unrecorded/unknown opening fails with 409 Conflict
+        # Regrading an unrecorded/unknown opening fails with 409 Conflict and must not bump revision
+        rev_before_err = self.state.revision
         with self.assertRaises(HTTPError) as ctx:
             self._post("/api/opening/record/easy", {"line_id": "missing", "easy": True})
         self.assertEqual(ctx.exception.code, 409)
         ctx.exception.close()
+        self.assertEqual(self.state.revision, rev_before_err)
 
         # Updating only games_page must not bump revision
         rev_before = self.state.revision

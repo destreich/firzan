@@ -2488,8 +2488,6 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:
-                if changing and not self._post_bumped:
-                    app_state.bump_revision()
                 self._post_changing = False
                 self._post_bumped = False
 
