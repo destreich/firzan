@@ -20,6 +20,7 @@ only during an import. A database is a folder in data/databases:
 A cell is (band * 17 + period) * 3 + result: see GameTable.CellOf in importer.cs.
 """
 import contextlib
+import functools
 import hashlib
 import json
 import mmap
@@ -54,16 +55,26 @@ _GAME = struct.Struct("<QIIIIIHHHBBI")
 _RATINGS = struct.Struct("<IHH")            # a game's date and ratings, from byte 24 of its record
 RESULTS = ("*", "1-0", "0-1", "1/2-1/2")
 _building = threading.Lock()
+_importer_cache = {}
 
 
 def importer_exe(bin_dir=BIN_DIR):
     """The compiled importer, built now if it's missing or its source has changed."""
+    try:
+        st = os.stat(IMPORTER_SOURCE)
+        stamp = (bin_dir, st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    if stamp is not None and stamp in _importer_cache and os.path.isfile(_importer_cache[stamp]):
+        return _importer_cache[stamp]
     with open(IMPORTER_SOURCE, "rb") as f:
         version = hashlib.sha1(f.read()).hexdigest()[:12]
     exe = os.path.join(bin_dir, f"importer-{version}.exe")
     with _building:
         if not os.path.isfile(exe):
             _build(exe, bin_dir)
+    if stamp is not None:
+        _importer_cache[stamp] = exe
     return exe
 
 
@@ -137,20 +148,40 @@ class Reader:
             with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
                 self.meta = json.load(f)
             self._games, self._moves, self._keys, self._offsets, self._tree = (
-                self._map(n) for n in ("games.bin", "moves.bin", "keys.bin", "offsets.bin", "tree.bin"))
-            self._names = {k: self._map(f"{k}.bin") for k in ("players", "events", "sites", "rounds")}
+                self._map(n, random_access=(n != "moves.bin"))
+                for n in ("games.bin", "moves.bin", "keys.bin", "offsets.bin", "tree.bin"))
+            self._names = {
+                k: self._map(f"{k}.bin", random_access=True)
+                for k in ("players", "events", "sites", "rounds")
+            }
         except Exception:
             self.close()
             raise
         self.game_count = len(self._games) // _GAME.size
         self.position_count = len(self._keys) // 8
+        self._name_meta = {}
+        for kind, buf in self._names.items():
+            if len(buf) >= 4:
+                count = struct.unpack_from("<I", buf)[0]
+                self._name_meta[kind] = (count, 4 + 4 * (count + 1))
+            else:
+                self._name_meta[kind] = (0, 0)
+        # Per-instance bounded caches (bound to closures so Reader GC isn't retained by class state)
+        self._name_cached = functools.lru_cache(maxsize=8192)(self._name_uncached)
+        self._pos_cached = functools.lru_cache(maxsize=512)(self._position_by_key_uncached)
+        self._cells_cached = functools.lru_cache(maxsize=1024)(self._position_cells_uncached)
 
-    def _map(self, name):
+    def _map(self, name, random_access=False):
         path = os.path.join(self.folder, name)
         if not os.path.getsize(path):
             return b""
         with open(path, "rb") as f:
             m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        if random_access and hasattr(m, "madvise") and hasattr(mmap, "MADV_RANDOM"):
+            try:
+                m.madvise(mmap.MADV_RANDOM)
+            except OSError:
+                pass
         self._maps.append(m)
         return m
 
@@ -158,22 +189,72 @@ class Reader:
         maps, self._maps = self._maps, []
         for m in maps:
             m.close()
+        for cache in ("_name_cached", "_pos_cached", "_cells_cached"):
+            fn = getattr(self, cache, None)
+            if fn is not None:
+                fn.cache_clear()
 
     def _find(self, key):
-        """The position's place in the index, or None."""
-        lo, hi, read = 0, self.position_count, _U64.unpack_from
+        """The position's place in the index, or None.
+
+        Polyglot Zobrist keys are uniformly distributed over [0, 2^64), so an initial uniform-rank
+        probe followed by an exponential bracket lands within a page or two on cold lookups while
+        keeping O(log n) worst-case probes on skewed key distributions.
+        """
+        n = self.position_count
+        if not n:
+            return None
+        read, keys = _U64.unpack_from, self._keys
+        lo, hi = 0, n
+        est = min(n - 1, (key * n) >> 64)
+        k_est = read(keys, est * 8)[0]
+        if k_est == key:
+            return est
+        if k_est < key:
+            lo = est + 1
+            if lo < hi:
+                step = 64
+                probe = min(hi - 1, lo + step)
+                k_p = read(keys, probe * 8)[0]
+                while probe < hi - 1 and k_p < key:
+                    lo = probe + 1
+                    step <<= 2
+                    probe = min(hi - 1, lo + step)
+                    k_p = read(keys, probe * 8)[0]
+                if k_p == key:
+                    return probe
+                if k_p < key:
+                    return None
+                hi = probe
+        else:
+            hi = est
+            if lo < hi:
+                step = 64
+                probe = max(lo, hi - 1 - step)
+                k_p = read(keys, probe * 8)[0]
+                while probe > lo and k_p > key:
+                    hi = probe
+                    step <<= 2
+                    probe = max(lo, hi - 1 - step)
+                    k_p = read(keys, probe * 8)[0]
+                if k_p == key:
+                    return probe
+                if k_p > key:
+                    return None
+                lo = probe + 1
         while lo < hi:
             mid = (lo + hi) // 2
-            if read(self._keys, mid * 8)[0] < key:
+            k_mid = read(keys, mid * 8)[0]
+            if k_mid < key:
                 lo = mid + 1
-            else:
+            elif k_mid > key:
                 hi = mid
-        return lo if lo < self.position_count and read(self._keys, lo * 8)[0] == key else None
+            else:
+                return mid
+        return None
 
-    def position(self, board):
-        """How the games went on from a position: {"games", "moves": [{"move", "cells", "ratings"}],
-        "top": game numbers for each era or None, "list": (start, end)}. None below MIN_GAMES games."""
-        i = self._find(chess.polyglot.zobrist_hash(board))
+    def _position_by_key_uncached(self, key):
+        i = self._find(key)
         if i is None:
             return None
         at, end = struct.unpack_from("<QQ", self._offsets, i * 8)
@@ -204,6 +285,45 @@ class Reader:
                 at += 4 * n
         return {"games": games, "moves": moves, "top": top, "list": (at, end)}
 
+    def _position_cells_uncached(self, key):
+        """Lightweight decode for tree expansion: [(move_uci_or_None, cells_dict)] without ratings/top."""
+        i = self._find(key)
+        if i is None:
+            return None
+        at = _U64.unpack_from(self._offsets, i * 8)[0]
+        buf = self._tree
+        _, at = _varint(buf, at)
+        count, at = _varint(buf, at)
+        moves = []
+        for _ in range(count):
+            code = buf[at] | buf[at + 1] << 8
+            used, at = _varint(buf, at + 2)
+            cells = {}
+            last_group = -1
+            n_groups = 0
+            for _ in range(used):
+                cell = buf[at]
+                cells[cell], at = _varint(buf, at + 1)
+                if cell >= 51:
+                    group = rating_group(cell)
+                    if group != last_group:
+                        last_group = group
+                        n_groups += 1
+            at += 2 * n_groups
+            moves.append((move_uci(code) if code else None, cells))
+        return moves
+
+    def position_by_key(self, key):
+        return self._pos_cached(key)
+
+    def position_cells(self, key):
+        return self._cells_cached(key)
+
+    def position(self, board):
+        """How the games went on from a position: {"games", "moves": [{"move", "cells", "ratings"}],
+        "top": game numbers for each era or None, "list": (start, end)}. None below MIN_GAMES games."""
+        return self._pos_cached(chess.polyglot.zobrist_hash(board))
+
     def game_ids(self, position):
         """The numbers of every game that reached a position (as `position` returned it), in order."""
         at, end = position["list"]
@@ -225,14 +345,31 @@ class Reader:
             date, white, black = read(games, i * _GAME.size + 24)
             yield i, white, black, date >> 9
 
-    def _name(self, kind, number):
-        buf = self._names[kind]
-        if number == 0xFFFFFFFF or not buf or number >= struct.unpack_from("<I", buf)[0]:
+    def _name_uncached(self, kind, number):
+        count, base = self._name_meta[kind]
+        if number == 0xFFFFFFFF or number >= count:
             return ""
-        count = struct.unpack_from("<I", buf)[0]
+        buf = self._names[kind]
         start, end = struct.unpack_from("<II", buf, 4 + 4 * number)
-        base = 4 + 4 * (count + 1)
         return buf[base + start:base + end].decode("utf-8", "replace")
+
+    def _name(self, kind, number):
+        if number == 0xFFFFFFFF:
+            return ""
+        return self._name_cached(kind, number)
+
+    def game_summary(self, number):
+        """Game metadata for the Explorer's top-games table (skips site & round string tables)."""
+        if not 0 <= number < self.game_count:
+            raise IndexError("No such game")
+        _, white, black, event, _, date, we, be, plies, result, _, _ = _GAME.unpack_from(
+            self._games, number * _GAME.size)
+        return {
+            "id": number, "white": self._name("players", white), "black": self._name("players", black),
+            "white_elo": we, "black_elo": be, "event": self._name("events", event),
+            "year": date >> 9, "month": date >> 5 & 15, "day": date & 31,
+            "result": RESULTS[result], "plies": plies,
+        }
 
     def game(self, number, moves=True):
         """One game's details, with its moves as UCI."""
@@ -302,10 +439,14 @@ class Library:
         return sorted(out, key=lambda d: d["name"].lower())
 
     def _folder(self, db_id):
-        """A database's folder; the id must be one of ours, never a path."""
-        if not isinstance(db_id, str) or db_id not in {d["id"] for d in self.databases()}:
+        """A database's folder; the id must be one of ours, never a path (no source_stamp stat!)."""
+        if (not isinstance(db_id, str) or not db_id or db_id in (".", "..")
+                or "/" in db_id or "\\" in db_id or db_id.endswith((IMPORTING, OLD))):
             raise ValueError("That database isn't there any more")
-        return os.path.join(self.root, db_id)
+        folder = os.path.join(self.root, db_id)
+        if not os.path.isfile(os.path.join(folder, "meta.json")):
+            raise ValueError("That database isn't there any more")
+        return folder
 
     def reader(self, db_id):
         with self._lock:
