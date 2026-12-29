@@ -864,6 +864,10 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.mv-crow.is-active-note {
+  display: none;
+}
+
 .mv-crow:hover { color: var(--text); background: var(--surface-hover); }
 
 /* Side lines: shown in full, indented under the move they branch from */
@@ -1399,9 +1403,7 @@ input.queue-search {
     max-height: 22rem;
   }
   .queue-table .col-book,
-  .queue-table td:nth-child(3),
-  .queue-table .col-moves,
-  .queue-table td:nth-child(7) {
+  .queue-table .col-moves {
     display: none;
   }
   .form-row.three-col,

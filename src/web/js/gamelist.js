@@ -282,7 +282,7 @@ mixinMethods(FirzanApp, class GameListMethods {
       .map(([v, label]) => `<option value="${v}"${(gvList.filters[c.key] || "") === v ? " selected" : ""}>${label}</option>`).join("")}</select>`;
     const box = (c) => (c.kind === "result" ? choice(c, [["", "All"], ["1-0", "1–0"], ["1/2-1/2", "½–½"], ["0-1", "0–1"], ...(own ? [["won", "You won"], ["lost", "You lost"]] : [])])
       : c.kind === "side" ? choice(c, [["", "All"], ["White", "White"], ["Black", "Black"]])
-        : `<input type="text" data-filter="${escapeHtml(c.key)}" value="${escapeHtml(gvList.filters[c.key] || "")}" autocomplete="off" spellcheck="false" aria-label="Filter by ${escapeHtml(c.full || c.name)}" title="${GV_FILTER_HINTS[c.kind]}">`);
+        : `<input type="text" data-filter="${escapeHtml(c.key)}" value="${escapeHtml(gvList.filters[c.key] || "")}" placeholder="${c.kind === "number" ? "…" : "Filter"}" autocomplete="off" spellcheck="false" aria-label="Filter by ${escapeHtml(c.full || c.name)}" title="${GV_FILTER_HINTS[c.kind]}">`);
     document.getElementById("gv-heads").innerHTML = `<tr>${columns.map((c) =>
       `<th scope="col" data-col="${escapeHtml(c.key)}"${c.kind === "number" ? ` class="num"` : ""}><button type="button" data-sort="${escapeHtml(c.key)}" title="Sort by ${escapeHtml((c.full || c.name).replace(/^(?!ECO|Elo)[A-Z](?![A-Z])/, (l) => l.toLowerCase()))}">${escapeHtml(c.name)}</button></th>`).join("")}</tr>
       <tr class="gv-filters">${columns.map((c) => `<td>${box(c)}</td>`).join("")}</tr>`;

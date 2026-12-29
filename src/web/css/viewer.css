@@ -40,8 +40,10 @@
 .gv-table th[aria-sort="descending"] button::after { content: " ↓"; }
 .gv-table .num { text-align: right; }
 .gv-filters td { padding: 0 2px 0.3rem; }
-.gv-filters :is(input, select) { width: 100%; height: 1.45rem; min-height: 0; padding: 0 0.4rem; background: var(--field); border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-strong); font: inherit; font-size: var(--fs-xs); }
-.gv-filters select { padding-right: 1.1rem; background-position: right 0.3rem center; }
+.gv-filters :is(input, select) { width: 100%; height: 1.45rem; min-height: 0; padding: 0 0.4rem; background-color: var(--field); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-strong); font: inherit; font-size: var(--fs-xs); transition: border-color 120ms ease; }
+.gv-filters :is(input, select):hover { border-color: var(--border); }
+.gv-filters input::placeholder { color: var(--text-muted); opacity: 0.55; }
+.gv-filters select { padding-right: 1.15rem !important; background-position: right 9px center, right 5px center; }
 .gv-filters :is(input, select):focus { outline: none; border-color: var(--accent-border); }
 .gv-filters .is-set { border-color: var(--accent); }
 .gv-game { cursor: pointer; scroll-margin-top: 4.2rem; }
@@ -113,7 +115,7 @@
 .gv-tree.is-empty :is(.gv-tree-filters, .gv-head > :not(h2)) { display: none; }
 .gv-tree-filters { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; padding: 0.35rem 0.85rem; background: var(--surface); color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-tree-filters select { width: auto; padding-block: 0.12rem; font-size: var(--fs-sm); }
-.gv-tree-body { flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); }
+.gv-tree-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: auto; background: var(--surface); }
 .gv-tree-name { display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.8rem; align-items: baseline; padding: 0.45rem 0.85rem 0.55rem; font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .gv-tree-name h3 { margin: 0; min-width: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); }
 .gv-tree-name h3 b { color: var(--text-muted); }
@@ -136,12 +138,23 @@
   .gv-tree .xp-card { padding: 0 0.3rem; }
   .gv-tree .xp-tree-end .xp-wdl { font-size: 0; }
 }
+@container (max-width: 520px) {
+  .gv-tree-body.shows-engine .xp-moves .c-move { width: 3.5rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-ev { width: 2.9rem; }
+  .gv-tree-body.shows-engine .xp-moves:is(.xp-moves, .has-yours) .c-games { width: 2.7rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-score { width: 3rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-book { width: 3rem; }
+  .gv-tree-body.shows-engine .xp-moves .xp-wdl { font-size: 0; }
+}
 @container (max-width: 430px) {
-  .gv-tree .xp-own, .gv-tree-body.shows-engine .xp-bk { display: none; }
+  .gv-tree .xp-own { display: none; }
   .gv-tree .xp-moves .xp-wdl { font-size: 0; }
   .gv-tree .xp-card { justify-content: center; }
   .gv-tree .xp-card i { display: none; }
   .gv-tree .gv-head { column-gap: 0.4rem; }
+}
+@container (max-width: 340px) {
+  .gv-tree-body.shows-engine .xp-bk { display: none; }
 }
 /* No room for the bars: the score says most of it, and pointing at a move in the tree the rest */
 @container (max-width: 18rem) {

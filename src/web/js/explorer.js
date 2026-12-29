@@ -292,8 +292,12 @@ mixinMethods(FirzanApp, class ExplorerMethods {
     this._evalGraphFollow();
     const treeEl = document.getElementById("var-tree");
     treeEl.querySelectorAll(".mv-btn.active").forEach((el) => el.classList.remove("active"));
+    treeEl.querySelectorAll(".mv-crow.is-active-note").forEach((el) => el.classList.remove("is-active-note"));
     const activeEl = node ? treeEl.querySelector(`.mv-btn[data-nid="${node.nid}"]`) : null;
     if (activeEl) activeEl.classList.add("active");
+    if (node && this._varHasNotes && (node.comment || "").trim()) {
+      treeEl.querySelectorAll(`.mv-crow[data-nid="${node.nid}"]:not(.mv-start)`).forEach((el) => el.classList.add("is-active-note"));
+    }
     if (scroll === "end") {
       this._followVarTreeEnd(true);
     } else if (scroll) {

@@ -456,6 +456,8 @@ select:focus, input:focus {
 
 /* The same filled triangle as the fold marks */
 select:not([multiple]) {
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   background-image:
     linear-gradient(to top right, transparent 50%, var(--text-muted) 50%),

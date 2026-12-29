@@ -3,6 +3,14 @@
  * how far it is, and updating or removing one.
  */
 
+// 14 KB, 2.4 MB, 1.2 GB
+function formatBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(n < 1e10 ? 2 : 1)} GB`;
+}
+
 // 43 s, 2 min 05 s, 1 h 12 min
 function formatDuration(seconds) {
   const s = Math.max(0, Math.round(seconds));
@@ -90,7 +98,7 @@ mixinMethods(FirzanApp, class RefDbMethods {
       return `<tr tabindex="0" data-refdb="${escapeHtml(d.id)}">
           <td class="lib-name" title="${escapeHtml(`From ${d.source}`)}"><strong>${escapeHtml(d.name)}</strong>${tag}</td>
           <td class="num"${skipped ? ` title="${escapeHtml(`Games left out: ${skipped}`)}"` : ""}>${count(d.games)}</td>
-          <td class="num">${(d.size / 1e9).toFixed(d.size < 1e8 ? 2 : 1)} GB</td>
+          <td class="num">${formatBytes(d.size)}</td>
           <td class="num is-muted lib-date" title="${escapeHtml(`${formatTimestamp(d.imported)}, took ${formatDuration(d.seconds)}`)}">${escapeHtml(formatRelativeTime(d.imported))}</td>
           <td class="num"><button type="button" class="row-menu-btn" data-lib-menu aria-label="More for ${escapeHtml(d.name)}" title="More">⋯</button></td>
         </tr>`;
