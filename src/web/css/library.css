@@ -101,6 +101,11 @@
   padding: 1rem;
   background: var(--bg);
 }
+.lib-scroll > * {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
 .lib-section { flex-shrink: 0; padding: 0.6rem 0.95rem 0.45rem; background: var(--surface); border-radius: var(--radius); }
 .lib-head { display: flex; align-items: center; gap: 0.7rem; min-height: 1.9rem; }
 .lib-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); white-space: nowrap; }

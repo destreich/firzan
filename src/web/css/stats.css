@@ -1989,6 +1989,9 @@
   overflow: hidden;
   align-items: stretch;
 }
+#stats-lichess:not(.hidden):has(> #stats-lc-side.hidden) {
+  grid-template-columns: minmax(0, 1fr);
+}
 #stats-lichess > .lc-pane {
   display: flex;
   flex-direction: column;
