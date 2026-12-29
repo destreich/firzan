@@ -968,7 +968,7 @@ input.queue-search {
 /* Grid view: one uniform tile per item, grouped by book and chapter. Tile colours follow the
    Fjord Glass translucent memory palette. */
 .queue-grid {
-  container-type: inline-size;
+  container: queue-grid / inline-size;
   flex: 1;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -1040,10 +1040,10 @@ input.queue-search {
   .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
   .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
 }
-@container (max-width: 26rem) {
+@container queue-grid (max-width: 26rem) {
   .queue-grid .qg-chapter,
   .queue-grid.has-games .qg-chapter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.7rem; padding-bottom: 0.4rem; }
-  .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
+  .queue-grid .qg-tiles { grid-column: 1 / -1; grid-row: 2; }
 }
 /* Book and chapter names filter the queue to themselves; the one in use is underlined in the accent */
 .qg-filter { cursor: pointer; border-radius: var(--radius-sm); }
@@ -1088,7 +1088,7 @@ input.queue-search {
   color: color-mix(in srgb, var(--tile) 52%, white);
 }
 .qg-tile.is-later { --tile: var(--hm-s1); }
-.qg-tile.is-weak:not(.active) { color: color-mix(in srgb, var(--tile) 66%, white); }
+.qg-tile.is-weak:not(.active):not(:hover) { color: color-mix(in srgb, var(--tile) 66%, white); }
 .qg-tile.is-mastered { --tile: var(--mat-mastered); }
 .qg-tile.is-mastered:not(.active) {
   background: color-mix(in srgb, var(--mat-mastered) 22%, var(--bg));
@@ -1129,8 +1129,9 @@ input.queue-search {
   color: var(--text-muted);
 }
 .qg-tile.is-new:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text-strong); }
-.qg-tile.is-added:not(.active) { color: var(--due-now); border-color: color-mix(in srgb, var(--due-now) 40%, transparent); font-weight: 600; }
-.qg-tile.is-retired { --tile: transparent; border-color: var(--border); color: var(--text-muted); opacity: 0.6; }
+.qg-tile.is-added:not(.active):not(:hover) { color: var(--due-now); border-color: color-mix(in srgb, var(--due-now) 40%, transparent); font-weight: 600; }
+.qg-tile.is-retired { --tile: transparent; border: 1px dashed var(--border); color: var(--text-muted); }
+.qg-tile.is-retired:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text-strong); }
 /* The tile on the board is solid white, with a blue ring set off from it, whatever its state */
 .qg-tile.active,
 .qg-tile.active:hover {
@@ -1142,6 +1143,10 @@ input.queue-search {
   position: relative;
   z-index: 2;
   box-shadow: 0 0 0 1px var(--bg), 0 0 0 3px var(--accent-text);
+}
+.qg-tile.active:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 3px;
 }
 .qg-empty { padding: 1.2rem 1.05rem; color: var(--text-muted); text-align: center; }
 
@@ -1740,6 +1745,8 @@ input.queue-search {
 }
 .ql-sw.due {
   position: relative;
+  width: 0.65rem;
+  height: 0.65rem;
   background: var(--surface-hi);
   border: 1px solid var(--border);
 }
@@ -1748,8 +1755,8 @@ input.queue-search {
   position: absolute;
   top: 1px;
   right: 1px;
-  width: 4px;
-  height: 4px;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
   background: var(--text-strong);
 }
@@ -1757,7 +1764,7 @@ input.queue-search {
 .ql-sw.good { width: 2.2rem; background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3)); }
 .ql-sw.mastered { background: var(--mat-mastered); }
 .ql-sw.new { background: var(--field); border: 1px solid var(--border); }
-.ql-sw.retired { background: transparent; border: 1px solid var(--border); }
+.ql-sw.retired { background: transparent; border: 1px dashed var(--border); }
 
 /* Stripe-style hover-revealed row action menu (still clickable by keyboard/automation) */
 .queue-table tbody tr .row-menu-btn {

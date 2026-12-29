@@ -389,7 +389,11 @@ mixinMethods(FirzanApp, class BookEditorMethods {
     const row = this._findRow(card.id);
     if (row) return { ...this._cardHudFigures(row, row.kind === "opening", this._queueTileState(row)), footRight: "" };
     // In a book that is switched off, or added a moment ago
-    return { title: card.ref, badge: card.status ? "" : "New", badgeCls: "new", rows: card.status ? [{ k: "Memory", v: card.stability_text }] : [], note: card.status ? "" : "Not started yet" };
+    const retired = card.state === "retired";
+    const badge = retired ? "Retired" : !card.status ? "New" : card.status === "failed" ? "Relearn" : card.mastered ? "Mastered" : "";
+    const badgeCls = retired ? "" : !card.status ? "new" : card.status === "failed" ? "bad" : card.mastered ? "mastered" : "";
+    const note = retired ? "Taken out of your drills." : card.status ? "" : "Not started yet";
+    return { title: card.ref, badge, badgeCls, rows: card.status ? [{ k: "Memory", v: card.stability_text }] : [], note };
   }
 
   // At the end of a line you drill: how long you'll remember it

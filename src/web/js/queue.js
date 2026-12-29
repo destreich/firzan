@@ -1287,7 +1287,6 @@ mixinMethods(FirzanApp, class QueueMethods {
       return (code ? `<span class="qg-ch-code">${escapeHtml(code)}</span> ` : "") +
         `<span class="qg-ch-title">${escapeHtml(title)}</span>`;
     };
-    grid.classList.toggle("is-op", isOp);
     grid.classList.toggle("has-games", chGames.size > 0);
     let html = "";
     for (const [dbName, book] of books) {

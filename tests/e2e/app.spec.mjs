@@ -487,7 +487,7 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
   const looks = await page.evaluate((id) => {
     const app = window.app;
     const ex = app.state.exercises.find((e) => e.id === id);
-    const old = { stability: ex.stability, state: ex.state, status: ex.status };
+    const old = { stability: ex.stability, state: ex.state, status: ex.status, mastered: ex.mastered };
     const look = (change, active = id) => {
       Object.assign(ex, change);
       app._renderQueueGrid(active);
@@ -496,11 +496,11 @@ test("queue grid: tiles by chapter, open one, search, and the choice is kept per
       return { fill: t.style.getPropertyValue("--tile"), due: t.classList.contains("is-due"), fw: cs.fontWeight, bg: cs.backgroundColor };
     };
     const out = [
-      look({ stability: 1 }),
-      look({ stability: 12 }),
-      look({ stability: 12, state: "due" }),
-      look({ stability: 1, state: "due", status: "failed" }, null),
-      look({ stability: 12, state: "later", status: "passed" }, null),
+      look({ stability: 1, mastered: false }),
+      look({ stability: 12, mastered: false }),
+      look({ stability: 12, state: "due", mastered: false }),
+      look({ stability: 1, state: "due", status: "failed", mastered: false }, null),
+      look({ stability: 30, state: "later", status: "solved", mastered: true }, null),
     ];
     look(old);
     return out;
@@ -642,7 +642,7 @@ test("openings grid: a tile shows its line's own move, the same in any order", a
   await show(lines);
   await expect(tiles).toHaveText(["main", "5…b5", "6…Bb7", "7…O-O", "7…O-O"]);
   await expect(tiles.nth(3)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
-  const hudTitle = await tiles.nth(3).evaluate((el) => JSON.parse(decodeURIComponent(el.dataset.hud)).title);
+  const hudTitle = await tiles.nth(3).evaluate((el) => JSON.parse(el.dataset.hud).title);
   expect(hudTitle).toContain("5...b5 / 7...O-O");
   const widths = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
   expect(new Set(widths).size).toBe(1);
@@ -650,12 +650,17 @@ test("openings grid: a tile shows its line's own move, the same in any order", a
   await expect(tiles).toHaveText(["7…O-O", "7…O-O", "6…Bb7", "main"]);
   await expect(tiles.nth(0)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
   await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
-  // Switching back to an empty Exercises grid clears .is-op cleanly
+  // Navigating from Openings grid directly into an empty Exercises grid clears .is-op via the empty early return
   await page.click("#nav-drills");
   await page.click('.queue-view-btn[data-queue-view="grid"]');
-  await page.fill("#queue-search", "zzz-no-such-exercise");
+  await page.selectOption("#filter-status", "retired");
+  await expect(page.locator("#queue-grid .qg-empty")).toBeVisible();
+  await page.click("#nav-openings");
+  await expect(page.locator("#queue-grid")).toHaveClass(/\bis-op\b/);
+  await page.click("#nav-drills");
+  await expect(page.locator("#queue-grid .qg-empty")).toBeVisible();
   await expect(page.locator("#queue-grid")).not.toHaveClass(/\bis-op\b/);
-  await page.fill("#queue-search", "");
+  await page.selectOption("#filter-status", "all");
 });
 
 test("openings grid: a chapter name picks its whole opening family, then just itself", async ({ app: page }) => {

@@ -770,7 +770,7 @@
 }
 .lc-res.is-w { background: var(--good-bg); color: var(--good); }
 .lc-res.is-d { background: var(--surface-hi); color: var(--text-muted); }
-.lc-res.is-l { background: var(--bad-bg); color: var(--bad); }
+.lc-res.is-l { background: color-mix(in srgb, var(--bad) 15%, var(--field)); color: var(--bad); }
 .lc-opening {
   color: var(--text-strong);
   font-weight: 500;
@@ -788,7 +788,7 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0;
-  background: var(--warn-bg);
+  background: color-mix(in srgb, var(--warn) 14%, var(--field));
   color: var(--warn);
   flex-shrink: 0;
 }
@@ -819,7 +819,7 @@
   padding: 0.04rem 0.36rem;
   border-radius: var(--radius);
   border: none;
-  background: var(--bad-bg);
+  background: color-mix(in srgb, var(--bad) 15%, var(--field));
   color: var(--bad);
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -829,7 +829,7 @@
 }
 .lc-blunder-btn.is-plain { cursor: default; }
 .lc-blunder-btn:not(.is-plain):hover {
-  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  background: color-mix(in srgb, var(--bad) 22%, var(--field));
   color: color-mix(in srgb, var(--bad) 72%, white);
 }
 .lc-div-top {
@@ -849,7 +849,7 @@
   flex-shrink: 0;
 }
 .lc-who.is-you {
-  background: var(--warn-bg);
+  background: color-mix(in srgb, var(--warn) 14%, var(--field));
   color: var(--warn);
 }
 .lc-who.is-opp {
