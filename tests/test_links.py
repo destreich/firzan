@@ -164,6 +164,30 @@ class TestGames(unittest.TestCase):
         self.assertGreater(links.since(12, now_ms), 0)
         self.assertLess(links.since(12, now_ms), now_ms)
 
+    def test_step_cache_distinguishes_en_passant_castling_and_illegal_moves(self):
+        # Same piece placement with vs without legal en passant capture (d5e6ep)
+        ep_allowed = "e2e4 a7a6 e4e5 d7d5 e5d6"
+        no_ep = "e2e4 d7d6 e4e5 d6d5 e5d6"  # e5d6 is illegal here (no en passant)
+        # Same piece placement with vs without kingside castling rights
+        can_castle = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1"
+        no_castle = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1f1 g8f6 f1e1 f6g8 e1g1"  # e1g1 illegal
+        # Illegal move after a cached prefix must stop cleanly without indexing the illegal move
+        games = links.Games([
+            {"m": ep_allowed, "c": "w", "res": "w", "t": 1},
+            {"m": no_ep, "c": "w", "res": "l", "t": 2},
+            {"m": can_castle, "c": "w", "res": "w", "t": 3},
+            {"m": no_castle, "c": "w", "res": "l", "t": 4},
+            {"m": "e2e4 e7e5 e1e8", "c": "w", "res": "l", "t": 5},
+        ])
+        b_ep = after("e4 a6 e5 d5")
+        self.assertEqual(games.from_position(links._key(b_ep))["White"], {"e5d6": [1, 0, 0]})
+        b_no_ep = after("e4 d6 e5 d5")
+        self.assertEqual(games.from_position(links._key(b_no_ep))["White"], {})
+        b_castle = after("e4 e5 Nf3 Nc6 Bc4 Bc5")
+        self.assertEqual(games.from_position(links._key(b_castle))["White"]["e1g1"], [1, 0, 0])
+        b_after_e4_e5 = after("e4 e5")
+        self.assertNotIn("e1e8", games.from_position(links._key(b_after_e4_e5))["White"])
+
 
 class TestApp(unittest.TestCase):
     def setUp(self):
@@ -194,6 +218,9 @@ class TestApp(unittest.TestCase):
         version = self.state.get_state_payload()["links_version"]
         self.state.cfg["lichess_username"] = "someone"
         self.assertNotEqual(self.state.get_state_payload()["links_version"], version)
+        # _explorer_repertoire() must not trigger building the Games index
+        self.state._explorer_repertoire()
+        self.assertNotIn("games", self.state.links._built)
         self.assertIsNotNone(self.state._explorer_indexes()[1])
 
 

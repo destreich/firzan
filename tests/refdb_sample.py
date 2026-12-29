@@ -170,18 +170,21 @@ def build_refdb(folder, games, *, name="Sample DB", source="", format_version=re
                 tree_buf.extend(struct.pack("<H", (s + n) // (2 * n)))
 
         if len(glist) >= top_from:
-            rated = [item for item in glist if item[1] > 0 and item[2] > 0 and item[3] > 0]
-            rated.sort(key=lambda item: (-(item[1] + item[2]), -item[3], item[0]))
+            ranked = sorted(
+                glist,
+                key=lambda item: (-(item[1] + item[2]) if item[1] > 0 and item[2] > 0 else 0, item[0]),
+            )
             for min_year in (0, 2010, 2020):
-                top_ids = [item[0] for item in rated if item[3] >= min_year][:explore.TOP_COUNT]
+                top_ids = [item[0] for item in ranked if not min_year or item[3] >= min_year][:explore.TOP_COUNT]
                 _put_varint(tree_buf, len(top_ids))
                 for gid in top_ids:
                     tree_buf.extend(struct.pack("<I", gid))
 
-        prev = 0
-        for gid, _, _, _ in glist:
-            _put_varint(tree_buf, gid - prev)
-            prev = gid
+        if len(glist) < top_from or format_version < 2:
+            prev = 0
+            for gid, _, _, _ in glist:
+                _put_varint(tree_buf, gid - prev)
+                prev = gid
 
     offsets_buf.extend(struct.pack("<Q", len(tree_buf)))
 

@@ -3,6 +3,8 @@ import collections
 import glob
 import json
 import os
+import random
+import struct
 import sys
 import tempfile
 import time
@@ -102,7 +104,11 @@ class TestImport(unittest.TestCase):
         self.assertGreater(len(want), 300)
         for entries in want.values():
             position = reader.position(chess.Board(entries[0][2]))
-            self.assertEqual(list(reader.game_ids(position)), [g for g, _, _ in entries])
+            if position["top"] is None:
+                self.assertEqual(list(reader.game_ids(position)), [g for g, _, _ in entries])
+            else:
+                self.assertEqual(list(reader.game_ids(position)), [])
+                self.assertGreaterEqual(len(entries), refdb.TOP_FROM)
             cells, ratings = collections.defaultdict(collections.Counter), collections.defaultdict(list)
             for g, move, _ in entries:
                 cell, rating = cell_of(self.games[g].headers)
@@ -350,8 +356,73 @@ class TestImport(unittest.TestCase):
         json.dumps({"databases": self.library.databases(), "import": self.library.status()})
 
 
+def _put_varint(buf, n):
+    while True:
+        b = n & 127
+        n >>= 7
+        if n:
+            buf.append(b | 128)
+        else:
+            buf.append(b)
+            return
+
+
+def _write_strings(path, values):
+    encoded = [v.encode("utf-8") for v in values]
+    out = bytearray(struct.pack("<I", len(encoded)))
+    off = 0
+    out.extend(struct.pack("<I", 0))
+    for blob in encoded:
+        off += len(blob)
+        out.extend(struct.pack("<I", off))
+    for blob in encoded:
+        out.extend(blob)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+def _write_key_db(folder, keys, records=None, games=None, fmt=None):
+    """Write a minimal valid refdb folder with the given sorted `keys`."""
+    os.makedirs(folder, exist_ok=True)
+    records = records or {}
+    games = games or []
+    _write_strings(os.path.join(folder, "players.bin"), ["Carlsen, Magnus", "Caruana, Fabiano"])
+    _write_strings(os.path.join(folder, "events.bin"), ["World Ch"])
+    _write_strings(os.path.join(folder, "sites.bin"), ["London"])
+    _write_strings(os.path.join(folder, "rounds.bin"), ["1"])
+    with open(os.path.join(folder, "moves.bin"), "wb") as f:
+        f.write(struct.pack("<H", 12 | (28 << 6)))  # e2e4
+    gbuf = bytearray()
+    for g in games:
+        gbuf.extend(refdb._GAME.pack(*g))
+    with open(os.path.join(folder, "games.bin"), "wb") as f:
+        f.write(gbuf)
+    kbuf = bytearray()
+    obuf = bytearray()
+    tbuf = bytearray()
+    dummy = bytes([3, 0, 0, 1, 1])
+    for k in keys:
+        kbuf.extend(struct.pack("<Q", k))
+        obuf.extend(struct.pack("<Q", len(tbuf)))
+        tbuf.extend(records.get(k, dummy))
+    obuf.extend(struct.pack("<Q", len(tbuf)))
+    for name, data in (("keys.bin", kbuf), ("offsets.bin", obuf), ("tree.bin", tbuf)):
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
+    meta = {
+        "format": refdb.FORMAT if fmt is None else fmt,
+        "name": "Sample", "renamed": False, "source": "/nonexistent/source.si5",
+        "source_stamp": None, "imported": 1700000000.0, "size": 100,
+        "games": len(games), "plies": len(games), "positions": len(keys),
+        "skipped": {"engine": 0, "custom_start": 0, "deleted": 0, "empty": 0, "unreadable": 0},
+        "seconds": 0.1,
+    }
+    with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f)
+
+
 class TestSyntheticRefDBCrossPlatform(unittest.TestCase):
-    """Cross-platform tests for Reader and Library using a pure-Python FORMAT=1 database."""
+    """Cross-platform tests for Reader and Library using a pure-Python database."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -401,10 +472,8 @@ class TestSyntheticRefDBCrossPlatform(unittest.TestCase):
         # Era 2 (2020+) top games must all be from >= 2020
         for gid in pos["top"][2]:
             self.assertGreaterEqual(reader.game(gid, moves=False)["year"], 2020)
-        ids = list(reader.game_ids(pos))
-        self.assertEqual(len(ids), refdb.TOP_FROM + 5)
-        self.assertEqual(ids[0], 0)
-        self.assertEqual(ids[-1], refdb.TOP_FROM + 4)
+        # In FORMAT >= 2, positions with precomputed top games omit the redundant game_ids list
+        self.assertEqual(list(reader.game_ids(pos)), [])
 
     def test_reader_handles_missing_name_sentinel_out_of_range_and_corrupt_open(self):
         import refdb_sample
@@ -453,6 +522,188 @@ class TestSyntheticRefDBCrossPlatform(unittest.TestCase):
         self.assertEqual([d["id"] for d in lib.databases()], ["good"])
         lib.dismiss()
         self.assertIsNone(lib.status())
+
+
+class TestReaderAndLibrary(unittest.TestCase):
+    """Cross-platform tests for Reader binary lookup, decoding, caching, and Library folder checks."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_find_empty_and_single_key(self):
+        empty = os.path.join(self.tmp.name, "empty")
+        _write_key_db(empty, [])
+        reader = refdb.Reader(empty)
+        self.addCleanup(reader.close)
+        self.assertIsNone(reader._find(0))
+        self.assertIsNone(reader._find(12345))
+
+        single = os.path.join(self.tmp.name, "single")
+        key = 0x8000000000000000
+        _write_key_db(single, [key])
+        reader2 = refdb.Reader(single)
+        self.addCleanup(reader2.close)
+        self.assertEqual(reader2._find(key), 0)
+        self.assertIsNone(reader2._find(key - 1))
+        self.assertIsNone(reader2._find(key + 1))
+
+        pair = os.path.join(self.tmp.name, "pair")
+        edge_keys = [0, (1 << 64) - 1]
+        _write_key_db(pair, edge_keys)
+        reader3 = refdb.Reader(pair)
+        self.addCleanup(reader3.close)
+        self.assertEqual(reader3._find(0), 0)
+        self.assertEqual(reader3._find((1 << 64) - 1), 1)
+        self.assertIsNone(reader3._find(1))
+
+    def test_find_uniform_and_adversarial_skewed_keys(self):
+        rng = random.Random(7)
+        uniform = sorted({rng.getrandbits(64) for _ in range(5000)})
+        low_skew = list(range(10, 4000, 3))
+        high_skew = [((1 << 64) - 1) - x for x in reversed(range(10, 4000, 3))]
+        for label, keys in (("uniform", uniform), ("low", low_skew), ("high", high_skew)):
+            with self.subTest(label):
+                folder = os.path.join(self.tmp.name, label)
+                _write_key_db(folder, keys)
+                reader = refdb.Reader(folder)
+                self.addCleanup(reader.close)
+                sample_indices = [0, 1, 2, len(keys) // 2, len(keys) - 2, len(keys) - 1,
+                                  *rng.sample(range(len(keys)), 100)]
+                for idx in sample_indices:
+                    self.assertEqual(reader._find(keys[idx]), idx)
+                self.assertIsNone(reader._find(0))
+                if keys[-1] < (1 << 64) - 1:
+                    self.assertIsNone(reader._find(keys[-1] + 1))
+                for idx in (0, len(keys) // 3, len(keys) - 2):
+                    if keys[idx + 1] - keys[idx] > 1:
+                        self.assertIsNone(reader._find(keys[idx] + 1))
+
+    def test_position_cells_matches_full_position_decode(self):
+        board = chess.Board()
+        key = chess.polyglot.zobrist_hash(board)
+        # Build a record with two moves (e2e4 + game-ended code 0), spanning unrated (<51) and rated cells
+        rec = bytearray()
+        _put_varint(rec, 10)  # total games
+        _put_varint(rec, 2)   # 2 entries: e2e4 and move 0
+        # Move 1: e2e4 (from=12, to=28) with unrated cell 10, rated cell 102 (group 6), cell 141 (group 7),
+        # and cell 150 (group 8)
+        rec.extend(struct.pack("<H", 12 | (28 << 6)))
+        _put_varint(rec, 4)
+        for cell, count in ((10, 2), (102, 3), (141, 1), (150, 2)):
+            rec.append(cell)
+            _put_varint(rec, count)
+        rec.extend(struct.pack("<3H", 2300, 2350, 2400))
+        # Move 2: game ended here (code=0) with 1 rated cell
+        rec.extend(struct.pack("<H", 0))
+        _put_varint(rec, 1)
+        rec.append(200)
+        _put_varint(rec, 2)
+        rec.extend(struct.pack("<H", 2650))
+        # 10 game ids
+        for g in range(10):
+            _put_varint(rec, 1 if g else 0)
+
+        folder = os.path.join(self.tmp.name, "cells")
+        _write_key_db(folder, [key], records={key: bytes(rec)})
+        reader = refdb.Reader(folder)
+        self.addCleanup(reader.close)
+
+        full = reader.position(board)
+        self.assertIs(reader.position_by_key(key), full)
+        cells = reader.position_cells(key)
+        self.assertEqual(cells, tuple((m["move"], m["cells"]) for m in full["moves"]))
+        self.assertEqual(cells[0][0], "e2e4")
+        self.assertIsNone(cells[1][0])
+        self.assertEqual(full["moves"][0]["ratings"], {6: 2300, 7: 2350, 8: 2400})
+
+    def test_game_summary_and_name_caching(self):
+        folder = os.path.join(self.tmp.name, "summary")
+        date = (2023 << 9) | (11 << 5) | 15
+        game_row = (0, 0, 1, 0, 0, date, 2850, 2800, 1, 1, 0, 0)
+        missing_names_row = (0, 0xFFFFFFFF, 999, 0xFFFFFFFF, 0xFFFFFFFF, date, 0, 0, 1, 3, 0, 0xFFFFFFFF)
+        _write_key_db(folder, [], games=[game_row, missing_names_row])
+        reader = refdb.Reader(folder)
+        self.addCleanup(reader.close)
+
+        full = reader.game(0, moves=False)
+        summary = reader.game_summary(0)
+        for field in ("id", "white", "black", "white_elo", "black_elo", "event", "year", "month", "day",
+                      "result", "plies"):
+            self.assertEqual(summary[field], full[field], field)
+        self.assertNotIn("site", summary)
+        self.assertNotIn("round", summary)
+        self.assertNotIn("moves", summary)
+
+        missing = reader.game_summary(1)
+        self.assertEqual((missing["white"], missing["black"], missing["event"]), ("", "", ""))
+        with self.assertRaises(IndexError):
+            reader.game_summary(2)
+        with self.assertRaises(IndexError):
+            reader.game_summary(-1)
+
+    def test_library_folder_validation_skips_source_stamp(self):
+        root = os.path.join(self.tmp.name, "databases")
+        _write_key_db(os.path.join(root, "valid-db"), [])
+        lib = refdb.Library(root, os.path.join(self.tmp.name, "bin"))
+        self.addCleanup(lib.close)
+
+        for bad in ("", None, ".", "..", "../valid-db", "a/b", "a\\b", "C:valid-db", "VALID-DB",
+                    "valid-db.", "x.importing", "x.old", "missing"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                lib._folder(bad)
+        with unittest.mock.patch.object(refdb, "source_stamp", side_effect=AssertionError("must not stat source")):
+            with lib.using("valid-db") as reader:
+                self.assertEqual(reader.position_count, 0)
+
+    def test_importer_exe_caches_by_source_stat(self):
+        bin_dir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        exact_exe = os.path.join(bin_dir, "importer-fake00000000.exe")
+        with open(exact_exe, "wb") as f:
+            f.write(b"exe")
+        with unittest.mock.patch.dict(refdb._importer_cache, {}, clear=True), \
+             unittest.mock.patch.object(refdb, "_build", side_effect=AssertionError("should not build")), \
+             unittest.mock.patch.object(refdb.hashlib, "sha1") as sha1_mock:
+            sha1_mock.return_value.hexdigest.return_value = "fake00000000"
+            self.assertEqual(refdb.importer_exe(bin_dir), exact_exe)
+            self.assertEqual(refdb.importer_exe(bin_dir), exact_exe)
+            self.assertEqual(sha1_mock.call_count, 1)
+
+    def test_reader_format1_and_format2_top_threshold(self):
+        board = chess.Board()
+        key = chess.polyglot.zobrist_hash(board)
+        # Build a 150-game record: FORMAT=2 has precomputed top and no game_ids;
+        # FORMAT=1 has no top (since 150 < 5000) and stores game_ids instead.
+        rec_v2 = bytearray()
+        _put_varint(rec_v2, 150)
+        _put_varint(rec_v2, 0)  # 0 moves
+        for era_ids in ([0, 1], [1], []):
+            _put_varint(rec_v2, len(era_ids))
+            for gid in era_ids:
+                rec_v2.extend(struct.pack("<I", gid))
+
+        rec_v1 = bytearray()
+        _put_varint(rec_v1, 150)
+        _put_varint(rec_v1, 0)
+        for g in range(150):
+            _put_varint(rec_v1, 1 if g else 0)
+
+        f2 = os.path.join(self.tmp.name, "v2")
+        _write_key_db(f2, [key], records={key: bytes(rec_v2)}, fmt=2)
+        r2 = refdb.Reader(f2)
+        self.addCleanup(r2.close)
+        p2 = r2.position_by_key(key)
+        self.assertEqual(p2["top"], [[0, 1], [1], []])
+        self.assertEqual(list(r2.game_ids(p2)), [])
+
+        f1 = os.path.join(self.tmp.name, "v1")
+        _write_key_db(f1, [key], records={key: bytes(rec_v1)}, fmt=1)
+        r1 = refdb.Reader(f1)
+        self.addCleanup(r1.close)
+        p1 = r1.position_by_key(key)
+        self.assertIsNone(p1["top"])
+        self.assertEqual(list(r1.game_ids(p1)), list(range(150)))
 
 
 if __name__ == "__main__":

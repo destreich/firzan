@@ -60,6 +60,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     // The Explorer's own drawing, with a line, a side and a place of its own: `this.xp` in there is this
     const pane = Object.assign(Object.create(this.xp), {
       treeId: "gv-xp-tree", start: "", line: [], at: 0, data: null, game: null, side: "white", request: 0,
+      _abort: null, _treeAbort: null, _treePending: null, _movesCache: null,
     });
     this.gvXp = Object.create(this, { xp: { value: pane } });
     this.gvBoard = new window.ChessBoardWidget(document.getElementById("gv-board"), {
@@ -502,17 +503,23 @@ mixinMethods(FirzanApp, class ViewerMethods {
       return;
     }
     const request = ++xp.request;
+    xp._abort?.abort();
+    const controller = (xp._abort = new AbortController());
     const body = document.getElementById("gv-tree-body");
-    const where = { db: xp.db, moves: line.map((m) => m.uci).join(","), ...(start ? { start } : {}) };
+    const where = { db: xp.db, moves: line.map((m) => m.uci).join(","), games: "0", ...(start ? { start } : {}) };
+    if (xp.view === "tree") {
+      const treeKey = String(new URLSearchParams({ db: xp.db, moves: where.moves, ...(start ? { start } : {}), band: xp.band, era: xp.era }));
+      this.gvXp._xpFetchTree(treeKey).catch(() => {});
+    }
     try {
       await this._xpFetch(where, () => request === xp.request && this._onViewer(), (data) => {
         Object.assign(xp, { data, line, at: line.length, start });
         this.gv.hot = null;
         this._gvTreeDraw();
         body.scrollTop = 0;
-      }, 600);
+      }, 600, controller.signal);
     } catch (err) {
-      if (request !== xp.request) return;
+      if (request !== xp.request || err.name === "AbortError") return;
       xp.data = null;
       body.innerHTML = `<div class="xp-note" role="alert">${escapeHtml(err.message)}</div>`;
     }

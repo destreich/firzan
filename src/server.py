@@ -35,6 +35,7 @@ import games as games_mod
 import library as library_mod
 import lichess as lichess_mod
 import links as links_mod
+import opening_names
 import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
@@ -416,6 +417,7 @@ class AppState:
                 with self.lock:
                     self._starting = False
                 self.bump_revision()
+                self._warm_explorer_indexes()
 
         threading.Thread(target=_run, name="load-books", daemon=True).start()
 
@@ -538,6 +540,7 @@ class AppState:
     def _on_lichess_fetch_done(self):
         self._on_blunders_changed()
         self.start_blunder_checks()
+        self._warm_explorer_indexes()
 
     def _on_blunders_changed(self):
         with self.lock:
@@ -641,6 +644,22 @@ class AppState:
         return (f"{self._openings_gen}:{self._games_gen}:{self.lichess.version}:{username.lower()}:"
                 f"{','.join(speeds)}:{rated}:{months}")
 
+    def _explorer_repertoire(self):
+        with self.lock:
+            gen, lines = self._openings_gen, self.openings
+        return self.links.repertoire(gen, lines)
+
+    def _warm_explorer_indexes(self):
+        """Pre-warm Explorer links and opening names off the request path so cold opens are instant."""
+        def _warm():
+            try:
+                opening_names.names()
+                self._explorer_indexes()
+            except Exception:
+                pass
+
+        threading.Thread(target=_warm, name="explorer-warm", daemon=True).start()
+
     def _explorer_indexes(self):
         """(your repertoire by position, your own games by position or None, Lichess games counted since)"""
         with self.lock:
@@ -659,19 +678,16 @@ class AppState:
         games = self.links.games((games_gen, self.lichess.version, username.lower(), tuple(speeds), rated), load)
         return repertoire, games, links_mod.since(months, int(time.time() * 1000))
 
-    def explorer_position(self, db, moves, search=False, start=""):
+    def explorer_position(self, db, moves, search=False, start="", games=True):
         """A position on the Explorer page, with what your training has on it."""
-        out = self.explorer.position(db, moves, search=search, start=start)
-        repertoire, games, since = self._explorer_indexes()
-        out["yours"] = links_mod.position(chess.Board(out["fen"]), repertoire, games, since)
+        out, board = self.explorer.position_with_board(db, moves, search=search, start=start, games=games)
+        repertoire, my_games, since = self._explorer_indexes()
+        out["yours"] = links_mod.position(board, repertoire, my_games, since)
         return out
 
     def explorer_tree(self, db, moves, band, era, start=""):
-        out = self.explorer.tree(db, moves, band, era, start)
-        board = explore_mod.start_board(start)
-        for uci in moves:
-            board.push_uci(uci)
-        links_mod.mark_tree(out["lines"], board, self._explorer_indexes()[0])
+        out, board = self.explorer.tree_with_board(db, moves, band, era, start)
+        links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
         return out
 
     @atomic
@@ -1951,6 +1967,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
     The set may be filled in after the server binds its ephemeral port.
     """
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 15
+
         def log_message(self, fmt, *args):
             # Quiet local desktop server
             pass
@@ -1973,6 +1992,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -1997,7 +2018,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 elif path.endswith("game"):
                     out = explorer.game(db, int(q.get("id", -1)), moves, start)
                 else:
-                    out = app_state.explorer_position(db, moves, search=path.endswith("search"), start=start)
+                    games = str(q.get("games", "1")) != "0"
+                    out = app_state.explorer_position(
+                        db, moves, search=path.endswith("search"), start=start, games=games)
             except explore_mod.Superseded:
                 out = {"superseded": True}
             except (ValueError, IndexError) as exc:
@@ -2007,13 +2030,20 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
         def _read_body(self):
             """Read the request body up front so a rejection never resets a half-sent request."""
+            if self.headers.get("Transfer-Encoding"):
+                self.close_connection = True
+                return b""
             try:
                 length = int(self.headers.get("Content-Length", "0") or 0)
             except ValueError:
-                length = 0
+                self.close_connection = True
+                return b""
             if length <= 0:
                 return b""
-            return self.rfile.read(min(length, MAX_BODY_BYTES))
+            if length > MAX_BODY_BYTES:
+                self.close_connection = True   # unread tail stays on the socket: don't reuse it
+                return self.rfile.read(MAX_BODY_BYTES)
+            return self.rfile.read(length)
 
         @staticmethod
         def _parse_json(raw):
@@ -2136,6 +2166,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -2451,6 +2483,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:

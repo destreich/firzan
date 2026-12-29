@@ -27,16 +27,43 @@ class Repertoire:
     def __init__(self, lines):
         self.through = {side: {} for side in SIDES}   # position -> [line id], in book order
         self.moves = {side: {} for side in SIDES}     # position -> {uci}: what the lines play there
+        step_cache = {}   # (tkey, uci) -> next_tkey: avoids replaying shared opening prefixes
+        move_cache = {}
+        start_cache = {}  # fen -> tkey
         for ln in sorted(lines, key=lambda x: (x.db_name, x.order_index)):
             if ln.side not in SIDES:
                 continue
             through, moves = self.through[ln.side], self.moves[ln.side]
-            board = chess.Board(ln.fen)
-            seen = {_key(board): None}
-            for node in ln.mainline_nodes():
-                moves.setdefault(_key(board), set()).add(node.uci)
-                board.push_uci(node.uci)
-                seen[_key(board)] = None
+            nodes = ln.mainline_nodes()
+            tkey = start_cache.get(ln.fen)
+            board = None
+            if tkey is None:
+                board = chess.Board(ln.fen)
+                tkey = board._transposition_key()
+                start_cache[ln.fen] = tkey
+            hkey = hash(tkey)
+            seen = {hkey: None}
+            for idx, node in enumerate(nodes):
+                uci = node.uci
+                moves.setdefault(hkey, set()).add(uci)
+                nxt = step_cache.get((tkey, uci)) if board is None else None
+                if nxt is None:
+                    if board is None:
+                        board = chess.Board(ln.fen)
+                        for prev in nodes[:idx]:
+                            board.push(move_cache[prev.uci])
+                    mv = move_cache.get(uci)
+                    if mv is not None and board.is_legal(mv):
+                        board.push(mv)
+                    else:
+                        mv = board.parse_uci(uci)
+                        move_cache[uci] = mv
+                        board.push(mv)
+                    nxt = board._transposition_key()
+                    step_cache[(tkey, uci)] = nxt
+                tkey = nxt
+                hkey = hash(tkey)
+                seen[hkey] = None
             for key in seen:
                 through.setdefault(key, []).append(ln.id)
 
@@ -49,17 +76,31 @@ class Games:
         self.moves = [g["m"].split() for g in games]
         self.info = [(g.get("t", 0), g.get("c"), g.get("res")) for g in games]
         rows = []
+        start_tkey = chess.Board()._transposition_key()
+        step_cache = {}   # (tkey, uci) -> next_tkey across shared openings/transpositions
+        move_cache = {}
         for i, moves in enumerate(self.moves):
-            board, seen = chess.Board(), set()
+            tkey, board, seen = start_tkey, None, set()
             for ply, uci in enumerate(moves):
-                key = _key(board)
-                try:
-                    board.push_uci(uci)
-                except ValueError:
-                    break
-                if key not in seen:   # a game that repeats a position counts once, as in a database
-                    seen.add(key)
-                    rows.append((key, i, ply))
+                nxt = step_cache.get((tkey, uci)) if board is None else None
+                if nxt is None:
+                    if board is None:
+                        board = chess.Board()
+                        for prev in moves[:ply]:
+                            board.push(move_cache[prev])
+                    try:
+                        board.push_uci(uci)
+                    except ValueError:
+                        break
+                    if uci not in move_cache:
+                        move_cache[uci] = chess.Move.from_uci(uci)
+                    nxt = board._transposition_key()
+                    if ply < 30:
+                        step_cache[(tkey, uci)] = nxt
+                if tkey not in seen:   # a game that repeats a position counts once, as in a database
+                    seen.add(tkey)
+                    rows.append((hash(tkey), i, ply))
+                tkey = nxt
         rows.sort()
         self.keys = array("q", (r[0] for r in rows))
         self.game = array("i", (r[1] for r in rows))
@@ -82,11 +123,12 @@ class Links:
     """Builds the two indexes when they're first needed, and again when the lines or games change."""
 
     def __init__(self):
-        self._lock = threading.Lock()
+        # Independent locks so building the larger Games index never blocks Repertoire/tree lookups
+        self._locks = {"repertoire": threading.Lock(), "games": threading.Lock()}
         self._built = {}
 
     def _get(self, name, version, build):
-        with self._lock:
+        with self._locks[name]:
             if name not in self._built or self._built[name][0] != version:
                 self._built[name] = (version, build())
             return self._built[name][1]
