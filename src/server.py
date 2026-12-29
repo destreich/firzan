@@ -1572,8 +1572,9 @@ class AppState:
                 rebuild_blunders = True
             desktop_before = {k: self.cfg.get(k) for k in LOCAL_ONLY_SETTINGS}
             for key in (
-                "engine_path",
-                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_threads", "engine_strictness",
+                "engine_path", "engine_syzygy_path",
+                "engine_depth", "engine_check_depth", "engine_live_depth", "engine_live_lines",
+                "engine_threads", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1708,15 +1709,21 @@ class AppState:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
                     continue
-                elif key == "engine_path":
-                    val = str(val or "").strip()  # empty: use the detected engine
+                elif key in ("engine_path", "engine_syzygy_path"):
+                    val = str(val or "").strip()  # empty: use default / disabled
                 elif key in ("engine_depth", "engine_check_depth", "engine_live_depth"):
                     val = engine_mod.clean_depth(val)
+                    if val is None:
+                        continue
+                elif key == "engine_live_lines":
+                    val = engine_mod.clean_live_lines(val, default=None)
                     if val is None:
                         continue
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue
                 elif key == "engine_threads":
+                    if isinstance(val, bool):
+                        continue
                     try:
                         val = max(1, min(engine_mod.MAX_THREADS, int(val)))
                     except (TypeError, ValueError):

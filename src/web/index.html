@@ -1263,6 +1263,21 @@
                   <option value="lenient">Lenient (6 / 15)</option>
                 </select>
               </div>
+              <div>
+                <label for="set-engine-live-lines" title="How many lines the live engine calculates. One line reaches the same depth much faster than three.">Live lines</label>
+                <select id="set-engine-live-lines">
+                  <option value="1">1 line (fastest)</option>
+                  <option value="2">2 lines</option>
+                  <option value="3">3 lines (default)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="set-engine-syzygy-path" title="Optional folder containing Syzygy endgame tablebases (.rtbw / .rtbz) for instant endgame evaluations.">Syzygy tablebases folder (optional)</label>
+              <div class="input-with-btn">
+                <input type="text" id="set-engine-syzygy-path" placeholder="Folder with .rtbw / .rtbz files (optional)">
+                <button class="btn btn-secondary btn-sm local-only" id="btn-browse-syzygy" title="Choose a folder of Syzygy endgame tablebases on this computer.">Browse…</button>
+              </div>
             </div>
             <div class="field-hint">Stockfish always searches to a fixed depth. Two more takes about twice as long. You wait for move checks; game analysis and scans run in the background. Strictness: win-% points a move may give up and still count as good / decent.</div>
           </div>

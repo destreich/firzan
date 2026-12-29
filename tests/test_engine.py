@@ -85,6 +85,26 @@ class TestFindEngine(unittest.TestCase):
             self.assertEqual(engine.resolve_engine(""), engine.DETECTED_ENGINE)
             self.assertEqual(engine.resolve_engine(tmp), sf)
 
+    def test_find_engine_prefers_universal_and_faster_simd_over_sse41(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (
+                "stockfish-windows-x86-64-sse41-popcnt.exe",
+                "stockfish-windows-x86-64-avx2.exe",
+                "stockfish-windows-x86-64.exe",
+            ):
+                with open(os.path.join(tmp, name), "w") as f:
+                    f.write("")
+            self.assertTrue(engine.find_engine(tmp).endswith("avx2.exe"))
+            uni = os.path.join(tmp, "stockfish-windows-x86-64-universal.exe")
+            with open(uni, "w") as f:
+                f.write("")
+            self.assertEqual(engine.find_engine(tmp), uni)
+
+    def test_hash_mb_scales_with_depth_and_threads(self):
+        self.assertEqual((engine.hash_mb(16, 1), engine.hash_mb(18, 1), engine.hash_mb(24, 1)), (16, 64, 128))
+        self.assertEqual((engine.hash_mb(16, 4), engine.hash_mb(18, 4), engine.hash_mb(24, 4)), (64, 256, 512))
+        self.assertEqual(engine.hash_mb(24, 16), 512)  # capped at 512 MB
+
     def test_win_pct_and_verdicts(self):
         self.assertAlmostEqual(engine.win_pct(0), 50.0)
         self.assertGreater(engine.win_pct(300), 75)
@@ -241,7 +261,7 @@ class TestGrader(unittest.TestCase):
         grader.grade("sf", START, "d2d4", "e2e4", deep)
         self.assertEqual(len(made), 2)
         self.assertTrue(made[0].quit_called and made[0].closed)
-        self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": 64})
+        self.assertEqual(made[1].options, {"Threads": engine.MAX_THREADS, "Hash": engine.hash_mb(20, engine.MAX_THREADS)})
         self.assertEqual([x.depth for x in made[1].limits], [20, 20])
         grader.close()
         self.assertTrue(made[1].quit_called and made[1].closed)
@@ -261,6 +281,11 @@ class TestGrader(unittest.TestCase):
         self.assertEqual((bad.threads, bad.strictness), (engine.MAX_THREADS, "normal"))
         self.assertEqual(engine.Options.from_settings({}), engine.Options())
         self.assertEqual(engine.Options.from_settings({"engine_threads": "many"}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_threads": True}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_live_lines": 1}).live_lines, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_live_lines": 99}).live_lines, engine.LIVE_LINES)
+        self.assertEqual(engine.Options.from_settings({"engine_live_lines": True}).live_lines, engine.LIVE_LINES)
+        self.assertEqual(engine.Options.from_settings({"engine_syzygy_path": "  /tb  "}).syzygy_path, "/tb")
         self.assertEqual(engine.THREAD_CHOICES[0], 1)
         self.assertLessEqual(engine.THREAD_CHOICES[-1], engine.MAX_THREADS)
 
@@ -723,6 +748,15 @@ class TestLiveEngine(unittest.TestCase):
         live2.request("a", START, "sf", four, start=True)
         self.until(lambda: live2.request("a", START, "sf", four)["done"])
         self.assertAllClosed(live2)
+
+    def test_live_lines_and_syzygy_path_options(self):
+        with tempfile.TemporaryDirectory() as tb_dir:
+            live = self.make(warm_idle=0.0)
+            one = engine.Options(live_depth=4, live_lines=1, syzygy_path=tb_dir)
+            live.request("a", START, "sf", one, start=True)
+            found = self.until(lambda: (r := live.request("a", START, "sf", one))["done"] and r)
+            self.assertEqual(len(found["lines"]), 1)
+            self.assertEqual(self.engines[0].options.get("SyzygyPath"), tb_dir)
 
     def test_closes_when_nobody_asks(self):
         live = self.make(idle_stop=0.3)

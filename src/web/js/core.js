@@ -513,6 +513,7 @@ class FirzanApp {
     this._bindSharing();
     this._bindUpdates();
     document.getElementById("btn-browse-engine").addEventListener("click", () => this.browseFolder("set-engine-path"));
+    document.getElementById("btn-browse-syzygy").addEventListener("click", () => this.browseFolder("set-engine-syzygy-path"));
     document.getElementById("set-board-theme").addEventListener("change", (e) => {
       this._renderBoardSwatch(e.target.value);
     });

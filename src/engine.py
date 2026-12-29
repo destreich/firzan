@@ -47,6 +47,8 @@ STRICTNESS = {
     "normal": (EQUAL_LOSS, DECENT_LOSS),
     "lenient": (6.0, 15.0),
 }
+LIVE_LINES = 3
+LIVE_LINE_CHOICES = (1, 2, 3)
 # Up to half the machine's cores, so the rest of the app (and the computer) stays responsive
 MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
 THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
@@ -61,9 +63,36 @@ def clean_depth(value, default=None):
     return depth if depth in DEPTHS and not isinstance(value, bool) else default
 
 
-def hash_mb(depth):
-    """Memory for the positions the engine has seen: more for a deeper search."""
-    return 16 if depth <= 16 else 64 if depth <= 20 else 128
+def clean_live_lines(value, default=LIVE_LINES):
+    """Number of principal variations for the live engine (1-3), or `default`."""
+    if isinstance(value, bool):
+        return default
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return n if n in LIVE_LINE_CHOICES else default
+
+
+def hash_mb(depth, threads=1):
+    """Memory for the positions the engine has seen: scales with depth and threads."""
+    base = 16 if depth <= 16 else 64 if depth <= 20 else 128
+    scale = min(4, max(1, int(threads)))
+    return min(512, base * scale)
+
+
+def _configure_engine(eng, threads, memory_mb, syzygy_path=""):
+    """Apply UCI performance options cleanly, tolerating engines that lack optional features."""
+    try:
+        eng.configure({"Threads": threads, "Hash": memory_mb})
+    except chess.engine.EngineError:
+        pass
+    syzygy = os.path.expanduser(str(syzygy_path or "").strip())
+    if syzygy and os.path.isdir(syzygy):
+        try:
+            eng.configure({"SyzygyPath": syzygy})
+        except chess.engine.EngineError:
+            pass
 
 
 @dataclass(frozen=True)
@@ -72,22 +101,30 @@ class Options:
     depth: int = GAME_DEPTH
     check_depth: int = CHECK_DEPTH
     live_depth: int = LIVE_DEPTH
+    live_lines: int = LIVE_LINES
     threads: int = 1
     strictness: str = "normal"
+    syzygy_path: str = ""
 
     @classmethod
     def from_settings(cls, cfg):
         strictness = cfg.get("engine_strictness")
-        try:
-            threads = int(cfg.get("engine_threads", 1))
-        except (TypeError, ValueError):
+        raw_threads = cfg.get("engine_threads", 1)
+        if isinstance(raw_threads, bool):
             threads = 1
+        else:
+            try:
+                threads = int(raw_threads)
+            except (TypeError, ValueError):
+                threads = 1
         return cls(
             depth=clean_depth(cfg.get("engine_depth"), GAME_DEPTH),
             check_depth=clean_depth(cfg.get("engine_check_depth"), CHECK_DEPTH),
             live_depth=clean_depth(cfg.get("engine_live_depth"), LIVE_DEPTH),
+            live_lines=clean_live_lines(cfg.get("engine_live_lines"), LIVE_LINES),
             threads=max(1, min(MAX_THREADS, threads)),
             strictness=strictness if strictness in STRICTNESS else "normal",
+            syzygy_path=str(cfg.get("engine_syzygy_path") or "").strip(),
         )
 
     @property
@@ -98,15 +135,34 @@ class Options:
 # A tampered setting must not be able to start an arbitrary program: only files named like
 # Stockfish are run
 ENGINE_NAME_RE = re.compile(r"^stockfish[\w.\-]*(\.exe)?$", re.IGNORECASE)
+_SIMD_RANK = (
+    ("universal", 7),
+    ("vnni512", 6),
+    ("avx512", 6),
+    ("avxvnni", 5),
+    ("bmi2", 4),
+    ("avx2", 3),
+    ("sse41", 2),
+    ("popcnt", 2),
+)
+
+
+def _simd_rank(name):
+    low = name.lower()
+    for tag, rank in _SIMD_RANK:
+        if tag in low:
+            return rank
+    return 1
 
 
 def _engine_files(folder):
     try:
-        names = sorted(os.listdir(folder), reverse=True)
+        names = [n for n in os.listdir(folder)
+                 if ENGINE_NAME_RE.match(n) and os.path.isfile(os.path.join(folder, n))]
     except OSError:
         return []
-    return [os.path.join(folder, n) for n in names
-            if ENGINE_NAME_RE.match(n) and os.path.isfile(os.path.join(folder, n))]
+    names.sort(key=lambda n: (_simd_rank(n), _version_key(n)), reverse=True)
+    return [os.path.join(folder, n) for n in names]
 
 
 def find_engine(path):
@@ -301,16 +357,13 @@ class Grader:
             self._close_locked()
 
     def _get_engine_locked(self, engine_path, options):
-        memory = hash_mb(options.check_depth)
-        cfg = (engine_path, options.threads, memory)
+        memory = hash_mb(options.check_depth, options.threads)
+        cfg = (engine_path, options.threads, memory, options.syzygy_path)
         if self._eng is not None and self._eng_cfg != cfg:
             self._close_locked()
         if self._eng is None:
             eng = self._open(engine_path)
-            try:
-                eng.configure({"Threads": options.threads, "Hash": memory})
-            except chess.engine.EngineError:
-                pass
+            _configure_engine(eng, options.threads, memory, options.syzygy_path)
             self._eng = eng
             self._eng_cfg = cfg
         return self._eng
@@ -729,10 +782,7 @@ class GameAnalyzer:
 
         try:
             eng = self._open(engine_path)
-            try:
-                eng.configure({"Threads": options.threads, "Hash": hash_mb(depth)})
-            except chess.engine.EngineError:
-                pass
+            _configure_engine(eng, options.threads, hash_mb(depth, options.threads), options.syzygy_path)
             for ply in list(job["todo"]):
                 if stopped():
                     return
@@ -762,7 +812,6 @@ class GameAnalyzer:
 # ------------------------------------------------------------------ live analysis (Explorer and Games)
 LIVE_IDLE_STOP = 10.0    # seconds without the page asking before a running search stops
 LIVE_WARM_IDLE = 30.0    # seconds to keep the idle process + hash warm after reaching live_depth
-LIVE_LINES = 3
 LIVE_PV_PLIES = 12       # moves of each line sent to the page
 LIVE_HASH_MB = 128
 LIVE_SAVED_DEPTH = 12    # a shallower look isn't worth keeping between sessions
@@ -824,9 +873,10 @@ class LiveEngine:
             if self._error and self._error[0] == path:
                 return {"available": False, "error": self._error[1]}
             self._asked = time.monotonic()
-            found = self._found.get((path, fen4))
+            cache_key = (path, fen4, options.live_lines)
+            found = self._found.get(cache_key)
             if found:
-                self._found.move_to_end((path, fen4))
+                self._found.move_to_end(cache_key)
             done = bool(found) and found["done"] >= options.live_depth
             if done:
                 self._want = None
@@ -878,7 +928,7 @@ class LiveEngine:
                             # Decided under the lock, so a request from now on starts a new thread
                             self._thread = None
                             return
-                cfg = want and (want["path"], want["options"].threads)
+                cfg = want and (want["path"], want["options"].threads, want["options"].syzygy_path)
                 if eng is not None and (not want or opened != cfg):
                     # Gone before the thread is, so there are never two
                     old, eng, opened = eng, None, None
@@ -887,10 +937,8 @@ class LiveEngine:
                 if eng is None:
                     eng, opened = self._open(want["path"]), cfg
                     self._names[want["path"]] = eng.id.get("name", "Stockfish")
-                    try:
-                        eng.configure({"Threads": want["options"].threads, "Hash": LIVE_HASH_MB})
-                    except chess.engine.EngineError:
-                        pass
+                    memory = max(LIVE_HASH_MB, hash_mb(want["options"].live_depth, want["options"].threads))
+                    _configure_engine(eng, want["options"].threads, memory, want["options"].syzygy_path)
                 self._think(eng, want)
         except Exception as exc:
             if eng is not None:
@@ -916,9 +964,10 @@ class LiveEngine:
         eng.close()
 
     def _think(self, eng, want):
-        board, key = chess.Board(want["fen"]), (want["path"], want["fen4"])
-        depth = want["options"].live_depth
-        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
+        opts = want["options"]
+        board, key = chess.Board(want["fen"]), (want["path"], want["fen4"], opts.live_lines)
+        depth = opts.live_depth
+        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=opts.live_lines) as analysis:
             while True:
                 with self._cond:
                     if self._current() is want:
