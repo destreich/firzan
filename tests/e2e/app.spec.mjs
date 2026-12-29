@@ -297,6 +297,13 @@ test("settings: out-of-range numbers are refused, unsaved edits ask before closi
 test("shortcuts popover opens and closes", async ({ app: page }) => {
   await page.click("#btn-shortcuts-help");
   await expect(page.locator("#shortcuts-popover")).toBeVisible();
+  // Opening the Limits popover dismisses Shortcuts (and vice versa)
+  await page.click("#btn-session-cap");
+  await expect(page.locator("#session-cap-popover")).toBeVisible();
+  await expect(page.locator("#shortcuts-popover")).toBeHidden();
+  await page.click("#btn-shortcuts-help");
+  await expect(page.locator("#shortcuts-popover")).toBeVisible();
+  await expect(page.locator("#session-cap-popover")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.locator("#shortcuts-popover")).toBeHidden();
   await page.click("#btn-shortcuts-help");
@@ -308,6 +315,13 @@ test("shortcuts popover opens and closes", async ({ app: page }) => {
 
 test("library: rename a book, and the Book filter uses the new name", async ({ app: page }) => {
   await page.click("#nav-databases");
+  // Verify formatBytes edge cases (0, sub-KB, KB/MB/GB rounding boundaries, null)
+  const sizes = await page.evaluate(() => [
+    null, 0, 400, 14_000, 999_500, 2_400_000, 9_950_000, 999_500_000, 1_250_000_000, 9_950_000_000, 9_995_000_000,
+  ].map((n) => window.formatBytes(n)));
+  expect(sizes).toEqual([
+    "—", "0 B", "400 B", "14 KB", "1.0 MB", "2.4 MB", "10 MB", "1.00 GB", "1.25 GB", "9.95 GB", "10.0 GB",
+  ]);
   await libraryMenu(page, "Endgames", "Rename…");
   await page.fill(".lib-dialog [name=title]", "My Endgames");
   await page.keyboard.press("Enter");
@@ -1022,13 +1036,19 @@ test("games: guess the moves, side lines appear as the game reaches them", async
   await expect(page.locator("#queue-body tr.active .col-g-best")).toHaveText("50%");
 
   // The explorer: a comment row shows its first line, and selecting the move puts the whole note
-  // in the note panel
-  await tree.locator(".mv-crow", { hasText: "Hitting f7." }).click();
+  // in the note panel while hiding the duplicate inline comment row (restored on free play or move away)
+  const noteRow = tree.locator(".mv-crow", { hasText: "Hitting f7." });
+  await noteRow.click();
   await expect(page.locator("#var-note-label")).toHaveText("6. Bc4");
   await expect(page.locator("#var-note-text")).toHaveText("Hitting f7.");
+  await expect(noteRow).toBeHidden();
+  await page.evaluate(() => window.app._renderVarNote(null));
+  await expect(noteRow).toBeVisible();
   await tree.locator(".mv-btn", { hasText: "Bc4" }).first().click();
+  await expect(noteRow).toBeHidden();
   await page.locator("#btn-var-fwd").click();
   await expect(page.locator("#var-note")).toHaveClass(/is-empty/);
+  await expect(noteRow).toBeVisible();
 
   // Every side line shows without opening anything, and its moves can be selected
   await tree.locator(".sl-row .mv-btn", { hasText: "gxf6" }).click();

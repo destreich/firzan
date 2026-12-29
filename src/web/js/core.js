@@ -984,6 +984,7 @@ class FirzanApp {
     if (!pop || !btn) return;
     const open = show ?? pop.classList.contains("hidden");
     if (open) {
+      this.toggleShortcutsPopover(false);
       const r = btn.getBoundingClientRect();
       pop.style.top = `${Math.round(r.bottom + 6)}px`;
       pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
@@ -1025,6 +1026,7 @@ class FirzanApp {
     if (!pop || !btn) return;
     const open = show ?? pop.classList.contains("hidden");
     if (open) {
+      this.toggleSessionCapPopover(false);
       // Fixed position under the button, right-aligned with it
       const r = btn.getBoundingClientRect();
       pop.style.top = `${Math.round(r.bottom + 6)}px`;

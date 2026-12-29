@@ -25,7 +25,7 @@ mixinMethods(FirzanApp, class SettingsMethods {
     } else {
       const months = cfg.lichess_months ?? 12;
       const period = months ? `last ${months} mo` : "all time";
-      const when = lc.last_fetch ? formatRelativeTime(lc.last_fetch) : "Never";
+      const when = lc.last_fetch ? `checked ${formatRelativeTime(lc.last_fetch)}` : "not checked yet";
       const bl = lc.blunders || {};
       let blPart = "";
       if (bl.enabled) {
@@ -40,7 +40,7 @@ mixinMethods(FirzanApp, class SettingsMethods {
           if (bits.length) blPart = ` · ${bits.join(", ")}`;
         }
       }
-      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · checked ${escapeHtml(when)}</span>`;
+      statusHtml = `<span><strong>${escapeHtml(who)}</strong> · ${lc.games ?? 0} games (${period}) · ${lc.in_book ?? 0} reached your repertoire${escapeHtml(blPart)} · ${escapeHtml(when)}</span>`;
     }
     const bl = lc.blunders || {};
     const scanning = bl.state === "scanning" || bl.state === "checking";

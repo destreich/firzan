@@ -212,6 +212,13 @@ mixinMethods(FirzanApp, class ExplorerMethods {
     const note = (node?.comment || "").trim();
     panel.classList.toggle("is-empty", !note);
     text.textContent = note || (node ? "No note on this move." : "Your own moves have no notes.");
+    const treeEl = document.getElementById("var-tree");
+    if (treeEl) {
+      treeEl.querySelectorAll(".mv-crow.is-active-note").forEach((el) => el.classList.remove("is-active-note"));
+      if (node && this._varHasNotes && note) {
+        treeEl.querySelectorAll(`.mv-crow[data-nid="${node.nid}"]:not(.mv-start)`).forEach((el) => el.classList.add("is-active-note"));
+      }
+    }
   }
 
   _activePosition() {

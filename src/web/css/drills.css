@@ -864,6 +864,10 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.mv-crow.is-active-note {
+  display: none;
+}
+
 .mv-crow:hover { color: var(--text); background: var(--surface-hover); }
 
 /* Side lines: shown in full, indented under the move they branch from */
@@ -1316,9 +1320,6 @@ input.queue-search {
 .queue-table.is-games .col-g-result { width: 3.7rem; text-align: center !important; }
 .queue-table.is-games .col-g-best { width: 3.6rem; text-align: right !important; }
 .queue-table.is-games td.col-g-game { color: var(--text-strong); max-width: none; }
-/* Narrow screens hide the exercise queue's 3rd and 7th cells; the games queue keeps them */
-.queue-table.is-games td:nth-child(3),
-.queue-table.is-games td:nth-child(7) { display: table-cell; }
 
 .kind-dot.game { background: var(--series-game); }
 
@@ -1399,9 +1400,7 @@ input.queue-search {
     max-height: 22rem;
   }
   .queue-table .col-book,
-  .queue-table td:nth-child(3),
-  .queue-table .col-moves,
-  .queue-table td:nth-child(7) {
+  .queue-table .col-moves {
     display: none;
   }
   .form-row.three-col,

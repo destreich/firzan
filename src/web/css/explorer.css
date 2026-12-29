@@ -287,7 +287,7 @@
 }
 @media (max-width: 700px) {
   .xp-charts { grid-template-columns: 1fr 1fr; }
-  .xp-rating, .xp-own, .shows-engine .xp-bk { display: none; }
+  .xp-rating, #page-explorer .xp-own, #page-explorer .shows-engine .xp-bk { display: none; }
   .xp-moves .c-move { width: 4rem; }
   .xp-moves .c-book { width: 4.4rem; }
   .xp-book > span:last-child { display: none; }
