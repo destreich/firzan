@@ -478,6 +478,12 @@ class TestOptions(unittest.TestCase):
                                                     "list": {"book": "b"}, "game": None}), {"panes": {}})
         self.assertEqual(server.games_page_options([1]), {})
 
+    def test_pane_sizes_are_percentages_of_panes_it_knows(self):
+        self.assertEqual(server.percentages({"board": 40.126, "stats": 0, "x": 3, "focus": 101, "lichess": True,
+                                             "solution": "5", "explorer": float("nan")}, server.PANES),
+                         {"board": 40.13, "stats": 0.0})
+        self.assertEqual(server.percentages(None, server.PANES), {})
+
 
 class TestExplorerSynthetic(unittest.TestCase):
     """Cross-platform Explorer tests on a synthetic FORMAT=2 database."""

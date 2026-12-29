@@ -228,6 +228,8 @@
             </div>
           </div>
 
+          <div class="pane-split" data-split="board" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>
+          <div class="pane-split" data-split="focus" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board in focus mode" title="Drag to resize. Double-click to reset."></div>
           <div class="coach-column">
             <!-- Coach Pane -->
             <div class="card coach-card">
@@ -393,6 +395,7 @@
               <div class="var-tree" id="var-tree"></div>
             </div>
 
+            <div class="pane-split is-row" data-split="solution" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the solution" title="Drag to resize. Double-click to reset."></div>
             <!-- Queue with Docked Filters (stacks below Coach / Solution) -->
             <div class="card queue-card">
             <div class="queue-head">
@@ -641,6 +644,7 @@
               </div>
             </div>
 
+            <div class="pane-split" data-split="stats" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the graphs" title="Drag to resize. Double-click to reset."></div>
             <div class="stats-lists-pane">
               <!-- FSRS collapsible lists -->
               <div class="stats-tables-grid" data-stats-fsrs>
@@ -819,6 +823,7 @@
               </div>
             </section>
 
+            <div class="pane-split" data-split="lichess" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the openings" title="Drag to resize. Double-click to reset."></div>
             <div class="stats-side-stack lc-pane" id="stats-lc-side">
               <section class="stats-sheet-section" data-stats-section="lc_recent">
                 <div class="stats-sheet-head stats-sheet-head-wrap stats-acc-head">
@@ -902,6 +907,7 @@
               <div id="xp-engine-lines" class="xp-engine-lines"></div>
             </div>
           </div>
+          <div class="pane-split" data-split="explorer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>
           <div class="xp-right" id="xp-right" aria-live="off"></div>
         </div>
       </section>
@@ -927,6 +933,7 @@
               <button type="button" class="btn btn-secondary btn-xs" id="bk-new"></button></div>
             <div class="bk-list" id="bk-list"></div>
           </div>
+          <div class="pane-split only-book" data-split="toc" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the chapters" title="Drag to resize. Double-click to reset."></div>
           <div class="gv-left">
             <div class="xp-board-wrap">
               <div class="board-frame">
@@ -958,7 +965,7 @@
               <svg class="eval-graph-svg hidden" id="gv-graph" role="img" aria-label="Evaluation graph" data-hud="@graph" data-hud-above></svg>
             </div>
           </div>
-          <div class="gv-split" data-split="left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>
+          <div class="pane-split" data-split="left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the board" title="Drag to resize. Double-click to reset."></div>
           <div class="gv-side">
             <div class="gv-list">
               <div class="gv-list-head">
@@ -974,20 +981,20 @@
                 <table class="gv-table"><thead id="gv-heads"></thead><tbody id="gv-rows"></tbody></table>
               </div>
             </div>
-            <div class="gv-split is-row" data-split="list" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the games list" title="Drag to resize. Double-click to reset."></div>
+            <div class="pane-split is-row" data-split="list" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the games list" title="Drag to resize. Double-click to reset."></div>
             <div class="gv-lower">
               <div class="gv-text">
                 <div class="gv-title" id="gv-title"></div>
                 <div class="gv-head"><h2>Moves</h2><span id="gv-tools"></span></div>
                 <div class="gv-moves" id="gv-moves" tabindex="-1"></div>
-                <div class="gv-split is-row" data-split="note" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the note" title="Drag to resize. Double-click to reset."></div>
+                <div class="pane-split is-row" data-split="note" data-from-end role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the note" title="Drag to resize. Double-click to reset."></div>
                 <div class="gv-note">
                   <div class="gv-note-head"><b id="gv-note-label"></b><div id="gv-marks"></div></div>
                   <textarea id="gv-note" aria-labelledby="gv-note-label" spellcheck="true"></textarea>
                 </div>
                 <div class="bk-foot only-book" id="bk-foot"></div>
               </div>
-              <div class="gv-split" data-split="moves" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the moves" title="Drag to resize. Double-click to reset."></div>
+              <div class="pane-split" data-split="moves" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the moves" title="Drag to resize. Double-click to reset."></div>
               <div class="gv-tree" id="gv-tree">
                 <div class="gv-head"><h2>Explorer</h2><div class="scope-switcher" id="gv-tree-view" role="group" aria-label="Show the moves as"></div>
                   <button type="button" class="btn btn-ghost btn-xs" id="gv-explore" title="This position on the Explorer page, with popularity over the years and the top games">Open page</button></div>
@@ -1364,6 +1371,7 @@
   <script src="/static/js/board.js"></script>
   <script src="/static/js/util.js"></script>
   <script src="/static/js/core.js"></script>
+  <script src="/static/js/panes.js"></script>
   <script src="/static/js/queue.js"></script>
   <script src="/static/js/drill.js"></script>
   <script src="/static/js/explorer.js"></script>

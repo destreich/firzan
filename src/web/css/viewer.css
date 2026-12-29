@@ -5,15 +5,10 @@
 #page-viewer .topbar { background: var(--sidebar); }
 .gv-saved { color: var(--text-muted); font-size: var(--fs-sm); }
 /* The board with the engine under it; the games over the moves and the Explorer. Dragging the lines
-   between them sets --gv-left, --gv-list, --gv-moves and --gv-note. */
+   between them (panes.js) sets --gv-left, --gv-list, --gv-moves, --gv-note and, in the book editor, --gv-toc. */
 .gv-grid { --graph: 128px; --under: calc(13.35rem + var(--graph)); flex: 1; min-height: 0; display: flex; container: gv-grid / size; }
-.gv-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gv-side { flex: 1; min-width: min(18rem, 20%); display: flex; flex-direction: column; }
 .gv-lower { flex: 1; min-height: 0; display: flex; }
-.gv-split { position: relative; z-index: 2; flex: 0 0 2px; background: var(--seam); cursor: col-resize; touch-action: none; }
-.gv-split.is-row { cursor: row-resize; }
-.gv-split::after { content: ""; position: absolute; inset: 0 -4px; }
-.gv-split.is-row::after { inset: -4px 0; }
-.gv-split:is(:hover, :focus-visible, .is-dragged) { background: var(--accent); outline: none; }
 
 .gv-list { flex: 0 0 var(--gv-list, 33%); min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
 .gv-columns-pop p { grid-column: 1 / -1; margin: 0.3rem 0.4rem 0.1rem; color: var(--text-muted); font-size: var(--fs-xs); }
@@ -59,7 +54,7 @@
 /* Under the board: the buttons, the engine's three lines and the graph, whether they are filled or not,
    so the board keeps its size */
 /* Its usual width is what the height leaves the board room for */
-.gv-left { flex: 0 0 var(--gv-left, min(46%, 100cqh - var(--under) + 1.6rem)); min-width: 0; container-type: size; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 0.85rem 1rem 0.75rem; background: var(--bg); }
+.gv-left { flex: 0 1 var(--gv-left, min(46%, 100cqh - var(--under) + 1.6rem)); min-width: 0; container-type: size; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 0.85rem 1rem 0.75rem; background: var(--bg); }
 .gv-left > * { --board-size: round(down, min(100cqw - 8px, 100cqh - var(--under)), 8px); flex-shrink: 0; }
 [data-coords="outside"] .gv-left > * { --board-size: round(down, min(100cqw - 2.4rem, 100cqh - var(--under) - 2rem), 8px); }
 /* A narrow board leaves room under it for the engine's lines to wrap */
@@ -169,7 +164,7 @@
   .gv-tree .xp-moves tr > * { padding-inline: 0.25rem; }
 }
 
-.gv-text > .gv-split { margin-block: -2px; }
+.gv-text > .pane-split { margin-block: -2px; }
 .gv-title { padding: 0.55rem 0.85rem 0.6rem; background: var(--surface); }
 .gv-title h2 { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin: 0; color: var(--text-strong); font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; }
 .gv-title h2 small { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 500; }
@@ -214,8 +209,8 @@
 
 @media (max-width: 1000px) {
   .gv-grid { display: block; overflow: hidden auto; }
-  .gv-side, .gv-lower { display: block; }
-  .gv-split { height: 2px; pointer-events: none; }
+  .gv-side, .gv-lower { display: block; min-width: 0; }
+  .gv-grid .pane-split { height: 2px; pointer-events: none; }
   .gv-list-head { flex-wrap: wrap; }
   .gv-games { max-height: 17rem; }
   .gv-left { container-type: inline-size; padding-inline: 0.6rem; --eval-pad: 0px; }
@@ -229,16 +224,16 @@
   .gv-lower { flex-direction: column; overflow-y: auto; }
   .gv-lower > .gv-text { flex: none; height: 100%; min-height: 26rem; }
   .gv-lower > .gv-tree { flex: none; margin-top: 2px; }
-  .gv-lower > .gv-split { display: none; }
+  .gv-lower > .pane-split { display: none; }
 }
 @container gv-grid (max-width: 72rem) {
   .is-book .gv-lower { flex-direction: column; overflow-y: auto; }
   .is-book .gv-lower > .gv-text { flex: none; height: 100%; min-height: 26rem; }
   .is-book .gv-lower > .gv-tree { flex: none; margin-top: 2px; }
-  .is-book .gv-lower > .gv-split { display: none; }
+  .is-book .gv-lower > .pane-split { display: none; }
 }
 /* The book editor: the same page with the book's exercises or chapters on the left */
-#page-viewer:not(.is-book) .only-book, #page-viewer.is-book :is(.only-games, .gv-list, .gv-split[data-split="list"], .gv-analysis) { display: none; }
+#page-viewer:not(.is-book) .only-book, #page-viewer.is-book :is(.only-games, .gv-list, .pane-split[data-split="list"], .gv-analysis) { display: none; }
 .is-book .gv-grid { --under: 10.1rem; }
 /* With the chapters beside it, a smaller board leaves the moves and the Explorer room to read */
 .is-book .gv-left { flex-basis: var(--gv-left, min(38%, 100cqh - var(--under) + 1.6rem)); }
@@ -247,7 +242,7 @@
 .bk-crumb button { padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; cursor: pointer; }
 .bk-crumb button:hover { color: var(--text-strong); }
 .bk-crumb i { color: var(--text-muted); font-style: normal; }
-.bk-toc { flex: 0 0 14.5rem; min-width: 0; display: flex; flex-direction: column; margin-right: 2px; background: var(--surface); }
+.bk-toc { flex: 0 0 var(--gv-toc, 14.5rem); min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
 #bk-find { flex: 1; width: auto; min-width: 3rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
 #bk-new { white-space: nowrap; }
 .bk-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 1rem; }

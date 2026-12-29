@@ -310,8 +310,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 self._send_json({"error": "Only on the PC running Firzan"}, HTTPStatus.FORBIDDEN)
                 return
 
-            # How a window has its Games page laid out changes nothing in the others
-            changing = path in CHANGING_ROUTES and not (isinstance(body, dict) and body.keys() == {"games_page"})
+            # How a window is laid out changes nothing in the others
+            changing = path in CHANGING_ROUTES and not (
+                isinstance(body, dict) and body and body.keys() <= {"games_page", "pane_sizes"})
             self._post_changing = changing
             self._post_bumped = False
             try:

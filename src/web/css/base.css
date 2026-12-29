@@ -2001,3 +2001,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); 
 .notice-bar strong { color: var(--text-strong); font-weight: 600; }
 #sharing-status { display: flex; flex-direction: column; gap: 0.15rem; }
 
+/* ==========================================================================
+   The lines between panes (panes.js): drag to resize, double-click to reset
+   ========================================================================== */
+.pane-split { position: relative; z-index: 2; flex: 0 0 2px; background: var(--seam); cursor: col-resize; touch-action: none; }
+.pane-split.is-row { cursor: row-resize; }
+.pane-split::after { content: ""; position: absolute; inset: 0 -4px; }
+.pane-split.is-row::after { inset: -4px 0; }
+.pane-split:is(:hover, :focus-visible, .is-dragged) { background: var(--accent); outline: none; }

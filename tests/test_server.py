@@ -1118,6 +1118,10 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
         rev_before = self.state.revision
         self._post("/api/settings", {"games_page": {"panes": {"left": 38.0}}})
         self.assertEqual(self.state.revision, rev_before)
+        # Nor does moving the lines between the panes of the other pages
+        self._post("/api/settings", {"pane_sizes": {"board": 38.0, "unknown": 5}})
+        self.assertEqual(self.state.cfg["pane_sizes"], {"board": 38.0})
+        self.assertEqual(self.state.revision, rev_before)
 
     def test_update_settings_clamps_ranges_and_rejects_invalid_choices(self):
         st = self._post("/api/settings", {

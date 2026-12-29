@@ -10,7 +10,7 @@ const UTIL = [
   "API_TOKEN", "SCID_REMOTE", "xpMoveNo", "evalText", "evalWinningChances", "localUiScale", "reloadForNewKey", "openLichessUrl", "NEW_PER_DAY_MAX", "DEFAULT_MARKER_PATTERN", "ICONS", "BOARD_PALETTES", "apiGet", "apiPost",
   "WIN_PCT_K", "RESULT_POINTS", "ENGINE_RESULT_KINDS",
   "formatDueLive", "parseIssueTitle", "escapeHtml", "formatTimestamp", "formatRelativeTime", "getMainlineChild",
-  "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods",
+  "getSidelines", "classifySideline", "getNodeAtPly", "extractTrapNote", "indexTree", "mixinMethods", "paneSplits",
   "FAMILY_FILTER_PREFIX", "openingFamily", "familyKey", "chapterTitle", "familyFilterValue",
   "parseFamilyFilter", "scaleColor", "TILE_STOPS", "memoryColor", "memoryColors", "stripBackground", "progBarHtml", "gridCellWidth",
   "RECALL_STOPS", "gameScoreColor", "itemInChapterFilter", "MISTAKES_LABEL",

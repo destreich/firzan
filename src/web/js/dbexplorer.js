@@ -21,29 +21,30 @@ const XP_TOP_SHOWN = 10;
 const XP_LINE_COLORS = ["#d8dde4", "#5b9bd5", "#dba35c", "#5ec49f"];
 const XP_WDL_HEAD = `<span class="xp-wide">White / draw / Black</span><span class="xp-tight" title="White won, drawn, Black won">W/D/B</span>`;
 
-// Spread right-edge line-chart labels vertically so close shares never collide
-function xpPlaceLabels(items, minY, maxY, minGap = 13) {
-  const placed = items.map((it) => ({ ...it, y: Math.max(minY, Math.min(maxY, it.y)) }))
-    .sort((a, b) => a.y - b.y);
-  for (let i = 1; i < placed.length; i++) {
-    if (placed[i].y < placed[i - 1].y + minGap) placed[i].y = placed[i - 1].y + minGap;
-  }
-  if (placed.length && placed[placed.length - 1].y > maxY) {
-    placed[placed.length - 1].y = maxY;
-    for (let i = placed.length - 2; i >= 0; i--) {
-      if (placed[i].y > placed[i + 1].y - minGap) placed[i].y = placed[i + 1].y - minGap;
+// Spread the labels at the lines' ends so that none overlap, each as near to its own line as that allows
+function xpPlaceLabels(items, minY, maxY, minGap) {
+  const sorted = [...items].sort((a, b) => a.y - b.y);
+  const groups = []; // labels that touch, spread around the middle of their lines
+  sorted.forEach((it, i) => {
+    groups.push({ sum: it.y - i * minGap, n: 1 });
+    while (groups.length > 1) {
+      const [above, below] = groups.slice(-2);
+      if (above.sum / above.n <= below.sum / below.n) break;
+      above.sum += below.sum;
+      above.n += below.n;
+      groups.pop();
     }
-  }
-  for (const it of placed) it.y = Math.max(minY, Math.min(maxY, it.y));
-  return placed;
+  });
+  const lowest = Math.max(minY, maxY - (sorted.length - 1) * minGap);
+  const starts = groups.flatMap((g) => new Array(g.n).fill(Math.max(minY, Math.min(lowest, g.sum / g.n))));
+  return sorted.map((it, i) => ({ ...it, at: starts[i] + i * minGap }));
 }
 
-// Clean ceiling for popularity Y-axis (25%, 40%, 50%, 60%, 80%, 100%)
-function xpAxisMax(peak) {
-  for (const cap of [0.25, 0.4, 0.5, 0.6, 0.8, 1]) {
-    if (peak <= cap - 0.01) return cap;
-  }
-  return 1;
+// The graphs' scale: the first round top that clears the highest share, and the step between its lines
+function xpAxis(peak) {
+  const scales = [[0.2, 0.1], [0.3, 0.1], [0.4, 0.1], [0.5, 0.25], [0.6, 0.2], [0.8, 0.2]];
+  const [top, step] = scales.find(([t]) => peak <= t - 0.01) || [1, 0.25];
+  return { top, marks: Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) };
 }
 
 // Games in the cells a filter lets through, as [White wins, Black wins, draws]
@@ -1162,109 +1163,80 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return out;
   }
 
-  _xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width = 420, plotRight = 346, height = 108 }) {
-    const left = 34;
-    const top = 10;
-    const bottom = height - 20;
-    const nPts = totals.length;
-    const peak = Math.max(0.05, ...series.flatMap((s) => s.shares.filter((v) => v !== null)));
-    const maxY = xpAxisMax(peak);
-    const xOf = (i) => (nPts <= 1 ? left : left + ((plotRight - left) * i) / (nPts - 1));
-    const yOf = (share) => bottom - ((bottom - top) * Math.min(maxY, Math.max(0, share))) / maxY;
+  // Only the lines are in the SVG, which is stretched to the plot. The text is HTML, so it keeps its size at any
+  // width and follows the zoom. Every x label stands centred under its own point.
+  _xpLineGraphHtml({ name, series, totals, axis, xTicks, activeFrom, hudFor }) {
+    const last = totals.length - 1;
+    const xOf = (i) => (100 * i) / last;
+    const yOf = (share) => 100 * (1 - share / axis.top);
+    const at = (i, share) => `${xOf(i).toFixed(2)},${yOf(share).toFixed(2)}`;
+    const dot = (i, share, color, cls = "") => `<path d="M${at(i, share)}h0" stroke="${color}" class="xp-lg-dot${cls}"/>`;
 
-    const grid = [0, maxY / 2, maxY].map((v) => {
-      const y = yOf(v).toFixed(1);
-      const label = v > 0 ? `${Math.round(v * 100)}%` : "";
-      return `<line x1="${left}" y1="${y}" x2="${plotRight}" y2="${y}" class="xp-lg-grid"/>${
-        label ? `<text x="${left - 5}" y="${(Number(y) + 3.5).toFixed(1)}" class="xp-lg-y">${label}</text>` : ""}`;
+    const grid = axis.marks.map((v) => `<path d="M0,${yOf(v).toFixed(2)}H100" class="xp-lg-grid${v ? "" : " is-base"}"/>`).join("")
+      + xTicks.map(({ i }) => `<path d="M${xOf(i).toFixed(2)},0V100" class="xp-lg-grid is-tick"/>`).join("");
+    const yLabels = axis.marks.map((v) => `<span class="xp-lg-y" style="top:${yOf(v).toFixed(2)}%">${Math.round(100 * v)}%</span>`).join("");
+    const xLabels = xTicks.map(({ i, text }) => `<span class="xp-lg-x" style="left:${xOf(i).toFixed(2)}%">${escapeHtml(text)}</span>`).join("");
+
+    // The points from lo to hi: a line where neighbours have a share, a dot where one stands alone
+    const run = (s, lo, hi, cls) => {
+      let d = "";
+      let alone = "";
+      for (let i = lo; i <= hi; i++) {
+        if (s.shares[i] === null) continue;
+        const before = i > lo && s.shares[i - 1] !== null;
+        const after = i < hi && s.shares[i + 1] !== null;
+        if (before || after) d += `${before ? "L" : "M"}${at(i, s.shares[i])}`;
+        else alone += dot(i, s.shares[i], s.color, cls);
+      }
+      return (d ? `<path d="${d}" stroke="${s.color}" class="xp-lg-line${cls}"/>` : "") + alone;
+    };
+
+    const ends = [];
+    const lines = series.map((s, idx) => {
+      // Labelled at its last point the filter lets through, or else its last of all
+      const end = s.shares.findLastIndex((v) => v !== null);
+      let html = (activeFrom ? run(s, 0, activeFrom, " is-out") : "") + run(s, activeFrom, last, "");
+      if (end >= 0) {
+        const share = s.shares[end];
+        if (end < last) html += `<path d="M${at(end, share)}H100" stroke="${s.color}" class="xp-lg-lead"/>`;
+        html += dot(end, share, s.color);
+        ends.push({ idx, san: s.san, pct: xpPct(share, 1), color: s.color, y: yOf(share) });
+      }
+      return `<g data-xp-move="${idx}">${html}</g>`;
+    }).reverse().join(""); // the most played move is drawn last, over the others
+
+    const placed = xpPlaceLabels(ends, 2, 98, 18);
+    const leads = placed.map((e) => `<path d="M0,${e.y.toFixed(2)}L100,${e.at.toFixed(2)}" stroke="${e.color}" class="xp-lg-lead" data-xp-move="${e.idx}"/>`).join("");
+    const labels = placed.map((e) => `<span class="xp-lg-lbl" data-xp-move="${e.idx}" style="top:${e.at.toFixed(2)}%"><b style="color:${e.color}">${escapeHtml(e.san)}</b> ${escapeHtml(e.pct)}</span>`).join("");
+
+    const cols = totals.map((_, i) => {
+      const x0 = Math.max(0, xOf(i - 0.5));
+      const x1 = Math.min(100, xOf(i + 0.5));
+      return `<g class="xp-lg-col" data-hud="${encodeHud(hudFor(i))}" data-hud-above><path d="M${xOf(i).toFixed(2)},0V100" class="xp-lg-guide"/>${
+        series.map((s) => (s.shares[i] === null ? "" : dot(i, s.shares[i], s.color))).join("")
+      }<rect x="${x0.toFixed(2)}" y="0" width="${(x1 - x0).toFixed(2)}" height="100" class="xp-lg-hit"/></g>`;
     }).join("");
 
-    const xAxis = xTicks.map(({ i, text }) => {
-      const x = xOf(i).toFixed(1);
-      const anchor = i === 0 ? "start" : i === nPts - 1 ? "end" : "middle";
-      return `<text x="${x}" y="${height - 4}" text-anchor="${anchor}" class="xp-lg-x">${escapeHtml(text)}</text>`;
-    }).join("");
-
-    let paths = "";
-    const rawLabels = [];
-    for (const s of series) {
-      const segs = (lo, hi, isOut) => {
-        let d = "";
-        let dots = "";
-        let open = false;
-        for (let i = lo; i <= hi; i++) {
-          const v = s.shares[i];
-          if (v === null) {
-            open = false;
-            continue;
-          }
-          const x = xOf(i).toFixed(1);
-          const y = yOf(v).toFixed(1);
-          const prevOk = i > lo && s.shares[i - 1] !== null;
-          const nextOk = i < hi && s.shares[i + 1] !== null;
-          if (!prevOk && !nextOk) {
-            dots += `<circle cx="${x}" cy="${y}" r="2.2" fill="${s.color}"${isOut ? ` class="xp-lg-dot is-out"` : ""}/>`;
-          } else {
-            d += `${open ? "L" : "M"}${x},${y}`;
-            open = true;
-          }
-        }
-        return (d ? `<path d="${d}" stroke="${s.color}" class="xp-lg-line${isOut ? " is-out" : ""}"/>` : "") + dots;
-      };
-      if (activeFrom > 0) paths += segs(0, Math.min(nPts - 1, activeFrom), true);
-      paths += segs(activeFrom, nPts - 1, false);
-      // End-of-line label at the last valid point in the active range (falling back to any valid point)
-      let lastIdx = -1;
-      for (let i = nPts - 1; i >= activeFrom; i--) {
-        if (s.shares[i] !== null) {
-          lastIdx = i;
-          break;
-        }
-      }
-      if (lastIdx < 0) {
-        for (let i = nPts - 1; i >= 0; i--) {
-          if (s.shares[i] !== null) {
-            lastIdx = i;
-            break;
-          }
-        }
-      }
-      if (lastIdx >= 0) {
-        const lx = xOf(lastIdx).toFixed(1);
-        const ly = yOf(s.shares[lastIdx]);
-        paths += `<circle cx="${lx}" cy="${ly.toFixed(1)}" r="2.5" fill="${s.color}"/>`;
-        rawLabels.push({ san: s.san, pct: xpPct(s.shares[lastIdx], 1), color: s.color, y: ly + 3.5 });
-      }
-    }
-
-    const placed = xpPlaceLabels(rawLabels, top + 3, bottom + 2, 14);
-    const endLabels = placed.map((lb) =>
-      `<text x="${plotRight + 6}" y="${lb.y.toFixed(1)}" class="xp-lg-lbl"><tspan fill="${lb.color}" font-weight="700">${escapeHtml(lb.san)}</tspan> <tspan class="xp-lg-pct">${escapeHtml(lb.pct)}</tspan></text>`).join("");
-
-    const step = nPts > 1 ? (plotRight - left) / (nPts - 1) : plotRight - left;
-    const hits = totals.map((_, i) => {
-      const cx = xOf(i);
-      const x0 = Math.max(left, cx - step / 2);
-      const x1 = Math.min(plotRight, cx + step / 2);
-      const hud = hudFor(i);
-      return `<g class="xp-lg-col" data-hud="${encodeHud(hud)}"><line x1="${cx.toFixed(1)}" y1="${top}" x2="${cx.toFixed(1)}" y2="${bottom}" class="xp-lg-guide"/><rect x="${x0.toFixed(1)}" y="${top}" width="${Math.max(4, x1 - x0).toFixed(1)}" height="${bottom - top}" class="xp-lg-hit"/></g>`;
-    }).join("");
-
-    return `<svg class="xp-lg-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMid meet" role="img" aria-label="Popularity line graph">${grid}${xAxis}${paths}${endLabels}${hits}</svg>`;
+    const summary = ends.map((e) => `${e.san} ${e.pct}`).join(", ");
+    return `<div class="xp-lg" role="img" aria-label="${escapeHtml(`${name}. Latest: ${summary}`)}"><div class="xp-lg-plot">
+      <svg class="xp-lg-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${grid}${lines}${cols}</svg>
+      <svg class="xp-lg-leads" viewBox="0 0 100 100" preserveAspectRatio="none">${leads}</svg>${yLabels}${xLabels}${labels}</div></div>`;
   }
 
-  _xpYearLineGraph(topMoves, single = false) {
-    const { era } = this.xp;
-    const totals = this._xpYearTotals();
-    const last = totals.length - 1;
-    const activeFrom = Math.max(0, XP_ERA_PERIOD[era] - 1);
-    const periodName = (i) => (i === 0 ? "Up to 1954" : i === last ? "Since 2025" : `${1950 + 5 * i}–${1954 + 5 * i}`);
-    const counts = topMoves.map((m) => this._xpYears(m.cells));
-    const series = topMoves.map((m, idx) => ({
+  // Each move's share of the games in every period or rating band. null where there are too few to say.
+  _xpGraphSeries(topMoves, counts, totals) {
+    return topMoves.map((m, idx) => ({
       san: m.san,
       color: XP_LINE_COLORS[idx],
-      shares: counts[idx].map((v, i) => (totals[i] >= XP_FEW ? v / totals[i] : null)),
+      shares: totals.map((n, i) => (n >= XP_FEW ? counts[idx][i] / n : null)),
     }));
+  }
+
+  _xpYearGraph(topMoves) {
+    const totals = this._xpYearTotals();
+    const last = totals.length - 1;
+    const periodName = (i) => (i === 0 ? "Up to 1954" : i === last ? "Since 2025" : `${1950 + 5 * i}–${1954 + 5 * i}`);
+    const counts = topMoves.map((m) => this._xpYears(m.cells));
     const hudFor = (i) => {
       const enough = totals[i] >= XP_FEW;
       return {
@@ -1278,22 +1250,22 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         note: enough ? "" : `Only ${totals[i]} game${totals[i] === 1 ? "" : "s"}, too few to plot`,
       };
     };
-    const xTicks = [{ i: 0, text: "1950" }, { i: 4, text: "1970" }, { i: 8, text: "1990" }, { i: 12, text: "2010" }, { i: last, text: "2025" }];
-    const width = single ? 680 : 420;
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width, plotRight: width - 74 });
+    return {
+      name: "Popularity by year",
+      series: this._xpGraphSeries(topMoves, counts, totals),
+      totals,
+      // Every 25 years: equal steps that take in both the first period and the last
+      xTicks: [0, 5, 10, 15].map((i) => ({ i, text: String(1950 + 5 * i) })),
+      activeFrom: Math.max(0, XP_ERA_PERIOD[this.xp.era] - 1),
+      hudFor,
+    };
   }
 
-  _xpRatingLineGraph(topMoves, single = false) {
+  _xpRatingGraph(topMoves) {
     const { band, side } = this.xp;
     const bands = [1, 2, 3, 4];
     const totals = this._xpBandTotals();
-    const activeFrom = Math.max(0, band - 1);
     const results = topMoves.map((m) => bands.map((b) => this._xpInBand(m.cells, b)));
-    const series = topMoves.map((m, idx) => ({
-      san: m.san,
-      color: XP_LINE_COLORS[idx],
-      shares: bands.map((_, i) => (totals[i] >= XP_FEW ? xpSum(results[idx][i]) / totals[i] : null)),
-    }));
     const hudFor = (i) => {
       const enough = totals[i] >= XP_FEW;
       return {
@@ -1312,9 +1284,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         note: enough ? "" : `Only ${totals[i]} game${totals[i] === 1 ? "" : "s"}, too few to plot`,
       };
     };
-    const xTicks = [{ i: 0, text: "<2200" }, { i: 1, text: "2200" }, { i: 2, text: "2400" }, { i: 3, text: "2600+" }];
-    const width = single ? 680 : 300;
-    return this._xpLineGraphSvg({ series, totals, activeFrom, xTicks, hudFor, width, plotRight: width - 74 });
+    return {
+      name: "Popularity by rating",
+      series: this._xpGraphSeries(topMoves, results.map((r) => r.map(xpSum)), totals),
+      totals,
+      xTicks: ["<2200", "2200", "2400", "2600+"].map((text, i) => ({ i, text })),
+      activeFrom: Math.max(0, band - 1),
+      hudFor,
+    };
   }
 
   _xpPopularityHtml(moves, graph, graphs, toggle) {
@@ -1324,14 +1301,18 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const hasYear = graphs.includes("year");
     const hasRating = graphs.includes("rating");
     const both = hasYear && hasRating;
+    const year = hasYear && this._xpYearGraph(topMoves);
+    const rating = hasRating && this._xpRatingGraph(topMoves);
+    // One scale for both, so that a height means the same share in either
+    const axis = xpAxis(Math.max(...[year, rating].filter(Boolean).flatMap((g) => g.series.flatMap((s) => s.shares))));
     const yearSub = `share of ${band ? `${XP_BAND_FLOOR[band]}+ ` : ""}games, five-year periods`;
     const ratingSub = `players' average${era ? `, since ${XP_ERA_SINCE[era]}` : ""}`;
     const yearCard = hasYear ? `<div class="xp-pop-card${graph === "year" ? " is-active" : ""}">
       <div class="xp-pop-head"><h3>Popularity by year</h3><small>${yearSub}</small></div>
-      ${this._xpYearLineGraph(topMoves, !both)}</div>` : "";
+      ${this._xpLineGraphHtml({ ...year, axis })}</div>` : "";
     const ratingCard = hasRating ? `<div class="xp-pop-card${graph === "rating" ? " is-active" : ""}">
       <div class="xp-pop-head"><h3>By rating</h3><small>${ratingSub}</small></div>
-      ${this._xpRatingLineGraph(topMoves, !both)}</div>` : "";
+      ${this._xpLineGraphHtml({ ...rating, axis })}</div>` : "";
     return `<div class="xp-pane xp-pop-pane${both ? " has-both" : ""}">
       ${both ? `<div class="xp-head xp-pop-narrow-head"><h2>${graph === "year" ? "Popularity by year" : "Popularity by rating"}</h2>${toggle("chart", [["year", "By year"], ["rating", "By rating"]], graph, graphs)}</div>` : ""}
       <div class="xp-pop-grid${both ? "" : " is-single"}">${yearCard}${ratingCard}</div></div>`;

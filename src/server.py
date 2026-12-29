@@ -1678,7 +1678,7 @@ class AppState:
                 "queue_view", "opening_queue_view", "sidebar_collapsed", "stats_collapsed",
                 "stats_ch_side", "stats_ch_started_only", "variation_collapsed",
                 "game_filter_db", "game_filter_era", "game_filter_status", "game_filter_order",
-                "explorer", "games_page",
+                "explorer", "games_page", "pane_sizes",
                 "lichess_username", "lichess_months", "lichess_speeds", "lichess_rated_only",
                 "lichess_blunders_enabled", "lichess_blunder_speeds",
                 *LOCAL_ONLY_SETTINGS,
@@ -1795,6 +1795,8 @@ class AppState:
                     val = explorer_options(val)
                 elif key == "games_page":
                     val = games_page_options(val)
+                elif key == "pane_sizes":
+                    val = percentages(val, PANES)
                 elif key == "game_filter_status" and val not in games_mod.GAME_FILTER_STATUSES:
                     continue
                 elif key == "game_filter_order" and val not in games_mod.GAME_FILTER_ORDERS:
@@ -1954,13 +1956,22 @@ def explorer_options(raw):
     return out
 
 
+# The lines between panes outside the Games page (PANE_SIZES in panes.js)
+PANES = ("board", "focus", "solution", "explorer", "stats", "lichess")
+
+
+def percentages(raw, names):
+    """Pane sizes in %, with anything that isn't one left out."""
+    return {k: round(float(v), 2) for k, v in (raw if isinstance(raw, dict) else {}).items()
+            if k in names and type(v) in (int, float) and 0 <= v <= 100}
+
+
 def games_page_options(raw):
     """How the Games page was left, with anything it doesn't know left out."""
     raw, out = raw if isinstance(raw, dict) else {}, {}
     panes, lst = raw.get("panes"), raw.get("list")
     if isinstance(panes, dict):
-        out["panes"] = {k: round(float(v), 2) for k, v in panes.items() if k in ("left", "list", "moves", "note")
-                        and type(v) in (int, float) and 0 <= v <= 100}
+        out["panes"] = percentages(panes, ("toc", "left", "list", "moves", "note"))
     if isinstance(lst, dict) and isinstance(lst.get("columns"), list):
         out["list"] = {**{k: str(lst.get(k) or "")[:200] for k in ("book", "sort")}, "down": lst.get("down") is True,
                        "columns": [c[:100] for c in lst["columns"] if isinstance(c, str)][:100]}

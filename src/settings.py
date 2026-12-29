@@ -63,6 +63,7 @@ DEFAULTS = {
     "game_filter_status": "all",       # see games.GAME_FILTER_STATUSES
     "game_filter_order": "collection",  # see games.GAME_FILTER_ORDERS
     "explorer": {},                    # Explorer page: database, filters, side and views (server.explorer_options)
+    "pane_sizes": {},                  # The other pages: pane sizes you chose, in % (server.PANES)
     "games_page": {},                  # Games page: pane sizes, the list and the last game (server.games_page_options)
     "lichess_username": "",            # Your games on Lichess, measured against your repertoires
     "lichess_months": 12,              # Games from the last N months (0: all of them)

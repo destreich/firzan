@@ -17,7 +17,7 @@ const GV_BALANCE = [[18, "White is winning"], [16, "White is better"], [14, "Whi
 const GV_GLYPHS = { 1: "!", 2: "?", 3: "!!", 4: "??", 5: "!?", 6: "?!", 10: "=", 13: "∞", 14: "⩲", 15: "⩱", 16: "±", 17: "∓", 18: "+−", 19: "−+" };
 const GV_ARROWS = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", yellow: "#f59e0b" };
 // How much of the winning chances (-1 to 1) a move gives away, as Lichess counts them
-const GV_SPLITS = { left: [44, 25, 65], list: [33, 12, 75], moves: [50, 25, 75], note: [80, 25, 88] }; // %: usual, least, most
+const GV_SPLITS = { toc: [17, 9, 35], left: [44, 25, 65], list: [33, 12, 75], moves: [50, 25, 75], note: [80, 25, 94] }; // %: usual, least, most
 const GV_TREE_WIDE = 560; // px: room for four moves next to each other in the tree
 const GV_SLIPS = [[0.3, "blunder"], [0.2, "mistake"], [0.1, "inaccuracy"]];
 const GV_SLIP_GLYPHS = { blunder: "??", mistake: "?", inaccuracy: "?!" };
@@ -597,61 +597,9 @@ mixinMethods(FirzanApp, class ViewerMethods {
     Object.assign(this.gvList, kept.list);
   }
 
-  // ------------------------------------------------------------- the lines between the panes
-  // Dragged, moved with the arrow keys, or put back with a double click. The places are remembered.
   _initViewerSplits() {
-    const grid = document.getElementById("gv-grid");
     const saved = gvKept("panes") || {};
-    const place = (name, value) => {
-      const [usual, least, most] = GV_SPLITS[name];
-      if (Number.isFinite(value)) saved[name] = Math.max(least, Math.min(most, value));
-      else delete saved[name];
-      const now = saved[name] ?? usual;
-      if (name in saved) grid.style.setProperty(`--gv-${name}`, `${now}%`);
-      else grid.style.removeProperty(`--gv-${name}`);
-      grid.querySelector(`[data-split="${name}"]`).setAttribute("aria-valuenow", String(Math.round(now)));
-      return now;
-    };
-    const keep = () => gvKeep("panes", saved);
-    this._gvPlacePanes = (panes) => Object.keys(GV_SPLITS).forEach((name) => place(name, panes[name]));
-    for (const el of grid.querySelectorAll("[data-split]")) {
-      const name = el.dataset.split;
-      const rows = el.classList.contains("is-row");
-      let now = place(name, saved[name]);
-      el.addEventListener("focus", () => { now = saved[name] ?? now; });
-      el.addEventListener("pointerdown", (e) => {
-        if (e.button) return;
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        el.classList.add("is-dragged");
-      });
-      el.addEventListener("pointermove", (e) => {
-        if (!el.hasPointerCapture(e.pointerId)) return;
-        const r = el.parentElement.getBoundingClientRect();
-        now = place(name, 100 * (rows ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width));
-      });
-      el.addEventListener("lostpointercapture", () => {
-        el.classList.remove("is-dragged");
-        keep();
-      });
-      el.addEventListener("dblclick", () => {
-        now = place(name, NaN);
-        keep();
-      });
-      el.addEventListener("keydown", (e) => {
-        const by = { [rows ? "ArrowUp" : "ArrowLeft"]: -2, [rows ? "ArrowDown" : "ArrowRight"]: 2 }[e.key];
-        if (!by) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (!(name in saved)) { // from where it is
-          const r = el.parentElement.getBoundingClientRect();
-          const at = el.getBoundingClientRect();
-          now = 100 * (rows ? (at.top - r.top) / r.height : (at.left - r.left) / r.width);
-        }
-        now = place(name, now + by);
-        keep();
-      });
-    }
+    this._gvPlacePanes = paneSplits(document.getElementById("gv-grid"), GV_SPLITS, saved, { prefix: "--gv-", keep: () => gvKeep("panes", saved) });
   }
 
   // ------------------------------------------------------------- moving around

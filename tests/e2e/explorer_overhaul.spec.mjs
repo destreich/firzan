@@ -238,6 +238,66 @@ test("explorer overhaul: gaps/via, sorting, Score ± avg, 1-9 keys, line graphs,
   expect(await page.evaluate(() => Object.prototype.hasOwnProperty.call(window.app.gvXp, "activePage"))).toBe(false);
 });
 
+test("explorer: the popularity graphs space their labels evenly, share one scale, and single out a move", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const cards = page.locator(".xp-pop-card");
+  await expect(cards.locator(".xp-lg-svg")).toHaveCount(2);
+
+  for (const zoom of [0.75, 1]) {
+    await page.evaluate((z) => window.app.applyUiScale(z, false, false), zoom);
+    const graphs = await cards.evaluateAll((els) => els.map((card) => {
+      const middle = (el) => { const r = el.getBoundingClientRect(); return (r.left + r.right) / 2; };
+      const plot = card.querySelector(".xp-lg-plot").getBoundingClientRect();
+      const labels = [...card.querySelectorAll(".xp-lg-x")];
+      return {
+        texts: labels.map((el) => el.textContent),
+        at: labels.map((el) => (middle(el) - plot.left) / plot.width),
+        scale: [...card.querySelectorAll(".xp-lg-y")].map((el) => el.textContent),
+      };
+    }));
+    expect(graphs.map((g) => g.texts)).toEqual([["1950", "1975", "2000", "2025"], ["<2200", "2200", "2400", "2600+"]]);
+    for (const { at } of graphs) at.forEach((x, i) => expect(x).toBeCloseTo(i / 3, 2));
+    expect(graphs[0].scale).toEqual(graphs[1].scale);
+  }
+
+  // Pointing at a move's label fades the other moves, in both graphs
+  await cards.first().locator('.xp-lg-lbl[data-xp-move="1"]').hover();
+  for (const card of [cards.first(), cards.last()]) {
+    await expect(card.locator('.xp-lg-svg [data-xp-move="0"]')).toHaveCSS("opacity", "0.18");
+    await expect(card.locator('.xp-lg-svg [data-xp-move="1"]')).toHaveCSS("opacity", "1");
+  }
+});
+
+test("explorer: the board's usual width is the same in a small window with a large zoom, and its buttons leave the engine its place", async ({ app: page }) => {
+  await setupMockedExplorer(page);
+  await page.setViewportSize({ width: 1010, height: 900 });
+  await page.evaluate(() => window.app.applyUiScale(1.5, false, false));
+  const share = () => page.evaluate(() => document.querySelector(".xp-left").getBoundingClientRect().width / document.getElementById("xp-grid").getBoundingClientRect().width);
+  await expect(page.locator(".xp-left")).toBeVisible();
+  expect(await share()).toBeCloseTo(0.44, 2);
+  await page.setViewportSize({ width: 1600, height: 600 });
+  const below = () => page.evaluate(() => document.querySelector(".xp-left").getBoundingClientRect().bottom - document.getElementById("xp-engine").getBoundingClientRect().bottom);
+  await expect.poll(below).toBeGreaterThanOrEqual(0);
+  // Also with the board as narrow as it goes
+  await page.setViewportSize({ width: 1400, height: 620 });
+  await page.evaluate(() => document.getElementById("xp-grid").style.setProperty("--split-explorer", "22%"));
+  await expect.poll(share).toBeLessThan(0.4);
+  await expect.poll(below).toBeGreaterThanOrEqual(0);
+});
+
+test("explorer: labels of popularity lines that end close together stay in order and apart", async ({ app: page }) => {
+  // xpPlaceLabels is a global of the page's scripts
+  const placed = await page.evaluate(() => [[50, 52, 10], [97, 96, 95, 94], [1, 0]].map((ys) =>
+    // eslint-disable-next-line no-undef
+    xpPlaceLabels(ys.map((y) => ({ y })), 2, 98, 18).map((l) => [l.y, l.at])));
+  expect(placed).toEqual([
+    [[10, 10], [50, 42], [52, 60]],
+    [[94, 44], [95, 62], [96, 80], [97, 98]],
+    [[0, 2], [1, 20]],
+  ]);
+});
+
 test("explorer overhaul: temporary Guess the Move keeps active game on Save to a book and shows Temporary chip", async ({ app: page }) => {
   await setupMockedExplorer(page);
   const recordCalls = [];

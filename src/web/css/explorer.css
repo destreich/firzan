@@ -13,7 +13,7 @@
 /* The hover popup uses the same three */
 .hover-hud { --xp-w: #e4e6ea; --xp-d: #7b828c; --xp-b: #0c0d0f; }
 #page-explorer .topbar { background: var(--sidebar); }
-#page-explorer.is-empty :is(#xp-filters, .xp-left) { display: none; }
+#page-explorer.is-empty :is(#xp-filters, .xp-left, .pane-split) { display: none; }
 #page-explorer.is-empty .xp-grid { grid-template-columns: 1fr; }
 #xp-db { width: auto; max-width: 18rem; padding-block: 0.2rem; font-size: var(--fs-sm); }
 .xp-label { color: var(--text-muted); font-size: var(--fs-sm); }
@@ -22,8 +22,8 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
-  gap: 2px;
+  /* Dragged, the board keeps 16rem and the moves 24rem; in a window too small for that, the usual 44% */
+  grid-template-columns: clamp(min(44%, 16rem), var(--split-explorer, 44%), max(44%, 100% - 24rem)) 2px minmax(0, 1fr);
 }
 .xp-left {
   container-type: size;
@@ -40,9 +40,11 @@
 .xp-left.has-engine { --under: 16.2rem; --eval-pad: 16px; }
 .xp-left > * { --board-size: round(down, min(100cqw - 4px - var(--eval-pad), 100cqh - var(--under)), 8px); flex-shrink: 0; }
 [data-coords="outside"] .xp-left > * { --board-size: round(down, min(100cqw - 2.2rem - var(--eval-pad), 100cqh - var(--under) - 2rem), 8px); }
+/* Under a small board the buttons may be wider than it: a second row of them would take the engine's place */
 .xp-under {
-  width: var(--board-size);
+  width: max(var(--board-size), min(100%, 26rem));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
 }
@@ -303,7 +305,7 @@
 .xp-pop-narrow-head { display: none; }
 .xp-pop-grid {
   display: grid;
-  grid-template-columns: minmax(0, 420fr) minmax(0, 300fr);
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
   gap: 0.9rem;
   padding: 0.45rem 0.85rem 0.5rem;
 }
@@ -312,17 +314,33 @@
 .xp-pop-head { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; }
 .xp-pop-head h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-strong); white-space: nowrap; }
 .xp-pop-head small { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xp-lg-svg { display: block; width: 100%; height: auto; max-height: 8.4rem; overflow: visible; }
-.xp-lg-grid { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.xp-lg-y, .xp-lg-x { fill: var(--text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.xp-lg-y { text-anchor: end; }
-.xp-lg-line { fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* The plot, with room around it for the shares, the years or ratings, and the moves' labels */
+.xp-lg { padding: 0.4rem 6.1rem 1.2rem 2.35rem; }
+.xp-lg-plot { position: relative; height: 5.7rem; }
+.xp-lg-plot svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: visible; }
+.xp-lg-plot path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.xp-lg-plot .xp-lg-leads { left: 100%; width: 0.95rem; pointer-events: none; }
+.xp-lg-plot span { position: absolute; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.xp-lg-y { right: calc(100% + 0.5rem); transform: translateY(-50%); color: var(--text-muted); font-size: var(--fs-2xs); }
+.xp-lg-x { top: calc(100% + 0.5rem); transform: translateX(-50%); color: var(--text-muted); font-size: var(--fs-2xs); }
+.xp-lg-lbl { left: calc(100% + 1.15rem); transform: translateY(-50%); padding-block: 0.12rem; color: var(--text); font-size: var(--fs-sm); cursor: default; }
+.xp-lg-grid { stroke: var(--border-subtle); stroke-width: 1px; }
+.xp-lg-grid.is-base { stroke: var(--border); }
+.xp-lg-grid.is-tick { stroke-dasharray: 1 4; stroke: var(--border); }
+.xp-lg-line { stroke-width: 0.12rem; }
+.xp-lg-dot { stroke-width: 0.38rem; }
+.xp-lg-lead { stroke-width: 1px; opacity: 0.55; }
 .xp-lg-line.is-out, .xp-lg-dot.is-out { opacity: 0.24; }
-.xp-lg-lbl { font-size: 11px; font-variant-numeric: tabular-nums; }
-.xp-lg-pct { fill: var(--text-muted); font-weight: 500; }
 .xp-lg-hit { fill: transparent; cursor: crosshair; }
-.xp-lg-guide { stroke: transparent; stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; pointer-events: none; }
-.xp-lg-col:hover .xp-lg-guide { stroke: var(--border); }
+.xp-lg-guide { stroke: var(--text-muted); stroke-width: 1px; }
+.xp-lg-col > path { visibility: hidden; pointer-events: none; }
+.xp-lg-col:hover > path { visibility: visible; }
+/* Pointing at a move's label singles out its line, in both graphs */
+.xp-pop-grid [data-xp-move] { transition: opacity 0.12s; }
+.xp-pop-grid:has(.xp-lg-lbl[data-xp-move="0"]:hover) [data-xp-move]:not([data-xp-move="0"]),
+.xp-pop-grid:has(.xp-lg-lbl[data-xp-move="1"]:hover) [data-xp-move]:not([data-xp-move="1"]),
+.xp-pop-grid:has(.xp-lg-lbl[data-xp-move="2"]:hover) [data-xp-move]:not([data-xp-move="2"]),
+.xp-pop-grid:has(.xp-lg-lbl[data-xp-move="3"]:hover) [data-xp-move]:not([data-xp-move="3"]) { opacity: 0.18; }
 
 .xp-tree { --xp-row: 2.3rem; padding: 0.45rem 0.85rem 0.7rem; min-height: 6rem; }
 .xp-tree .xp-note { padding-inline: 0; border: 0; }
@@ -462,6 +480,7 @@
 @media (max-width: 900px) {
   #page-explorer { overflow-y: auto; }
   .xp-grid { display: block; flex: none; }
+  .xp-grid > .pane-split { display: none; }
   .xp-left { container-type: inline-size; padding-inline: 0.6rem; }
   .xp-left > * { --board-size: round(down, min(100cqw - 4px - var(--eval-pad), 70vh), 8px); }
   [data-coords="outside"] .xp-left > * { --board-size: round(down, min(100cqw - 2.2rem - var(--eval-pad), 70vh), 8px); }

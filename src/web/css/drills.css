@@ -218,6 +218,8 @@
 /* Board toggles (opening start point, auto reply, flip) between the move dots and the FSRS pill */
 .board-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.2rem;
 }
@@ -1503,8 +1505,23 @@ input.queue-search {
 #page-drills .drill-grid {
   padding: 0;
   gap: 0;
-  grid-template-columns: auto minmax(22rem, 1fr);
+  grid-template-columns: auto 2px minmax(22rem, 1fr);
 }
+/* The sizes you dragged the lines to */
+@media (min-width: 901px) {
+  #page-drills .drill-grid[style*="--split-board"] {
+    grid-template-columns: clamp(14rem, var(--split-board), 100% - 22rem) 2px minmax(0, 1fr);
+  }
+  #page-drills .drill-grid[style*="--split-solution"] .variation-card:not(.is-collapsed) {
+    flex: 0 1 var(--split-solution);
+    max-height: none;
+  }
+}
+#page-drills .coach-column > .pane-split { margin-block: -2px; }
+.app-shell:not(.zen-focus) .pane-split[data-split="focus"],
+.app-shell.zen-focus .pane-split:is([data-split="board"], [data-split="solution"]),
+#page-drills.browsing .pane-split[data-split="solution"],
+.variation-card:is(.hidden, .is-collapsed) + .pane-split { display: none; }
 #page-drills .board-column {
   padding: 0.9rem 1.05rem 0.8rem 1.15rem;
   /* Top-aligned: centred, the board sat below an empty band and moved whenever the footer
@@ -1666,6 +1683,7 @@ input.queue-search {
   #page-drills .drill-grid {
     grid-template-columns: 1fr;
   }
+  #page-drills .pane-split { display: none; }
   #page-drills .coach-column {
     border-left: none;
     border-top: 1px solid var(--border-subtle);
@@ -1856,12 +1874,15 @@ input.queue-search {
 /* Focus mode is the drill page without the sidebar and the queue: the board on the left, centred
    in its space, and the coach docked on the right at full height, as panels on the seam */
 .app-shell.zen-focus #page-drills .drill-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(24rem, 32rem);
+  grid-template-columns: minmax(0, 1fr) 2px minmax(24rem, 32rem);
   grid-template-rows: minmax(0, 1fr);
   justify-content: stretch;
-  gap: 2px;
+  gap: 0;
   padding: 0;
   background: var(--seam);
+}
+.app-shell.zen-focus #page-drills .drill-grid[style*="--split-focus"] {
+  grid-template-columns: min(var(--split-focus), 100% - 20rem) 2px minmax(0, 1fr);
 }
 .app-shell.zen-focus #page-drills .board-column {
   grid-column: 1;
@@ -1871,7 +1892,7 @@ input.queue-search {
   justify-content: flex-start;
 }
 .app-shell.zen-focus #page-drills .coach-column {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   justify-content: flex-start;
   min-height: 0;
@@ -1935,7 +1956,7 @@ input.queue-search {
 }
 #page-drills .drill-grid {
   background: var(--seam);
-  gap: 2px;
+  gap: 0;
   padding: 0;
 }
 #page-drills .board-column {

@@ -3999,6 +3999,104 @@ test("games: the lines between the panes move, and stay where you put them", asy
   expect(await note()).toBeLessThan(was + 80);
 });
 
+// Drag the line `name` by `dx`, `dy`, and say how far it went
+async function dragLine(page, name, dx, dy = 0) {
+  const line = page.locator(`[data-split="${name}"]`);
+  const was = await line.boundingBox();
+  const at = dy ? [was.x + 60, was.y + 1] : [was.x + 1, was.y + 200];
+  await page.mouse.move(...at);
+  await page.mouse.down();
+  await page.mouse.move(at[0] + dx, at[1] + dy, { steps: 4 });
+  await page.mouse.up();
+  const now = await line.boundingBox();
+  return Math.round(dy ? now.y - was.y : now.x - was.x);
+}
+
+test("panes: the lines on the other pages move too, and stay where you put them", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const board = () => page.locator("#chess-board").evaluate((el) => el.getBoundingClientRect().width);
+  const at = async (name) => Math.round((await page.locator(`[data-split="${name}"]`).boundingBox()).x);
+
+  await page.click("#nav-openings");
+  // The board is fitted in the frame after the window or the page changes
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  const usual = { board: await at("board"), size: await board() };
+  expect(Math.abs((await dragLine(page, "board", -200)) + 200)).toBeLessThan(4);
+  await expect.poll(board).toBeLessThan(usual.size - 150); // the board follows its column
+  const moved = { board: await at("board") };
+  await page.click("#nav-drills");
+  expect(await at("board")).toBe(moved.board); // one board, one place
+  await page.click("#nav-stats");
+  expect(Math.abs((await dragLine(page, "stats", 90)) - 90)).toBeLessThan(4);
+  moved.stats = await at("stats");
+
+  // After the app starts again it has another address, for which the browser keeps nothing
+  const saved = () => page.evaluate(async () => Object.keys((await (await fetch("/api/state")).json()).settings.pane_sizes).sort());
+  await expect.poll(saved).toEqual(["board", "stats"]);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await page.reload();
+  await page.waitForFunction(() => window.app?.state && !window.app._starting);
+  await page.click("#nav-openings");
+  expect(Math.abs((await at("board")) - moved.board)).toBeLessThan(2);
+  await page.click("#nav-stats");
+  expect(Math.abs((await at("stats")) - moved.stats)).toBeLessThan(2);
+
+  // A double click puts one back, and the others stay
+  await page.click("#nav-openings");
+  await page.locator('[data-split="board"]').dblclick();
+  await expect.poll(board).toBe(usual.size);
+  expect(await at("board")).toBe(usual.board);
+  await expect.poll(saved).toEqual(["stats"]);
+});
+
+test("panes: the solution and the list share their column as you like, and focus mode has its own width", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await expect(page.locator('[data-split="solution"]')).toBeHidden(); // no solution yet
+  await page.evaluate(() => window.app.showPage("drills"));
+  await page.click("#btn-answer");
+  await expect(page.locator("#variation-card")).toBeVisible();
+  const line = page.locator('[data-split="solution"]');
+  const before = await line.boundingBox();
+  await dragLine(page, "solution", 0, 120);
+  expect(Math.abs((await line.boundingBox()).y - before.y - 120)).toBeLessThan(4);
+  await line.press("ArrowUp");
+  expect((await line.boundingBox()).y).toBeLessThan(before.y + 115);
+  await page.click("#btn-var-toggle"); // folded, the solution has nothing to resize
+  await expect(line).toBeHidden();
+  await page.click("#btn-var-toggle");
+
+  await page.evaluate(() => window.app.toggleZenMode(true));
+  await expect(page.locator('[data-split="board"]')).toBeHidden();
+  expect(Math.abs((await dragLine(page, "focus", -150)) + 150)).toBeLessThan(4);
+  await page.evaluate(() => window.app.toggleZenMode(false));
+  await expect(page.locator('[data-split="focus"]')).toBeHidden();
+});
+
+test("panes: in a low window a double click brings the board back to its usual size", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1500, height: 600 });
+  await page.click("#nav-openings");
+  const board = () => page.locator("#chess-board").evaluate((el) => el.getBoundingClientRect().width);
+  const fitted = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  await fitted();
+  const usual = await board();
+  await dragLine(page, "board", -700); // the buttons under so small a board take a second row
+  await expect.poll(board).toBeLessThan(usual - 150);
+  await page.locator('[data-split="board"]').dblclick();
+  await fitted();
+  expect(await board()).toBe(usual);
+});
+
+test("panes: in the book editor the chapters and the board can be resized, and the moves always keep some room", async ({ app: page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.evaluate(() => window.app.openBookEditor("repertoire", window.app.state.openings[0].db_name));
+  await expect(page.locator("#bk-list .bk-chapter, #bk-list .qg-tile").first()).toBeVisible();
+  expect(Math.abs((await dragLine(page, "toc", 60)) - 60)).toBeLessThan(4);
+  expect(Math.abs((await dragLine(page, "left", 40)) - 40)).toBeLessThan(4); // under the pointer, though the chapters come first
+  await dragLine(page, "toc", 800);
+  await dragLine(page, "left", 900);
+  expect((await page.locator(".gv-side").boundingBox()).width).toBeGreaterThan(200);
+});
+
 test("games: the engine's look at a game is kept, and its lines can be added", async ({ app: page }) => {
   await page.click("#nav-viewer");
   await page.locator(".gv-game").nth(1).click();

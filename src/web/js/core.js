@@ -61,6 +61,7 @@ class FirzanApp {
     this._bindControls();
     this._initToday();
     this._applySidebarCollapsed();
+    this._initPanes();
     this._initBoardResizer();
     this._dueTicker = setInterval(() => this.refreshLiveDueTimers(), 15000);
     this._starting = true;
@@ -128,12 +129,12 @@ class FirzanApp {
     const outerExtraX = outside ? Math.max(20, outerRanksEl?.getBoundingClientRect().width || 0) : 0;
 
     const footer = document.querySelector(".board-footer");
-    let footerH = 44;
-    if (footer) {
+    const footerHeight = () => {
+      if (!footer) return 44;
       const fCS = getComputedStyle(footer);
       const fMargins = (parseFloat(fCS.marginTop) || 0) + (parseFloat(fCS.marginBottom) || 0);
-      footerH = Math.max(30, footer.getBoundingClientRect().height + fMargins);
-    }
+      return Math.max(30, footer.getBoundingClientRect().height + fMargins);
+    };
 
     // The evaluation graph after a game takes its height from the board while it's shown
     const graph = document.getElementById("eval-graph");
@@ -148,28 +149,45 @@ class FirzanApp {
     const padY = colPadY + frameChromeY + outerExtraY + 4;
     const padX = colPadX + frameChromeX + outerExtraX + 4;
 
-    let raw;
-    if (stacked) {
-      const maxW = rect.width - padX;
-      const maxH = Math.max(300, window.innerHeight * 0.56);
-      raw = Math.max(256, Math.min(maxW, maxH, 584));
-    } else if (isZen) {
-      const availH = Math.max(280, rect.height - footerH - graphH - padY);
-      // The coach column has its own width (see .zen-focus .drill-grid); the board gets the rest
-      const coachW = document.querySelector("#page-drills .coach-column")?.getBoundingClientRect().width || 400;
-      const availW = Math.max(280, rect.width - coachW - 2 - padX);
-      raw = Math.max(280, Math.min(availH, availW, 920));
-    } else {
-      const availH = Math.max(264, rect.height - footerH - graphH - padY);
-      // Right pane (Coach + Solution + Queue) always gets at least half the space to the right of the sidebar
-      const minCoachW = Math.max(350, rect.width * 0.5);
-      const availW = Math.max(264, rect.width - minCoachW - padX);
-      raw = Math.max(264, Math.min(availH, availW, 920));
-    }
+    // The board's size over a footer of this height, in multiples of 8px so every square is crisp integer pixels
+    const sizeOver = (footerH) => {
+      let raw;
+      if (stacked) {
+        const maxW = rect.width - padX;
+        const maxH = Math.max(300, window.innerHeight * 0.56);
+        raw = Math.max(256, Math.min(maxW, maxH, 584));
+      } else if (isZen) {
+        const availH = Math.max(280, rect.height - footerH - graphH - padY);
+        // The coach column has its own width (see .zen-focus .drill-grid); the board gets the rest
+        const coachW = document.querySelector("#page-drills .coach-column")?.getBoundingClientRect().width || 400;
+        const least = grid.style.getPropertyValue("--split-focus") ? 200 : 280;
+        const availW = Math.max(least, rect.width - coachW - 2 - padX);
+        raw = Math.max(least, Math.min(availH, availW, 920));
+      } else if (grid.style.getPropertyValue("--split-board")) {
+        // The column has the width you dragged it to (panes.js), and the board as much of it as the height allows
+        const availH = Math.max(264, rect.height - footerH - graphH - padY);
+        raw = Math.max(160, Math.min(availH, boardCol.getBoundingClientRect().width - padX));
+      } else {
+        const availH = Math.max(264, rect.height - footerH - graphH - padY);
+        // Right pane (Coach + Solution + Queue) always gets at least half the space to the right of the sidebar
+        const minCoachW = Math.max(350, rect.width * 0.5);
+        const availW = Math.max(264, rect.width - minCoachW - padX);
+        raw = Math.max(264, Math.min(availH, availW, 920));
+      }
+      return Math.floor(raw / 8) * 8;
+    };
 
-    // Snap to exact multiple of 8px so every square is crisp integer pixels
-    const snapped = Math.floor(raw / 8) * 8;
-    document.documentElement.style.setProperty("--board-size", `${snapped}px`);
+    // The footer is as wide as the board and takes a second row under a small one. So start from the largest
+    // board there could be: then the size doesn't depend on the one before.
+    const root = document.documentElement.style;
+    let size = sizeOver(30);
+    root.setProperty("--board-size", `${size}px`);
+    for (let i = 0; i < 4; i++) {
+      const next = sizeOver(footerHeight());
+      if (next === size) break;
+      size = next;
+      root.setProperty("--board-size", `${size}px`);
+    }
   }
 
   async _init() {
@@ -192,6 +210,7 @@ class FirzanApp {
         this.applyServerState(initial);
       }
       this._gvRestore();
+      this._restorePanes();
       this.showPage("drills", false, true);
       this.loadRefDbs();  // an import may be running: its progress shows on Library
 

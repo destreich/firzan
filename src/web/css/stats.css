@@ -1686,10 +1686,14 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(23rem, 45fr) minmax(0, 55fr);
-  gap: 2px;
+  grid-template-columns: minmax(23rem, 45fr) 2px minmax(0, 55fr);
   background: var(--seam);
   overflow: hidden;
+}
+
+/* The width you dragged it to */
+.stats-split-workspace[style*="--split-stats"]:not(.hidden) {
+  grid-template-columns: clamp(24.25rem, var(--split-stats), 100% - 20rem) 2px minmax(0, 1fr);
 }
 
 /* Left Column: Graphs (independently collapsible, Forecast expands to fill freed height) */
@@ -1981,8 +1985,8 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
-  gap: 2px;
+  grid-template-columns: min(var(--split-lichess, 54%), max(54%, 100% - 18rem)) 2px minmax(0, 1fr);
+  gap: 0;
   background: var(--seam);
   overflow: hidden;
   align-items: stretch;
@@ -1990,6 +1994,7 @@
 #stats-lichess:not(.hidden):has(> #stats-lc-side.hidden) {
   grid-template-columns: minmax(0, 1fr);
 }
+#stats-lichess:has(> #stats-lc-side.hidden) > .pane-split { display: none; }
 #stats-lichess > .lc-pane {
   display: flex;
   flex-direction: column;
@@ -2027,7 +2032,7 @@
 /* Medium desktop windows (1120px - 1320px) */
 @media (max-width: 1320px) {
   .stats-split-workspace:not(.hidden) {
-    grid-template-columns: minmax(21rem, 44fr) minmax(0, 56fr);
+    grid-template-columns: minmax(21rem, 44fr) 2px minmax(0, 56fr);
   }
 }
 
@@ -2050,9 +2055,13 @@
   .insight-scroll {
     max-height: 32vh;
   }
+  #page-stats .pane-split {
+    display: none;
+  }
   .stats-split-workspace:not(.hidden) {
     display: flex;
     flex-direction: column;
+    gap: 2px;
     overflow: visible;
     flex: none;
   }
@@ -2088,6 +2097,7 @@
   #stats-lichess:not(.hidden) {
     display: flex;
     flex-direction: column;
+    gap: 2px;
     overflow: visible;
     flex: none;
   }
