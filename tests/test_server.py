@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1165,6 +1166,69 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
             with mock.patch("lichess.fetch_pgn", return_value=pgn3):
                 third = self.state.add_lichess_game("ghi11111")
             self.assertEqual(third["book"], second["book"])
+
+    def test_split_css_and_fonts_serve_with_expected_content_types(self):
+        for rel, expected_ct in [
+            ("/static/css/base.css", "text/css"),
+            ("/static/css/drills.css", "text/css"),
+            ("/static/css/stats.css", "text/css"),
+            ("/static/css/explorer.css", "text/css"),
+            ("/static/css/library.css", "text/css"),
+            ("/static/css/viewer.css", "text/css"),
+            ("/static/fonts/inter-var.woff2", "font/woff2"),
+        ]:
+            conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=5)
+            try:
+                conn.request("GET", rel)
+                resp = conn.getresponse()
+                body = resp.read()
+                self.assertEqual(resp.status, 200, rel)
+                self.assertIn(expected_ct, resp.getheader("Content-Type", ""))
+                self.assertGreater(len(body), 0, rel)
+            finally:
+                conn.close()
+
+    def test_make_handler_accepts_integer_max_body_bytes_and_dialogs_destroy_root_on_error(self):
+        import dialogs
+        import http_api
+
+        handler_cls = http_api.make_handler(
+            self.state, "tok",
+            get_pieces_svg_map=lambda: {},
+            step_board_move=lambda fen, uci: {"fen": fen},
+            max_body_bytes=4,
+        )
+        srv = http_api._LocalHTTPServer(("127.0.0.1", 0), handler_cls)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            try:
+                conn.request(
+                    "POST", "/api/settings",
+                    body=b'{"new_per_day": 5}',
+                    headers={"Content-Type": "application/json", "X-SCID-Token": "tok"},
+                )
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 400)
+            finally:
+                conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # dialogs._with_tk_root must destroy the hidden Tk window even if filedialog raises
+        destroyed = []
+        fake_root = mock.Mock()
+        fake_root.destroy.side_effect = lambda: destroyed.append(True)
+        fake_tk = mock.Mock(Tk=mock.Mock(return_value=fake_root), TclError=RuntimeError)
+        fake_fd = mock.Mock(askdirectory=mock.Mock(side_effect=RuntimeError("boom")))
+        fake_tk.filedialog = fake_fd
+        with mock.patch.dict(sys.modules, {"tkinter": fake_tk, "tkinter.filedialog": fake_fd}):
+            with self.assertRaises(RuntimeError):
+                dialogs.pick_folder()
+        self.assertEqual(destroyed, [True])
 
 
 if __name__ == "__main__":

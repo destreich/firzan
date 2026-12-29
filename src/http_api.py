@@ -3,6 +3,7 @@ import json
 import mimetypes
 import os
 import secrets
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -17,7 +18,8 @@ import lichess as lichess_mod
 import remote as remote_mod
 
 WEB_DIR = os.path.join(common.SRC_DIR, "web")
-MAX_BODY_BYTES = 16 << 20  # A book added from a PGN file is the only big one
+_DEFAULT_MAX_BODY_BYTES = 16 << 20
+MAX_BODY_BYTES = _DEFAULT_MAX_BODY_BYTES  # A book added from a PGN file is the only big one
 
 # Ensure modern font MIME types are always registered on Windows
 mimetypes.add_type("font/woff2", ".woff2")
@@ -50,12 +52,35 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
     Rejecting every other Host blocks DNS-rebinding pages from reading the index page (and its
     embedded API token) through an attacker-controlled hostname that resolves to 127.0.0.1.
     The set may be filled in after the server binds its ephemeral port.
-    """
-    import server as server_mod
 
-    pieces_fn = get_pieces_svg_map or server_mod.get_pieces_svg_map
-    step_fn = step_board_move or server_mod.step_board_move
-    body_limit_fn = max_body_bytes or (lambda: server_mod.MAX_BODY_BYTES)
+    get_pieces_svg_map, step_board_move: optional callables for testing `http_api` in isolation.
+    max_body_bytes: optional int limit (or zero-arg callable returning an int). Defaults to
+    `MAX_BODY_BYTES` (also honoring monkeypatches on `server.MAX_BODY_BYTES`).
+    """
+    def _default_pieces():
+        import server as server_mod
+        return server_mod.get_pieces_svg_map()
+
+    def _default_step(fen, uci):
+        import server as server_mod
+        return server_mod.step_board_move(fen, uci)
+
+    def _default_body_limit():
+        if MAX_BODY_BYTES != _DEFAULT_MAX_BODY_BYTES:
+            return MAX_BODY_BYTES
+        server_mod = sys.modules.get("server")
+        if server_mod is not None:
+            return getattr(server_mod, "MAX_BODY_BYTES", MAX_BODY_BYTES)
+        return MAX_BODY_BYTES
+
+    pieces_fn = get_pieces_svg_map if get_pieces_svg_map is not None else _default_pieces
+    step_fn = step_board_move if step_board_move is not None else _default_step
+    if max_body_bytes is None:
+        body_limit_fn = _default_body_limit
+    elif callable(max_body_bytes):
+        body_limit_fn = max_body_bytes
+    else:
+        body_limit_fn = lambda limit=int(max_body_bytes): limit  # noqa: E731
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

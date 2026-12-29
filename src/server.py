@@ -1,11 +1,8 @@
-"""Local HTTP + JSON API backend for Firzan.
+"""Application state and domain coordinator for Firzan.
 
-Serves the static web frontend from src/web/ and exposes JSON endpoints for:
-- The library: your books, kept in the app's own folder
-- Exercise listing, full variation-tree + legal-move inspection
-- FSRS-5 spaced-repetition grading (move 1), retire/unretire, reset
-- Settings persistence and native OS folder/file pickers
-- Offline cburnett SVG chess pieces served directly from python-chess
+Owns `AppState` (in-memory books, training stores, engines, Explorer, sync, and settings).
+HTTP routing and the local/remote server live in `http_api.py`, and native tkinter file/folder
+pickers live in `dialogs.py` (re-exported here for callers and tests).
 """
 import json
 import os
@@ -1896,7 +1893,7 @@ _tk_pick_games_file = dialogs_mod.pick_games_file
 _tk_pick_file = dialogs_mod.pick_file
 
 
-# Settings only this PC changes, and routes that act on this PC's desktop
+# Settings only this PC changes (desktop-only routes live in http_api.LOCAL_ONLY_ROUTES)
 LOCAL_ONLY_SETTINGS = ("remote_access", "remote_port", "run_in_background", "start_with_windows")
 
 

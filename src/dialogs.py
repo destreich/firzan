@@ -2,18 +2,25 @@
 import os
 
 
-def pick_folder(initial=None):
+def _with_tk_root(fn):
     import tkinter as tk
     from tkinter import filedialog
     root = tk.Tk()
-    root.withdraw()
     try:
-        root.attributes("-topmost", True)
-    except tk.TclError:
-        pass
-    chosen = filedialog.askdirectory(initialdir=initial if initial and os.path.isdir(initial) else None)
-    root.destroy()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        chosen = fn(filedialog)
+    finally:
+        root.destroy()
     return os.path.normpath(chosen) if chosen else None
+
+
+def pick_folder(initial=None):
+    initialdir = initial if initial and os.path.isdir(initial) else None
+    return _with_tk_root(lambda fd: fd.askdirectory(initialdir=initialdir))
 
 
 def pick_games_file(initial=None):
@@ -25,18 +32,5 @@ def pick_games_file(initial=None):
 
 
 def pick_file(initial, title, types):
-    import tkinter as tk
-    from tkinter import filedialog
-    root = tk.Tk()
-    root.withdraw()
-    try:
-        root.attributes("-topmost", True)
-    except tk.TclError:
-        pass
-    chosen = filedialog.askopenfilename(
-        title=title,
-        initialdir=initial if initial and os.path.isdir(initial) else None,
-        filetypes=types,
-    )
-    root.destroy()
-    return os.path.normpath(chosen) if chosen else None
+    initialdir = initial if initial and os.path.isdir(initial) else None
+    return _with_tk_root(lambda fd: fd.askopenfilename(title=title, initialdir=initialdir, filetypes=types))

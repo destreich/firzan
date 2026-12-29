@@ -1244,10 +1244,12 @@ input.queue-search {
   color: var(--text-muted);
 }
 .game-setup .game-rep-btn {
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.16rem 0.62rem;
   font-size: var(--fs-sm);
+}
+.game-setup .game-rep-btn:not([aria-pressed="true"]) {
+  border: 1px solid var(--border);
 }
 .game-setup .game-rep-btn:disabled { opacity: 0.45; cursor: default; }
 .game-setup input[type="number"] {
@@ -1355,15 +1357,6 @@ input.queue-search {
   #btn-flip span {
     display: none;
   }
-  .stats-tables-grid {
-    gap: 1.35rem;
-  }
-  .stats-table-breakdown .prog-track {
-    width: 2.5rem;
-  }
-  .stats-table-breakdown .col-done { width: 8.2rem; }
-  .stats-table-breakdown .col-avgs { width: 4.2rem; }
-  .stats-table-hardest .col-due { width: 3.9rem; }
 }
 
 @media (max-width: 1520px) {
@@ -1414,10 +1407,6 @@ input.queue-search {
   .form-row.three-col,
   .form-row.two-col {
     grid-template-columns: 1fr 1fr;
-  }
-  .stats-kpi-grid,
-  .stats-kpi-grid.kpi-6 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .action-row {
     flex-wrap: wrap;
@@ -2114,26 +2103,17 @@ input.queue-search {
    ========================================================================== */
 
 /* Dark Cockpit: quiet baseline for healthy rows, clear signal on true leaks & anomalies */
-.stats-table td.bad,
 .queue-table td.bad {
   color: var(--bad);
   font-weight: 600;
 }
-.stats-table td.warn,
 .queue-table td.warn {
   color: var(--warn);
   font-weight: 600;
 }
-.stats-table td.mastered,
 .queue-table td.mastered {
   color: var(--mat-mastered);
   font-weight: 600;
-}
-#page-stats .stats-table tbody tr.is-leak {
-  background: color-mix(in srgb, var(--bad) 6.5%, transparent);
-}
-#page-stats .stats-table tbody tr.is-leak:hover {
-  background: color-mix(in srgb, var(--bad) 13%, transparent);
 }
 
 /* Compact 5-review trajectory squares (oldest -> newest). Sized in rem like the columns they sit in,
@@ -2160,36 +2140,14 @@ input.queue-search {
 .pip-sq.p3 { background: var(--mat-young); }
 .pip-sq.p4 { background: var(--mat-mastered); }
 
-/* Column widths for Hist (Queue) & Last 5 (Trouble Cards) */
+/* Column widths for Hist (Queue) */
 .queue-table .col-hist,
 .queue-card .queue-table:not(.is-games) .col-hist {
   width: 3.9rem;
   text-align: right !important;
   text-overflow: clip;
 }
-.stats-table-hardest .col-hist {
-  width: 5.2rem;
-  text-align: right !important;
-}
 @media (max-width: 1080px) {
   .queue-table .col-hist { display: none; }
-}
-
-/* Subtle crisp target outline when hovering HUD-enabled telemetry elements */
-.stats-graphs-pane .hm-cell[data-hud]:hover {
-  outline: 1.5px solid var(--text-strong);
-  outline-offset: 1px;
-  position: relative;
-  z-index: 3;
-}
-.stats-graphs-pane .forecast-col[data-hud]:hover .forecast-bar-wrap > div {
-  outline: 1.5px solid var(--text-strong);
-  outline-offset: 1px;
-}
-.stats-graphs-pane .mat-seg[data-hud]:hover {
-  filter: brightness(1.15);
-}
-.stats-graphs-pane .diff-row[data-hud]:hover .diff-lbl {
-  color: var(--text-strong);
 }
 

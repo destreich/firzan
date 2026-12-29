@@ -1160,6 +1160,18 @@
   }
 }
 
+@media (max-width: 1680px) {
+  .stats-tables-grid {
+    gap: 1.35rem;
+  }
+  .stats-table-breakdown .prog-track {
+    width: 2.5rem;
+  }
+  .stats-table-breakdown .col-done { width: 8.2rem; }
+  .stats-table-breakdown .col-avgs { width: 4.2rem; }
+  .stats-table-hardest .col-due { width: 3.9rem; }
+}
+
 @media (max-width: 1120px) {
   .stats-tables-grid {
     grid-template-columns: 1fr;
@@ -1168,6 +1180,13 @@
   .stats-kpi-grid,
   .stats-kpi-grid.kpi-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .stats-kpi-grid,
+  .stats-kpi-grid.kpi-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2100,6 +2119,48 @@
   #page-stats .stats-kpi-grid.kpi-6 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+
+.stats-table td.bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+.stats-table td.warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.stats-table td.mastered {
+  color: var(--mat-mastered);
+  font-weight: 600;
+}
+#page-stats .stats-table tbody tr.is-leak {
+  background: color-mix(in srgb, var(--bad) 6.5%, transparent);
+}
+#page-stats .stats-table tbody tr.is-leak:hover {
+  background: color-mix(in srgb, var(--bad) 13%, transparent);
+}
+.stats-table-hardest .col-hist {
+  width: 5.2rem;
+  text-align: right !important;
+}
+
+/* Subtle crisp target outline when hovering HUD-enabled telemetry elements */
+.stats-graphs-pane .hm-cell[data-hud]:hover {
+  outline: 1.5px solid var(--text-strong);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 3;
+}
+.stats-graphs-pane .forecast-col[data-hud]:hover .forecast-bar-wrap > div {
+  outline: 1.5px solid var(--text-strong);
+  outline-offset: 1px;
+}
+.stats-graphs-pane .mat-seg[data-hud]:hover {
+  filter: brightness(1.15);
+}
+.stats-graphs-pane .diff-row[data-hud]:hover .diff-lbl {
+  color: var(--text-strong);
 }
 
 

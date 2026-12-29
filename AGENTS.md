@@ -31,7 +31,7 @@ npx playwright test -g "part of a test's name"  # add --repeat-each=10 to see if
 | Files in `src/` | What they do |
 |---|---|
 | `app.py`, `desktop.py`, `launcher.cs` | Window, tray, single instance, start with Windows. `Firzan.exe` is built from `launcher.cs` and isn't in git |
-| `server.py` | `AppState` (everything in memory, and its lock) and the HTTP/JSON API |
+| `server.py`, `http_api.py`, `dialogs.py` | `AppState` (in-memory state & lock), HTTP/JSON API handler, native file/folder pickers |
 | `ledger.py`, `srs.py`, `training.py` | Saving reviews (SQLite), FSRS-5 scheduling, the daily plan |
 | `library.py`, `books.py` | The PGN files of the books, their earlier versions, and reading them into cards |
 | `exercises.py`, `repertoire.py`, `games.py` | PGN to exercises, opening lines and master games |
@@ -72,7 +72,7 @@ Most files start with a docstring or comment that explains their design. Read it
 - `applyServerState` runs again whenever something changed elsewhere, also in the middle of a drill. Rendering has to be repeatable and must not lose what the user is doing.
 - Put text from books, games or the server through `escapeHtml`.
 - **Sizes are in `rem`**, because the UI zoom (75–150%) scales the root font size. Pixel sizes inside `rem` columns break at some zooms. Check 75%, 100% and 150%, and a window about 1000 px wide.
-- Colours, type sizes and corners come from the variables at the top of `style.css`. Card states have one colour each across the app. `style.css` is long and later rules override earlier ones, so search for every rule of a selector before you change it.
+- Colours, type sizes and corners come from the variables at the top of `src/web/css/base.css` (page styles are split across `src/web/css/{base,drills,stats,explorer,library,viewer}.css`). Card states have one colour each across the app. Search across `src/web/css/` for every rule of a selector before changing it.
 - The page is also used from other devices (`SCID_REMOTE`). Hide there what only works on the PC (class `local-only`).
 
 ### Tests
