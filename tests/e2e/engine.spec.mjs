@@ -43,6 +43,8 @@ test("viewer live engine: renders lines, plays PV moves, auto-resumes when stopp
   // Clicking a move in the PV plays it onto the board
   await page.locator('#gv-engine-lines [data-pv="0 0"]').click();
   await expect(page.locator("#gv-moves")).toContainText("e4");
+  // Eval bar must not get literal title="undefined" from setHud(bar, payload)
+  expect(await page.locator("#gv-evalbar").getAttribute("title")).not.toBe("undefined");
 
   await page.click("#gv-engine .switch");
   await expect(page.locator("#gv-engine-on")).not.toBeChecked();
@@ -67,6 +69,39 @@ test("eval graph: displays engine error cleanly and viewer analysis supports sto
   await expect(page.locator("#eval-graph")).toBeVisible();
   await expect(page.locator("#eval-graph-status")).toHaveText("No engine found");
   await expect(page.locator("#eval-graph-status")).toHaveClass(/is-error/);
+});
+
+test("eval graph: leaving Guess the Move for another page stops background polling and engine", async ({ app: page }) => {
+  let polls = 0;
+  let stops = 0;
+  await page.route("**/api/game/analysis", (route) => {
+    polls++;
+    route.fulfill({ json: { available: true, done: false, total: 5, count: 1, evals: [{ cp: 0, mate: null }, null, null, null, null] } });
+  });
+  await page.route("**/api/game/analysis/stop", (route) => {
+    stops++;
+    route.fulfill({ json: { stopped: true } });
+  });
+
+  await page.click("#nav-games");
+  await page.locator("#queue-body tr", { hasText: "Patzer" }).click();
+  await page.waitForFunction(() => window.app.drillState === "game_setup");
+  await page.click("#btn-game-start");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game?.live?.san === "f3");
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => window.app.awaitingReply);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.app.board.interactive && window.app.game?.live?.san === "g4");
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => window.app.drillState === "completed");
+  await expect.poll(() => polls).toBeGreaterThanOrEqual(1);
+
+  // Navigate to Stats: analysis must be stopped and polling must halt
+  await page.click("#nav-stats");
+  await expect.poll(() => stops).toBe(1);
+  const pollsAtLeave = polls;
+  await page.waitForTimeout(900);
+  expect(polls).toBe(pollsAtLeave);
 });
 
 test("drills: book-exercise alternative grading (retry and accept) and engine unavailable toast", async ({ app: page }) => {

@@ -1717,6 +1717,8 @@ class AppState:
                 elif key == "engine_strictness" and val not in engine_mod.STRICTNESS:
                     continue
                 elif key == "engine_threads":
+                    if isinstance(val, bool):
+                        continue
                     try:
                         val = max(1, min(engine_mod.MAX_THREADS, int(val)))
                     except (TypeError, ValueError):

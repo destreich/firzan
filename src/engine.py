@@ -78,10 +78,14 @@ class Options:
     @classmethod
     def from_settings(cls, cfg):
         strictness = cfg.get("engine_strictness")
-        try:
-            threads = int(cfg.get("engine_threads", 1))
-        except (TypeError, ValueError):
+        raw_threads = cfg.get("engine_threads", 1)
+        if isinstance(raw_threads, bool):
             threads = 1
+        else:
+            try:
+                threads = int(raw_threads)
+            except (TypeError, ValueError):
+                threads = 1
         return cls(
             depth=clean_depth(cfg.get("engine_depth"), GAME_DEPTH),
             check_depth=clean_depth(cfg.get("engine_check_depth"), CHECK_DEPTH),
@@ -824,9 +828,10 @@ class LiveEngine:
         depth = infos[0].get("depth", 0) if infos else 0
         with self._cond:
             old = self._found.get(key)
+            prev_done = old["done"] if old else 0
             if not old or (depth >= old["depth"] and infos):
-                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": 0}
-            old["done"] = max(old["done"], done)
+                old = {"depth": depth, "lines": [self._line(board, i) for i in infos], "done": prev_done}
+            old["done"] = max(prev_done, done)
             self._found[key] = old
             self._found.move_to_end(key)
             while len(self._found) > LIVE_KEPT:

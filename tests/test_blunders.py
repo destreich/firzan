@@ -651,6 +651,35 @@ class TestScannerAndStoreEdgeCases(unittest.TestCase):
             bad_game = {**g, "blunders": [bad_rec]}
             self.assertEqual(blunders.find_blunders([bad_game], self.store, ["rapid"], 12, now_ms=NOW), [])
 
+    def test_scan_handles_terminal_after_position_and_scanner_unwedges_on_unexpected_error(self):
+        # Fool's mate: 1. f3 e5 2. g4 Qh4# -> Black plays Qh4# (terminal checkmate) while engine prefers d5
+        moves = "f2f3 e7e5 g2g4 d8h4"
+        queried = []
+
+        class StrictTerminalEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                if engine_mod.ended(board):
+                    raise AssertionError("Engine must not be queried on terminal positions")
+                queried.append(board.fen())
+                return super().analysis(board, limit, multipv=multipv)
+
+        eng = StrictTerminalEngine({self._fen_after(moves, 3): (0, ["d7d5"])})
+        found = blunders.scan_game_blunders(eng, {"id": "mate1", "c": "b", "m": moves}, depth=14, threshold=5)
+        self.assertEqual(found, [])  # checkmating the opponent is a win, not a blunder
+        self.assertTrue(queried)     # StrictTerminalEngine proved terminal checkmate board was never queried
+
+        # Unexpected exception inside scanner must transition state to "error", never stay wedged in "scanning"
+        class WeirdEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                raise KeyError("missing score")
+
+        scanner = blunders.BlunderScanner(self.store, open_engine=lambda _p: WeirdEngine({}))
+        g = {k: v for k, v in _game("weird1").items() if k not in ("analyzed", "blunders")}
+        self.assertTrue(scanner.start([g], "fake-sf"))
+        scanner._thread.join(5)
+        self.assertEqual(scanner.status()["state"], "error")
+        self.assertIn("missing score", scanner.status()["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

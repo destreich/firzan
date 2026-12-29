@@ -448,6 +448,8 @@ class TestGrader(unittest.TestCase):
         self.assertEqual((bad.threads, bad.strictness), (engine.MAX_THREADS, "normal"))
         self.assertEqual(engine.Options.from_settings({}), engine.Options())
         self.assertEqual(engine.Options.from_settings({"engine_threads": "many"}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_threads": True}).threads, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_threads": False}).threads, 1)
         self.assertEqual(engine.THREAD_CHOICES[0], 1)
         self.assertLessEqual(engine.THREAD_CHOICES[-1], engine.MAX_THREADS)
 
@@ -1139,6 +1141,21 @@ class TestLiveEngine(unittest.TestCase):
             self.assertEqual(len(live._found), 2)
         finally:
             engine.LIVE_KEPT = old_kept
+
+    def test_deeper_search_interrupted_preserves_prior_done_depth(self):
+        live = self.make()
+        four = engine.Options(live_depth=4)
+        live.request("a", START, "sf", four, start=True)
+        self.until(lambda: live.request("a", START, "sf", four)["done"])
+        # Ask for depth 10, stop once it reaches depth >= 4 (before 10)
+        ten = engine.Options(live_depth=10)
+        live.request("a", START, "sf", ten, start=True)
+        self.until(lambda: live.request("a", START, "sf", ten)["depth"] >= 4)
+        live.stop("a", wait=5)
+        # Returning to depth 4 must still see the position as done (done=4 was not wiped to 0)
+        res = live.request("a", START, "sf", four, start=True)
+        self.assertTrue(res["done"])
+        self.assertFalse(live.running())
 
 
 if __name__ == "__main__":

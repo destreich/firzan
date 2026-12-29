@@ -125,14 +125,14 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
 
   async _evalGraphPoll() {
     const eg = this._evalGraph;
-    if (!eg) return;
+    if (!eg || eg.paused) return;
     let res;
     try {
       res = await apiPost("/api/game/analysis", { game_id: eg.gameId });
     } catch (err) {
       res = { available: false, error: err.message };
     }
-    if (this._evalGraph !== eg) return; // left the game meanwhile
+    if (this._evalGraph !== eg || eg.paused) return; // left the game meanwhile
     if (res.available === false) {
       eg.error = res.error || "The engine isn't available";
     } else {
@@ -146,13 +146,31 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
     }
   }
 
+  // Stop polling and release the server's engine when leaving the Games page (or closing the tab)
+  _evalGraphPause(keepalive = false) {
+    const eg = this._evalGraph;
+    if (!eg || eg.paused) return;
+    eg.paused = true;
+    clearTimeout(eg.timer);
+    if (!eg.done && !eg.error) {
+      apiPost("/api/game/analysis/stop", { game_id: eg.gameId }, keepalive).catch(() => {});
+    }
+  }
+
+  _evalGraphResume() {
+    const eg = this._evalGraph;
+    if (!eg || !eg.paused) return;
+    eg.paused = false;
+    if (!eg.done && !eg.error) this._evalGraphPoll();
+  }
+
   // Leaving the game (another item, a restart, another page): hide it and stop the engine
   _evalGraphHide() {
     const eg = this._evalGraph;
     if (!eg) return;
     this._evalGraph = null;
     clearTimeout(eg.timer);
-    if (!eg.done && !eg.error) {
+    if (!eg.done && !eg.error && !eg.paused) {
       apiPost("/api/game/analysis/stop", { game_id: eg.gameId }).catch(() => {});
     }
     document.getElementById("eval-graph").classList.add("hidden");
@@ -230,5 +248,6 @@ mixinMethods(FirzanApp, class EvalGraphMethods {
     if (window.ResizeObserver) {
       new ResizeObserver(() => this._evalGraphRender()).observe(svg);
     }
+    window.addEventListener("pagehide", () => this._evalGraphPause(true));
   }
 });

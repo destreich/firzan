@@ -1108,6 +1108,7 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
             "board_coords": "nowhere",     # rejected
             "opening_start_mode": "bad",   # rejected
             "stats_ch_side": "purple",     # rejected
+            "engine_threads": True,        # bool rejected
             "lichess_blunder_speeds": ["bullet", "bogus"],
         })["settings"]
         self.assertAlmostEqual(st["fsrs_retention"], 0.95)
@@ -1119,6 +1120,7 @@ class TestAdditionalRoutesAndSettings(unittest.TestCase):
         self.assertEqual(st["board_coords"], "inside")
         self.assertEqual(st["opening_start_mode"], "branch")
         self.assertEqual(st["stats_ch_side"], "all")
+        self.assertEqual(st["engine_threads"], 1)
         self.assertEqual(st["lichess_blunder_speeds"], ["bullet"])
 
 

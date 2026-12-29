@@ -360,8 +360,14 @@ def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, s
             if stop_event is not None and stop_event.is_set():
                 return None
             if best_uci and uci != best_uci and cp_b >= MIN_BEST_EVAL_CP:
-                ea, cp_a, _pv_after = _eval_position(eng, board, depth, turn_bool, stopped)
-                eval_cache[i + 1] = (ea, cp_a, _pv_after)
+                if engine_mod.ended(board):
+                    ea = engine_mod.position_eval(board)
+                    cp_a = _mover_eval_cp(ea, side)
+                    if cp_a is None:
+                        cp_a = 0
+                else:
+                    ea, cp_a, _pv_after = _eval_position(eng, board, depth, turn_bool, stopped)
+                    eval_cache[i + 1] = (ea, cp_a, _pv_after)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
                 if drop >= threshold:
                     bl_rec = {
@@ -499,7 +505,7 @@ class BlunderScanner:
         except engine_mod.Stopped:
             with self._lock:
                 self._status["state"] = "idle"
-        except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
+        except Exception as exc:
             with self._lock:
                 self._status.update(state="error", error=f"Stockfish stopped during scan: {exc}")
         finally:
