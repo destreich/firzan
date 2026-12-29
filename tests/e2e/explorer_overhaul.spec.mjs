@@ -319,15 +319,26 @@ test("games: the arrow of a move you point at in the Explorer goes with its posi
   // The next position takes its time to be looked up: the old rows are still there, but not their arrows
   let answer;
   const waiting = new Promise((ok) => { answer = ok; });
-  await page.route("**/api/explore?*", async (route) => {
+  const holdRoute = async (route) => {
     await waiting;
     await route.fallback();
-  });
+  };
+  await page.route("**/api/explore?*", holdRoute);
   await page.keyboard.press("ArrowRight");
   expect(await arrows()).toEqual([]);
   await page.locator('#gv-tree-body tr[data-uci="d7d6"]').hover();
   expect(await arrows()).toEqual([]);
+  // Leaving Games mid-fetch and returning cleanly resets loading state so hover arrows work again
+  await page.click("#nav-stats");
+  expect(await page.evaluate(() => window.app.gvXp.xp.loading)).toBe(false);
   answer();
+  await page.unroute("**/api/explore?*", holdRoute);
+  await page.click("#nav-viewer");
+  await expect(row).toBeVisible();
+  await page.evaluate(() => window.app._gvShow(window.app.gv.open.tree.children[0]));
+  await expect.poll(() => page.evaluate(() => window.app.gvXp.xp.loading)).toBe(false);
+  await row.hover();
+  await expect.poll(arrows).toEqual(["a7a6"]);
 });
 
 test("explorer overhaul: temporary Guess the Move keeps active game on Save to a book and shows Temporary chip", async ({ app: page }) => {

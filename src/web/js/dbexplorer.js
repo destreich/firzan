@@ -115,7 +115,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       start: "",              // the position the line starts from: a FEN, or "" for the start of the game
       line: [], at: 0,        // the moves on the page ({uci, san}), and how many of them are on the board
       treeId: "xp-tree", columns: 4, // where the tree is drawn, and how many moves deep
-      data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
+      data: null, db: "", seen: new Map(), trees: new Map(), request: 0, fetching: false,
       _abort: null, _treeAbort: null, _treePending: null, _treeGen: 0, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
       sort: "games", sortDir: "desc", gameResult: "all", gameSort: "rating", treeColor: "memory",
@@ -333,7 +333,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // Play moves from the position on the board; ones that are already next in the line keep the rest of it
   _xpPlay(moves) {
     const xp = this.xp;
-    if (!xp.data || xp.game || (xp.loading && !xp.data.search)) {
+    if (!xp.data || xp.game || xp.fetching) {
       this.xpBoard._renderPieces();
       return;
     }
@@ -429,7 +429,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   openInExplorer(line, at, side, start = "", back = null) {
     this.xp.request++; // a search still running is for the position before, and must not end up here
     this.xp._abort?.abort();
-    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null, loading: false });
+    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null, loading: false, fetching: false });
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");
     this._xpBack = back;
@@ -471,6 +471,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const current = () => request === xp.request;
     const show = (data) => {
       xp.data = data;
+      xp.fetching = false;
       xp.loading = data.search;
       xp.allGames = false;
       data.path.forEach((m, i) => { xp.line[i] = m; });
@@ -482,6 +483,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       this._xpHot = null;
       this._xpArrows();
     }
+    xp.fetching = true;
     xp.loading = true;
     const where = this._xpWhere();
     if (xp.view === "tree" && !xp.game) {
@@ -491,6 +493,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       await this._xpFetch(where, current, show, 150, controller.signal);
     } catch (err) {
       if (!current()) return;
+      xp.fetching = false;
       xp.loading = false;
       if (err.name === "AbortError") return;
       // Back to the last position that worked
@@ -640,10 +643,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const xp = this.xp;
     const request = ++xp.request;
     xp._abort?.abort();
-    if (xp.loading && xp.data && !xp.data.search) {
+    if (xp.fetching && xp.data) {
       xp.line = xp.data.path.slice();
+      xp.start = xp.data.start || "";
       xp.at = xp.line.length;
     }
+    xp.fetching = false;
     xp.loading = false;
     try {
       const data = await apiGet(`/api/explore/game?${new URLSearchParams({ ...this._xpWhere(), id })}`);

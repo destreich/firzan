@@ -161,6 +161,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     if (gv.page === page) return;
     this._gvSaveNote();
     this._gvStopAnalysis();
+    this._gvAbortTree();
     Object.assign(gv, { page, open: gv.kept, kept: gv.open, setup: null, opening: null });
     this._gvRequest = (this._gvRequest || 0) + 1; // a game still on its way was for the page left
     if (gv.open) gv.open.shown = null;
@@ -503,6 +504,16 @@ mixinMethods(FirzanApp, class ViewerMethods {
     }).observe(body);
   }
 
+  _gvAbortTree() {
+    const { xp } = this.gvXp;
+    xp.request++;
+    xp._abort?.abort();
+    if (xp.loading) {
+      xp.loading = false;
+      xp.place = null;
+    }
+  }
+
   // Look up the position on the board, unless that's what the pane shows already
   async _gvTree(again = false) {
     const { open } = this.gv;
@@ -521,6 +532,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     }
     Object.assign(xp, { place, side });
     if (!xp.current) {
+      this._gvAbortTree();
       xp.data = null;
       this._gvTreeDraw();
       return;
@@ -544,6 +556,10 @@ mixinMethods(FirzanApp, class ViewerMethods {
         this._gvTreeDraw();
         body.scrollTop = 0;
       }, 600, controller.signal);
+      if (request === xp.request && !this._onViewer()) {
+        xp.loading = false;
+        xp.place = null;
+      }
     } catch (err) {
       if (request !== xp.request) return;
       xp.loading = false;
@@ -697,6 +713,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
     if (!this._onViewer()) {
       this._gvSaveNote();
       this._gvStopAnalysis();
+      this._gvAbortTree();
     }
     this._bkRefreshState();
     this.gvEngine.sync();
