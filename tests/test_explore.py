@@ -517,6 +517,12 @@ class TestExplorerSynthetic(unittest.TestCase):
         self.assertEqual(body["top"], [[], [], []])
         self.assertEqual(body["games"], {})
         self.assertEqual([m["uci"] for m in body["moves"]], ["e7e5", "c7c5"])
+        # Second request reuses the same HTTP/1.1 Keep-Alive connection
+        conn.request("GET", "/api/explore/tree?db=mini&moves=&band=0&era=0")
+        resp2 = conn.getresponse()
+        body2 = json.loads(resp2.read())
+        self.assertEqual((resp2.status, resp2.version), (200, 11))
+        self.assertEqual(len(body2["lines"]), 1)
 
 
 if __name__ == "__main__":

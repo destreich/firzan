@@ -86,6 +86,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       line: [], at: 0,        // the moves on the page ({uci, san}), and how many of them are on the board
       treeId: "xp-tree", columns: 4, // where the tree is drawn, and how many moves deep
       data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
+      _abort: null, _treeAbort: null, _treePending: null, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
     };
     this.xpBoard = new window.ChessBoardWidget(document.getElementById("xp-board"), {
@@ -178,19 +179,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   }
 
   // ------------------------------------------------------------- opening the page
-  // Settles which database is used, here and on the Games page. Returns the ones there are, or null.
-  async _xpOpenDb() {
+  _xpApplyRefDb() {
     const xp = this.xp;
-    if (!xp.ready) {
-      const saved = this.state?.settings?.explorer || {};
-      for (const k of ["db", "band", "era", "side", "view", "chart"]) if (k in saved) xp[k] = saved[k];
-      xp.ready = true;
-    }
-    try {
-      this.refdb = await apiGet("/api/refdb");
-    } catch {
-      if (!this.refdb) return null;
-    }
     const usable = this.refdb.databases.filter((d) => !d.outdated);
     const db = usable.find((d) => d.id === xp.db) || usable[0] || null;
     // A new version of the database: nothing remembered about the old one holds
@@ -205,9 +195,45 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return usable;
   }
 
-  async loadExplorer() {
+  // Settles which database is used, here and on the Games page. Returns the ones there are, or null.
+  // Reuses cached this.refdb immediately when available and checks for updates in the background.
+  async _xpOpenDb(refresh = true) {
     const xp = this.xp;
-    const usable = await this._xpOpenDb();
+    if (!xp.ready) {
+      const saved = this.state?.settings?.explorer || {};
+      for (const k of ["db", "band", "era", "side", "view", "chart"]) if (k in saved) xp[k] = saved[k];
+      xp.ready = true;
+    }
+    if (!this.refdb) {
+      try {
+        this.refdb = await apiGet("/api/refdb");
+      } catch {
+        return null;
+      }
+      return this._xpApplyRefDb();
+    }
+    const usable = this._xpApplyRefDb();
+    if (refresh && !this._refdbRefreshing) {
+      this._refdbRefreshing = true;
+      const sig = (list) => `${xp.version}|${list.map((d) => `${d.id}:${d.name}:${d.games}`).join(",")}`;
+      const before = sig(usable);
+      apiGet("/api/refdb").then((fresh) => {
+        this.refdb = fresh;
+        const next = this._xpApplyRefDb();
+        if (sig(next) !== before) {
+          if (this.activePage === "explorer") this.loadExplorer(false);
+          else if (this._onViewer()) this._gvTree(true);
+        }
+      }).catch(() => {}).finally(() => {
+        this._refdbRefreshing = false;
+      });
+    }
+    return usable;
+  }
+
+  async loadExplorer(refresh = true) {
+    const xp = this.xp;
+    const usable = await this._xpOpenDb(refresh);
     if (!usable) return;
     const db = xp.current;
     if (this._xpWantedSide && this._xpWantedSide !== xp.side) this._xpSave({ side: this._xpWantedSide });
@@ -392,6 +418,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   async _xpLoad({ sound = null, stay = false } = {}) {
     const xp = this.xp;
     const request = ++xp.request;
+    xp._abort?.abort();
+    const controller = (xp._abort = new AbortController());
     const current = () => request === xp.request;
     const show = (data) => {
       xp.data = data;
@@ -403,10 +431,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     };
     if (sound) this._playMoveSound(sound.san, sound, this.xpBoard);
     xp.loading = true;
+    const where = this._xpWhere();
+    if (xp.view === "tree" && !xp.game) {
+      this._xpFetchTree(this._xpTreeQuery()).catch(() => {});
+    }
     try {
-      await this._xpFetch(this._xpWhere(), current, show);
+      await this._xpFetch(where, current, show, 150, controller.signal);
     } catch (err) {
-      if (!current()) return;
+      if (!current() || err.name === "AbortError") return;
       xp.loading = false;
       // Back to the last position that worked
       xp.line = xp.data ? xp.data.path.slice() : [];
@@ -418,11 +450,11 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   }
 
   // What the database has on a position. A rare one is shown twice: without its games, then with them.
-  async _xpFetch(where, current, show, wait = 150) {
+  async _xpFetch(where, current, show, wait = 150, signal = null) {
     const query = String(new URLSearchParams(where));
     let data = this.xp.seen.get(query);
     if (!data) {
-      data = await apiGet(`/api/explore?${query}`);
+      data = await apiGet(`/api/explore?${query}`, signal);
       if (!current()) return;
     }
     if (!data.search) this._xpKeep(query, data);
@@ -534,16 +566,22 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // ------------------------------------------------------------- figures through the filters
   // (with your repertoire's moves here that nobody in the database has played)
   _xpMoves() {
-    const { data, band, era } = this.xp;
+    const { data, band, era, side } = this.xp;
+    const cache = this.xp._movesCache;
+    if (cache && cache.data === data && cache.band === band && cache.era === era && cache.side === side) {
+      return cache.moves;
+    }
     const yours = this._xpYours().moves;
     const played = data?.moves || [];
     const known = new Set(played.map((m) => m.uci));
     const own = Object.keys(yours).filter((uci) => yours[uci].direct && !known.has(uci))
       .map((uci) => ({ uci, san: data.legal[uci], cells: [], ratings: {} }));
-    return [...played, ...own].map((m) => {
+    const moves = [...played, ...own].map((m) => {
       const result = xpResults(m.cells, band, era);
       return { ...m, result, n: xpSum(result), yours: yours[m.uci] || null };
     }).sort((a, b) => b.n - a.n || (b.yours?.lines.length || 0) - (a.yours?.lines.length || 0));
+    this.xp._movesCache = { data, band, era, side, moves };
+    return moves;
   }
 
   // What your training has on the position, for the side you're looking from (see links.py)
@@ -950,23 +988,42 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   }
 
   // ------------------------------------------------------------- the tree
-  async _xpLoadTree() {
+  _xpTreeQuery() {
     const xp = this.xp;
-    const query = () => String(new URLSearchParams({ ...this._xpWhere(), band: xp.band, era: xp.era }));
-    const key = query();
-    let tree = xp.trees.get(key);
-    if (!tree) {
-      try {
-        tree = await apiGet(`/api/explore/tree?${key}`);
-      } catch (err) {
-        this.showToast(`Explorer: ${err.message}`, "bad", 6000);
-        return;
-      }
+    return String(new URLSearchParams({ ...this._xpWhere(), band: xp.band, era: xp.era }));
+  }
+
+  _xpFetchTree(key) {
+    const xp = this.xp;
+    if (xp.trees.has(key)) return Promise.resolve(xp.trees.get(key));
+    if (xp._treePending?.key === key) return xp._treePending.promise;
+    xp._treeAbort?.abort();
+    const controller = (xp._treeAbort = new AbortController());
+    const promise = apiGet(`/api/explore/tree?${key}`, controller.signal).then((tree) => {
       xp.trees.set(key, tree);
       if (xp.trees.size > 100) xp.trees.delete(xp.trees.keys().next().value);
+      return tree;
+    }).finally(() => {
+      if (xp._treePending?.promise === promise) xp._treePending = null;
+    });
+    xp._treePending = { key, promise };
+    return promise;
+  }
+
+  async _xpLoadTree() {
+    const xp = this.xp;
+    const key = this._xpTreeQuery();
+    let tree;
+    try {
+      tree = await this._xpFetchTree(key);
+    } catch (err) {
+      if (err.name !== "AbortError" && key === this._xpTreeQuery()) {
+        this.showToast(`Explorer: ${err.message}`, "bad", 6000);
+      }
+      return;
     }
     const el = document.getElementById(xp.treeId);
-    if (el && key === query()) el.innerHTML = this._xpTreeHtml(tree.lines);
+    if (el && key === this._xpTreeQuery()) el.innerHTML = this._xpTreeHtml(tree.lines);
   }
 
   // Moves from left to right; each line ends with its result

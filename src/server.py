@@ -1943,6 +1943,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
     The set may be filled in after the server binds its ephemeral port.
     """
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 15
+
         def log_message(self, fmt, *args):
             # Quiet local desktop server
             pass
@@ -1965,6 +1968,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -2001,7 +2006,10 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 length = 0
             if length <= 0:
                 return b""
-            return self.rfile.read(min(length, MAX_BODY_BYTES))
+            if length > MAX_BODY_BYTES:
+                self.close_connection = True   # unread tail stays on the socket: don't reuse it
+                return self.rfile.read(MAX_BODY_BYTES)
+            return self.rfile.read(length)
 
         @staticmethod
         def _parse_json(raw):

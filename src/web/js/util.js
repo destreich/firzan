@@ -49,8 +49,8 @@ const BOARD_PALETTES = {
   classic: ["#e7decb", "#7a98a8"],
 };
 
-async function apiGet(path) {
-  const res = await fetch(path, { cache: "no-store" });
+async function apiGet(path, signal) {
+  const res = await fetch(path, signal ? { cache: "no-store", signal } : { cache: "no-store" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
