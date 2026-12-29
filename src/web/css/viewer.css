@@ -41,9 +41,9 @@
 .gv-table .num { text-align: right; }
 .gv-filters td { padding: 0 2px 0.3rem; }
 .gv-filters :is(input, select) { width: 100%; height: 1.45rem; min-height: 0; padding: 0 0.4rem; background-color: var(--field); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-strong); font: inherit; font-size: var(--fs-xs); transition: border-color 120ms ease; }
-.gv-filters :is(input, select):hover { border-color: var(--border); }
+.gv-filters :is(input, select):not(.is-set, :focus):hover { border-color: var(--border); }
 .gv-filters input::placeholder { color: var(--text-muted); opacity: 0.55; }
-.gv-filters select { padding-right: 1.15rem !important; background-position: right 9px center, right 5px center; }
+.gv-filters select { padding-right: max(1.15rem, 18px) !important; background-position: right 9px center, right 5px center; }
 .gv-filters :is(input, select):focus { outline: none; border-color: var(--accent-border); }
 .gv-filters .is-set { border-color: var(--accent); }
 .gv-game { cursor: pointer; scroll-margin-top: 4.2rem; }
@@ -121,6 +121,7 @@
 .gv-tree-name h3 b { color: var(--text-muted); }
 .gv-tree-name > div { grid-column: 1 / -1; }
 .gv-tree .xp-moves tr > * { padding-inline: 0.35rem; }
+.gv-tree .xp-moves th { overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 720px) {
   .gv-tree .xp-rating { display: none; }
   .gv-tree .xp-share { grid-template-columns: 1fr; }
@@ -139,12 +140,13 @@
   .gv-tree .xp-tree-end .xp-wdl { font-size: 0; }
 }
 @container (max-width: 520px) {
-  .gv-tree-body.shows-engine .xp-moves .c-move { width: 3.5rem; }
-  .gv-tree-body.shows-engine .xp-moves .c-ev { width: 2.9rem; }
-  .gv-tree-body.shows-engine .xp-moves:is(.xp-moves, .has-yours) .c-games { width: 2.7rem; }
-  .gv-tree-body.shows-engine .xp-moves .c-score { width: 3rem; }
-  .gv-tree-body.shows-engine .xp-moves .c-book { width: 3rem; }
-  .gv-tree-body.shows-engine .xp-moves .xp-wdl { font-size: 0; }
+  .gv-tree-body.shows-engine .xp-moves tr > * { padding-inline: 0.2rem; }
+  .gv-tree-body.shows-engine .xp-moves .xp-chip { min-width: 2.3rem; padding: 0.03rem 0.2rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-move { width: 3.8rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-ev { width: 3.1rem; }
+  .gv-tree-body.shows-engine .xp-moves:is(.xp-moves, .has-yours) .c-games { width: 2.9rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-score { width: 3.1rem; }
+  .gv-tree-body.shows-engine .xp-moves .c-book { width: 3.1rem; }
 }
 @container (max-width: 430px) {
   .gv-tree .xp-own { display: none; }

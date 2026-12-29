@@ -3,12 +3,14 @@
  * how far it is, and updating or removing one.
  */
 
-// 14 KB, 2.4 MB, 1.2 GB
+// 0 B, 400 B, 14 KB, 2.4 MB, 1.2 GB
 function formatBytes(bytes) {
-  const n = Math.max(0, Number(bytes) || 0);
-  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
-  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
-  return `${(n / 1e9).toFixed(n < 1e10 ? 2 : 1)} GB`;
+  if (bytes == null || !Number.isFinite(Number(bytes))) return "—";
+  const n = Math.max(0, Number(bytes));
+  if (n < 1000) return `${Math.round(n)} B`;
+  if (n < 999_500) return `${Math.round(n / 1e3)} KB`;
+  if (n < 999_500_000) return `${(n / 1e6).toFixed(n < 9_950_000 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(n < 9_995_000_000 ? 2 : 1)} GB`;
 }
 
 // 43 s, 2 min 05 s, 1 h 12 min
@@ -189,7 +191,7 @@ mixinMethods(FirzanApp, class RefDbMethods {
   }
 
   _removeRefDb(db) {
-    if (!window.confirm(`Remove ${db.name}?\n\nThis deletes the app's copy (${(db.size / 1e9).toFixed(1)} GB). The original database isn't touched.`)) return;
+    if (!window.confirm(`Remove ${db.name}?\n\nThis deletes the app's copy (${formatBytes(db.size)}). The original database isn't touched.`)) return;
     this._refDbRequest(() => apiPost("/api/refdb/remove", { id: db.id }));
   }
 });
