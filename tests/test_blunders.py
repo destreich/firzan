@@ -681,5 +681,143 @@ class TestScannerAndStoreEdgeCases(unittest.TestCase):
         self.assertIn("missing score", scanner.status()["error"])
 
 
+class TestBatchOptimizations(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = blunders.BlunderStore(os.path.join(self.tmp.name, "blunders.json"))
+
+    def _fen_after(self, moves_str, n):
+        b = chess.Board()
+        for u in moves_str.split()[:n]:
+            b.push_uci(u)
+        return " ".join(b.fen().split()[:4])
+
+    def test_scan_reuses_eval_store_across_games_and_prunes_non_winning_multipv(self):
+        evals = engine_mod.EvalStore(None)
+        calls = []
+
+        class CountingFakeEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                calls.append((" ".join(board.fen().split()[:4]), multipv))
+                return super().analysis(board, limit, multipv=multipv)
+
+        g1 = {k: v for k, v in _game("shared1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("shared2").items() if k not in ("analyzed", "blunders")}
+        eng = CountingFakeEngine(
+            {self._fen_after(TRAP, 10): (40, ["e2e3", "f8e7"]), self._fen_after(TRAP, 11): (-420, TRAP_LINE)},
+            {self._fen_after(TRAP, 10): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["before"]],
+             self._fen_after(TRAP, 11): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["after"]]},
+        )
+
+        b1 = blunders.scan_game_blunders(eng, g1, depth=18, threshold=5, evals=evals)
+        first_calls = len(calls)
+        self.assertEqual(len(b1), 1)
+        # Scanning a second game with identical moves hits EvalStore on every ply -> 0 new engine calls
+        b2 = blunders.scan_game_blunders(eng, g2, depth=18, threshold=5, evals=evals)
+        self.assertEqual(b2, b1)
+        self.assertEqual(len(calls), first_calls)
+
+        # check_blunder on TRAP: `before` is +40cp (< 60% win chance) and already in EvalStore at depth 18,
+        # so `before` is pruned (0 searches) while `after` (+420cp >= 60%) still runs multipv=2!
+        calls.clear()
+        board = chess.Board()
+        for u in TRAP.split()[:-1]:
+            board.push_uci(u)
+        checked = blunders.check_blunder(eng, board, "c3d5", depth=18, evals=evals)
+        self.assertEqual(calls, [(self._fen_after(TRAP, 11), 2)])
+        # Lesson output is 100% identical to full unpruned check
+        self.assertEqual(blunders.lesson(board, "c3d5", checked), ("punish", TRAP_LINE[:7]))
+
+    def test_parallel_blunder_scanner_uses_multiple_workers_and_closes_all_engines(self):
+        evals = engine_mod.EvalStore(None)
+        made = []
+
+        def open_engine(_p):
+            eng = FakeEngine(
+                {self._fen_after(TRAP, 10): (40, ["e2e3", "f8e7"]), self._fen_after(TRAP, 11): (-420, TRAP_LINE)},
+                {self._fen_after(TRAP, 10): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["before"]],
+                 self._fen_after(TRAP, 11): [(ln["cp"], ln["mate"], ln["pv"]) for ln in TRAP_CHECK["after"]]},
+            )
+            made.append(eng)
+            return eng
+
+        g1 = {k: v for k, v in _game("par1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("par2").items() if k not in ("analyzed", "blunders")}
+        scanner = blunders.BlunderScanner(self.store, open_engine=open_engine, evals=evals)
+        opts = engine_mod.Options(depth=18, batch_workers=2)
+
+        def pending():
+            found = blunders.find_blunders([g1, g2], self.store, ["rapid"], 12, now_ms=NOW)
+            return blunders.unchecked(found, self.store)
+
+        self.assertTrue(scanner.start([g1, g2], "fake-sf", options=opts, pending=pending))
+        scanner._thread.join(5)
+        self.assertEqual(scanner.status()["state"], "idle")
+        self.assertTrue(len(made) >= 2)
+        self.assertTrue(all(e.closed for e in made))
+        self.assertTrue(self.store.is_scanned("par1") and self.store.is_scanned("par2"))
+        self.assertIsNotNone(self.store.check("blunder:par1:11"))
+        self.assertIsNotNone(self.store.check("blunder:par2:11"))
+
+    def test_black_to_move_pruning_sign_flip_and_forced_reuse(self):
+        evals = engine_mod.EvalStore(None)
+        # Black to move after 1. e4: White is +120cp -> for Black that is -120cp (< 60% win%) -> PRUNED
+        b_black = chess.Board()
+        b_black.push_uci("e2e4")
+        evals.put(b_black.fen(), {"cp": 120, "mate": None, "depth": 18, "pv": [{"uci": "e7e5", "san": "e5"}]})
+        pruned = blunders._stored_single_line(evals, b_black, 18)
+        self.assertEqual(pruned, [{"cp": -120, "mate": None, "pv": ["e7e5"]}])
+
+        # White is -300cp -> for Black that is +300cp (>= 60% win%) -> NOT pruned unless forced=True
+        evals.put(b_black.fen(), {"cp": -300, "mate": None, "depth": 20, "pv": [{"uci": "e7e5", "san": "e5"}]})
+        self.assertIsNone(blunders._stored_single_line(evals, b_black, 18, forced=False))
+        self.assertEqual(
+            blunders._stored_single_line(evals, b_black, 18, forced=True),
+            [{"cp": 300, "mate": None, "pv": ["e7e5"]}],
+        )
+
+    def test_scan_short_circuits_terminal_blunder_with_clean_schema(self):
+        # 10-move Sam Loyd stalemate where White's final move Qe6 immediately stalemates Black
+        loyd = "e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6"
+        g = {"id": "loyd1", "c": "w", "m": loyd, "s": "rapid", "t": NOW}
+        before_stalemate = self._fen_after(loyd, 18)
+        calls = []
+
+        class RecordingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                calls.append(" ".join(board.fen().split()[:4]))
+                return super().analysis(board, limit, multipv=multipv)
+
+        eng = RecordingEngine({before_stalemate: (500, ["c8e8"])})
+        found = blunders.scan_game_blunders(eng, g, depth=18, threshold=5)
+        self.assertEqual(len(found), 1)
+        # Terminal stalemate position must NOT be searched and must store clean {cp, mate} without 'over'
+        self.assertNotIn(self._fen_after(loyd, 19), calls)
+        self.assertEqual(found[0]["ea"], {"cp": 0, "mate": None})
+
+    def test_parallel_blunder_scanner_propagates_worker_error_and_closes_engines(self):
+        made = []
+
+        class CrashingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                raise chess.engine.EngineTerminatedError("boom")
+
+        def open_engine(_p):
+            eng = CrashingEngine({})
+            made.append(eng)
+            return eng
+
+        g1 = {k: v for k, v in _game("err1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("err2").items() if k not in ("analyzed", "blunders")}
+        scanner = blunders.BlunderScanner(self.store, open_engine=open_engine)
+        scanner.start([g1, g2], "fake-sf", options=engine_mod.Options(depth=18, batch_workers=2))
+        scanner._thread.join(5)
+        self.assertEqual(scanner.status()["state"], "error")
+        self.assertIn("boom", scanner.status()["error"])
+        self.assertTrue(all(e.closed for e in made))
+        self.assertFalse(self.store.is_scanned("err1"))
+
+
 if __name__ == "__main__":
     unittest.main()

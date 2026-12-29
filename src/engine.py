@@ -18,9 +18,10 @@ import sqlite3
 import subprocess
 import threading
 import time
-from collections import OrderedDict
-from contextlib import closing
+from collections import OrderedDict, deque
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from itertools import islice
 
 import chess
 import chess.engine
@@ -51,7 +52,52 @@ LIVE_LINES = 3
 LIVE_LINE_CHOICES = (1, 2, 3)
 # Up to half the machine's cores, so the rest of the app (and the computer) stays responsive
 MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
+DEFAULT_BATCH_WORKERS = min(4, MAX_THREADS)
 THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
+
+
+def clean_batch_workers(value, default=DEFAULT_BATCH_WORKERS):
+    """Background batch worker count (0 = auto up to min(4, MAX_THREADS), else 1..MAX_THREADS)."""
+    if isinstance(value, bool):
+        return default
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    if n <= 0:
+        return DEFAULT_BATCH_WORKERS
+    return min(MAX_THREADS, n)
+
+
+class InteractiveGate:
+    """Coordinates interactive searches (Grader, LiveEngine) with background batch workers.
+
+    Batch workers call `wait_if_busy()` between positions so they pause cleanly while an
+    interactive check or live search is active, avoiding CPU contention.
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._active = 0
+
+    @contextmanager
+    def busy(self):
+        with self._cond:
+            self._active += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._active -= 1
+                if self._active == 0:
+                    self._cond.notify_all()
+
+    def wait_if_busy(self, stopped=None, tick=0.05):
+        with self._cond:
+            while self._active > 0:
+                if stopped and stopped():
+                    raise Stopped
+                self._cond.wait(tick)
 
 
 def clean_depth(value, default=None):
@@ -108,6 +154,7 @@ class Options:
     live_depth: int = LIVE_DEPTH
     live_lines: int = LIVE_LINES
     threads: int = 1
+    batch_workers: int = 1
     strictness: str = "normal"
     syzygy_path: str = ""
 
@@ -128,6 +175,7 @@ class Options:
             live_depth=clean_depth(cfg.get("engine_live_depth"), LIVE_DEPTH),
             live_lines=clean_live_lines(cfg.get("engine_live_lines"), LIVE_LINES),
             threads=max(1, min(MAX_THREADS, threads)),
+            batch_workers=clean_batch_workers(cfg.get("engine_batch_workers", 0)),
             strictness=strictness if strictness in STRICTNESS else "normal",
             syzygy_path=str(cfg.get("engine_syzygy_path") or "").strip(),
         )
@@ -309,15 +357,19 @@ def _score_out_from_eval(ev, turn):
     return {"cp": cp, "mate": None, "mover_cp": cp * sign, "mover_mate": None}
 
 
-def _open_engine(path):
+def _open_engine(path, *, low_priority=False):
     kwargs = {"timeout": OPEN_TIMEOUT}
     if os.name == "nt":
-        # No console window from the windowed app
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # No console window from the windowed app; background batch workers yield CPU via BelowNormal
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if low_priority:
+            flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        kwargs["creationflags"] = flags
     return chess.engine.SimpleEngine.popen_uci(path, **kwargs)
 
 
-SEARCH_TICK = 0.02     # how often a running search is looked at
+SEARCH_TICK_MIN = 0.002    # fast initial wake-up so short searches don't waste 20-31ms sleeping
+SEARCH_TICK = 0.01         # max sleep interval while polling `stopped()` during long searches
 
 
 class Stopped(Exception):
@@ -328,22 +380,46 @@ def search(eng, board, depth, stopped=None, **kwargs):
     """Look at `board` to `depth`: python-chess's info for each line, best first. A depth can take long in
     a difficult position, so `stopped()` is asked all along; once it's true, the search ends with Stopped."""
     with eng.analysis(board, chess.engine.Limit(depth=depth), **kwargs) as analysis:
+        if stopped is None:
+            while analysis.next() is not None:
+                pass
+            return analysis.multipv
+        tick = SEARCH_TICK_MIN
         while True:
+            got_info = False
             while not analysis.would_block():
+                got_info = True
                 if analysis.next() is None:      # raises if the engine died
                     return analysis.multipv
-            if stopped and stopped():
+            if stopped():
                 raise Stopped
-            time.sleep(SEARCH_TICK)
+            if got_info:
+                tick = SEARCH_TICK_MIN
+            time.sleep(tick)
+            tick = min(SEARCH_TICK, tick * 2)
+
+
+def _open_background_engine(open_engine, path):
+    """Open a background batch engine at BelowNormal priority on Windows when using `_open_engine`."""
+    if open_engine is _open_engine:
+        return _open_engine(path, low_priority=True)
+    return open_engine(path)
+
+
+def _only_legal_move(board):
+    """Return the sole legal move if `board` has exactly one, else None."""
+    moves = list(islice(board.legal_moves, 2))
+    return moves[0] if len(moves) == 1 else None
 
 
 class Grader:
     """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
-    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT, evals=None):
+    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT, evals=None, interactive=None):
         self._open = open_engine
         self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
         self._evals = evals
+        self._interactive = interactive
         self._lock = threading.Lock()
         self._closing = threading.Event()  # set while close() waits for a search to give up
         self._cache = OrderedDict()
@@ -514,51 +590,53 @@ class Grader:
         def mkey(uci):
             return (engine_path, fen4, uci, depth, threads, syzygy)
 
-        # Step 1: Evaluate only whichever of `[move, game]` is not yet cached at this depth
-        mine = self._get_move_cached_locked(mkey(move.uci()))
-        theirs = self._get_move_cached_locked(mkey(game.uci()))
-        missing = [m for m, sc in ((move, mine), (game, theirs)) if sc is None]
-        if missing:
-            kw = {"root_moves": missing}
-            if len(missing) > 1:
-                kw["multipv"] = len(missing)
-            infos = search(engine_handle(), board, depth, stopped, **kw)
-            scores = {info["pv"][0]: info["score"] for info in infos if info.get("pv")}
-            for m in missing:
-                if m not in scores:
-                    raise chess.engine.EngineError("The engine did not evaluate both moves")
-                sc = _score_out(scores[m], turn)
-                self._cache_move_locked(mkey(m.uci()), sc)
-                if m == move:
-                    mine = sc
-                else:
-                    theirs = sc
+        ctx = self._interactive.busy() if self._interactive is not None else nullcontext()
+        with ctx:
+            # Step 1: Evaluate only whichever of `[move, game]` is not yet cached at this depth
+            mine = self._get_move_cached_locked(mkey(move.uci()))
+            theirs = self._get_move_cached_locked(mkey(game.uci()))
+            missing = [m for m, sc in ((move, mine), (game, theirs)) if sc is None]
+            if missing:
+                kw = {"root_moves": missing}
+                if len(missing) > 1:
+                    kw["multipv"] = len(missing)
+                infos = search(engine_handle(), board, depth, stopped, **kw)
+                scores = {info["pv"][0]: info["score"] for info in infos if info.get("pv")}
+                for m in missing:
+                    if m not in scores:
+                        raise chess.engine.EngineError("The engine did not evaluate both moves")
+                    sc = _score_out(scores[m], turn)
+                    self._cache_move_locked(mkey(m.uci()), sc)
+                    if m == move:
+                        mine = sc
+                    else:
+                        theirs = sc
 
-        # Step 2: If `best` is needed, resolve via per-move cache -> EvalStore -> unrestricted search.
-        # Running after Step 1 lets the unrestricted search benefit from the TT populated above,
-        # and keeps `move` vs `game` scores apples-to-apples from restricted searches.
-        best_move, best_score = None, None
-        if need_best:
-            best_key = (engine_path, fen4, "__best__", depth, threads, syzygy)
-            cached_best = self._get_move_cached_locked(best_key)
-            if cached_best is not None:
-                best_move, best_score = cached_best
-            else:
-                saved = self._saved_best(board, fen4, depth)
-                if saved is not None:
-                    best_move, best_score = saved
-                    self._cache_move_locked(best_key, (best_move, best_score))
+            # Step 2: If `best` is needed, resolve via per-move cache -> EvalStore -> unrestricted search.
+            # Running after Step 1 lets the unrestricted search benefit from the TT populated above,
+            # and keeps `move` vs `game` scores apples-to-apples from restricted searches.
+            best_move, best_score = None, None
+            if need_best:
+                best_key = (engine_path, fen4, "__best__", depth, threads, syzygy)
+                cached_best = self._get_move_cached_locked(best_key)
+                if cached_best is not None:
+                    best_move, best_score = cached_best
                 else:
-                    best_info = search(engine_handle(), board, depth, stopped)[0]
-                    best_move = best_info.get("pv", [None])[0] if best_info.get("pv") else None
-                    if best_move is not None:
-                        best_score = _score_out(best_info["score"], turn)
+                    saved = self._saved_best(board, fen4, depth)
+                    if saved is not None:
+                        best_move, best_score = saved
                         self._cache_move_locked(best_key, (best_move, best_score))
-                        if self._evals is not None and not ended(board):
-                            self._evals.put(board.fen(), {
-                                **position_eval(board, best_info), "depth": depth,
-                                "pv": san_line(board, best_info.get("pv", [])[:SAVED_PV_PLIES]),
-                            })
+                    else:
+                        best_info = search(engine_handle(), board, depth, stopped)[0]
+                        best_move = best_info.get("pv", [None])[0] if best_info.get("pv") else None
+                        if best_move is not None:
+                            best_score = _score_out(best_info["score"], turn)
+                            self._cache_move_locked(best_key, (best_move, best_score))
+                            if self._evals is not None and not ended(board):
+                                self._evals.put(board.fen(), {
+                                    **position_eval(board, best_info), "depth": depth,
+                                    "pv": san_line(board, best_info.get("pv", [])[:SAVED_PV_PLIES]),
+                                })
 
         diff = win_pct(theirs["mover_cp"]) - win_pct(mine["mover_cp"])
         loss = max(0.0, diff)
@@ -627,39 +705,68 @@ class EvalStore:
     def __init__(self, path=None):
         self._path = path
         self._memory = None if path else {}
+        self._db = None
         self._lock = threading.Lock()
 
-    def _connect(self):
+    def _connect_locked(self):
+        if self._db is not None:
+            return self._db
         common.ensure_parent_dir(self._path)
-        db = sqlite3.connect(self._path)
+        db = sqlite3.connect(self._path, timeout=10.0, check_same_thread=False)
         try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("CREATE TABLE IF NOT EXISTS evals(pos TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID")
         except sqlite3.Error:
             db.close()
             raise
+        self._db = db
         return db
+
+    def close(self):
+        with self._lock:
+            db, self._db = self._db, None
+            if db is not None:
+                try:
+                    db.close()
+                except sqlite3.Error:
+                    pass
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def _give_up(self, exc):
         """The file can't be used: keep what is found for this session only."""
+        db, self._db = self._db, None
+        if db is not None:
+            try:
+                db.close()
+            except sqlite3.Error:
+                pass
         common.log_event(f"Saved evaluations can't be used: {exc!r}", os.path.dirname(self._path))
         self._memory = {}
 
     def _read(self, keys):
         """Results from when searches were timed ("seconds") count as depth 0: each went as deep as it got,
         so the next analysis replaces them."""
+        if not keys:
+            return {}
         if self._memory is None:
             try:
-                with closing(self._connect()) as db:
-                    out = {}
-                    for i in range(0, len(keys), 500):
-                        part = keys[i:i + 500]
-                        marks = ",".join("?" * len(part))
-                        for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
-                            ev = json.loads(body)
-                            if ev.pop("seconds", None) is not None:
-                                ev["depth"] = 0
-                            out[pos] = ev
-                    return out
+                db = self._connect_locked()
+                out = {}
+                for i in range(0, len(keys), 500):
+                    part = keys[i:i + 500]
+                    marks = ",".join("?" * len(part))
+                    for pos, body in db.execute(f"SELECT pos, body FROM evals WHERE pos IN ({marks})", part):
+                        ev = json.loads(body)
+                        if ev.pop("seconds", None) is not None:
+                            ev["depth"] = 0
+                        out[pos] = ev
+                return out
             except (sqlite3.Error, OSError, ValueError) as exc:
                 self._give_up(exc)
         return {k: self._memory[k] for k in keys if k in self._memory}
@@ -674,8 +781,8 @@ class EvalStore:
         with self._lock:
             if self._memory is None:
                 try:
-                    with closing(self._connect()) as db:
-                        return {pos: json.loads(body) for pos, body in db.execute("SELECT pos, body FROM evals")}
+                    db = self._connect_locked()
+                    return {pos: json.loads(body) for pos, body in db.execute("SELECT pos, body FROM evals")}
                 except (sqlite3.Error, OSError, ValueError) as exc:
                     self._give_up(exc)
             return dict(self._memory)
@@ -685,6 +792,8 @@ class EvalStore:
         self.put_all([(fen, ev)])
 
     def put_all(self, found):
+        if not found:
+            return
         with self._lock:
             known = self._read(sorted({eval_key(f) for f, _ in found}))
             new = {}
@@ -696,7 +805,8 @@ class EvalStore:
                 new[key] = ev
             if self._memory is None:
                 try:
-                    with closing(self._connect()) as db, db:
+                    db = self._connect_locked()
+                    with db:
                         db.executemany("INSERT OR REPLACE INTO evals VALUES (?,?)",
                                        ((k, json.dumps(v, separators=(",", ":"))) for k, v in new.items()))
                     return
@@ -741,15 +851,17 @@ class GameAnalyzer:
     """Evaluates every main-line position of a game in the background, for the graph shown after
     guess the move.
 
-    One analysis runs at a time, in one engine process that is closed when it finishes, fails or
-    is stopped. Asking about another game stops the running one, and so does stop() or the page
-    no longer asking for progress (`idle_stop` seconds: the tab was closed). Every position is saved
-    as it's found, so an analysis carries on from where it was, and a game is analysed once.
+    One analysis runs at a time, across up to `options.batch_workers` 1-thread engine processes
+    (closed when the job finishes, fails or is stopped). Asking about another game stops the
+    running one, and so does stop() or the page no longer asking for progress (`idle_stop` seconds:
+    the tab was closed). Every position is saved as it's found, so an analysis carries on from
+    where it was, and a game is analysed once.
     """
 
-    def __init__(self, evals=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP):
+    def __init__(self, evals=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP, interactive=None):
         self._open = open_engine
         self._idle_stop = idle_stop
+        self._interactive = interactive
         self.evals = evals or EvalStore()
         self._lock = threading.Lock()
         self._job = None
@@ -822,31 +934,77 @@ class GameAnalyzer:
             out.update(available=False, error=job["error"])
         return out
 
-    def _run(self, job, fens, engine_path, options):
-        eng, depth = None, job["depth"]
+    def _propagate_forced(self, job, fens, ply, depth):
+        """If `ply` has a single legal move whose child eval at `ply + 1` is already known at
+        `>= depth` (non-mate, non-terminal), derive `ply`'s exact eval without calling Stockfish."""
+        if ply + 1 >= len(fens):
+            return None
+        board = chess.Board(fens[ply])
+        only_mv = _only_legal_move(board)
+        if only_mv is None:
+            return None
+        with self._lock:
+            child = job["evals"][ply + 1]
+        if not child or child.get("over") or child.get("mate") is not None or child.get("cp") is None:
+            return None
+        if child.get("depth", 0) < depth or "pv" not in child:
+            return None
+        san = board.san(only_mv)
+        board.push(only_mv)
+        if eval_key(board.fen()) != eval_key(fens[ply + 1]):
+            return None
+        pv = [{"uci": only_mv.uci(), "san": san}, *child["pv"][:SAVED_PV_PLIES - 1]]
+        return {"cp": child["cp"], "mate": None, "depth": child["depth"], "pv": pv}
 
-        def stopped():
-            return job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop
+    @staticmethod
+    def _order_chunk(chunk, fens):
+        """Reverse maximal consecutive forced-move runs so child evals compute before parents."""
+        order = list(chunk)
+        i = 0
+        while i < len(order):
+            j = i
+            while (j + 1 < len(order) and order[j + 1] == order[j] + 1
+                   and _only_legal_move(chess.Board(fens[order[j]])) is not None):
+                j += 1
+            if j > i:
+                order[i:j + 1] = reversed(order[i:j + 1])
+            i = j + 1
+        return order
 
+    def _run_worker(self, job, fens, engine_path, depth, threads, syzygy_path, queue, queue_lock, stopped):
+        eng = None
         try:
-            eng = self._open(engine_path)
-            configure_engine(eng, options.threads, hash_mb(depth, options.threads), options.syzygy_path)
-            for ply in list(job["todo"]):
-                if stopped():
-                    return
-                board = chess.Board(fens[ply])
-                info = search(eng, board, depth, stopped)[0]
-                ev = {**position_eval(board, info), "depth": depth,
-                      "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
-                self.evals.put(fens[ply], ev)
-                with self._lock:
-                    job["evals"][ply] = ev
-                    job["todo"].remove(ply)
+            while not stopped():
+                with queue_lock:
+                    if not queue:
+                        return
+                    chunk = queue.popleft()
+                for ply in self._order_chunk(chunk, fens):
+                    if stopped():
+                        return
+                    ev = self._propagate_forced(job, fens, ply, depth)
+                    if ev is None:
+                        if self._interactive is not None:
+                            self._interactive.wait_if_busy(stopped)
+                        if eng is None:
+                            eng = _open_background_engine(self._open, engine_path)
+                            configure_engine(eng, threads, hash_mb(depth, threads), syzygy_path)
+                        board = chess.Board(fens[ply])
+                        info = search(eng, board, depth, stopped)[0]
+                        ev = {**position_eval(board, info), "depth": depth,
+                              "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
+                    self.evals.put(fens[ply], ev)
+                    with self._lock:
+                        job["evals"][ply] = ev
+                        if ply in job["todo"]:
+                            job["todo"].remove(ply)
         except Stopped:
             pass
         except (*ANALYSIS_ERRORS, ValueError) as exc:
             with self._lock:
-                job["error"] = f"The engine failed: {exc}"
+                if not job["error"]:
+                    job["error"] = f"The engine failed: {exc}"
+            job["stop"].set()
         finally:
             if eng is not None:
                 try:
@@ -854,6 +1012,41 @@ class GameAnalyzer:
                 except ANALYSIS_ERRORS:
                     pass
                 eng.close()
+
+    def _run(self, job, fens, engine_path, options):
+        depth = job["depth"]
+        todo = list(job["todo"])
+
+        def stopped():
+            return job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop
+
+        workers = min(max(1, options.batch_workers), len(todo))
+        # Parallel 1-thread workers give near-linear speedup and deterministic depth; a single
+        # worker honors options.threads so explicit thread settings still apply when workers == 1.
+        worker_threads = 1 if workers > 1 else options.threads
+        chunk_size = 4 if workers == 1 else min(4, max(1, len(todo) // (workers * 2)))
+        queue = deque(todo[i:i + chunk_size] for i in range(0, len(todo), chunk_size))
+        queue_lock = threading.Lock()
+        try:
+            if workers == 1:
+                self._run_worker(job, fens, engine_path, depth, worker_threads, options.syzygy_path,
+                                 queue, queue_lock, stopped)
+            else:
+                threads = [
+                    threading.Thread(
+                        target=self._run_worker,
+                        args=(job, fens, engine_path, depth, worker_threads, options.syzygy_path,
+                              queue, queue_lock, stopped),
+                        daemon=True,
+                        name=f"analysis-{job['game_id'][:8]}-{idx}",
+                    )
+                    for idx in range(workers)
+                ]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+        finally:
             job["stop"].set()
 
 
@@ -878,11 +1071,12 @@ class LiveEngine:
     """
 
     def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None,
-                 warm_idle=LIVE_WARM_IDLE):
+                 warm_idle=LIVE_WARM_IDLE, interactive=None):
         self._open = open_engine
         self._idle_stop = idle_stop
         self._warm_idle = max(0.0, float(warm_idle)) if warm_idle is not None else 0.0
         self._evals = evals             # where the best line found is kept for the Games page
+        self._interactive = interactive
         self._cond = threading.Condition()
         self._thread = None
         self._want = None               # {"client", "fen", "fen4", "path", "options"}; None: idle
@@ -1023,7 +1217,8 @@ class LiveEngine:
         opts = want["options"]
         board, key = chess.Board(want["fen"]), (want["path"], want["fen4"], opts.live_lines, opts.syzygy_path)
         depth = opts.live_depth
-        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=opts.live_lines) as analysis:
+        ctx = self._interactive.busy() if self._interactive is not None else nullcontext()
+        with ctx, eng.analysis(board, chess.engine.Limit(depth=depth), multipv=opts.live_lines) as analysis:
             while True:
                 with self._cond:
                     if self._current() is want:

@@ -14,6 +14,7 @@ page, a chapter per phase. Each is a single-move solve; its line stops once the 
 import json
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -299,6 +300,16 @@ class BlunderStore:
         with self._lock:
             return sorted(self.data["scanned"]), sorted(self.data["checks"])
 
+    def shared(self):
+        """Thread-safe shallow snapshot of the store for sharing exports."""
+        with self._lock:
+            return {
+                "version": self.data["version"],
+                "scanned": dict(self.data["scanned"]),
+                "dismissed": list(self.data["dismissed"]),
+                "checks": dict(self.data["checks"]),
+            }
+
     def merge(self, other):
         """Add the scans and checks another computer did, where this one has none."""
         with self._lock:
@@ -328,18 +339,47 @@ class BlunderStore:
 
 
 # ----------------------------------------------------------------- local Stockfish scanner
-def _eval_position(eng, board, depth, turn, stopped=None):
+def _stored_eval_position(evals, board, depth, turn):
+    """Return `(ev, mover_cp, pv)` from `EvalStore` if stored at `>= depth` with a PV, else None."""
+    if evals is None:
+        return None
+    stored = evals.get([board.fen()]).get(_position_key(board.fen()))
+    if not stored or stored.get("depth", 0) < depth or not stored.get("pv"):
+        return None
+    ev = {"cp": stored.get("cp"), "mate": stored.get("mate")}
+    side = "White" if turn == chess.WHITE else "Black"
+    mover_cp = _mover_eval_cp(ev, side)
+    if mover_cp is None:
+        return None
+    pv = [m["uci"] for m in stored["pv"][:MAX_PV_PLIES] if isinstance(m, dict) and m.get("uci")]
+    if not pv:
+        return None
+    return ev, mover_cp, pv
+
+
+def _eval_position(eng, board, depth, turn, stopped=None, evals=None, interactive=None):
+    cached = _stored_eval_position(evals, board, depth, turn)
+    if cached is not None:
+        return cached
+    if interactive is not None:
+        interactive.wait_if_busy(stopped)
     info = engine_mod.search(eng, board, depth, stopped)[0]
     score = info["score"]
     white = score.white()
     ev = {"cp": white.score(), "mate": white.mate()}
     mover_cp = score.pov(turn).score(mate_score=engine_mod.MATE_CP)
-    pv = [m.uci() for m in (info.get("pv") or ())[:MAX_PV_PLIES]]
+    raw_pv = info.get("pv") or ()
+    pv = [m.uci() for m in raw_pv[:MAX_PV_PLIES]]
+    if evals is not None and not engine_mod.ended(board) and raw_pv:
+        evals.put(board.fen(), {
+            **ev, "depth": depth,
+            "pv": engine_mod.san_line(board, raw_pv[:engine_mod.SAVED_PV_PLIES]),
+        })
     return ev, mover_cp, pv
 
 
 def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, stop_event=None,
-                       threshold=BLUNDER_WIN_DROP):
+                       threshold=BLUNDER_WIN_DROP, evals=None, interactive=None):
     """Scan one Lichess game for blunders on your turn; returns list of blunder dicts (or None if stopped;
     during a search, that's engine.Stopped)."""
     ucis = (game.get("m") or "").split()
@@ -351,8 +391,6 @@ def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, s
     stopped = stop_event.is_set if stop_event is not None else None
     board = chess.Board()
     found = []
-    # Cache White-POV + mover-POV eval by ply so consecutive moves don't double-evaluate when adjacent
-    eval_cache = {}
     for i, uci in enumerate(ucis):
         if stop_event is not None and stop_event.is_set():
             return None
@@ -363,25 +401,24 @@ def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, s
         except ValueError:
             break
         is_yours = board.turn == turn_bool
-        if is_yours and not _in_repertoire(board, rep_index, side):
-            if i in eval_cache:
-                eb, cp_b, pv = eval_cache[i]
-            else:
-                eb, cp_b, pv = _eval_position(eng, board, depth, turn_bool, stopped)
-                eval_cache[i] = (eb, cp_b, pv)
+        # A forced single legal move cannot be a blunder
+        if is_yours and not _in_repertoire(board, rep_index, side) and engine_mod._only_legal_move(board) is None:
+            eb, cp_b, pv = _eval_position(
+                eng, board, depth, turn_bool, stopped, evals=evals, interactive=interactive)
             best_uci = pv[0] if pv else ""
             board.push(mv)
             if stop_event is not None and stop_event.is_set():
                 return None
             if best_uci and uci != best_uci and cp_b >= MIN_BEST_EVAL_CP:
                 if engine_mod.ended(board):
-                    ea = engine_mod.position_eval(board)
+                    term = engine_mod.position_eval(board)
+                    ea = {"cp": term["cp"], "mate": term["mate"]}
                     cp_a = _mover_eval_cp(ea, side)
                     if cp_a is None:
                         cp_a = 0
                 else:
-                    ea, cp_a, _pv_after = _eval_position(eng, board, depth, turn_bool, stopped)
-                    eval_cache[i + 1] = (ea, cp_a, _pv_after)
+                    ea, cp_a, _pv_after = _eval_position(
+                        eng, board, depth, turn_bool, stopped, evals=evals, interactive=interactive)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
                 if drop >= threshold:
                     bl_rec = {
@@ -405,14 +442,41 @@ def unanalyzed_games(games, store, speeds, months, now_ms=None):
     return [g for g in elig if not g.get("analyzed") and not store.is_scanned(g.get("id", ""))]
 
 
-def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None):
+def _stored_single_line(evals, pos, depth, forced=False):
+    """Reuse an `EvalStore` entry at `>= depth` when a 2nd line cannot affect `_clear_win`:
+    either `pos` has only 1 legal move (`forced=True`), or its win% is below `CARD_MIN_WIN`."""
+    if evals is None:
+        return None
+    stored = evals.get([pos.fen()]).get(_position_key(pos.fen()))
+    if not stored or stored.get("depth", 0) < depth or not stored.get("pv"):
+        return None
+    side = "White" if pos.turn == chess.WHITE else "Black"
+    cp = _mover_eval_cp(stored, side)
+    if cp is None or (not forced and engine_mod.win_pct(cp) >= CARD_MIN_WIN):
+        return None
+    mate = stored.get("mate")
+    mover_mate = (mate if pos.turn == chess.WHITE else -mate) if mate is not None else None
+    pv = [m["uci"] for m in stored["pv"][:CHECK_PLIES] if isinstance(m, dict) and m.get("uci")]
+    if not pv:
+        return None
+    return [{"cp": cp, "mate": mover_mate, "pv": pv}]
+
+
+def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None, evals=None, interactive=None):
     """Stockfish's two best lines before and after the move played, each scored for the side to
     move: {"before": [{"cp", "mate", "pv"}, ...], "after": [...]} (empty once the game is over)."""
 
     def look(pos):
         if pos.is_game_over():
             return []
-        infos = engine_mod.search(eng, pos, depth, stopped, multipv=2)
+        forced = engine_mod._only_legal_move(pos) is not None
+        pruned = _stored_single_line(evals, pos, depth, forced=forced)
+        if pruned is not None:
+            return pruned
+        if interactive is not None:
+            interactive.wait_if_busy(stopped)
+        mpv = 1 if forced else 2
+        infos = engine_mod.search(eng, pos, depth, stopped, multipv=mpv)
         lines = []
         for info in infos:
             score = info["score"].pov(pos.turn)
@@ -420,6 +484,11 @@ def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None)
                 "cp": score.score(mate_score=engine_mod.MATE_CP),
                 "mate": score.mate(),
                 "pv": [m.uci() for m in (info.get("pv") or ())[:CHECK_PLIES]],
+            })
+        if evals is not None and infos and infos[0].get("pv") and not engine_mod.ended(pos):
+            evals.put(pos.fen(), {
+                **engine_mod.position_eval(pos, infos[0]), "depth": depth,
+                "pv": engine_mod.san_line(pos, infos[0]["pv"][:engine_mod.SAVED_PV_PLIES]),
             })
         return [ln for ln in lines if ln["pv"]]
 
@@ -429,14 +498,16 @@ def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None)
 
 
 class BlunderScanner:
-    """One background thread with one engine: scans unanalyzed games for blunders, then checks the
-    blunders Stockfish hasn't looked at yet (`check_blunder`). Everything is saved as it goes, and
-    the engine is closed when the thread ends."""
+    """Background worker pool: scans unanalyzed games for blunders, then checks the blunders
+    Stockfish hasn't looked at yet (`check_blunder`). Everything is saved as it goes, and all
+    engines are closed when the run ends."""
 
-    def __init__(self, store, open_engine=engine_mod._open_engine, on_change=None):
+    def __init__(self, store, open_engine=engine_mod._open_engine, on_change=None, evals=None, interactive=None):
         self.store = store
         self._open = open_engine
         self.on_change = on_change  # called when new blunders or checks are saved
+        self._evals = evals
+        self._interactive = interactive
         self._lock = threading.Lock()
         self._thread = None
         self._stop = threading.Event()
@@ -484,34 +555,98 @@ class BlunderScanner:
         if t is not None:
             t.join(timeout)
 
+    def _open_configured(self, engine_path, depth, threads, syzygy_path=""):
+        eng = engine_mod._open_background_engine(self._open, engine_path)
+        engine_mod.configure_engine(eng, threads, engine_mod.hash_mb(depth, threads), syzygy_path)
+        return eng
+
+    @staticmethod
+    def _close_engine(eng):
+        if eng is not None:
+            try:
+                eng.quit()
+            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
+                pass
+            eng.close()
+
+    def _scan_one_game(self, eng, g, rep_index, depth):
+        gid = g.get("id")
+        if not gid or self.store.is_scanned(gid):
+            with self._lock:
+                self._status["done"] += 1
+            return True
+        blunders = scan_game_blunders(
+            eng, g, rep_index=rep_index, depth=depth, stop_event=self._stop,
+            threshold=5, evals=self._evals, interactive=self._interactive,
+        )
+        if blunders is None:
+            return False  # stopped mid-game: don't record partial scan
+        self.store.record_scan(gid, blunders)
+        with self._lock:
+            self._status["done"] += 1
+            self._status["found"] += len(blunders)
+        if blunders and self.on_change:
+            self.on_change()
+        return True
+
+    def _run_pool(self, workers, engine_path, depth, threads, fn, syzygy_path=""):
+        """Run `fn(eng)` across `workers` threads, sharing error/stop coordination cleanly."""
+        errors = []
+        err_lock = threading.Lock()
+
+        def worker():
+            eng = None
+            try:
+                eng = self._open_configured(engine_path, depth, threads, syzygy_path)
+                fn(eng)
+            except engine_mod.Stopped:
+                pass
+            except Exception as exc:
+                with err_lock:
+                    errors.append(exc)
+                self._stop.set()
+            finally:
+                self._close_engine(eng)
+
+        pool = [threading.Thread(target=worker, daemon=True, name=f"blunder-worker-{i}") for i in range(workers)]
+        for t in pool:
+            t.start()
+        for t in pool:
+            t.join()
+        if errors:
+            raise errors[0]
+
     def _run(self, games, engine_path, options, rep_index, pending):
         eng = None
         try:
-            eng = self._open(engine_path)
-            engine_mod.configure_engine(
-                eng, options.threads, engine_mod.hash_mb(options.depth, options.threads), options.syzygy_path)
-            for g in games:
-                if self._stop.is_set():
-                    break
-                gid = g.get("id")
-                if not gid or self.store.is_scanned(gid):
-                    with self._lock:
-                        self._status["done"] += 1
-                    continue
-                blunders = scan_game_blunders(
-                    eng, g, rep_index=rep_index,
-                    depth=options.depth, stop_event=self._stop, threshold=5,
-                )
-                if blunders is None:
-                    break  # stopped mid-game: don't record partial scan
-                self.store.record_scan(gid, blunders)
-                with self._lock:
-                    self._status["done"] += 1
-                    self._status["found"] += len(blunders)
-                if blunders and self.on_change:
-                    self.on_change()
-            if pending:
-                self._check(eng, pending, options.depth)
+            max_workers = max(1, options.batch_workers)
+            if max_workers == 1:
+                eng = self._open_configured(engine_path, options.depth, options.threads, options.syzygy_path)
+                for g in games:
+                    if self._stop.is_set() or not self._scan_one_game(eng, g, rep_index, options.depth):
+                        break
+                if pending and not self._stop.is_set():
+                    self._check(eng, pending, options.depth)
+            else:
+                if games and not self._stop.is_set():
+                    q = deque(games)
+                    qlock = threading.Lock()
+
+                    def scan_worker(w_eng):
+                        while not self._stop.is_set():
+                            with qlock:
+                                if not q:
+                                    return
+                                g = q.popleft()
+                            if not self._scan_one_game(w_eng, g, rep_index, options.depth):
+                                return
+
+                    workers = min(max_workers, len(games))
+                    worker_threads = 1 if workers > 1 else options.threads
+                    self._run_pool(workers, engine_path, options.depth, worker_threads, scan_worker,
+                                   syzygy_path=options.syzygy_path)
+                if pending and not self._stop.is_set():
+                    self._check_parallel(engine_path, pending, options, max_workers)
             with self._lock:
                 self._status["state"] = "idle"
         except engine_mod.Stopped:
@@ -521,13 +656,7 @@ class BlunderScanner:
             with self._lock:
                 self._status.update(state="error", error=f"Stockfish stopped during scan: {exc}")
         finally:
-            if eng is not None:
-                try:
-                    eng.quit()
-                except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError):
-                    pass
-                eng.close()
-
+            self._close_engine(eng)
 
     def _check(self, eng, pending, depth):
         tried = set()
@@ -544,11 +673,62 @@ class BlunderScanner:
                 tried.add(bl.id)
                 if self.store.check(bl.id) is not None:
                     continue   # another computer had it, and its results came in meanwhile
-                self.store.record_check(bl.id, check_blunder(eng, bl.board, bl.played, depth, self._stop.is_set))
+                self.store.record_check(
+                    bl.id,
+                    check_blunder(eng, bl.board, bl.played, depth, self._stop.is_set,
+                                  evals=self._evals, interactive=self._interactive),
+                )
                 with self._lock:
                     self._status["done"] = i
                 if self.on_change and i % 10 == 0:
                     self.on_change()
+            if self.on_change:
+                self.on_change()
+
+    def _check_round_parallel(self, engine_path, todo, options, max_workers):
+        q = deque(todo)
+        qlock = threading.Lock()
+        done_count = [0]
+
+        def check_worker(w_eng):
+            while not self._stop.is_set():
+                with qlock:
+                    if not q:
+                        return
+                    bl = q.popleft()
+                if self.store.check(bl.id) is not None:
+                    with self._lock:
+                        done_count[0] += 1
+                        self._status["done"] = done_count[0]
+                    continue
+                res = check_blunder(
+                    w_eng, bl.board, bl.played, options.depth, self._stop.is_set,
+                    evals=self._evals, interactive=self._interactive,
+                )
+                self.store.record_check(bl.id, res)
+                with self._lock:
+                    done_count[0] += 1
+                    cur = done_count[0]
+                    self._status["done"] = cur
+                if self.on_change and cur % 10 == 0:
+                    self.on_change()
+
+        workers = min(max_workers, len(todo))
+        worker_threads = 1 if workers > 1 else options.threads
+        self._run_pool(workers, engine_path, options.depth, worker_threads, check_worker,
+                       syzygy_path=options.syzygy_path)
+
+    def _check_parallel(self, engine_path, pending, options, max_workers):
+        tried = set()
+        while not self._stop.is_set():
+            todo = [b for b in pending() if b.id not in tried]
+            if not todo:
+                return
+            for bl in todo:
+                tried.add(bl.id)
+            with self._lock:
+                self._status.update(state="checking", done=0, total=len(todo))
+            self._check_round_parallel(engine_path, todo, options, max_workers)
             if self.on_change:
                 self.on_change()
 

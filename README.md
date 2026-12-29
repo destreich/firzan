@@ -196,6 +196,7 @@ Stockfish always searches to a fixed depth, never for a fixed time, so every mov
 - **Live engine** (26): where the engine under the board stops, on the Explorer and Games pages.
 - **Live lines:** 1, 2 or 3 (the default) principal variations for the live engine. One line reaches the same depth much faster than three.
 - **Threads:** 1 (the default) up to half your computer's cores. More threads reach the same depth sooner.
+- **Background workers:** Auto (up to 4 parallel 1-thread workers, capped at half your cores) for whole-game analysis and Lichess blunder scans; pauses automatically while move checks or the live engine run.
 - **Strictness:** how many win-% points a move may give up and still count as as good / decent: Strict 2 / 6, Normal 4 / 10 (the default), Lenient 6 / 15. Changing it re-uses earlier searches.
 - **Syzygy tablebases (optional):** folder containing `.rtbw` / `.rtbz` endgame tablebase files for instant endgame evaluations.
 

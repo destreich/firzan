@@ -264,12 +264,13 @@ class AppState:
         self.ledger.load_moves(self.rep_migration_log_path)
         self.ledger.align_reviews(self.cfg.get("training", {}).get("hour", 4))
         self._missed_new_ids = set()  # cards added since the app started ("New")
+        self._engine_gate = engine_mod.InteractiveGate()
         # The evaluation graph after guess the move: every position of a game, in the background
         self.evals = engine_mod.EvalStore(os.path.join(base_data_dir, "evaluations.sqlite3"))
-        self.grader = engine_mod.Grader(evals=self.evals)
+        self.grader = engine_mod.Grader(evals=self.evals, interactive=self._engine_gate)
         self.old_analysis_path = os.path.join(base_data_dir, "game_analysis.json")
-        self.live = engine_mod.LiveEngine(evals=self.evals)
-        self.analyzer = engine_mod.GameAnalyzer(self.evals)
+        self.live = engine_mod.LiveEngine(evals=self.evals, interactive=self._engine_gate)
+        self.analyzer = engine_mod.GameAnalyzer(self.evals, interactive=self._engine_gate)
         self._rep_index = None  # repertoire moves by position, built when first needed
         self.mistakes_stale = False  # a book was edited since the "Game mistakes" cards were made
         # Big game collections, copied into the app's own indexed files
@@ -291,7 +292,10 @@ class AppState:
         )
         self.blunder_store = blunders_mod.BlunderStore(blunders_path)
         self.blunders = []
-        self.blunder_scanner = blunders_mod.BlunderScanner(self.blunder_store, on_change=self._on_blunders_changed)
+        self.blunder_scanner = blunders_mod.BlunderScanner(
+            self.blunder_store, on_change=self._on_blunders_changed,
+            evals=self.evals, interactive=self._engine_gate,
+        )
         self._openings_gen = 0  # bumped whenever self.openings is replaced
         self._lichess_cache = (None, None)
 
@@ -1011,6 +1015,7 @@ class AppState:
                     "path": engine_mod.resolve_engine(self.cfg.get("engine_path")),
                     "detected": engine_mod.DETECTED_ENGINE,
                     "thread_choices": engine_mod.THREAD_CHOICES,
+                    "default_batch_workers": engine_mod.DEFAULT_BATCH_WORKERS,
                 },
                 "databases": dbs_out,
                 "exercises": [self._serialize_exercise_row(e, now, recent_map) for e in self.exercises],
@@ -1578,7 +1583,7 @@ class AppState:
             for key in (
                 "engine_path", "engine_syzygy_path",
                 "engine_depth", "engine_check_depth", "engine_live_depth", "engine_live_lines",
-                "engine_threads", "engine_strictness",
+                "engine_threads", "engine_batch_workers", "engine_strictness",
                 "theme", "board_theme", "board_coords", "ui_scale",
                 "new_per_day", "opening_new_per_day",
                 "fsrs_retention", "fsrs_max_interval", "fsrs_relearn_minutes", "fsrs_enable_fuzz",
@@ -1730,6 +1735,14 @@ class AppState:
                         continue
                     try:
                         val = max(1, min(engine_mod.MAX_THREADS, int(val)))
+                    except (TypeError, ValueError):
+                        continue
+                elif key == "engine_batch_workers":
+                    if isinstance(val, bool):
+                        continue
+                    try:
+                        n = int(val)
+                        val = 0 if n <= 0 else min(engine_mod.MAX_THREADS, n)
                     except (TypeError, ValueError):
                         continue
                 elif key == "marker_pattern":
@@ -2503,6 +2516,7 @@ class DrillsServer:
         self.app_state.live.stop(wait=5.0)
         self.app_state.analyzer.stop(wait=5.0)
         self.app_state.blunder_scanner.stop(timeout=2)
+        self.app_state.evals.close()
         self.app_state.lichess.stop(timeout=2)
         self.app_state.explorer.close()
         self.app_state.refdb.close()

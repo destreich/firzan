@@ -1018,6 +1018,24 @@ class TestNewLineOrder(unittest.TestCase):
             with unittest.mock.patch("training.paces", return_value={"opening": (minutes * 60 / due, 5)}):
                 self.assertEqual(self._suggested(), suggested)
 
+    def test_engine_batch_workers_setting_validation(self):
+        import engine as engine_mod
+        self.addCleanup(self.app.evals.close)
+        payload = self.app.get_state_payload()
+        self.assertEqual(payload["engine"]["default_batch_workers"], engine_mod.DEFAULT_BATCH_WORKERS)
+        self.assertEqual(self.app.cfg["engine_batch_workers"], 0)
+        # Valid positive value clamped to MAX_THREADS
+        self.app.update_settings({"engine_batch_workers": 999})
+        self.assertEqual(self.app.cfg["engine_batch_workers"], engine_mod.MAX_THREADS)
+        # Zero and negative normalize to 0 (Auto)
+        self.app.update_settings({"engine_batch_workers": -2})
+        self.assertEqual(self.app.cfg["engine_batch_workers"], 0)
+        # Bool and invalid strings are ignored
+        self.app.update_settings({"engine_batch_workers": 1})
+        self.app.update_settings({"engine_batch_workers": True})
+        self.app.update_settings({"engine_batch_workers": "invalid"})
+        self.assertEqual(self.app.cfg["engine_batch_workers"], 1)
+
 
 class TestAdditionalRoutesAndSettings(unittest.TestCase):
     def setUp(self):

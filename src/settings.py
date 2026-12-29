@@ -12,6 +12,7 @@ DEFAULTS = {
     "engine_live_depth": 26,       # and the engine under the board (see engine.Options)
     "engine_live_lines": 3,        # live engine principal variations: 1, 2 or 3 (fewer is faster)
     "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
+    "engine_batch_workers": 0,     # 0 = Auto (min(4, MAX_THREADS)) parallel 1-thread workers for game analysis & scans
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
     "engine_syzygy_path": "",      # optional folder with Syzygy endgame tablebases
     "excluded_dbs": [],            # Exercise books kept in the library but not drilled
