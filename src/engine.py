@@ -18,8 +18,10 @@ import sqlite3
 import subprocess
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import islice
 
 import chess
 import chess.engine
@@ -48,7 +50,52 @@ STRICTNESS = {
 }
 # Up to half the machine's cores, so the rest of the app (and the computer) stays responsive
 MAX_THREADS = max(1, (os.cpu_count() or 2) // 2)
+DEFAULT_BATCH_WORKERS = min(4, MAX_THREADS)
 THREAD_CHOICES = sorted({n for n in (1, 2, 4, 8, MAX_THREADS) if n <= MAX_THREADS})
+
+
+def clean_batch_workers(value, default=DEFAULT_BATCH_WORKERS):
+    """Background batch worker count (0 = auto up to min(4, MAX_THREADS), else 1..MAX_THREADS)."""
+    if isinstance(value, bool):
+        return default
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    if n == 0:
+        return DEFAULT_BATCH_WORKERS
+    return max(1, min(MAX_THREADS, n))
+
+
+class InteractiveGate:
+    """Coordinates interactive searches (Grader, LiveEngine) with background batch workers.
+
+    Batch workers call `wait_if_busy()` between positions so they pause cleanly while an
+    interactive check or live search is active, avoiding CPU contention.
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._active = 0
+
+    @contextmanager
+    def busy(self):
+        with self._cond:
+            self._active += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._active -= 1
+                if self._active == 0:
+                    self._cond.notify_all()
+
+    def wait_if_busy(self, stopped=None, tick=0.05):
+        with self._cond:
+            while self._active > 0:
+                if stopped and stopped():
+                    raise Stopped
+                self._cond.wait(tick)
 
 
 def clean_depth(value, default=None):
@@ -72,20 +119,26 @@ class Options:
     check_depth: int = CHECK_DEPTH
     live_depth: int = LIVE_DEPTH
     threads: int = 1
+    batch_workers: int = 1
     strictness: str = "normal"
 
     @classmethod
     def from_settings(cls, cfg):
         strictness = cfg.get("engine_strictness")
-        try:
-            threads = int(cfg.get("engine_threads", 1))
-        except (TypeError, ValueError):
+        raw_threads = cfg.get("engine_threads", 1)
+        if isinstance(raw_threads, bool):
             threads = 1
+        else:
+            try:
+                threads = int(raw_threads)
+            except (TypeError, ValueError):
+                threads = 1
         return cls(
             depth=clean_depth(cfg.get("engine_depth"), GAME_DEPTH),
             check_depth=clean_depth(cfg.get("engine_check_depth"), CHECK_DEPTH),
             live_depth=clean_depth(cfg.get("engine_live_depth"), LIVE_DEPTH),
             threads=max(1, min(MAX_THREADS, threads)),
+            batch_workers=clean_batch_workers(cfg.get("engine_batch_workers", 0)),
             strictness=strictness if strictness in STRICTNESS else "normal",
         )
 
@@ -233,12 +286,26 @@ def search(eng, board, depth, stopped=None, **kwargs):
             tick = min(SEARCH_TICK, tick * 2)
 
 
+def _open_background_engine(open_engine, path):
+    """Open a background batch engine at BelowNormal priority on Windows when using `_open_engine`."""
+    if open_engine is _open_engine:
+        return _open_engine(path, low_priority=True)
+    return open_engine(path)
+
+
+def _only_legal_move(board):
+    """Return the sole legal move if `board` has exactly one, else None."""
+    moves = list(islice(board.legal_moves, 2))
+    return moves[0] if len(moves) == 1 else None
+
+
 class Grader:
     """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
-    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT):
+    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT, interactive=None):
         self._open = open_engine
         self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
+        self._interactive = interactive
         self._lock = threading.Lock()
         self._closing = threading.Event()  # set while close() waits for a search to give up
         self._cache = OrderedDict()
@@ -360,8 +427,13 @@ class Grader:
         turn = board.turn
         eng = self._get_engine_locked(engine_path, options)
         stopped = self._closing.is_set
-        pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
-        best = search(eng, board, options.check_depth, stopped)[0]
+        if self._interactive is not None:
+            with self._interactive.busy():
+                pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
+                best = search(eng, board, options.check_depth, stopped)[0]
+        else:
+            pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
+            best = search(eng, board, options.check_depth, stopped)[0]
 
         scores = {info["pv"][0]: info["score"] for info in pair if info.get("pv")}
         if move not in scores or game not in scores:
@@ -581,15 +653,17 @@ class GameAnalyzer:
     """Evaluates every main-line position of a game in the background, for the graph shown after
     guess the move.
 
-    One analysis runs at a time, in one engine process that is closed when it finishes, fails or
-    is stopped. Asking about another game stops the running one, and so does stop() or the page
-    no longer asking for progress (`idle_stop` seconds: the tab was closed). Every position is saved
-    as it's found, so an analysis carries on from where it was, and a game is analysed once.
+    One analysis runs at a time, across up to `options.batch_workers` 1-thread engine processes
+    (closed when the job finishes, fails or is stopped). Asking about another game stops the
+    running one, and so does stop() or the page no longer asking for progress (`idle_stop` seconds:
+    the tab was closed). Every position is saved as it's found, so an analysis carries on from
+    where it was, and a game is analysed once.
     """
 
-    def __init__(self, evals=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP):
+    def __init__(self, evals=None, open_engine=_open_engine, idle_stop=ANALYSIS_IDLE_STOP, interactive=None):
         self._open = open_engine
         self._idle_stop = idle_stop
+        self._interactive = interactive
         self.evals = evals or EvalStore()
         self._lock = threading.Lock()
         self._job = None
@@ -662,34 +736,70 @@ class GameAnalyzer:
             out.update(available=False, error=job["error"])
         return out
 
-    def _run(self, job, fens, engine_path, options):
-        eng, depth = None, job["depth"]
+    def _propagate_forced(self, job, fens, ply, depth):
+        """If `ply` has a single legal move whose child eval at `ply + 1` is already known at
+        `>= depth` (non-mate, non-terminal), derive `ply`'s exact eval without calling Stockfish."""
+        if ply + 1 >= len(fens):
+            return None
+        board = chess.Board(fens[ply])
+        only_mv = _only_legal_move(board)
+        if only_mv is None:
+            return None
+        with self._lock:
+            child = job["evals"][ply + 1]
+        if not child or child.get("over") or child.get("mate") is not None:
+            return None
+        if child.get("depth", 0) < depth or "pv" not in child:
+            return None
+        pv = [{"uci": only_mv.uci(), "san": board.san(only_mv)}, *child["pv"][:SAVED_PV_PLIES - 1]]
+        return {"cp": child["cp"], "mate": None, "depth": child["depth"], "pv": pv}
 
-        def stopped():
-            return job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop
-
+    def _run_worker(self, job, fens, engine_path, depth, threads, queue, queue_lock, stopped):
+        eng = None
         try:
-            eng = self._open(engine_path)
+            eng = _open_background_engine(self._open, engine_path)
             try:
-                eng.configure({"Threads": options.threads, "Hash": hash_mb(depth)})
+                eng.configure({"Threads": threads, "Hash": hash_mb(depth)})
             except chess.engine.EngineError:
                 pass
-            for ply in list(job["todo"]):
-                if stopped():
-                    return
-                board = chess.Board(fens[ply])
-                info = search(eng, board, depth, stopped)[0]
-                ev = {**position_eval(board, info), "depth": depth,
-                      "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
-                self.evals.put(fens[ply], ev)
-                with self._lock:
-                    job["evals"][ply] = ev
-                    job["todo"].remove(ply)
+            while not stopped():
+                with queue_lock:
+                    if not queue:
+                        return
+                    chunk = queue.popleft()
+                # Process forced-move chains in reverse within the chunk so child evals propagate for free
+                order = list(chunk)
+                i = 0
+                while i < len(order):
+                    ply = order[i]
+                    if stopped():
+                        return
+                    if self._interactive is not None:
+                        self._interactive.wait_if_busy(stopped)
+                    # If this ply is forced and the immediately following ply is next in this chunk,
+                    # evaluate the child first so we can propagate it back without a second search.
+                    if i + 1 < len(order) and order[i + 1] == ply + 1 and _only_legal_move(chess.Board(fens[ply])):
+                        order[i], order[i + 1] = order[i + 1], order[i]
+                        continue
+                    ev = self._propagate_forced(job, fens, ply, depth)
+                    if ev is None:
+                        board = chess.Board(fens[ply])
+                        info = search(eng, board, depth, stopped)[0]
+                        ev = {**position_eval(board, info), "depth": depth,
+                              "pv": san_line(board, info.get("pv", [])[:SAVED_PV_PLIES])}
+                    self.evals.put(fens[ply], ev)
+                    with self._lock:
+                        job["evals"][ply] = ev
+                        if ply in job["todo"]:
+                            job["todo"].remove(ply)
+                    i += 1
         except Stopped:
             pass
         except (*ANALYSIS_ERRORS, ValueError) as exc:
             with self._lock:
-                job["error"] = f"The engine failed: {exc}"
+                if not job["error"]:
+                    job["error"] = f"The engine failed: {exc}"
+            job["stop"].set()
         finally:
             if eng is not None:
                 try:
@@ -697,6 +807,39 @@ class GameAnalyzer:
                 except ANALYSIS_ERRORS:
                     pass
                 eng.close()
+
+    def _run(self, job, fens, engine_path, options):
+        depth = job["depth"]
+        todo = list(job["todo"])
+
+        def stopped():
+            return job["stop"].is_set() or time.monotonic() - job["last_request"] > self._idle_stop
+
+        workers = min(max(1, options.batch_workers), len(todo))
+        # Parallel 1-thread workers give near-linear speedup and deterministic depth; a single
+        # worker honors options.threads so explicit thread settings still apply when workers == 1.
+        worker_threads = 1 if workers > 1 else options.threads
+        chunk_size = 1 if workers == 1 else min(4, max(1, len(todo) // (workers * 2)))
+        queue = deque(todo[i:i + chunk_size] for i in range(0, len(todo), chunk_size))
+        queue_lock = threading.Lock()
+        try:
+            if workers == 1:
+                self._run_worker(job, fens, engine_path, depth, worker_threads, queue, queue_lock, stopped)
+            else:
+                threads = [
+                    threading.Thread(
+                        target=self._run_worker,
+                        args=(job, fens, engine_path, depth, worker_threads, queue, queue_lock, stopped),
+                        daemon=True,
+                        name=f"analysis-{job['game_id'][:8]}-{idx}",
+                    )
+                    for idx in range(workers)
+                ]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+        finally:
             job["stop"].set()
 
 
@@ -720,10 +863,11 @@ class LiveEngine:
     so coming back to a position shows what was found.
     """
 
-    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None):
+    def __init__(self, open_engine=_open_engine, idle_stop=LIVE_IDLE_STOP, evals=None, interactive=None):
         self._open = open_engine
         self._idle_stop = idle_stop
         self._evals = evals             # where the best line found is kept for the Games page
+        self._interactive = interactive
         self._cond = threading.Condition()
         self._thread = None
         self._want = None               # {"client", "fen", "path", "options"}; None: nothing to think about
@@ -843,7 +987,8 @@ class LiveEngine:
     def _think(self, eng, want):
         board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
         depth = want["options"].live_depth
-        with eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
+        ctx = self._interactive.busy() if self._interactive is not None else contextmanager(lambda: (yield))()
+        with ctx, eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
             while True:
                 with self._cond:
                     if self._current() is want:

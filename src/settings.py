@@ -11,6 +11,7 @@ DEFAULTS = {
     "engine_depth": 18,            # whole games and blunder scans,
     "engine_live_depth": 26,       # and the engine under the board (see engine.Options)
     "engine_threads": 1,           # 1 up to half the cores (engine.MAX_THREADS)
+    "engine_batch_workers": 0,     # 0 = Auto (min(4, MAX_THREADS)) parallel 1-thread workers for game analysis & scans
     "engine_strictness": "normal",  # "strict" | "normal" | "lenient" (see engine.STRICTNESS)
     "excluded_dbs": [],            # Exercise books kept in the library but not drilled
     "excluded_repertoires": [],    # Repertoires kept in the library but not drilled

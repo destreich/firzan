@@ -219,12 +219,16 @@ class TestGrader(unittest.TestCase):
         # Move checks and the live engine have their own depths
         self.assertEqual((opts.check_depth, opts.live_depth), (engine.CHECK_DEPTH, engine.LIVE_DEPTH))
         self.assertEqual(engine.Options.from_settings({"engine_check_depth": 12, "engine_live_depth": 30}),
-                         engine.Options(check_depth=12, live_depth=30))
+                         engine.Options(check_depth=12, live_depth=30, batch_workers=engine.DEFAULT_BATCH_WORKERS))
         for bad in ("x", None, 0, 500, True):
             self.assertEqual(engine.Options.from_settings({"engine_depth": bad}).depth, engine.GAME_DEPTH)
         bad = engine.Options.from_settings({"engine_threads": 999, "engine_strictness": "x"})
         self.assertEqual((bad.threads, bad.strictness), (engine.MAX_THREADS, "normal"))
-        self.assertEqual(engine.Options.from_settings({}), engine.Options())
+        self.assertEqual(engine.Options.from_settings({}),
+                         engine.Options(batch_workers=engine.DEFAULT_BATCH_WORKERS))
+        self.assertEqual(engine.Options.from_settings({"engine_batch_workers": 1}).batch_workers, 1)
+        self.assertEqual(engine.Options.from_settings({"engine_batch_workers": True}).batch_workers,
+                         engine.DEFAULT_BATCH_WORKERS)
         self.assertEqual(engine.Options.from_settings({"engine_threads": "many"}).threads, 1)
         self.assertEqual(engine.THREAD_CHOICES[0], 1)
         self.assertLessEqual(engine.THREAD_CHOICES[-1], engine.MAX_THREADS)
@@ -424,6 +428,68 @@ class TestGameAnalyzer(unittest.TestCase):
         # Less deep than what is there: nothing to do. Deeper in Settings: again
         self.assertTrue(analyzer.request("g1", changed, None, lines=True)["done"])
         self.assertFalse(analyzer.request("g1", changed, None, engine.Options(depth=26), lines=True)["done"])
+
+    def test_parallel_workers_analyze_game_with_one_thread_each_and_close_cleanly(self):
+        configured = []
+
+        class ConfigGatedEngine(GatedEngine):
+            def configure(self, options):
+                configured.append(dict(options))
+
+        made = []
+
+        def open_engine(_p):
+            made.append(ConfigGatedEngine())
+            return made[-1]
+
+        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=open_engine)
+        opts = engine.Options(depth=18, threads=4, batch_workers=3)
+        analyzer.request("par", self.fens, "sf", opts)
+        self._join(analyzer)
+        res = analyzer.request("par", self.fens, None, opts)
+        self.assertTrue(res["done"])
+        self.assertEqual(len(made), 3)
+        self.assertTrue(all(e.closed for e in made))
+        self.assertEqual(sum(e.searches for e in made), 7)
+        # Parallel workers use 1 thread each for deterministic linear scaling
+        self.assertTrue(all(c["Threads"] == 1 for c in configured))
+
+    def test_interactive_gate_pauses_background_analyzer_until_released(self):
+        gate = engine.InteractiveGate()
+        made = []
+
+        def open_engine(_p):
+            made.append(GatedEngine())
+            return made[-1]
+
+        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=open_engine, interactive=gate)
+        with gate.busy():
+            analyzer.request("g1", self.fens[:3], "sf")
+            time.sleep(0.08)
+            # While interactive is busy, no position has been searched yet
+            self.assertEqual(sum(e.searches for e in made), 0)
+        self._join(analyzer)
+        self.assertEqual(sum(e.searches for e in made), 3)
+
+    def test_forced_single_legal_move_propagates_child_eval_without_searching(self):
+        # White king on a1 in check from Black rook on a8, with h2 rook cutting off rank 2 -> only Kb1 is legal
+        forced_fen = "r6k/8/8/8/8/8/7r/K7 w - - 0 1"
+        board = chess.Board(forced_fen)
+        only = next(iter(board.legal_moves))
+        board.push(only)
+        child_fen = board.fen()
+
+        evals = engine.EvalStore(self.store)
+        evals.put(child_fen, {"cp": -500, "mate": None, "depth": 18, "pv": [{"uci": "a8a7", "san": "Ra7"}]})
+        analyzer, made = self._analyzer()
+        analyzer.evals = evals
+        analyzer.request("forced", [forced_fen, child_fen], "sf")
+        self._join(analyzer)
+        self.assertEqual(made[0].searches, 0)  # derived directly from child without searching
+        res = analyzer.request("forced", [forced_fen, child_fen], None)
+        self.assertTrue(res["done"])
+        self.assertEqual(res["evals"][0]["cp"], -500)
+        self.assertEqual(res["evals"][0]["pv"][0]["uci"], only.uci())
 
 
 class TestEvalStore(unittest.TestCase):

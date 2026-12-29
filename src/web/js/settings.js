@@ -127,6 +127,10 @@ mixinMethods(FirzanApp, class SettingsMethods {
     const threadSel = document.getElementById("set-engine-threads");
     threadSel.innerHTML = choices.map((n) => `<option value="${n}">${n}</option>`).join("");
     threadSel.value = String(choices.includes(cfg.engine_threads) ? cfg.engine_threads : 1);
+    const batchSel = document.getElementById("set-engine-batch-workers");
+    const defWorkers = this.state?.engine?.default_batch_workers || 1;
+    batchSel.innerHTML = `<option value="0">Auto (${defWorkers})</option>` + choices.map((n) => `<option value="${n}">${n}</option>`).join("");
+    batchSel.value = String(cfg.engine_batch_workers === 0 || choices.includes(cfg.engine_batch_workers) ? (cfg.engine_batch_workers ?? 0) : 0);
     document.getElementById("set-engine-strictness").value = cfg.engine_strictness || "normal";
     document.getElementById("set-delay").value = cfg.opponent_delay_ms ?? 800;
     document.getElementById("set-new-cap").value = cfg.new_per_day ?? 15;
@@ -413,6 +417,7 @@ mixinMethods(FirzanApp, class SettingsMethods {
       engine_path: document.getElementById("set-engine-path").value.trim(),
       ...Object.fromEntries(ENGINE_DEPTHS.map(([id, key]) => [key, Number(document.getElementById(id).value)])),
       engine_threads: parseInt(document.getElementById("set-engine-threads").value, 10) || 1,
+      engine_batch_workers: parseInt(document.getElementById("set-engine-batch-workers").value, 10) || 0,
       engine_strictness: document.getElementById("set-engine-strictness").value || "normal",
       opponent_delay_ms: Number.isNaN(rawDelay) ? 800 : Math.max(0, rawDelay),
       new_per_day: Number.isNaN(rawCap) ? 15 : Math.max(0, rawCap),

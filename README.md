@@ -195,6 +195,7 @@ Stockfish always searches to a fixed depth, never for a fixed time, so every mov
 - **Game analysis and scans** (18): whole games, Lichess blunder scans and checks, in the background.
 - **Live engine** (26): where the engine under the board stops, on the Explorer and Games pages.
 - **Threads:** 1 (the default) up to half your computer's cores. More threads reach the same depth sooner.
+- **Background workers:** Auto (up to 4 parallel 1-thread workers, capped at half your cores) for whole-game analysis and Lichess blunder scans; pauses automatically while move checks or the live engine run.
 - **Strictness:** how many win-% points a move may give up and still count as as good / decent: Strict 2 / 6, Normal 4 / 10 (the default), Lenient 6 / 15. Changing it re-uses earlier searches.
 
 These apply to guess-the-move and to the missed-move cards. Stockfish stays warm for 60 seconds between checks (and closes automatically when idle or when the app exits) so consecutive checks stay snappy. Checks run one at a time and are cached, so a repeated question doesn't re-run the engine. Evaluations in drills and games read from your side: + is good for you.
