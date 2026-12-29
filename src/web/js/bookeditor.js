@@ -320,12 +320,15 @@ mixinMethods(FirzanApp, class BookEditorMethods {
       if (!chapters.has(event)) chapters.set(event, []);
       chapters.get(event).push(...tiles.map(([ref, card]) => ({ ref, card, index: item.index })));
     }
+    const shortLabel = (ref) => ref.replace(/\s*\(.*\)$/, "");
+    const maxLen = Math.max(1, ...[...chapters.values()].flat().map((t) => shortLabel(t.ref).length));
+    list.style.setProperty("--qg-cell", maxLen <= 2 ? "2.15rem" : maxLen <= 4 ? "2.85rem" : "3.45rem");
     const now = this._bkStart()?.start.id;
     const tile = ({ ref, card, index }) => {
       const on = index === open?.index && (!card || card.id === now || (book.byGame.get(index) || []).length === 1);
       const fill = !card?.status ? "new" : card.status === "failed" ? "failed" : card.mastered ? "mastered" : "later";
       const colour = fill === "later" ? ` style="--tile:${memoryColor(card)}"` : "";
-      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" ${card ? `data-hud="@bookcard"` : `title="No solution yet"`}>${escapeHtml(ref.replace(/\s*\(.*\)$/, ""))}</button>`;
+      return `<button type="button" class="qg-tile is-${fill}${fill === "later" && card.stability < 1.5 ? " is-weak" : ""}${on ? " active is-open" : ""}${card ? "" : " is-bare"}"${colour} data-index="${index}" data-card="${escapeHtml(card?.id || "")}" ${card ? `data-hud="@bookcard"` : `title="No solution yet"`}>${escapeHtml(shortLabel(ref))}</button>`;
     };
     list.innerHTML = [...chapters].filter(([, tiles]) => tiles.length).map(([event, tiles]) =>
       `<h3>${escapeHtml(event)}<small>${tiles.length}</small></h3><div class="qg-tiles">${tiles.map(tile).join("")}</div>`).join("") || this._bkNothing(words);

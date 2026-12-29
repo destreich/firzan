@@ -611,19 +611,21 @@ test("openings grid: a tile shows its line's own move, the same in any order", a
   }, [all, view, order]);
   const tiles = page.locator("#queue-grid .qg-tile");
   await show(["main", "7.Nc3", "7.Nc3 / 9.bxc3", "4...d6", "4...d6 / 5...Bg4", "5...Bg4 / 6...Bh5", "4...d6 / 5...Nf6"]);
-  await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4...d6", "5...Bg4", "6...Bh5", "5...Nf6"]);
-  await expect(page.locator("#queue-grid .qg-branch")).toHaveText(["7.Nc39.bxc3", "4...d65...Bg46...Bh55...Nf6"]);
+  await expect(tiles).toHaveText(["main", "7.Nc3", "9.bxc3", "4…d6", "5…Bg4", "6…Bh5", "5…Nf6"]);
+  await expect(page.locator("#queue-grid .qg-branch")).toHaveText(["7.Nc39.bxc3", "4…d65…Bg46…Bh55…Nf6"]);
   // The chapter's code stands apart from its name
   await expect(page.locator("#queue-grid .qg-ch-code")).toHaveText("E4");
   await expect(page.locator("#queue-grid .qg-ch-title")).toHaveText("Italian - 4.c3 Nf6");
 
-  // Two lines ending in the same move: the longer one also says where it leaves from. Another order,
-  // or the line it branches off not being in view, changes no tile's text
+  // Uniform 1-cell matrix: every tile shows its single concise branch move regardless of order,
+  // while the full disambiguated path stays in the tile's title and hover HUD
   const lines = ["main", "5...b5", "5...b5 / 6...Bb7", "5...b5 / 7...O-O", "7...O-O"];
   await show(lines);
-  await expect(tiles).toHaveText(["main", "5...b5", "6...Bb7", "5...b5 / 7...O-O", "7...O-O"]);
+  await expect(tiles).toHaveText(["main", "5…b5", "6…Bb7", "7…O-O", "7…O-O"]);
+  await expect(tiles.nth(3)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
   await show(lines, ["5...b5 / 7...O-O", "7...O-O", "5...b5 / 6...Bb7", "main"], "hardest");
-  await expect(tiles).toHaveText(["5...b5 / 7...O-O", "7...O-O", "6...Bb7", "main"]);
+  await expect(tiles).toHaveText(["7…O-O", "7…O-O", "6…Bb7", "main"]);
+  await expect(tiles.nth(0)).toHaveAttribute("title", /5\.\.\.b5 \/ 7\.\.\.O-O/);
   await expect(page.locator("#queue-grid .qg-branch")).toHaveCount(0);
 });
 

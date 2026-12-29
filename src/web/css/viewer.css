@@ -254,8 +254,7 @@
 .bk-list h3 { display: flex; justify-content: space-between; gap: 0.6rem; margin: 0; padding: 0.7rem 0.75rem 0.35rem; color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
 .bk-list :is(h3 small, p) { color: var(--text-muted); font-weight: 400; }
 .bk-list p { margin: 0; padding: 0.9rem 0.75rem; font-size: var(--fs-sm); }
-.bk-list .qg-tiles { padding: 0 0.75rem; }
-.bk-list .qg-tile { min-width: 2.15rem; }
+.bk-list .qg-tiles { padding: 0 0.75rem; grid-template-columns: repeat(auto-fill, var(--qg-cell, 2.4rem)); }
 .bk-list .is-bare { border: 1px dashed var(--border); }
 .bk-chapter { display: grid; grid-template-columns: 1fr auto; gap: 0.3rem 0.5rem; width: 100%; padding: 0.45rem 0.75rem 0.5rem; border: 0; border-bottom: 1px solid var(--border-subtle); background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: 1.35; text-align: left; cursor: pointer; }
 .bk-chapter small { color: var(--text-muted); font-size: inherit; font-variant-numeric: tabular-nums; }

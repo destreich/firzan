@@ -1021,10 +1021,18 @@ input.queue-search {
   line-clamp: 3;
   overflow-wrap: anywhere;
 }
-.qg-tiles { display: flex; flex-wrap: wrap; gap: 4px; }
-/* An opening line and the ones that branch off it */
-.qg-branch { display: flex; flex-wrap: wrap; gap: 1px; }
-.qg-ch-games { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.6rem; text-align: right; white-space: nowrap; }
+.qg-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--qg-cell, 2.3rem));
+  gap: 4px;
+  align-items: stretch;
+}
+.queue-grid.is-op .qg-tiles {
+  grid-template-columns: repeat(auto-fill, 4.25rem);
+}
+/* An opening line and the ones that branch off it stay grouped while snapping to the grid */
+.qg-branch { display: contents; }
+.qg-ch-games { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.65rem; text-align: right; white-space: nowrap; }
 /* On a phone: the name (and games) above the tiles */
 @media (max-width: 700px) {
   .queue-grid .qg-chapter,
@@ -1038,29 +1046,68 @@ input.queue-search {
 .qg-filter.on { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-text); text-underline-offset: 3px; }
 .qg-tile {
   --tile: var(--text-muted);
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 1.65rem;
+  padding: 0 0.24rem;
   border: 1px solid transparent;
   background: var(--tile);
   border-radius: var(--radius-sm);
-  min-width: 1.6rem;
-  height: 1.6rem;
-  padding: 0 0.28rem;
   color: var(--text-strong);
-  font-family: inherit;
-  font-size: var(--fs-xs);
+  font-family: var(--mono);
+  font-size: 0.72rem;
   line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background 90ms ease, border-color 90ms ease;
 }
-.qg-tile:hover { background: color-mix(in srgb, var(--tile) 82%, white); }
-.qg-tile.is-later { --tile: var(--hm-s1); color: var(--tile-ink); }
-.qg-tile.is-weak { color: var(--text-strong); }
-.qg-tile.is-mastered { --tile: var(--mat-mastered); color: var(--tile-ink); }
-.qg-tile.is-failed { --tile: var(--bad); color: var(--tile-ink); font-weight: 600; }
-.qg-tile.is-due { position: relative; z-index: 1; box-shadow: 0 0 0 2px var(--text-strong); font-weight: 600; }
-.qg-tile.is-new { --tile: var(--field); }
-.qg-tile.is-new { color: var(--text-muted); }
-.qg-tile.is-new:hover { background: var(--surface-hover); color: var(--text-strong); }
-.qg-tile.is-added { color: var(--due-new); font-weight: 600; }
+.qg-tile:not(.is-new):not(.is-retired):not(.active) {
+  background: color-mix(in srgb, var(--tile) 21%, #1a1d22);
+  border-color: color-mix(in srgb, var(--tile) 46%, transparent);
+  color: color-mix(in srgb, var(--tile) 80%, white);
+  font-weight: 500;
+}
+.qg-tile:not(.is-new):not(.is-retired):not(.active):hover {
+  background: color-mix(in srgb, var(--tile) 32%, #1a1d22);
+  border-color: color-mix(in srgb, var(--tile) 68%, transparent);
+}
+.qg-tile.is-later { --tile: var(--hm-s1); }
+.qg-tile.is-weak:not(.active) { color: color-mix(in srgb, var(--tile) 78%, white); }
+.qg-tile.is-mastered { --tile: var(--mat-mastered); }
+.qg-tile.is-mastered:not(.active) {
+  background: color-mix(in srgb, var(--mat-mastered) 23%, #1a1d22);
+  border-color: color-mix(in srgb, var(--mat-mastered) 52%, transparent);
+  color: color-mix(in srgb, var(--mat-mastered) 84%, white);
+}
+.qg-tile.is-failed { --tile: var(--bad); }
+.qg-tile.is-failed:not(.active) {
+  background: color-mix(in srgb, var(--bad) 26%, #1a1d22);
+  border-color: color-mix(in srgb, var(--bad) 58%, transparent);
+  color: color-mix(in srgb, var(--bad) 86%, white);
+  font-weight: 600;
+}
+.qg-tile.is-due:not(.active)::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  box-shadow: 0 0 0 1px rgba(14, 15, 17, 0.8);
+}
+.qg-tile.is-new {
+  --tile: var(--field);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+.qg-tile.is-new:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text-strong); }
+.qg-tile.is-added:not(.active) { color: var(--due-now); border-color: color-mix(in srgb, var(--due-now) 40%, transparent); font-weight: 600; }
 .qg-tile.is-retired { --tile: transparent; border-color: var(--border); color: var(--text-muted); opacity: 0.6; }
 /* The tile on the board is solid white, with a blue ring set off from it, whatever its state */
 .qg-tile.active,
@@ -1670,7 +1717,21 @@ input.queue-search {
   border-radius: var(--radius);
   display: inline-block;
 }
-.ql-sw.due { box-shadow: inset 0 0 0 2px var(--text-strong); }
+.ql-sw.due {
+  position: relative;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+}
+.ql-sw.due::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-strong);
+}
 .ql-sw.fail { background: var(--bad); }
 .ql-sw.good { width: 2.2rem; background: linear-gradient(90deg, var(--hm-s1), var(--hm-s2), var(--hm-s3)); }
 .ql-sw.mastered { background: var(--mat-mastered); }

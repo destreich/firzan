@@ -1243,14 +1243,11 @@ mixinMethods(FirzanApp, class QueueMethods {
         `title="${escapeHtml(this._queueTileTitle(ex, isOp))}" ` +
         `data-hud="${encodeHud(this._cardHudFigures(ex, isOp, st))}">${escapeHtml(label)}</button>`;
     };
-    // A line's ref is its last one or two branch moves ("5.Nxe5", "4.O-O / 5.c3"). Its tile shows only
-    // the last, or both when another line of the chapter ends in the same move. That counts every line,
-    // not just those in view, so a tile reads the same in any order and with any filter.
+    // A line's tile shows its single branch move with compact Unicode ellipsis ("5…b5", "7…O-O")
+    // so every opening tile fits one uniform grid cell; the full disambiguated path (`ex.ref`)
+    // remains in the 0ms hover HUD and native title.
     const ownMove = (ex) => String(ex.ref || "").split(" / ").pop();
-    const moveKey = (ex) => `${chKey(ex)}\u0000${ownMove(ex)}`;
-    const sameMove = new Map();
-    if (isOp) for (const ex of all) sameMove.set(moveKey(ex), (sameMove.get(moveKey(ex)) || 0) + 1);
-    const lineLabel = (ex) => (sameMove.get(moveKey(ex)) > 1 ? ex.ref : ownMove(ex));
+    const lineLabel = (ex) => ownMove(ex).replaceAll("...", "…");
     // A line that branches off one before it sits right against it
     const lineTiles = (items) => {
       const groups = [];
@@ -1267,9 +1264,20 @@ mixinMethods(FirzanApp, class QueueMethods {
       }
       return groups.map((g) => (g.tiles.length > 1 ? `<span class="qg-branch">${g.tiles.join("")}</span>` : g.tiles[0])).join("");
     };
-    const exerciseTiles = (items) => items
-      .map((ex) => tileHtml(ex, useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? "")))
-      .join("");
+    const exerciseLabel = (ex) => (useRef.get(chKey(ex)) ? shortRef(ex) : String(ordinal.get(ex.id) ?? ""));
+    const exerciseTiles = (items) => items.map((ex) => tileHtml(ex, exerciseLabel(ex))).join("");
+    // Size each exercise book's grid cells from all items in that book so columns never jump while filtering
+    const bookCellW = new Map();
+    if (!isOp) {
+      const maxLens = new Map();
+      for (const ex of all) {
+        const len = exerciseLabel(ex).length;
+        if (len > (maxLens.get(ex.db_name) || 0)) maxLens.set(ex.db_name, len);
+      }
+      for (const [dbName, len] of maxLens) {
+        bookCellW.set(dbName, len <= 2 ? "2.15rem" : len <= 4 ? "2.85rem" : "3.45rem");
+      }
+    }
     // Repertoire chapters start with a code ("E8 Four Knights"): it gets its own column
     const nameHtml = (ch) => {
       const title = isOp ? chapterTitle(ch) : ch;
@@ -1277,13 +1285,15 @@ mixinMethods(FirzanApp, class QueueMethods {
       return (code ? `<span class="qg-ch-code">${escapeHtml(code)}</span> ` : "") +
         `<span class="qg-ch-title">${escapeHtml(title)}</span>`;
     };
+    grid.classList.toggle("is-op", isOp);
     grid.classList.toggle("has-games", chGames.size > 0);
     let html = "";
-    for (const book of books.values()) {
+    for (const [dbName, book] of books) {
       const bookOn = dbVal === book.filterVal && chVal === "__all__";
       const bookAttrs = filterAttrs(book.filterVal, "__all__", bookOn,
         bookOn ? `${book.label}: click to show every ${isOp ? "side" : "book"} again` : `Show only ${book.label}`);
-      html += `<div class="qg-book"><div class="qg-book-head">` +
+      const cellStyle = !isOp && bookCellW.has(dbName) ? ` style="--qg-cell:${bookCellW.get(dbName)}"` : "";
+      html += `<div class="qg-book"${cellStyle}><div class="qg-book-head">` +
         `<span class="qg-book-name qg-filter${bookOn ? " on" : ""}" ${bookAttrs}>${escapeHtml(book.label)}</span>` +
         `<span class="qg-counts">${counts(book.items)}</span></div>`;
       for (const [ch, items] of book.chapters) {
