@@ -86,7 +86,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       line: [], at: 0,        // the moves on the page ({uci, san}), and how many of them are on the board
       treeId: "xp-tree", columns: 4, // where the tree is drawn, and how many moves deep
       data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
-      _abort: null, _treeAbort: null, _treePending: null, _movesCache: null,
+      _abort: null, _treeAbort: null, _treePending: null, _treeGen: 0, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
     };
     this.xpBoard = new window.ChessBoardWidget(document.getElementById("xp-board"), {
@@ -179,6 +179,17 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   }
 
   // ------------------------------------------------------------- opening the page
+  _xpResetTrees() {
+    this.xp._treeGen++;
+    this.xp.trees.clear();
+    for (const xp of [this.xp, this.gvXp?.xp]) {
+      if (!xp) continue;
+      xp._treeAbort?.abort();
+      xp._treeAbort = null;
+      xp._treePending = null;
+    }
+  }
+
   _xpApplyRefDb() {
     const xp = this.xp;
     const usable = this.refdb.databases.filter((d) => !d.outdated);
@@ -188,7 +199,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     if (version !== xp.version) {
       Object.assign(xp, { version, data: null, game: null });
       xp.seen.clear();
-      xp.trees.clear();
+      this._xpResetTrees();
     }
     xp.current = db;
     if (db) xp.db = db.id;
@@ -215,12 +226,13 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const usable = this._xpApplyRefDb();
     if (refresh && !this._refdbRefreshing) {
       this._refdbRefreshing = true;
-      const sig = (list) => `${xp.version}|${list.map((d) => `${d.id}:${d.name}:${d.games}`).join(",")}`;
-      const before = sig(usable);
+      const sig = (r) => `${r.import?.state || ""}:${r.import?.id || ""}|${(r.databases || [])
+        .map((d) => `${d.id}:${d.name}:${d.games}:${d.imported}:${Boolean(d.outdated)}`).join(",")}`;
+      const before = sig(this.refdb);
       apiGet("/api/refdb").then((fresh) => {
         this.refdb = fresh;
-        const next = this._xpApplyRefDb();
-        if (sig(next) !== before) {
+        this._xpApplyRefDb();
+        if (sig(fresh) !== before) {
           if (this.activePage === "explorer") this.loadExplorer(false);
           else if (this._onViewer()) this._gvTree(true);
         }
@@ -407,7 +419,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   _xpLinksChanged() {
     const xp = this.xp;
     xp.seen.clear();
-    xp.trees.clear();
+    this._xpResetTrees();
     this._gvTree(true);
     if (this.activePage === "explorer" && xp.data) this._xpLoad({ stay: true });
     else xp.data = null;
@@ -999,9 +1011,12 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     if (xp._treePending?.key === key) return xp._treePending.promise;
     xp._treeAbort?.abort();
     const controller = (xp._treeAbort = new AbortController());
+    const gen = xp._treeGen;
     const promise = apiGet(`/api/explore/tree?${key}`, controller.signal).then((tree) => {
-      xp.trees.set(key, tree);
-      if (xp.trees.size > 100) xp.trees.delete(xp.trees.keys().next().value);
+      if (!controller.signal.aborted && xp._treeGen === gen) {
+        xp.trees.set(key, tree);
+        if (xp.trees.size > 100) xp.trees.delete(xp.trees.keys().next().value);
+      }
       return tree;
     }).finally(() => {
       if (xp._treePending?.promise === promise) xp._treePending = null;

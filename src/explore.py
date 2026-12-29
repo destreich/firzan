@@ -267,7 +267,7 @@ class Explorer:
         if not moves or len(keys) < 2:
             return None
         parent = reader.position_by_key(keys[-2])
-        if parent is None or parent["list"][0] >= parent["list"][1]:
+        if parent is None or parent["list"][0] >= parent["list"][1] or parent["games"] >= refdb.TOP_FROM:
             return None
         last_uci = moves[-1]
         entry = next((m for m in parent["moves"] if m["move"] == last_uci), None)
@@ -276,11 +276,11 @@ class Explorer:
         target = keys[-1]
         matches = []
         for i in reader.game_ids(parent):
-            game = reader.game(i)
-            if last_uci not in game["moves"]:
+            game_moves = reader.game_moves(i)
+            if last_uci not in game_moves:
                 continue
             b = chess.Board()
-            for uci in game["moves"]:
+            for uci in game_moves:
                 b.push_uci(uci)
                 if chess.polyglot.zobrist_hash(b) == target:
                     matches.append(i)

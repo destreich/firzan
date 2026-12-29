@@ -490,6 +490,18 @@ class TestExplorerSynthetic(unittest.TestCase):
         self.assertEqual([m["uci"] for m in found["moves"]], ["g1f3"])
         self.assertEqual(sorted(found["games"]), [3, 4])
 
+    def test_from_parent_skips_when_count_mismatch_or_large_parent(self):
+        with self.library.using("mini") as reader:
+            _, keys, _ = explore._board(["e2e4", "d7d5"])
+            # d7d5 was played 0 times from 1. e4 (!= MIN_GAMES - 1)
+            self.assertIsNone(self.explorer._from_parent(reader, keys, ["e2e4", "d7d5"]))
+            # Format 1 safety cap: if parent has >= TOP_FROM games, never scan in Python
+            _, keys_c5, _ = explore._board(["e2e4", "c7c5"])
+            orig = reader.position_by_key(keys_c5[-2])
+            big_parent = {**orig, "games": refdb.TOP_FROM}
+            with unittest.mock.patch.object(reader, "position_by_key", return_value=big_parent):
+                self.assertIsNone(self.explorer._from_parent(reader, keys_c5, ["e2e4", "c7c5"]))
+
     def test_tree_uses_position_cells_and_returns_expected_lines(self):
         tree = self.explorer.tree("mini", [], band=0, era=0)
         self.assertEqual(len(tree["lines"]), 1)
@@ -523,6 +535,15 @@ class TestExplorerSynthetic(unittest.TestCase):
         body2 = json.loads(resp2.read())
         self.assertEqual((resp2.status, resp2.version), (200, 11))
         self.assertEqual(len(body2["lines"]), 1)
+        # Oversize POST sets Connection: close so Keep-Alive framing never desynchronizes
+        conn2 = http.client.HTTPConnection(url.hostname, url.port, timeout=15)
+        self.addCleanup(conn2.close)
+        with unittest.mock.patch.object(server, "MAX_BODY_BYTES", 4):
+            conn2.request("POST", "/api/explore/line", body=b'{"text":"e4"}',
+                          headers={"Content-Type": "application/json", "X-SCID-Token": srv.api_token})
+            resp3 = conn2.getresponse()
+            resp3.read()
+        self.assertEqual(resp3.getheader("Connection"), "close")
 
 
 if __name__ == "__main__":

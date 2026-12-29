@@ -35,6 +35,7 @@ import games as games_mod
 import library as library_mod
 import lichess as lichess_mod
 import links as links_mod
+import opening_names
 import refdb as refdb_mod
 import remote as remote_mod
 import repertoire as rep_mod
@@ -646,7 +647,6 @@ class AppState:
         """Pre-warm Explorer links and opening names off the request path so cold opens are instant."""
         def _warm():
             try:
-                import opening_names
                 opening_names.names()
                 self._explorer_indexes()
             except Exception:
@@ -2000,10 +2000,14 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
 
         def _read_body(self):
             """Read the request body up front so a rejection never resets a half-sent request."""
+            if self.headers.get("Transfer-Encoding"):
+                self.close_connection = True
+                return b""
             try:
                 length = int(self.headers.get("Content-Length", "0") or 0)
             except ValueError:
-                length = 0
+                self.close_connection = True
+                return b""
             if length <= 0:
                 return b""
             if length > MAX_BODY_BYTES:
@@ -2132,6 +2136,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -2442,6 +2448,8 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                     return
 
                 self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
             except Exception as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             finally:

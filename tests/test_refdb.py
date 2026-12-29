@@ -445,6 +445,15 @@ class TestReaderAndLibrary(unittest.TestCase):
         self.assertIsNone(reader2._find(key - 1))
         self.assertIsNone(reader2._find(key + 1))
 
+        pair = os.path.join(self.tmp.name, "pair")
+        edge_keys = [0, (1 << 64) - 1]
+        _write_key_db(pair, edge_keys)
+        reader3 = refdb.Reader(pair)
+        self.addCleanup(reader3.close)
+        self.assertEqual(reader3._find(0), 0)
+        self.assertEqual(reader3._find((1 << 64) - 1), 1)
+        self.assertIsNone(reader3._find(1))
+
     def test_find_uniform_and_adversarial_skewed_keys(self):
         rng = random.Random(7)
         uniform = sorted({rng.getrandbits(64) for _ in range(5000)})
@@ -500,7 +509,7 @@ class TestReaderAndLibrary(unittest.TestCase):
         full = reader.position(board)
         self.assertIs(reader.position_by_key(key), full)
         cells = reader.position_cells(key)
-        self.assertEqual(cells, [(m["move"], m["cells"]) for m in full["moves"]])
+        self.assertEqual(cells, tuple((m["move"], m["cells"]) for m in full["moves"]))
         self.assertEqual(cells[0][0], "e2e4")
         self.assertIsNone(cells[1][0])
         self.assertEqual(full["moves"][0]["ratings"], {6: 2300, 7: 2350, 8: 2400})
@@ -536,8 +545,9 @@ class TestReaderAndLibrary(unittest.TestCase):
         lib = refdb.Library(root, os.path.join(self.tmp.name, "bin"))
         self.addCleanup(lib.close)
 
-        for bad in ("", None, ".", "..", "../valid-db", "a/b", "a\\b", "x.importing", "x.old", "missing"):
-            with self.assertRaises(ValueError):
+        for bad in ("", None, ".", "..", "../valid-db", "a/b", "a\\b", "C:valid-db", "VALID-DB",
+                    "valid-db.", "x.importing", "x.old", "missing"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
                 lib._folder(bad)
         with unittest.mock.patch.object(refdb, "source_stamp", side_effect=AssertionError("must not stat source")):
             with lib.using("valid-db") as reader:

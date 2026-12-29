@@ -53,12 +53,12 @@ class Repertoire:
                         for prev in nodes[:idx]:
                             board.push(move_cache[prev.uci])
                     mv = move_cache.get(uci)
-                    if mv is None:
+                    if mv is not None and board.is_legal(mv):
+                        board.push(mv)
+                    else:
                         mv = board.parse_uci(uci)
                         move_cache[uci] = mv
                         board.push(mv)
-                    else:
-                        board.push_uci(uci)
                     nxt = board._transposition_key()
                     step_cache[(tkey, uci)] = nxt
                 tkey = nxt
@@ -95,7 +95,8 @@ class Games:
                     if uci not in move_cache:
                         move_cache[uci] = chess.Move.from_uci(uci)
                     nxt = board._transposition_key()
-                    step_cache[(tkey, uci)] = nxt
+                    if ply < 30:
+                        step_cache[(tkey, uci)] = nxt
                 if tkey not in seen:   # a game that repeats a position counts once, as in a database
                     seen.add(tkey)
                     rows.append((hash(tkey), i, ply))

@@ -313,7 +313,7 @@ class Reader:
                         n_groups += 1
             at += 2 * n_groups
             moves.append((move_uci(code) if code else None, cells))
-        return moves
+        return tuple(moves)
 
     def position_by_key(self, key):
         return self._pos_cached(key)
@@ -359,6 +359,13 @@ class Reader:
         if number == 0xFFFFFFFF:
             return ""
         return self._name_cached(kind, number)
+
+    def game_moves(self, number):
+        """One game's moves as UCI, without reading player/event/site/round string tables."""
+        if not 0 <= number < self.game_count:
+            raise IndexError("No such game")
+        first, plies = struct.unpack_from("<Q24xH", self._games, number * _GAME.size)
+        return [move_uci(c) for c in struct.unpack_from(f"<{plies}H", self._moves, first * 2)]
 
     def game_summary(self, number):
         """Game metadata for the Explorer's top-games table (skips site & round string tables)."""
@@ -441,9 +448,10 @@ class Library:
         return sorted(out, key=lambda d: d["name"].lower())
 
     def _folder(self, db_id):
-        """A database's folder; the id must be one of ours, never a path (no source_stamp stat!)."""
-        if (not isinstance(db_id, str) or not db_id or db_id in (".", "..")
-                or "/" in db_id or "\\" in db_id or db_id.endswith((IMPORTING, OLD))):
+        """A database's folder; exact directory match rejects paths, drive letters, and case aliases
+        without calling source_stamp() or reading meta.json for every database."""
+        if (not isinstance(db_id, str) or not db_id or db_id.endswith((IMPORTING, OLD))
+                or not os.path.isdir(self.root) or db_id not in os.listdir(self.root)):
             raise ValueError("That database isn't there any more")
         folder = os.path.join(self.root, db_id)
         if not os.path.isfile(os.path.join(folder, "meta.json")):
