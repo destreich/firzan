@@ -19,7 +19,7 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict, deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from itertools import islice
 
@@ -62,9 +62,9 @@ def clean_batch_workers(value, default=DEFAULT_BATCH_WORKERS):
         n = int(value)
     except (TypeError, ValueError):
         return default
-    if n == 0:
+    if n <= 0:
         return DEFAULT_BATCH_WORKERS
-    return max(1, min(MAX_THREADS, n))
+    return min(MAX_THREADS, n)
 
 
 class InteractiveGate:
@@ -528,11 +528,11 @@ class EvalStore:
     def close(self):
         with self._lock:
             db, self._db = self._db, None
-        if db is not None:
-            try:
-                db.close()
-            except sqlite3.Error:
-                pass
+            if db is not None:
+                try:
+                    db.close()
+                except sqlite3.Error:
+                    pass
 
     def __del__(self):
         try:
@@ -747,42 +747,53 @@ class GameAnalyzer:
             return None
         with self._lock:
             child = job["evals"][ply + 1]
-        if not child or child.get("over") or child.get("mate") is not None:
+        if not child or child.get("over") or child.get("mate") is not None or child.get("cp") is None:
             return None
         if child.get("depth", 0) < depth or "pv" not in child:
             return None
-        pv = [{"uci": only_mv.uci(), "san": board.san(only_mv)}, *child["pv"][:SAVED_PV_PLIES - 1]]
+        san = board.san(only_mv)
+        board.push(only_mv)
+        if eval_key(board.fen()) != eval_key(fens[ply + 1]):
+            return None
+        pv = [{"uci": only_mv.uci(), "san": san}, *child["pv"][:SAVED_PV_PLIES - 1]]
         return {"cp": child["cp"], "mate": None, "depth": child["depth"], "pv": pv}
+
+    @staticmethod
+    def _order_chunk(chunk, fens):
+        """Reverse maximal consecutive forced-move runs so child evals compute before parents."""
+        order = list(chunk)
+        i = 0
+        while i < len(order):
+            j = i
+            while (j + 1 < len(order) and order[j + 1] == order[j] + 1
+                   and _only_legal_move(chess.Board(fens[order[j]])) is not None):
+                j += 1
+            if j > i:
+                order[i:j + 1] = reversed(order[i:j + 1])
+            i = j + 1
+        return order
 
     def _run_worker(self, job, fens, engine_path, depth, threads, queue, queue_lock, stopped):
         eng = None
         try:
-            eng = _open_background_engine(self._open, engine_path)
-            try:
-                eng.configure({"Threads": threads, "Hash": hash_mb(depth)})
-            except chess.engine.EngineError:
-                pass
             while not stopped():
                 with queue_lock:
                     if not queue:
                         return
                     chunk = queue.popleft()
-                # Process forced-move chains in reverse within the chunk so child evals propagate for free
-                order = list(chunk)
-                i = 0
-                while i < len(order):
-                    ply = order[i]
+                for ply in self._order_chunk(chunk, fens):
                     if stopped():
                         return
-                    if self._interactive is not None:
-                        self._interactive.wait_if_busy(stopped)
-                    # If this ply is forced and the immediately following ply is next in this chunk,
-                    # evaluate the child first so we can propagate it back without a second search.
-                    if i + 1 < len(order) and order[i + 1] == ply + 1 and _only_legal_move(chess.Board(fens[ply])):
-                        order[i], order[i + 1] = order[i + 1], order[i]
-                        continue
                     ev = self._propagate_forced(job, fens, ply, depth)
                     if ev is None:
+                        if self._interactive is not None:
+                            self._interactive.wait_if_busy(stopped)
+                        if eng is None:
+                            eng = _open_background_engine(self._open, engine_path)
+                            try:
+                                eng.configure({"Threads": threads, "Hash": hash_mb(depth)})
+                            except chess.engine.EngineError:
+                                pass
                         board = chess.Board(fens[ply])
                         info = search(eng, board, depth, stopped)[0]
                         ev = {**position_eval(board, info), "depth": depth,
@@ -792,7 +803,6 @@ class GameAnalyzer:
                         job["evals"][ply] = ev
                         if ply in job["todo"]:
                             job["todo"].remove(ply)
-                    i += 1
         except Stopped:
             pass
         except (*ANALYSIS_ERRORS, ValueError) as exc:
@@ -819,7 +829,7 @@ class GameAnalyzer:
         # Parallel 1-thread workers give near-linear speedup and deterministic depth; a single
         # worker honors options.threads so explicit thread settings still apply when workers == 1.
         worker_threads = 1 if workers > 1 else options.threads
-        chunk_size = 1 if workers == 1 else min(4, max(1, len(todo) // (workers * 2)))
+        chunk_size = 4 if workers == 1 else min(4, max(1, len(todo) // (workers * 2)))
         queue = deque(todo[i:i + chunk_size] for i in range(0, len(todo), chunk_size))
         queue_lock = threading.Lock()
         try:
@@ -987,7 +997,7 @@ class LiveEngine:
     def _think(self, eng, want):
         board, key = chess.Board(want["fen"]), (want["path"], want["fen"])
         depth = want["options"].live_depth
-        ctx = self._interactive.busy() if self._interactive is not None else contextmanager(lambda: (yield))()
+        ctx = self._interactive.busy() if self._interactive is not None else nullcontext()
         with ctx, eng.analysis(board, chess.engine.Limit(depth=depth), multipv=LIVE_LINES) as analysis:
             while True:
                 with self._cond:

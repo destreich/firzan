@@ -522,6 +522,73 @@ class TestBatchOptimizations(unittest.TestCase):
         self.assertIsNotNone(self.store.check("blunder:par1:11"))
         self.assertIsNotNone(self.store.check("blunder:par2:11"))
 
+    def test_black_to_move_pruning_sign_flip_and_forced_reuse(self):
+        evals = engine_mod.EvalStore(None)
+        # Black to move after 1. e4: White is +120cp -> for Black that is -120cp (< 60% win%) -> PRUNED
+        b_black = chess.Board()
+        b_black.push_uci("e2e4")
+        evals.put(b_black.fen(), {"cp": 120, "mate": None, "depth": 18, "pv": [{"uci": "e7e5", "san": "e5"}]})
+        pruned = blunders._stored_single_line(evals, b_black, 18)
+        self.assertEqual(pruned, [{"cp": -120, "mate": None, "pv": ["e7e5"]}])
+
+        # White is -300cp -> for Black that is +300cp (>= 60% win%) -> NOT pruned unless forced=True
+        evals.put(b_black.fen(), {"cp": -300, "mate": None, "depth": 20, "pv": [{"uci": "e7e5", "san": "e5"}]})
+        self.assertIsNone(blunders._stored_single_line(evals, b_black, 18, forced=False))
+        self.assertEqual(
+            blunders._stored_single_line(evals, b_black, 18, forced=True),
+            [{"cp": 300, "mate": None, "pv": ["e7e5"]}],
+        )
+
+    def test_scan_short_circuits_terminal_blunder_with_clean_schema(self):
+        # Fool's mate: 1. f3 e5 2. g4 Qh4# -> White's 2. g4 leads to mate on board (1. f3 e5 2. g4??)
+        # Here after 1. f3 e5 2. g4 Qh4#, White's blunder at ply 3 leaves Black to play Qh4#.
+        # Instead test a direct stalemate blunder from a 2-move legal sequence? Simpler:
+        # Black plays 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7# — test terminal check on Fool's mate for Black
+        # where White plays 1. f3 e5 2. g4 Qh4# and we scan for White's move? Wait: White's last move isn't
+        # terminal. Let's have Black's move lead directly to checkmate against Black (self-mate doesn't exist,
+        # stalemate does!). Construct game from start where White stalemates? Not needed: test scan directly
+        # via a mock position where `board.push(mv)` is checkmate/stalemate — even better, a short legal game
+        # ending in stalemate: 1. e3 a5 2. Qh5 Ra6 3. Qxa5 h5 4. h4 Rah6 5. Qxc7 f6 6. Qxd7+ Kf7 7. Qxb7 Qd3
+        # 8. Qxb8 Qh7 9. Qxc8 Kg6 10. Qe6 (10-move Sam Loyd stalemate!).
+        loyd = "e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6"
+        g = {"id": "loyd1", "c": "w", "m": loyd, "s": "rapid", "t": NOW}
+        before_stalemate = self._fen_after(loyd, 18)
+        calls = []
+
+        class RecordingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                calls.append(" ".join(board.fen().split()[:4]))
+                return super().analysis(board, limit, multipv=multipv)
+
+        eng = RecordingEngine({before_stalemate: (500, ["c8e8"])})
+        found = blunders.scan_game_blunders(eng, g, depth=18, threshold=5)
+        self.assertEqual(len(found), 1)
+        # Terminal stalemate position must NOT be searched and must store clean {cp, mate} without 'over'
+        self.assertNotIn(self._fen_after(loyd, 19), calls)
+        self.assertEqual(found[0]["ea"], {"cp": 0, "mate": None})
+
+    def test_parallel_blunder_scanner_propagates_worker_error_and_closes_engines(self):
+        made = []
+
+        class CrashingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None):
+                raise chess.engine.EngineTerminatedError("boom")
+
+        def open_engine(_p):
+            eng = CrashingEngine({})
+            made.append(eng)
+            return eng
+
+        g1 = {k: v for k, v in _game("err1").items() if k not in ("analyzed", "blunders")}
+        g2 = {k: v for k, v in _game("err2").items() if k not in ("analyzed", "blunders")}
+        scanner = blunders.BlunderScanner(self.store, open_engine=open_engine)
+        scanner.start([g1, g2], "fake-sf", options=engine_mod.Options(depth=18, batch_workers=2))
+        scanner._thread.join(5)
+        self.assertEqual(scanner.status()["state"], "error")
+        self.assertIn("boom", scanner.status()["error"])
+        self.assertTrue(all(e.closed for e in made))
+        self.assertFalse(self.store.is_scanned("err1"))
+
 
 if __name__ == "__main__":
     unittest.main()

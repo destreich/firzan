@@ -66,6 +66,7 @@ class TwoComputers(unittest.TestCase):
             app = server.AppState(
                 settings_path=os.path.join(data, "settings.json"), progress_path=os.path.join(data, "drill_progress.json"),
                 sync_state_path=os.path.join(data, "sync_state.json"))
+        self.addCleanup(app.evals.close)
         app.load_books()
         app.sharing._keep_looking = lambda: None   # the tests say when it looks
         if share:

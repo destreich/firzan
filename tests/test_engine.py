@@ -304,6 +304,7 @@ class TestGameAnalyzer(unittest.TestCase):
             return made[-1]
 
         evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
         return engine.GameAnalyzer(evals, open_engine=open_engine, idle_stop=idle_stop), made
 
     def _join(self, analyzer):
@@ -393,7 +394,9 @@ class TestGameAnalyzer(unittest.TestCase):
             opened.append(path)
             raise OSError("no such file")
 
-        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=broken)
+        evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
+        analyzer = engine.GameAnalyzer(evals, open_engine=broken)
         analyzer.request("g1", self.fens, "sf")
         self._join(analyzer)
         res = analyzer.request("g1", self.fens, "sf")
@@ -442,7 +445,9 @@ class TestGameAnalyzer(unittest.TestCase):
             made.append(ConfigGatedEngine())
             return made[-1]
 
-        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=open_engine)
+        evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
+        analyzer = engine.GameAnalyzer(evals, open_engine=open_engine)
         opts = engine.Options(depth=18, threads=4, batch_workers=3)
         analyzer.request("par", self.fens, "sf", opts)
         self._join(analyzer)
@@ -454,22 +459,40 @@ class TestGameAnalyzer(unittest.TestCase):
         # Parallel workers use 1 thread each for deterministic linear scaling
         self.assertTrue(all(c["Threads"] == 1 for c in configured))
 
-    def test_interactive_gate_pauses_background_analyzer_until_released(self):
+    def test_interactive_gate_pauses_and_stop_unblocks_background_analyzer(self):
         gate = engine.InteractiveGate()
         made = []
+        entered_wait = threading.Event()
+        orig_wait = gate.wait_if_busy
+
+        def tracked_wait(stopped=None, tick=0.05):
+            entered_wait.set()
+            return orig_wait(stopped, tick=0.01)
+
+        gate.wait_if_busy = tracked_wait
 
         def open_engine(_p):
             made.append(GatedEngine())
             return made[-1]
 
-        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=open_engine, interactive=gate)
+        evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
+        analyzer = engine.GameAnalyzer(evals, open_engine=open_engine, interactive=gate)
         with gate.busy():
             analyzer.request("g1", self.fens[:3], "sf")
-            time.sleep(0.08)
-            # While interactive is busy, no position has been searched yet
-            self.assertEqual(sum(e.searches for e in made), 0)
+            self.assertTrue(entered_wait.wait(2.0))
+            # While interactive is busy, worker hasn't even opened or searched an engine yet
+            self.assertEqual(len(made), 0)
         self._join(analyzer)
         self.assertEqual(sum(e.searches for e in made), 3)
+
+        # Stopping while InteractiveGate is held unblocks promptly without deadlock
+        entered_wait.clear()
+        with gate.busy():
+            analyzer.request("g2", self.fens[3:6], "sf")
+            self.assertTrue(entered_wait.wait(2.0))
+            self.assertTrue(analyzer.stop("g2", wait=2.0))
+            self.assertFalse(analyzer.running())
 
     def test_forced_single_legal_move_propagates_child_eval_without_searching(self):
         # White king on a1 in check from Black rook on a8, with h2 rook cutting off rank 2 -> only Kb1 is legal
@@ -480,16 +503,58 @@ class TestGameAnalyzer(unittest.TestCase):
         child_fen = board.fen()
 
         evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
         evals.put(child_fen, {"cp": -500, "mate": None, "depth": 18, "pv": [{"uci": "a8a7", "san": "Ra7"}]})
         analyzer, made = self._analyzer()
         analyzer.evals = evals
         analyzer.request("forced", [forced_fen, child_fen], "sf")
         self._join(analyzer)
-        self.assertEqual(made[0].searches, 0)  # derived directly from child without searching
+        self.assertEqual(len(made), 0)  # derived directly from child without opening an engine
         res = analyzer.request("forced", [forced_fen, child_fen], None)
         self.assertTrue(res["done"])
         self.assertEqual(res["evals"][0]["cp"], -500)
         self.assertEqual(res["evals"][0]["pv"][0]["uci"], only.uci())
+
+    def test_forced_chain_orders_child_first_and_verifies_continuity(self):
+        # 2-ply forced sequence: White only move Kb1, Black only move (give Black a forced move)
+        # Position: White Ka1 checked by Ra8 & Rh2 -> only Kb1; then Black Kh8 checked by White Qa1? No,
+        # simpler: White Ka1 checked by Ra8 (only Kb1), Black moves, let's build an exact 2-ply forced chain:
+        # Ply 0 (White): r5k1/5p1p/8/8/8/8/7r/K7 w - - 0 1 -> only Kb1 (a1b1)
+        # Ply 1 (Black): r5k1/5p1p/8/8/8/8/7r/1K6 b - - 1 1 -> not forced; check 1-ply cold chain + non-contiguous!
+        forced0 = "r6k/8/8/8/8/8/7r/K7 w - - 0 1"
+        b0 = chess.Board(forced0)
+        mv0 = next(iter(b0.legal_moves))
+        b0.push(mv0)
+        child0 = b0.fen()
+
+        # Both plies uncached with 1 worker: chunk_size=4 reverses [0, 1] -> [1, 0], so ply 1 is searched
+        # and ply 0 is propagated for free (only 1 search total instead of 2!).
+        analyzer, made = self._analyzer()
+        analyzer.request("chain", [forced0, child0], "sf")
+        self._join(analyzer)
+        self.assertEqual(made[0].searches, 1)
+        res = analyzer.request("chain", [forced0, child0], None)
+        self.assertEqual(res["evals"][0]["cp"], res["evals"][1]["cp"])
+        self.assertEqual(res["evals"][0]["pv"][0]["uci"], mv0.uci())
+
+        # Non-consecutive FEN after a forced move must NOT propagate an unrelated position's eval
+        unrelated = chess.STARTING_FEN
+        evals2 = engine.EvalStore(None)
+        evals2.put(unrelated, {"cp": 123, "mate": None, "depth": 18, "pv": [{"uci": "e2e4", "san": "e4"}]})
+        analyzer2, made2 = self._analyzer()
+        analyzer2.evals = evals2
+        analyzer2.request("disjoint", [forced0, unrelated], "sf")
+        self._join(analyzer2)
+        self.assertEqual(made2[0].searches, 1)
+        self.assertNotEqual(analyzer2.request("disjoint", [forced0, unrelated], None)["evals"][0]["cp"], 123)
+
+    def test_clean_batch_workers_handles_zero_negative_bool_and_bounds(self):
+        self.assertEqual(engine.clean_batch_workers(0), engine.DEFAULT_BATCH_WORKERS)
+        self.assertEqual(engine.clean_batch_workers(-3), engine.DEFAULT_BATCH_WORKERS)
+        self.assertEqual(engine.clean_batch_workers(True), engine.DEFAULT_BATCH_WORKERS)
+        self.assertEqual(engine.clean_batch_workers("bad"), engine.DEFAULT_BATCH_WORKERS)
+        self.assertEqual(engine.clean_batch_workers(999), engine.MAX_THREADS)
+        self.assertEqual(engine.clean_batch_workers(1), 1)
 
 
 class TestEvalStore(unittest.TestCase):
@@ -502,12 +567,14 @@ class TestEvalStore(unittest.TestCase):
 
     def test_the_deeper_one_stays(self):
         store = engine.EvalStore(self.path)
+        self.addCleanup(store.close)
         key = engine.eval_key(self.A)
         store.put(self.A, {"cp": 10, "mate": None})
         store.put(self.A, {"cp": 20, "mate": None, "pv": [], "depth": 20})
         store.put(self.A, {"cp": 30, "mate": None, "pv": [], "depth": 15})
         store.put(self.A, {"cp": 40, "mate": None})
         again = engine.EvalStore(self.path)
+        self.addCleanup(again.close)
         self.assertEqual(again.get([self.A, self.B]),
                          {key: {"cp": 20, "mate": None, "pv": [], "depth": 20}})
         # From a timed search: still shown, and replaced by the first one to a depth
@@ -522,6 +589,7 @@ class TestEvalStore(unittest.TestCase):
         with open(self.path, "wb") as f:
             f.write(b"not a database" * 100)
         store = engine.EvalStore(self.path)
+        self.addCleanup(store.close)
         store.put(self.A, {"cp": 10, "mate": None})
         self.assertEqual(len(store.get([self.A])), 1)
         with open(os.path.join(self.tmp.name, "app.log"), encoding="utf-8") as f:   # beside the file, not in data/
@@ -533,6 +601,7 @@ class TestEvalStore(unittest.TestCase):
         with open(old, "w", encoding="utf-8") as f:
             json.dump({"here": {"evals": evals}, "gone": {"evals": evals}, "changed": {"evals": evals[:1]}}, f)
         store = engine.EvalStore(self.path)
+        self.addCleanup(store.close)
         store.adopt(old, lambda g: None if g == "gone" else [self.A, self.B])
         self.assertEqual(store.get([self.A, self.B]), dict(zip(map(engine.eval_key, (self.A, self.B)), evals, strict=True)))
         with open(old, encoding="utf-8") as f:
@@ -585,27 +654,31 @@ class TestRealEngine(unittest.TestCase):
             return engines[-1]
 
         with tempfile.TemporaryDirectory() as tmp:
-            analyzer = engine.GameAnalyzer(engine.EvalStore(os.path.join(tmp, "a.sqlite3")), open_engine=open_engine)
-            quick = engine.Options(depth=12)
-            fens = _scholars_mate_fens()
-            analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
-            analyzer._job["thread"].join(30)
-            res = analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
-            self.assertTrue(res["done"])
-            self.assertEqual((res["evals"][6]["mate"], res["evals"][6]["pv"][0]["san"]), (1, "Qxf7#"))
-            self.assertEqual(res["evals"][7]["over"], "1-0")
+            evals = engine.EvalStore(os.path.join(tmp, "a.sqlite3"))
+            analyzer = engine.GameAnalyzer(evals, open_engine=open_engine)
+            try:
+                quick = engine.Options(depth=12)
+                fens = _scholars_mate_fens()
+                analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
+                analyzer._job["thread"].join(30)
+                res = analyzer.request("done", fens, engine.DETECTED_ENGINE, quick)
+                self.assertTrue(res["done"])
+                self.assertEqual((res["evals"][6]["mate"], res["evals"][6]["pv"][0]["san"]), (1, "Qxf7#"))
+                self.assertEqual(res["evals"][7]["over"], "1-0")
 
-            # Stopped part way (as when the app closes): the process is gone too
-            # in the middle of a search that would take minutes
-            analyzer.request("stopped", fens, engine.DETECTED_ENGINE, depth=50)
-            time.sleep(0.5)
-            began = time.monotonic()
-            self.assertTrue(analyzer.stop(wait=10))
-            self.assertLess(time.monotonic() - began, 8)  # also on a busy computer
-            self.assertFalse(analyzer.running())
-            self.assertEqual(len(engines), 2)
-            for eng in engines:
-                self.assertTrue(eng.protocol.returncode.done())
+                # Stopped part way (as when the app closes): the process is gone too
+                # in the middle of a search that would take minutes
+                analyzer.request("stopped", fens, engine.DETECTED_ENGINE, depth=50)
+                time.sleep(0.5)
+                began = time.monotonic()
+                self.assertTrue(analyzer.stop(wait=10))
+                self.assertLess(time.monotonic() - began, 8)  # also on a busy computer
+                self.assertFalse(analyzer.running())
+                self.assertEqual(len(engines), 2)
+                for eng in engines:
+                    self.assertTrue(eng.protocol.returncode.done())
+            finally:
+                evals.close()
 
     def test_closing_the_grader_ends_a_long_check(self):
         engines, out = [], []

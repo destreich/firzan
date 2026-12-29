@@ -287,6 +287,16 @@ class BlunderStore:
         with self._lock:
             return sorted(self.data["scanned"]), sorted(self.data["checks"])
 
+    def shared(self):
+        """Thread-safe shallow snapshot of the store for sharing exports."""
+        with self._lock:
+            return {
+                "version": self.data["version"],
+                "scanned": dict(self.data["scanned"]),
+                "dismissed": list(self.data["dismissed"]),
+                "checks": dict(self.data["checks"]),
+            }
+
     def merge(self, other):
         """Add the scans and checks another computer did, where this one has none."""
         with self._lock:
@@ -333,10 +343,12 @@ def _stored_eval_position(evals, board, depth, turn):
     return ev, mover_cp, pv
 
 
-def _eval_position(eng, board, depth, turn, stopped=None, evals=None):
+def _eval_position(eng, board, depth, turn, stopped=None, evals=None, interactive=None):
     cached = _stored_eval_position(evals, board, depth, turn)
     if cached is not None:
         return cached
+    if interactive is not None:
+        interactive.wait_if_busy(stopped)
     info = engine_mod.search(eng, board, depth, stopped)[0]
     score = info["score"]
     white = score.white()
@@ -377,23 +389,22 @@ def scan_game_blunders(eng, game, rep_index=None, depth=engine_mod.GAME_DEPTH, s
         is_yours = board.turn == turn_bool
         # A forced single legal move cannot be a blunder
         if is_yours and not _in_repertoire(board, rep_index, side) and engine_mod._only_legal_move(board) is None:
-            if interactive is not None:
-                interactive.wait_if_busy(stopped)
-            eb, cp_b, pv = _eval_position(eng, board, depth, turn_bool, stopped, evals=evals)
+            eb, cp_b, pv = _eval_position(
+                eng, board, depth, turn_bool, stopped, evals=evals, interactive=interactive)
             best_uci = pv[0] if pv else ""
             board.push(mv)
             if stop_event is not None and stop_event.is_set():
                 return None
             if best_uci and uci != best_uci and cp_b >= MIN_BEST_EVAL_CP:
                 if engine_mod.ended(board):
-                    ea = engine_mod.position_eval(board)
+                    term = engine_mod.position_eval(board)
+                    ea = {"cp": term["cp"], "mate": term["mate"]}
                     cp_a = _mover_eval_cp(ea, side)
                     if cp_a is None:
                         cp_a = 0
                 else:
-                    if interactive is not None:
-                        interactive.wait_if_busy(stopped)
-                    ea, cp_a, _pv_after = _eval_position(eng, board, depth, turn_bool, stopped, evals=evals)
+                    ea, cp_a, _pv_after = _eval_position(
+                        eng, board, depth, turn_bool, stopped, evals=evals, interactive=interactive)
                 drop = engine_mod.win_pct(cp_b) - engine_mod.win_pct(cp_a)
                 if drop >= threshold:
                     bl_rec = {
@@ -417,9 +428,9 @@ def unanalyzed_games(games, store, speeds, months, now_ms=None):
     return [g for g in elig if not g.get("analyzed") and not store.is_scanned(g.get("id", ""))]
 
 
-def _stored_non_winning_line(evals, pos, depth):
-    """If `EvalStore` already has `pos` at `>= depth` with win% < CARD_MIN_WIN, `_clear_win` is
-    guaranteed to return None regardless of the 2nd line — reuse it directly with zero search."""
+def _stored_single_line(evals, pos, depth, forced=False):
+    """Reuse an `EvalStore` entry at `>= depth` when a 2nd line cannot affect `_clear_win`:
+    either `pos` has only 1 legal move (`forced=True`), or its win% is below `CARD_MIN_WIN`."""
     if evals is None:
         return None
     stored = evals.get([pos.fen()]).get(_position_key(pos.fen()))
@@ -427,7 +438,7 @@ def _stored_non_winning_line(evals, pos, depth):
         return None
     side = "White" if pos.turn == chess.WHITE else "Black"
     cp = _mover_eval_cp(stored, side)
-    if cp is None or engine_mod.win_pct(cp) >= CARD_MIN_WIN:
+    if cp is None or (not forced and engine_mod.win_pct(cp) >= CARD_MIN_WIN):
         return None
     mate = stored.get("mate")
     mover_mate = (mate if pos.turn == chess.WHITE else -mate) if mate is not None else None
@@ -444,12 +455,13 @@ def check_blunder(eng, board, played, depth=engine_mod.GAME_DEPTH, stopped=None,
     def look(pos):
         if pos.is_game_over():
             return []
-        pruned = _stored_non_winning_line(evals, pos, depth)
+        forced = engine_mod._only_legal_move(pos) is not None
+        pruned = _stored_single_line(evals, pos, depth, forced=forced)
         if pruned is not None:
             return pruned
         if interactive is not None:
             interactive.wait_if_busy(stopped)
-        mpv = 1 if engine_mod._only_legal_move(pos) is not None else 2
+        mpv = 1 if forced else 2
         infos = engine_mod.search(eng, pos, depth, stopped, multipv=mpv)
         lines = []
         for info in infos:
@@ -618,15 +630,17 @@ class BlunderScanner:
                             if not self._scan_one_game(w_eng, g, rep_index, options.depth):
                                 return
 
-                    self._run_pool(min(max_workers, len(games)), engine_path, options.depth, 1, scan_worker)
+                    workers = min(max_workers, len(games))
+                    worker_threads = 1 if workers > 1 else options.threads
+                    self._run_pool(workers, engine_path, options.depth, worker_threads, scan_worker)
                 if pending and not self._stop.is_set():
-                    self._check_parallel(engine_path, pending, options.depth, max_workers)
+                    self._check_parallel(engine_path, pending, options, max_workers)
             with self._lock:
                 self._status["state"] = "idle"
         except engine_mod.Stopped:
             with self._lock:
                 self._status["state"] = "idle"
-        except Exception as exc:
+        except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
             with self._lock:
                 self._status.update(state="error", error=f"Stockfish stopped during scan: {exc}")
         finally:
@@ -659,7 +673,7 @@ class BlunderScanner:
             if self.on_change:
                 self.on_change()
 
-    def _check_round_parallel(self, engine_path, todo, depth, max_workers):
+    def _check_round_parallel(self, engine_path, todo, options, max_workers):
         q = deque(todo)
         qlock = threading.Lock()
         done_count = [0]
@@ -671,9 +685,12 @@ class BlunderScanner:
                         return
                     bl = q.popleft()
                 if self.store.check(bl.id) is not None:
+                    with self._lock:
+                        done_count[0] += 1
+                        self._status["done"] = done_count[0]
                     continue
                 res = check_blunder(
-                    w_eng, bl.board, bl.played, depth, self._stop.is_set,
+                    w_eng, bl.board, bl.played, options.depth, self._stop.is_set,
                     evals=self._evals, interactive=self._interactive,
                 )
                 self.store.record_check(bl.id, res)
@@ -684,9 +701,11 @@ class BlunderScanner:
                 if self.on_change and cur % 10 == 0:
                     self.on_change()
 
-        self._run_pool(min(max_workers, len(todo)), engine_path, depth, 1, check_worker)
+        workers = min(max_workers, len(todo))
+        worker_threads = 1 if workers > 1 else options.threads
+        self._run_pool(workers, engine_path, options.depth, worker_threads, check_worker)
 
-    def _check_parallel(self, engine_path, pending, depth, max_workers):
+    def _check_parallel(self, engine_path, pending, options, max_workers):
         tried = set()
         while not self._stop.is_set():
             todo = [b for b in pending() if b.id not in tried]
@@ -696,7 +715,7 @@ class BlunderScanner:
                 tried.add(bl.id)
             with self._lock:
                 self._status.update(state="checking", done=0, total=len(todo))
-            self._check_round_parallel(engine_path, todo, depth, max_workers)
+            self._check_round_parallel(engine_path, todo, options, max_workers)
             if self.on_change:
                 self.on_change()
 
