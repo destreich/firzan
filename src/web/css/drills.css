@@ -1805,15 +1805,21 @@ input.queue-search {
   max-height: none;
 }
 .app-shell.zen-focus #page-drills .variation-card .var-head {
-  flex-wrap: nowrap;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.35rem;
   padding-inline: 0.65rem;
+}
+.app-shell.zen-focus #page-drills .variation-card .var-toggle {
+  white-space: nowrap;
 }
 .app-shell.zen-focus #page-drills .variation-card .var-controls {
   gap: 0.15rem;
-  flex-shrink: 0;
 }
-.app-shell.zen-focus #page-drills .variation-card :is(#btn-open-lichess, #btn-copy-fen, #btn-copy-pgn) span {
+.app-shell.zen-focus #page-drills .variation-card .var-controls .btn-xs:not(.btn-step) {
+  padding-inline: 0.34rem;
+}
+.app-shell.zen-focus #page-drills .variation-card #btn-open-lichess span,
+.app-shell.zen-focus #page-drills .variation-card :is(#btn-copy-fen, #btn-copy-pgn) svg {
   display: none;
 }
 .app-shell.zen-focus #page-drills .coach-column::after {

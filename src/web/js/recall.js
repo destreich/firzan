@@ -84,13 +84,13 @@ mixinMethods(FirzanApp, class Recall {
       button("Cancel", () => {this._calc = null; this.actionRestart();}, "Drop the line you entered and go back to the start");
     }
     if (this.drillState === "completed" && this.drillRecorded && !this.study?.replay) {
+      // After a miss or an assisted review only Again or Hard: seeing the answer isn't recalling it
+      const ceiling = this._regradeCeiling();
       const gradeLbl = document.createElement("span");
       gradeLbl.className = "review-grade-label";
       gradeLbl.textContent = "Grade:";
-      gradeLbl.title = "Recorded FSRS grade (press 1–4 to override)";
+      gradeLbl.title = `Recorded FSRS grade (press 1–${ceiling} to override)`;
       box.append(gradeLbl);
-      // After a miss or an assisted review only Again or Hard: seeing the answer isn't recalling it
-      const ceiling = this._regradeCeiling();
       for (const [i,label] of ["Again","Hard","Good","Easy"].entries()) {
         if (i+1 > ceiling) continue;
         const btn = button((i+1)+" "+label, () => this.actionMarkEasy(i+1), ["Mark as missed and schedule relearning.", "Record a difficult or assisted recall.", "Record a successful recall.", "Record an effortless recall."][i]);

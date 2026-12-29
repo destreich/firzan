@@ -174,7 +174,12 @@
 .gv-title p .btn { flex-shrink: 0; }
 .gv-title p span + .btn { margin-left: auto; }
 .gv-title [data-bk="delete"], .gv-title [data-delete] { color: color-mix(in srgb, var(--bad) 65%, var(--text-muted)); }
-.gv-title [data-bk="delete"]:hover, .gv-title [data-delete]:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.gv-title [data-bk="delete"]:hover:not(:disabled),
+.gv-title [data-delete]:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--bad) 55%, var(--text-strong));
+  background: var(--bad-bg);
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+}
 .gv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.8rem; min-height: 2.2rem; padding: 0.25rem 0.85rem; background: var(--sidebar); color: var(--text-muted); font-size: var(--fs-sm); }
 .gv-head h2 { margin: 0; color: var(--text-strong); font-size: var(--fs-sm); font-weight: 600; }
 .gv-head > .btn, #gv-tools { margin-left: auto; }
@@ -208,9 +213,10 @@
   .gv-split { height: 2px; pointer-events: none; }
   .gv-list-head { flex-wrap: wrap; }
   .gv-games { max-height: 17rem; }
-  .gv-left { container-type: inline-size; padding-inline: 0.6rem; }
-  .gv-left > * { --board-size: round(down, min(100cqw - 10px, 70vh), 8px); }
-  [data-coords="outside"] .gv-left > * { --board-size: round(down, min(100cqw - 2.4rem, 70vh), 8px); }
+  .gv-left { container-type: inline-size; padding-inline: 0.6rem; --eval-pad: 0px; }
+  .gv-left.has-engine { --eval-pad: 16px; }
+  .gv-left > * { --board-size: round(down, min(100cqw - 10px - var(--eval-pad), 70vh), 8px); }
+  [data-coords="outside"] .gv-left > * { --board-size: round(down, min(100cqw - 2.4rem - var(--eval-pad), 70vh), 8px); }
   .gv-moves { flex: none; max-height: 60vh; }
 }
 /* A large zoom in a small window: the Explorer goes under the moves, and the two scroll together */
