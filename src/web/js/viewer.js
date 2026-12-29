@@ -442,6 +442,7 @@ mixinMethods(FirzanApp, class ViewerMethods {
       const hit = (name) => e.target.closest(`[data-${name}]`);
       let el;
       if ((el = hit("xp-view"))) this._xpSave({ view: el.dataset.xpView });
+      else if ((el = hit("xp-sort"))) this.gvXp._xpToggleSort(el.dataset.xpSort);
       else if (hit("xp-clear")) this._xpSave({ band: 0, era: 0 });
       else if (hit("xp-sources")) return void this.showPage("databases");
       else if (hit("xp-drill")) {

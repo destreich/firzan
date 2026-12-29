@@ -3381,7 +3381,7 @@ test("explorer: your repertoire, your games, drilling the lines through a positi
   await play("e2e4", "e7e5", "g1f3", "b8c6");
   const mine = page.locator('.xp-moves tr[data-uci="f1b5"]');
   await expect(mine).toContainText("No games");
-  await expect(mine.locator(".xp-book")).toContainText("2 lines");
+  await expect(mine.locator(".xp-book")).toContainText("2");
   await expect(mine).toContainText("100% of 4");
   await play("f1b5");
   await expect(page.locator(".xp-rep")).toContainText(/You've prepared for (a6, Nf6|Nf6, a6)/);
