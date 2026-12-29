@@ -104,7 +104,11 @@ class TestImport(unittest.TestCase):
         self.assertGreater(len(want), 300)
         for entries in want.values():
             position = reader.position(chess.Board(entries[0][2]))
-            self.assertEqual(list(reader.game_ids(position)), [g for g, _, _ in entries])
+            if position["top"] is None:
+                self.assertEqual(list(reader.game_ids(position)), [g for g, _, _ in entries])
+            else:
+                self.assertEqual(list(reader.game_ids(position)), [])
+                self.assertGreaterEqual(len(entries), refdb.TOP_FROM)
             cells, ratings = collections.defaultdict(collections.Counter), collections.defaultdict(list)
             for g, move, _ in entries:
                 cell, rating = cell_of(self.games[g].headers)
@@ -552,6 +556,41 @@ class TestReaderAndLibrary(unittest.TestCase):
             self.assertEqual(refdb.importer_exe(bin_dir), exact_exe)
             self.assertEqual(refdb.importer_exe(bin_dir), exact_exe)
             self.assertEqual(sha1_mock.call_count, 1)
+
+    def test_reader_format1_and_format2_top_threshold(self):
+        board = chess.Board()
+        key = chess.polyglot.zobrist_hash(board)
+        # Build a 150-game record: FORMAT=2 has precomputed top and no game_ids;
+        # FORMAT=1 has no top (since 150 < 5000) and stores game_ids instead.
+        rec_v2 = bytearray()
+        _put_varint(rec_v2, 150)
+        _put_varint(rec_v2, 0)  # 0 moves
+        for era_ids in ([0, 1], [1], []):
+            _put_varint(rec_v2, len(era_ids))
+            for gid in era_ids:
+                rec_v2.extend(struct.pack("<I", gid))
+
+        rec_v1 = bytearray()
+        _put_varint(rec_v1, 150)
+        _put_varint(rec_v1, 0)
+        for g in range(150):
+            _put_varint(rec_v1, 1 if g else 0)
+
+        f2 = os.path.join(self.tmp.name, "v2")
+        _write_key_db(f2, [key], records={key: bytes(rec_v2)}, fmt=2)
+        r2 = refdb.Reader(f2)
+        self.addCleanup(r2.close)
+        p2 = r2.position_by_key(key)
+        self.assertEqual(p2["top"], [[0, 1], [1], []])
+        self.assertEqual(list(r2.game_ids(p2)), [])
+
+        f1 = os.path.join(self.tmp.name, "v1")
+        _write_key_db(f1, [key], records={key: bytes(rec_v1)}, fmt=1)
+        r1 = refdb.Reader(f1)
+        self.addCleanup(r1.close)
+        p1 = r1.position_by_key(key)
+        self.assertIsNone(p1["top"])
+        self.assertEqual(list(r1.game_ids(p1)), list(range(150)))
 
 
 if __name__ == "__main__":

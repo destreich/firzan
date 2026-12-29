@@ -191,9 +191,13 @@ class Explorer:
         self._search = 0          # the newest search; an older one gives up
         self._found = collections.OrderedDict()   # (database, import time, key): the games of a rare position
 
-    def position(self, db_id, moves, search=False, start=""):
+    def position(self, db_id, moves, search=False, start="", games=True):
         """Everything the page shows for the position after `moves`. A rare position comes without its
         games ("search": true) until it's asked for with search=True."""
+        return self.position_with_board(db_id, moves, search=search, start=start, games=games)[0]
+
+    def position_with_board(self, db_id, moves, search=False, start="", games=True):
+        """Like `position`, also returning the final `chess.Board` so callers don't re-parse FEN."""
         board, keys, sans = _board(moves, start)
         name = opening_names.latest(keys)
         out = {
@@ -206,23 +210,24 @@ class Explorer:
         }
         ids = None
         with self.library.using(db_id) as reader:
-            found = reader.position(board)
+            found = reader.position_by_key(keys[-1])
             if found is None:
-                ids = self._rare(reader, db_id, board, keys[-1], search)
+                ids = self._rare(reader, db_id, board, keys, moves, search)
                 if ids is None:
                     out["search"] = True
-                    return out
+                    return out, board
                 found = self._replayed(reader, ids, keys[-1])
             for m in found["moves"]:
-                cells = [x for pair in sorted(m["cells"].items()) for x in pair]
+                cells = [x for pair in m["cells"].items() for x in pair]
                 if m["move"] is None:
                     out["ended"] = cells
                 else:
                     out["moves"].append({"uci": m["move"], "san": out["legal"][m["move"]], "cells": cells,
                                          "ratings": m["ratings"]})
-            out["top"] = found["top"] or self._top(reader, reader.game_ids(found) if ids is None else ids)
-            out["games"] = {i: reader.game(i, moves=False) for i in {i for top in out["top"] for i in top}}
-        return out
+            if games:
+                out["top"] = found["top"] or self._top(reader, reader.game_ids(found) if ids is None else ids)
+                out["games"] = {i: reader.game_summary(i) for i in {i for top in out["top"] for i in top}}
+        return out, board
 
     @staticmethod
     def _top(reader, ids):
@@ -233,7 +238,8 @@ class Explorer:
 
     # ------------------------------------------------------------------ rare positions
 
-    def _rare(self, reader, db_id, board, key, search):
+    def _rare(self, reader, db_id, board, keys, moves, search):
+        key = keys[-1]
         cache_key = (db_id, reader.meta["imported"], key)
         with self._lock:
             if cache_key in self._found:
@@ -241,12 +247,47 @@ class Explorer:
                 return self._found[cache_key]
         if not search:
             return None
-        ids = self._find(reader.folder, board, key)
+        ids = self._from_parent(reader, keys, moves)
+        if ids is None:
+            ids = self._find(reader.folder, board, key)
         with self._lock:
             self._found[cache_key] = ids
             while len(self._found) > 5000:
                 self._found.popitem(last=False)
         return ids
+
+    @staticmethod
+    def _from_parent(reader, keys, moves):
+        """Resolve an unindexed position directly from its parent's game list when possible.
+
+        If the previous position has its game list and exactly MIN_GAMES - 1 games played `moves[-1]`
+        from it, no other game can have transposed into this position (otherwise it would have reached
+        MIN_GAMES and been indexed). That avoids scanning the whole database with importer.exe.
+        """
+        if not moves or len(keys) < 2:
+            return None
+        parent = reader.position_by_key(keys[-2])
+        if parent is None or parent["list"][0] >= parent["list"][1]:
+            return None
+        last_uci = moves[-1]
+        entry = next((m for m in parent["moves"] if m["move"] == last_uci), None)
+        if entry is None or sum(entry["cells"].values()) != refdb.MIN_GAMES - 1:
+            return None
+        target = keys[-1]
+        matches = []
+        for i in reader.game_ids(parent):
+            game = reader.game(i)
+            if last_uci not in game["moves"]:
+                continue
+            b = chess.Board()
+            for uci in game["moves"]:
+                b.push_uci(uci)
+                if chess.polyglot.zobrist_hash(b) == target:
+                    matches.append(i)
+                    break
+            if len(matches) == refdb.MIN_GAMES - 1:
+                return matches
+        return None
 
     def _find(self, folder, board, key):
         """The games that reached a position, from a search of the whole database (importer.cs: Finder)."""
@@ -300,8 +341,11 @@ class Explorer:
             cells[cell] += 1
             if cell >= 51:
                 ratings[refdb.rating_group(cell)].append((game["white_elo"] + game["black_elo"]) / 2)
-        out = [{"move": m, "cells": dict(c), "ratings": {k: round(sum(v) / len(v)) for k, v in r.items()}}
-               for m, (c, r) in moves.items()]
+        out = [
+            {"move": m, "cells": dict(sorted(c.items())),
+             "ratings": {k: round(sum(v) / len(v)) for k, v in r.items()}}
+            for m, (c, r) in moves.items()
+        ]
         return {"moves": out, "top": None}
 
     def close(self):
@@ -315,11 +359,15 @@ class Explorer:
     def tree(self, db_id, moves, band=0, era=0, start=""):
         """The most played lines from a position, as nested moves: up to TREE_ROWS lines, TREE_COLUMNS
         moves deep. The line with the most games is always the next to grow."""
+        return self.tree_with_board(db_id, moves, band=band, era=era, start=start)[0]
+
+    def tree_with_board(self, db_id, moves, band=0, era=0, start=""):
+        """Like `tree`, also returning the starting `chess.Board` for `links.mark_tree`."""
         if band not in BANDS or era not in (0, 1, 2):
             raise ValueError("No such filter")
         board, _, _ = _board(moves, start)
         with self.library.using(db_id) as reader:
-            return {"lines": self._grow(reader, board, band, era)}
+            return {"lines": self._grow(reader, board, band, era)}, board
 
     @staticmethod
     def _grow(reader, start, band, era):
@@ -328,10 +376,10 @@ class Explorer:
 
         def open_node(node):
             nonlocal least
-            found = reader.position(node["board"])
+            found = reader.position_cells(chess.polyglot.zobrist_hash(node["board"]))
             if found is None:
                 return
-            played = [(m["move"], _count(m["cells"], band, era)) for m in found["moves"]]
+            played = [(move, _count(cells, band, era)) for move, cells in found]
             total = sum(sum(r) for _, r in played)
             if least is None:
                 # A line needs a fair part of the games: 0.2%, but no fewer than 10 where there are plenty

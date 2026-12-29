@@ -15,7 +15,8 @@ only during an import. A database is a folder in data/databases:
   offsets.bin  where each one's record starts in tree.bin (one more than the keys)
   tree.bin     the records: games, moves, then for each move its code (0: the game ended here), its
                (cell, games) pairs and an average rating per rated band and era; from TOP_FROM games on,
-               the top-rated games since ever, 2010 and 2020; last, every game that got here, as gaps
+               the top-rated games since ever, 2010 and 2020; below TOP_FROM, every game that got here,
+               as gaps
 
 A cell is (band * 17 + period) * 3 + result: see GameTable.CellOf in importer.cs.
 """
@@ -37,9 +38,9 @@ import chess.polyglot
 
 import common
 
-FORMAT = 1                 # bump when the files change: older databases then ask to be imported again
+FORMAT = 2                 # bump when the files change: older databases then ask to be imported again
 MIN_GAMES = 3              # importer.cs: Program.MinGames
-TOP_FROM = 5000            # importer.cs: Program.TopFrom
+TOP_FROM = 100             # importer.cs: Program.TopFrom
 MEMORY_MB = 640            # what the importer sorts at a time; more makes fewer passes
 # How much of an import's time goes into reading; the rest builds the index. PGN is text to work through.
 READ_SHARE = {".si5": 0.05, ".pgn": 0.4}
@@ -159,6 +160,7 @@ class Reader:
             raise
         self.game_count = len(self._games) // _GAME.size
         self.position_count = len(self._keys) // 8
+        self._top_from = TOP_FROM if self.meta.get("format", 1) >= 2 else 5000
         self._name_meta = {}
         for kind, buf in self._names.items():
             if len(buf) >= 4:
@@ -277,7 +279,7 @@ class Reader:
             at += 2 * len(groups)
             moves.append({"move": move_uci(code) if code else None, "cells": cells, "ratings": ratings})
         top = None
-        if games >= TOP_FROM:
+        if games >= self._top_from:
             top = []
             for _ in range(3):
                 n, at = _varint(buf, at)

@@ -4,11 +4,13 @@ import http.client
 import json
 import os
 import random
+import struct
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -22,7 +24,7 @@ import opening_names
 import refdb
 import scid5_sample
 import server
-from test_refdb import HAVE_COMPILER, cell_of, wait
+from test_refdb import HAVE_COMPILER, _put_varint, _write_strings, cell_of, wait
 
 
 def cells(flat):
@@ -366,6 +368,155 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(server.games_page_options({"panes": {"left": "x", "list": float("nan"), "other": 3, "note": True},
                                                     "list": {"book": "b"}, "game": None}), {"panes": {}})
         self.assertEqual(server.games_page_options([1]), {})
+
+
+class TestExplorerSynthetic(unittest.TestCase):
+    """Cross-platform Explorer tests on a synthetic FORMAT=2 database."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = os.path.join(self.tmp.name, "databases")
+        self.db_dir = os.path.join(self.root, "mini")
+        os.makedirs(self.db_dir)
+        self._build_db()
+        self.library = refdb.Library(self.root, os.path.join(self.tmp.name, "bin"))
+        self.addCleanup(self.library.close)
+        self.explorer = explore.Explorer(self.library)
+        self.addCleanup(self.explorer.close)
+
+    def _build_db(self):
+        # 5 games:
+        #   games 0, 1, 2: 1. e4 e5 2. Nf3
+        #   games 3, 4:    1. e4 c5 2. Nf3  -> after 1. e4, c5 was played by 2 games (MIN_GAMES - 1)!
+        lines = [
+            ["e2e4", "e7e5", "g1f3"],
+            ["e2e4", "e7e5", "g1f3"],
+            ["e2e4", "e7e5", "g1f3"],
+            ["e2e4", "c7c5", "g1f3"],
+            ["e2e4", "c7c5", "g1f3"],
+        ]
+        _write_strings(os.path.join(self.db_dir, "players.bin"), [f"P{i}" for i in range(6)])
+        _write_strings(os.path.join(self.db_dir, "events.bin"), ["Open"])
+        _write_strings(os.path.join(self.db_dir, "sites.bin"), ["Paris"])
+        _write_strings(os.path.join(self.db_dir, "rounds.bin"), ["1"])
+        moves_bin = bytearray()
+        games_bin = bytearray()
+        pos_entries = collections.defaultdict(list)
+        for gid, ucis in enumerate(lines):
+            first = len(moves_bin) // 2
+            board = chess.Board()
+            for uci in ucis:
+                mv = chess.Move.from_uci(uci)
+                pos_entries[chess.polyglot.zobrist_hash(board)].append((gid, mv))
+                moves_bin.extend(struct.pack("<H", mv.from_square | (mv.to_square << 6)))
+                board.push(mv)
+            pos_entries[chess.polyglot.zobrist_hash(board)].append((gid, None))
+            year = 2021 if gid % 2 == 0 else 2012
+            elo = 2400 + gid * 50
+            date = (year << 9) | (1 << 5) | 1
+            games_bin.extend(refdb._GAME.pack(first, gid, gid + 1, 0, 0, date, elo, elo, len(ucis), 1, 0, 0))
+        with open(os.path.join(self.db_dir, "moves.bin"), "wb") as f:
+            f.write(moves_bin)
+        with open(os.path.join(self.db_dir, "games.bin"), "wb") as f:
+            f.write(games_bin)
+
+        indexed = {k: v for k, v in pos_entries.items() if len(v) >= refdb.MIN_GAMES}
+        kbuf, obuf, tbuf = bytearray(), bytearray(), bytearray()
+        for key in sorted(indexed):
+            entries = indexed[key]
+            kbuf.extend(struct.pack("<Q", key))
+            obuf.extend(struct.pack("<Q", len(tbuf)))
+            rec = bytearray()
+            _put_varint(rec, len(entries))
+            by_move = collections.defaultdict(list)
+            for gid, mv in entries:
+                by_move[mv].append(gid)
+            ordered = sorted(by_move.items(), key=lambda item: (item[0] is None, -len(item[1])))
+            _put_varint(rec, len(ordered))
+            for mv, gids in ordered:
+                code = 0 if mv is None else (mv.from_square | (mv.to_square << 6))
+                rec.extend(struct.pack("<H", code))
+                cells_counter = collections.Counter()
+                ratings = collections.defaultdict(list)
+                for gid in gids:
+                    year = 2021 if gid % 2 == 0 else 2012
+                    elo = 2400 + gid * 50
+                    c = explore.cell_of(elo, elo, year, 1)
+                    cells_counter[c] += 1
+                    ratings[refdb.rating_group(c)].append(elo)
+                _put_varint(rec, len(cells_counter))
+                for c, cnt in sorted(cells_counter.items()):
+                    rec.append(c)
+                    _put_varint(rec, cnt)
+                for g in sorted(ratings):
+                    rec.extend(struct.pack("<H", round(sum(ratings[g]) / len(ratings[g]))))
+            prev = 0
+            for gid, _ in entries:
+                _put_varint(rec, gid - prev)
+                prev = gid
+            tbuf.extend(rec)
+        obuf.extend(struct.pack("<Q", len(tbuf)))
+        for name, data in (("keys.bin", kbuf), ("offsets.bin", obuf), ("tree.bin", tbuf)):
+            with open(os.path.join(self.db_dir, name), "wb") as f:
+                f.write(data)
+        with open(os.path.join(self.db_dir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "format": refdb.FORMAT, "name": "Mini", "renamed": False, "source": "",
+                "source_stamp": None, "imported": 1700000000.0, "size": 100,
+                "games": len(lines), "plies": 15, "positions": len(indexed),
+                "skipped": {"engine": 0, "custom_start": 0, "deleted": 0, "empty": 0, "unreadable": 0},
+                "seconds": 0.1,
+            }, f)
+
+    def test_games_flag_omits_top_and_games_table(self):
+        full = self.explorer.position("mini", ["e2e4"], games=True)
+        lite = self.explorer.position("mini", ["e2e4"], games=False)
+        self.assertEqual(lite["moves"], full["moves"])
+        self.assertEqual(lite["ended"], full["ended"])
+        self.assertEqual(lite["top"], [[], [], []])
+        self.assertEqual(lite["games"], {})
+        self.assertEqual(len(full["top"][0]), 5)
+        self.assertEqual(len(full["games"]), 5)
+        self.assertNotIn("site", next(iter(full["games"].values())))
+
+    def test_from_parent_resolves_rare_position_without_finder(self):
+        # 1. e4 c5 was played by exactly 2 games (MIN_GAMES - 1) from indexed parent 1. e4
+        first = self.explorer.position("mini", ["e2e4", "c7c5"])
+        self.assertTrue(first["search"])
+        with unittest.mock.patch.object(self.explorer, "_find", side_effect=AssertionError("must not invoke Finder")):
+            found = self.explorer.position("mini", ["e2e4", "c7c5"], search=True)
+        self.assertFalse(found["search"])
+        self.assertEqual([m["uci"] for m in found["moves"]], ["g1f3"])
+        self.assertEqual(sorted(found["games"]), [3, 4])
+
+    def test_tree_uses_position_cells_and_returns_expected_lines(self):
+        tree = self.explorer.tree("mini", [], band=0, era=0)
+        self.assertEqual(len(tree["lines"]), 1)
+        e4 = tree["lines"][0]
+        self.assertEqual((e4["uci"], e4["n"]), ("e2e4", 5))
+        self.assertEqual([k["uci"] for k in e4["kids"]], ["e7e5", "c7c5"])
+
+    def test_http_games_zero_query_param(self):
+        state = server.AppState(
+            settings_path=os.path.join(self.tmp.name, "settings.json"),
+            progress_path=os.path.join(self.tmp.name, "progress.json"),
+            sync_state_path=os.path.join(self.tmp.name, "sync.json"))
+        state.refdb = self.library
+        state.explorer = self.explorer
+        srv = server.DrillsServer(app_state=state, remote_options={
+            "discover": lambda: {"state": "stopped"}, "keep_awake": lambda on: None})
+        url = urllib.parse.urlparse(srv.start())
+        self.addCleanup(srv.stop)
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=15)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/explore?db=mini&moves=e2e4&games=0")
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(body["top"], [[], [], []])
+        self.assertEqual(body["games"], {})
+        self.assertEqual([m["uci"] for m in body["moves"]], ["e7e5", "c7c5"])
 
 
 if __name__ == "__main__":

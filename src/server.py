@@ -672,18 +672,15 @@ class AppState:
         games = self.links.games((games_gen, self.lichess.version, username.lower(), tuple(speeds), rated), load)
         return repertoire, games, links_mod.since(months, int(time.time() * 1000))
 
-    def explorer_position(self, db, moves, search=False, start=""):
+    def explorer_position(self, db, moves, search=False, start="", games=True):
         """A position on the Explorer page, with what your training has on it."""
-        out = self.explorer.position(db, moves, search=search, start=start)
-        repertoire, games, since = self._explorer_indexes()
-        out["yours"] = links_mod.position(chess.Board(out["fen"]), repertoire, games, since)
+        out, board = self.explorer.position_with_board(db, moves, search=search, start=start, games=games)
+        repertoire, my_games, since = self._explorer_indexes()
+        out["yours"] = links_mod.position(board, repertoire, my_games, since)
         return out
 
     def explorer_tree(self, db, moves, band, era, start=""):
-        out = self.explorer.tree(db, moves, band, era, start)
-        board = explore_mod.start_board(start)
-        for uci in moves:
-            board.push_uci(uci)
+        out, board = self.explorer.tree_with_board(db, moves, band, era, start)
         links_mod.mark_tree(out["lines"], board, self._explorer_repertoire())
         return out
 
@@ -1986,7 +1983,9 @@ def make_handler(app_state, api_token, allowed_hosts=None, remote=False, client_
                 elif path.endswith("game"):
                     out = explorer.game(db, int(q.get("id", -1)), moves, start)
                 else:
-                    out = app_state.explorer_position(db, moves, search=path.endswith("search"), start=start)
+                    games = str(q.get("games", "1")) != "0"
+                    out = app_state.explorer_position(
+                        db, moves, search=path.endswith("search"), start=start, games=games)
             except explore_mod.Superseded:
                 out = {"superseded": True}
             except (ValueError, IndexError) as exc:

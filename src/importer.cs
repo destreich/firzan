@@ -25,7 +25,7 @@ using System.Threading;
 
 static class Program {
     public const int MinGames = 3;        // positions reached by fewer games aren't indexed
-    public const int TopFrom = 5000;      // positions with this many games store their top-rated ones
+    public const int TopFrom = 100;       // positions with this many games store their top-rated ones
     public const int TopCount = 50;
 
     static int Main(string[] args) {
@@ -1606,10 +1606,13 @@ unsafe class IndexBuilder {
                     ratings[k][g] = rated[k][g] = 0;
                 }
             }
-            if (n >= Program.TopFrom) Top(e, r, n, games);
-            e.Room(n * 5);
-            uint last = 0;
-            for (int i = 0; i < n; i++) { e.Varint(r[i].Game - last); last = r[i].Game; }
+            if (n >= Program.TopFrom) {
+                Top(e, r, n, games);
+            } else {
+                e.Room(n * 5);
+                uint last = 0;
+                for (int i = 0; i < n; i++) { e.Varint(r[i].Game - last); last = r[i].Game; }
+            }
         }
 
         bool Before(int x, int y) {
@@ -1623,7 +1626,7 @@ unsafe class IndexBuilder {
             return cell / 51 * 3 + (period >= 15 ? 2 : period >= 13 ? 1 : 0);
         }
 
-        /// The highest-rated dated games of all time, since 2010 and since 2020
+        /// The highest-rated games of all time, since 2010 and since 2020 (unrated last, matching explore._top)
         void Top(Encoder e, Row* r, int n, GameTable games) {
             e.Room(3 * (2 + 4 * Program.TopCount));
             for (int era = 0; era < 3; era++) {
@@ -1631,7 +1634,7 @@ unsafe class IndexBuilder {
                 for (int i = 0; i < n; i++) {
                     uint g = r[i].Game;
                     int cell = games.Cell[g], sum = games.RatingSum[g];
-                    if (sum == 0 || cell / 3 % 17 == 0 || Group(cell) % 3 < era) continue;
+                    if (Group(cell) % 3 < era) continue;
                     if (best.Count == Program.TopCount && sum <= games.RatingSum[best[best.Count - 1]]) continue;
                     int at = best.Count;
                     while (at > 0 && games.RatingSum[best[at - 1]] < sum) at--;
