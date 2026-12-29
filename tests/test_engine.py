@@ -184,6 +184,41 @@ class TestGrader(unittest.TestCase):
         first = grader.grade("sf", START, "d2d4", "e2e4")
         self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4"), first)
         self.assertEqual(len(made), 1)
+        # Transposition with different move counters hits the fen4 cache
+        self.assertEqual(grader.grade("sf", START.replace(" 0 1", " 4 8"), "d2d4", "e2e4"), first)
+        # A cached full grade (need_best=True) also satisfies need_best=False
+        self.assertEqual(grader.grade("sf", START, "d2d4", "e2e4", need_best=False), first)
+        self.assertEqual(len(made[0].limits), 2)
+
+    def test_need_best_false_retry_cache_and_eval_store_skip_redundant_searches(self):
+        calls = []
+
+        class TrackingEngine(FakeEngine):
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                calls.append((multipv, [m.uci() for m in root_moves] if root_moves else None))
+                return super().analysis(board, limit, multipv=multipv, root_moves=root_moves)
+
+        evals = engine.EvalStore(None)
+        grader = engine.Grader(open_engine=lambda _p: TrackingEngine({"e2e4": 30, "d2d4": 25, "b1c3": -40, "g2g4": -150}),
+                               evals=evals)
+        self.addCleanup(grader.close)
+
+        # need_best=False runs only the pair search (no unrestricted search)
+        r1 = grader.grade("sf", START, "d2d4", "e2e4", need_best=False)
+        self.assertIsNone(r1["best"])
+        self.assertEqual(calls, [(2, ["d2d4", "e2e4"])])
+
+        # Retry on same position reuses cached game move e2e4 -> single-move search only
+        r2 = grader.grade("sf", START, "b1c3", "e2e4", need_best=False)
+        self.assertEqual(r2["verdict"], "decent")
+        self.assertEqual(calls[1:], [(None, ["b1c3"])])
+
+        # Pre-populate EvalStore at >= check_depth -> need_best=True skips unrestricted search
+        evals.put(START, {"cp": 30, "mate": None, "depth": engine.CHECK_DEPTH, "pv": [{"uci": "e2e4", "san": "e4"}]})
+        calls.clear()
+        r3 = grader.grade("sf", START, "g2g4", "e2e4", need_best=True)
+        self.assertEqual(r3["best"]["uci"], "e2e4")
+        self.assertEqual(calls, [(None, ["g2g4"])])  # only g2g4 searched; e2e4 cached, best from EvalStore
 
     def test_settings_set_the_search_and_the_strictness(self):
         # d4 gives up about 5.5 win-% points next to e4: decent normally, as good when lenient

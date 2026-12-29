@@ -192,6 +192,21 @@ def _score_out(score, turn):
     }
 
 
+def _score_out_from_eval(ev, turn):
+    """Convert an EvalStore entry (White POV) into `_score_out` format for `turn`, or None."""
+    if not isinstance(ev, dict):
+        return None
+    cp, mate = ev.get("cp"), ev.get("mate")
+    sign = 1 if turn == chess.WHITE else -1
+    if mate is not None:
+        mover_mate = mate * sign
+        mover_cp = MATE_CP if mover_mate > 0 else -MATE_CP
+        return {"cp": None, "mate": mate, "mover_cp": mover_cp, "mover_mate": mover_mate}
+    if cp is None:
+        return None
+    return {"cp": cp, "mate": None, "mover_cp": cp * sign, "mover_mate": None}
+
+
 def _open_engine(path):
     kwargs = {"timeout": OPEN_TIMEOUT}
     if os.name == "nt":
@@ -223,12 +238,14 @@ def search(eng, board, depth, stopped=None, **kwargs):
 class Grader:
     """Grades guesses against the game move; keeps one warm engine with an idle timeout."""
 
-    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT):
+    def __init__(self, open_engine=_open_engine, idle_timeout=GRADER_IDLE_TIMEOUT, evals=None):
         self._open = open_engine
         self._idle_timeout = float(idle_timeout) if idle_timeout is not None else 0.0
+        self._evals = evals
         self._lock = threading.Lock()
         self._closing = threading.Event()  # set while close() waits for a search to give up
         self._cache = OrderedDict()
+        self._move_cache = OrderedDict()   # (path, fen4, uci_or_best, depth, threads) -> score / (uci, score)
         self._eng = None
         self._eng_cfg = None   # (engine_path, threads, hash_mb)
         self._idle_timer = None
@@ -298,13 +315,26 @@ class Grader:
             self._eng_cfg = cfg
         return self._eng
 
-    def grade(self, engine_path, fen, move_uci, game_uci, options=None):
+    def _cache_move_locked(self, key, value):
+        self._move_cache[key] = value
+        self._move_cache.move_to_end(key)
+        while len(self._move_cache) > CACHE_SIZE * 4:
+            self._move_cache.popitem(last=False)
+
+    def _get_move_cached_locked(self, key):
+        if key in self._move_cache:
+            self._move_cache.move_to_end(key)
+            return self._move_cache[key]
+        return None
+
+    def grade(self, engine_path, fen, move_uci, game_uci, options=None, need_best=True):
         """Grade `move_uci` against `game_uci` in the position `fen`.
 
         Returns {"available": False, ...} without an engine (or when it fails), else the verdict
         ("better" | "equal" | "decent" | "miss"), the win % given up or gained, both evaluations
-        and the engine's pick. `options` (Options) sets the search and the strictness; searches
-        are cached by position and search settings, so a new strictness needs no new search.
+        and (when `need_best` is True) the engine's pick. `options` (Options) sets the search and
+        the strictness; searches are cached by position (without move counters) and search settings,
+        so retries and strictness changes avoid redundant searches.
         """
         options = options or Options()
         # Bad input is refused whether or not there is an engine
@@ -321,15 +351,19 @@ class Grader:
         if not engine_path:
             return {"available": False, "error": "No engine found"}
 
-        key = (engine_path, board.fen(), move.uci(), game.uci(), options.check_depth, options.threads)
+        fen4 = eval_key(board.fen())
+        key = (engine_path, fen4, move.uci(), game.uci(), options.check_depth, options.threads, bool(need_best))
+        # A cached result that already computed `best` also satisfies `need_best=False`
+        full_key = (engine_path, fen4, move.uci(), game.uci(), options.check_depth, options.threads, True)
         with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-                result, loss, gain = self._cache[key]
+            hit = key if key in self._cache else (full_key if not need_best and full_key in self._cache else None)
+            if hit is not None:
+                self._cache.move_to_end(hit)
+                result, loss, gain = self._cache[hit]
             else:
                 self._cancel_timer_locked()
                 try:
-                    result, loss, gain = self._run_locked(engine_path, board, move, game, options)
+                    result, loss, gain = self._run_locked(engine_path, board, fen4, move, game, options, need_best)
                 except (chess.engine.EngineError, chess.engine.EngineTerminatedError, OSError, TimeoutError) as exc:
                     self._close_locked()
                     return {"available": False, "error": f"The engine failed: {exc}"}
@@ -342,25 +376,94 @@ class Grader:
                     self._cache.popitem(last=False)
         return {**result, "verdict": classify(loss, gain, *options.limits)}
 
-    def _run_locked(self, engine_path, board, move, game, options):
-        """The two searches: (the result without its verdict, win % lost, win % gained)."""
-        turn = board.turn
-        eng = self._get_engine_locked(engine_path, options)
-        stopped = self._closing.is_set
-        pair = search(eng, board, options.check_depth, stopped, multipv=2, root_moves=[move, game])
-        best = search(eng, board, options.check_depth, stopped)[0]
+    def _saved_best(self, board, fen4, depth):
+        """Return (best_move, score_out, exact_depth) from EvalStore if deep enough, else None."""
+        if self._evals is None:
+            return None
+        ev = self._evals.get([board.fen()]).get(fen4)
+        if not ev or ev.get("depth", 0) < depth:
+            return None
+        pv = ev.get("pv") or ()
+        if not pv:
+            return None
+        try:
+            best_mv = chess.Move.from_uci(pv[0]["uci"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if best_mv not in board.legal_moves:
+            return None
+        score = _score_out_from_eval(ev, board.turn)
+        if score is None:
+            return None
+        return best_mv, score, ev.get("depth", 0) == depth
 
-        scores = {info["pv"][0]: info["score"] for info in pair if info.get("pv")}
-        if move not in scores or game not in scores:
-            raise chess.engine.EngineError("The engine did not evaluate both moves")
-        mine = _score_out(scores[move], turn)
-        theirs = _score_out(scores[game], turn)
+    def _run_locked(self, engine_path, board, fen4, move, game, options, need_best=True):
+        """Run only the searches needed for `(move, game)` and (if requested) the engine's top pick."""
+        turn = board.turn
+        depth, threads = options.check_depth, options.threads
+        stopped = self._closing.is_set
+        eng = None
+
+        def engine_handle():
+            nonlocal eng
+            if eng is None:
+                eng = self._get_engine_locked(engine_path, options)
+            return eng
+
+        def mkey(uci):
+            return (engine_path, fen4, uci, depth, threads)
+
+        # Step 1: Evaluate only whichever of `[move, game]` is not yet cached at this depth
+        mine = self._get_move_cached_locked(mkey(move.uci()))
+        theirs = self._get_move_cached_locked(mkey(game.uci()))
+        missing = [m for m, sc in ((move, mine), (game, theirs)) if sc is None]
+        if missing:
+            kw = {"root_moves": missing}
+            if len(missing) > 1:
+                kw["multipv"] = len(missing)
+            infos = search(engine_handle(), board, depth, stopped, **kw)
+            scores = {info["pv"][0]: info["score"] for info in infos if info.get("pv")}
+            for m in missing:
+                if m not in scores:
+                    raise chess.engine.EngineError("The engine did not evaluate both moves")
+                sc = _score_out(scores[m], turn)
+                self._cache_move_locked(mkey(m.uci()), sc)
+                if m == move:
+                    mine = sc
+                else:
+                    theirs = sc
+
+        # Step 2: If `best` is needed, resolve via per-move cache -> EvalStore -> unrestricted search.
+        # Running after Step 1 lets the unrestricted search benefit from the TT populated above,
+        # and keeps `move` vs `game` scores apples-to-apples from restricted searches.
+        best_move, best_score = None, None
+        if need_best:
+            best_key = (engine_path, fen4, "__best__", depth, threads)
+            cached_best = self._get_move_cached_locked(best_key)
+            if cached_best is not None:
+                best_move, best_score = cached_best
+            else:
+                saved = self._saved_best(board, fen4, depth)
+                if saved is not None:
+                    best_move, best_score, _ = saved
+                    self._cache_move_locked(best_key, (best_move, best_score))
+                else:
+                    best_info = search(engine_handle(), board, depth, stopped)[0]
+                    best_move = best_info.get("pv", [None])[0] if best_info.get("pv") else None
+                    if best_move is not None:
+                        best_score = _score_out(best_info["score"], turn)
+                        self._cache_move_locked(best_key, (best_move, best_score))
+                        if self._evals is not None and not ended(board):
+                            self._evals.put(board.fen(), {
+                                **position_eval(board, best_info), "depth": depth,
+                                "pv": san_line(board, best_info.get("pv", [])[:SAVED_PV_PLIES]),
+                            })
+
         diff = win_pct(theirs["mover_cp"]) - win_pct(mine["mover_cp"])
         loss = max(0.0, diff)
         gain = max(0.0, -diff)
         move_out = {"uci": move.uci(), "san": board.san(move), **mine}
         game_out = {"uci": game.uci(), "san": board.san(game), **theirs}
-        best_move = best.get("pv", [None])[0] if best.get("pv") else None
         if mine["mover_cp"] > theirs["mover_cp"]:
             pair_best = move_out
         elif theirs["mover_cp"] > mine["mover_cp"]:
@@ -368,10 +471,11 @@ class Grader:
         else:
             pair_best = move_out if best_move == move else game_out
         best_out = None
-        if best_move is not None:
-            cand = {"uci": best_move.uci(), "san": board.san(best_move), **_score_out(best["score"], turn)}
-            # Keep `best` consistent with the pair comparison: the two searches can
-            # differ slightly and otherwise claim a lower-scored move is the engine's pick.
+        if need_best and best_move is not None and best_score is not None:
+            cand = {"uci": best_move.uci(), "san": board.san(best_move), **best_score}
+            # Keep `best` consistent with the pair comparison: searches at different depths
+            # (e.g. a deeper EvalStore hit) or aspiration windows can otherwise claim a
+            # lower-scored move is the engine's pick.
             if best_move not in (move, game) and cand["mover_cp"] > pair_best["mover_cp"]:
                 best_out = cand
             else:
