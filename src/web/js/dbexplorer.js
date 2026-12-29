@@ -117,7 +117,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
       _abort: null, _treeAbort: null, _treePending: null, _treeGen: 0, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
-      sort: "games", sortDir: "desc",
+      sort: "games", sortDir: "desc", gameResult: "all", gameSort: "rating",
     };
     this.xpBoard = new window.ChessBoardWidget(document.getElementById("xp-board"), {
       onMove: (uci, san) => this._xpPlay([{ uci, san }]),
@@ -581,6 +581,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     else if ((el = hit("xp-sort"))) {
       this._xpToggleSort(el.dataset.xpSort);
       this._renderExplorer();
+    } else if ((el = hit("xp-gres"))) {
+      xp.gameResult = el.dataset.xpGres;
+      xp.allGames = false;
+      this._renderExplorer();
+    } else if ((el = hit("xp-gsort"))) {
+      xp.gameSort = el.dataset.xpGsort;
+      xp.allGames = false;
+      this._renderExplorer();
     } else if (hit("xp-all-games")) {
       xp.allGames = !xp.allGames;
       this._renderExplorer();
@@ -748,11 +756,23 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     return out;
   }
 
-  _xpTopGames() {
-    const { data, band, era } = this.xp;
-    const games = data.top[era].map((id) => data.games[id]);
-    if (!band) return games;
-    return games.filter((g) => g.white_elo && g.black_elo && (g.white_elo + g.black_elo) / 2 >= XP_BAND_FLOOR[band]);
+  _xpTopGames(applyResult = true) {
+    const { data, band, era, gameResult, gameSort } = this.xp;
+    let games = data.top[era].map((id) => data.games[id]).filter(Boolean);
+    if (band) {
+      games = games.filter((g) => g.white_elo && g.black_elo && (g.white_elo + g.black_elo) / 2 >= XP_BAND_FLOOR[band]);
+    }
+    if (applyResult && gameResult && gameResult !== "all") {
+      games = games.filter((g) => g.result === gameResult);
+    }
+    const avg = (g) => (g.white_elo && g.black_elo ? (g.white_elo + g.black_elo) / 2 : 0);
+    const dateKey = (g) => (g.year || 0) * 10000 + (g.month || 0) * 100 + (g.day || 0);
+    return [...games].sort((a, b) => {
+      const dated = (a.year ? 0 : 1) - (b.year ? 0 : 1);
+      if (dated) return dated;
+      if (gameSort === "newest") return dateKey(b) - dateKey(a) || avg(b) - avg(a);
+      return avg(b) - avg(a) || dateKey(b) - dateKey(a);
+    });
   }
 
   // ------------------------------------------------------------- drawing
@@ -1279,18 +1299,28 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   }
 
   _xpGamesHtml(total) {
-    const games = this._xpTopGames();
-    if (!games.length) return "";
-    const shown = this.xp.allGames ? games : games.slice(0, XP_TOP_SHOWN);
-    const every = games.length === total;
-    const player = (name, elo) => `${escapeHtml(name || "Unknown")}${elo ? ` <span class="is-muted">${elo}</span>` : ""}`;
-    return `<div class="xp-pane"><div class="xp-head"><h2>${every ? "Games" : "Top games"}</h2><small>${every
-      ? "every game from here, highest rated first" : "highest rated from this position"}${this.xp.band || this.xp.era ? ", with your filters" : ""}</small>${games.length > XP_TOP_SHOWN
-      ? `<button type="button" class="btn btn-ghost btn-xs" data-xp-all-games>${this.xp.allGames ? "Show fewer" : `Show ${games.length}`}</button>` : ""}</div>
-      <table class="xp-table xp-games"><colgroup><col><col><col class="c-result"><col class="c-year"><col class="c-event"></colgroup>
-      <thead><tr><th>White</th><th>Black</th><th>Result</th><th class="num">Year</th><th class="xp-event">Event</th></tr></thead>
-      <tbody>${shown.map((g) => `<tr tabindex="0" data-game="${g.id}"><td>${player(g.white, g.white_elo)}</td><td>${player(g.black, g.black_elo)}</td>
-        <td class="xp-result">${g.result.replaceAll("1/2", "½")}</td><td class="num">${g.year || "·"}</td><td class="is-muted xp-event" title="${escapeHtml(g.event)}">${escapeHtml(g.event)}</td></tr>`).join("")}</tbody></table></div>`;
+    const baseGames = this._xpTopGames(false);
+    if (!baseGames.length) return "";
+    const games = this._xpTopGames(true);
+    const { gameResult = "all", gameSort = "rating", allGames, band, era } = this.xp;
+    const shown = allGames ? games : games.slice(0, XP_TOP_SHOWN);
+    const every = baseGames.length === total;
+    const resOpts = [["all", "All"], ["1-0", "1–0"], ["1/2-1/2", "½–½"], ["0-1", "0–1"]];
+    const sortOpts = [["rating", "Top rated"], ["newest", "Newest"]];
+    const pills = (attr, opts, cur) => `<div class="scope-switcher">${opts.map(([v, label]) =>
+      `<button type="button" class="scope-btn${v === cur ? " active" : ""}" data-${attr}="${v}" aria-pressed="${v === cur}">${label}</button>`).join("")}</div>`;
+    const player = (name, elo, won) => `${won ? `<b class="xp-winner">${escapeHtml(name || "Unknown")}</b>` : escapeHtml(name || "Unknown")}${elo ? ` <span class="is-muted">${elo}</span>` : ""}`;
+    const sub = every
+      ? `every game from here${band || era ? ", with your filters" : ""}`
+      : `the ${baseGames.length} highest rated${band || era ? ", with your filters" : ""}`;
+    const body = shown.length
+      ? `<table class="xp-table xp-games"><colgroup><col><col><col class="c-result"><col class="c-moves"><col class="c-year"><col class="c-event"></colgroup>
+        <thead><tr><th>White</th><th>Black</th><th>Result</th><th class="num">Moves</th><th class="num">Year</th><th class="xp-event">Event</th></tr></thead>
+        <tbody>${shown.map((g) => `<tr tabindex="0" data-game="${g.id}"><td>${player(g.white, g.white_elo, g.result === "1-0")}</td><td>${player(g.black, g.black_elo, g.result === "0-1")}</td>
+          <td class="xp-result">${g.result.replaceAll("1/2", "½")}</td><td class="num is-muted">${g.plies ? Math.ceil(g.plies / 2) : "·"}</td><td class="num">${g.year || "·"}</td><td class="is-muted xp-event" title="${escapeHtml(g.event)}">${escapeHtml(g.event)}</td></tr>`).join("")}</tbody></table>
+        ${games.length > XP_TOP_SHOWN ? `<div class="xp-games-foot"><button type="button" class="xp-link" data-xp-all-games>${allGames ? "Show fewer" : `Show all ${games.length}`}</button></div>` : ""}`
+      : `<div class="xp-note">No ${escapeHtml(gameResult.replaceAll("1/2", "½"))} games among the ${baseGames.length} stored here.</div>`;
+    return `<div class="xp-pane"><div class="xp-head xp-games-head"><h2>${every ? "Games" : "Model games"}</h2><small>${sub}</small><div class="xp-games-ctrl">${pills("xp-gres", resOpts, gameResult)}${pills("xp-gsort", sortOpts, gameSort)}</div></div>${body}</div>`;
   }
 
   _xpGameHtml() {

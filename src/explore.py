@@ -255,10 +255,10 @@ class Explorer:
 
     @staticmethod
     def _top(reader, ids):
-        """The highest-rated games of each era; those without both ratings come last."""
-        rows = [(-(we + be) if we and be else 0, i, year) for i, we, be, year in reader.ratings(ids)]
+        """The highest-rated games of each era; dated games outrank undated ones, and unrated come last."""
+        rows = [(0 if year else 1, -(we + be) if we and be else 0, i, year) for i, we, be, year in reader.ratings(ids)]
         rows.sort()
-        return [[i for _, i, year in rows if not since or year >= since][:TOP_COUNT] for since in (0, 2010, 2020)]
+        return [[i for _, _, i, year in rows if not since or year >= since][:TOP_COUNT] for since in (0, 2010, 2020)]
 
     # ------------------------------------------------------------------ rare positions
 

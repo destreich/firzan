@@ -649,6 +649,22 @@ class TestExplorerSynthetic(unittest.TestCase):
             resp3.read()
         self.assertEqual(resp3.getheader("Connection"), "close")
 
+    def test_top_games_deprioritizes_undated_entries(self):
+        class FakeReader:
+            @staticmethod
+            def ratings(_ids):
+                # Game 1 is undated (year=0) with inflated 2886 Elo; Game 2 is dated 2024 with 2800 Elo
+                return [
+                    (1, 2886, 2886, 0),
+                    (2, 2800, 2800, 2024),
+                    (3, 2750, 2750, 2005),
+                ]
+
+        top_all, top_2010, top_2020 = explore.Explorer._top(FakeReader(), [1, 2, 3])
+        self.assertEqual(top_all, [2, 3, 1])
+        self.assertEqual(top_2010, [2])
+        self.assertEqual(top_2020, [2])
+
 
 if __name__ == "__main__":
     unittest.main()
