@@ -16,6 +16,7 @@ import webbrowser
 
 import common
 import desktop
+import dialogs
 import server
 import updates
 
@@ -391,7 +392,7 @@ class _WebviewDialogProvider:
 
     def pick_folder(self, initial=None):
         if self.window is None:
-            return server._tk_pick_folder(initial)
+            return dialogs.pick_folder(initial)
         import webview
         directory = initial if initial and os.path.isdir(initial) else ""
         res = self.window.create_file_dialog(webview.FileDialog.FOLDER, directory=directory)
@@ -399,7 +400,7 @@ class _WebviewDialogProvider:
 
     def pick_games_file(self, initial=None):
         if self.window is None:
-            return server._tk_pick_games_file(initial)
+            return dialogs.pick_games_file(initial)
         return self._pick_file(initial, "PGN files and SCID 5 databases (*.pgn;*.si5)")
 
     def _pick_file(self, initial, kind):
