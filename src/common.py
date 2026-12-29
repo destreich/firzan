@@ -89,8 +89,35 @@ def atomic_write_json(path, payload, **how):
     atomic_write_bytes(path, text.replace("\n", os.linesep).encode("utf-8"))
 
 
+def replace_with_retry(src, dst):
+    """Atomically replace `dst` with `src`, retrying briefly if Windows AV or OneDrive holds a lock."""
+    for wait in (0.2, 0.5, 1.0, None):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def remove_with_retry(path):
+    """Remove `path`, ignoring FileNotFoundError and retrying briefly on Windows PermissionError."""
+    for wait in (0.2, 0.5, 1.0, None):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def atomic_write_bytes(path, data):
     """Replace a file in one go. A sync service or virus scanner may hold it for a moment."""
+    path = os.fspath(path)
     ensure_parent_dir(path)
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
@@ -100,12 +127,12 @@ def atomic_write_bytes(path, data):
                     f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
-                os.replace(tmp, path)
-                return
+                break
             except PermissionError:
                 if wait is None:
                     raise
                 time.sleep(wait)
+        replace_with_retry(tmp, path)
     finally:
         try:
             if os.path.exists(tmp):

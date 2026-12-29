@@ -299,7 +299,7 @@ class Library:
             source, target = self.path(kind, name), self._deleted_path(kind, name)
             if os.path.isfile(source):
                 common.ensure_parent_dir(target)
-                os.replace(source, target)
+                common.replace_with_retry(source, target)
             del self.books[f"{kind}/{name}"]
             self.deleted[f"{kind}/{name}"] = {**book, "title": title, "deleted": time.time()}
             self._save()
@@ -314,7 +314,7 @@ class Library:
             if not os.path.isfile(source):
                 raise ValueError(f"The file of that book is gone: {source}")
             common.ensure_parent_dir(target)
-            os.replace(source, target)
+            common.replace_with_retry(source, target)
             del self.deleted[key]
             self.books[key] = {k: v for k, v in book.items() if k not in ("title", "deleted")}
             self._save()

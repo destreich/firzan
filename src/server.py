@@ -757,7 +757,7 @@ class AppState:
             self._last_opening_undo = None
 
         ts = round(time.time(), 3)
-        self.ledger.moves.append((ts, {m["from"]: m["to"] for m in moves}))
+        self.ledger.add_moves(ts, {m["from"]: m["to"] for m in moves})
         try:
             common.ensure_parent_dir(self.rep_migration_log_path)
             with open(self.rep_migration_log_path, "a", encoding="utf-8") as f:

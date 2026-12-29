@@ -150,7 +150,7 @@ class Ledger:
                 try:
                     with closing(self._connect()) as source, closing(self._connect(tmp)) as dest:
                         source.backup(dest)
-                    os.replace(tmp, target)
+                    common.replace_with_retry(tmp, target)
                 finally:
                     try:
                         tmp.unlink(missing_ok=True)
@@ -193,6 +193,7 @@ class Ledger:
                     result["training"] = training.dashboard(app)
                     return result
             saved = copy.deepcopy(self.documents())
+            saved_moves = list(self.moves)
             undo = app._last_record_undo, app._last_opening_undo
             cards = app.exercises, app.exercises_by_id, app._missed_new_ids.copy()
             self.busy = True
@@ -226,6 +227,9 @@ class Ledger:
                 for key, store in self.stores.items():
                     store.data = saved[key]
                 self.events, self.extra = saved["events"], saved["extra"]
+                if len(self.moves) != len(saved_moves) or self.moves != saved_moves:
+                    self.moves = saved_moves
+                    self._moves_version += 1
                 self._ratings_cache.clear()
                 app._last_record_undo, app._last_opening_undo = undo
                 app.exercises, app.exercises_by_id, app._missed_new_ids = cards
@@ -257,6 +261,12 @@ class Ledger:
             ]
         except (OSError, ValueError, KeyError, TypeError):
             self.moves = []  # none yet, or unreadable: edited lines then show only their later reviews
+        self._moves_version += 1
+        self._ratings_cache.clear()
+
+    def add_moves(self, ts, mapping):
+        """Record a batch of repertoire line id migrations and invalidate cached ratings."""
+        self.moves.append((ts, dict(mapping)))
         self._moves_version += 1
         self._ratings_cache.clear()
 

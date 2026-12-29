@@ -145,11 +145,25 @@ class Other:
                 raise ValueError(f"{os.path.basename(self.path)} is too big")
             for i in infos:
                 parts = i.filename.split("/")
-                if re.search(r'[\\:<>"|?*\x00-\x1f]', i.filename) or any(p.strip(". ") != p or not p for p in parts):
+                if not _is_safe_zip_path(i.filename, parts):
                     raise ValueError(f"{os.path.basename(self.path)} has a file with an odd name")
                 if parts[0] == "library" and not i.filename.lower().endswith((".pgn", ".json")):
                     raise ValueError(f"{os.path.basename(self.path)} has a file that isn't a book")
             return {i.filename: z.read(i) for i in infos}
+
+
+_WINDOWS_DEVICE_RE = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$", re.IGNORECASE)
+
+
+def _is_safe_zip_path(filename, parts):
+    if re.search(r'[\\:<>"|?*\x00-\x1f]', filename):
+        return False
+    for p in parts:
+        if not p or p in (".", "..") or p.strip(". ") != p:
+            return False
+        if _WINDOWS_DEVICE_RE.match(p.split(".", 1)[0].rstrip(" ")):
+            return False
+    return True
 
 
 class Sharing:
@@ -505,7 +519,7 @@ class Sharing:
 
     def _put_library(self, files):
         app, root = self.app, self.app.library.root
-        root_norm = os.path.normpath(os.path.abspath(root))
+        root_norm = os.path.realpath(root)
         there = self._library_files()
         wanted = {}
         for name, data in files.items():
@@ -513,10 +527,13 @@ class Sharing:
                 wanted[name] = (app.rep_migration_log_path, data)
             elif name.startswith("library/"):
                 parts = name.split("/")[1:]
-                if not parts or any(p in ("", ".", "..") or "\\" in p for p in parts):
+                if not parts or not _is_safe_zip_path(name, parts):
                     continue
-                target = os.path.normpath(os.path.abspath(os.path.join(root_norm, *parts)))
-                if os.path.commonpath([root_norm, target]) != root_norm or target == root_norm:
+                target = os.path.realpath(os.path.join(root_norm, *parts))
+                try:
+                    if os.path.commonpath([root_norm, target]) != root_norm or target == root_norm:
+                        continue
+                except ValueError:
                     continue
                 wanted[name] = (target, data)
         for name, (path, data) in wanted.items():
@@ -524,10 +541,7 @@ class Sharing:
                 common.atomic_write_bytes(path, data)
         for name, path in there.items():
             if name not in wanted:
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+                common.remove_with_retry(path)
         for name, path in self._seen_files().items():
             if name in files:
                 common.atomic_write_bytes(path, files[name])
