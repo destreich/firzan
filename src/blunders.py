@@ -541,7 +541,8 @@ class BlunderScanner:
 
     def stop(self, timeout=5):
         self._stop.set()
-        t = self._thread
+        with self._lock:
+            t = self._thread
         if t is not None:
             t.join(timeout)
 
@@ -587,6 +588,8 @@ class BlunderScanner:
         def worker():
             eng = None
             try:
+                if self._stop.is_set():
+                    return
                 eng = self._open_configured(engine_path, depth, threads, syzygy_path)
                 fn(eng)
             except engine_mod.Stopped:

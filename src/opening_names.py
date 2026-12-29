@@ -5,21 +5,25 @@ newer copies of Lichess's a.tsv to e.tsv:  python src/opening_names.py <folder w
 """
 import os
 import sys
+import threading
 
 import chess.pgn
 import chess.polyglot
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "openings.tsv")
 _names = None
+_names_lock = threading.Lock()
 
 
 def names():
     """{position key: (eco, name)}, loaded when first needed."""
     global _names
     if _names is None:
-        with open(PATH, encoding="utf-8") as f:
-            rows = (line.rstrip("\n").split("\t") for line in f)
-            _names = {int(key, 16): (eco, name) for key, eco, name in rows}
+        with _names_lock:
+            if _names is None:
+                with open(PATH, encoding="utf-8") as f:
+                    rows = (line.rstrip("\n").split("\t") for line in f)
+                    _names = {int(key, 16): (eco, name) for key, eco, name in rows}
     return _names
 
 

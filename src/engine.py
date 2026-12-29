@@ -865,6 +865,7 @@ class GameAnalyzer:
         self.evals = evals or EvalStore()
         self._lock = threading.Lock()
         self._job = None
+        self._threads = set()
 
     def request(self, game_id, fens, engine_path, options=None, lines=False, depth=None, start=False):
         """Progress of `game_id`'s analysis, starting (or resuming) it if it isn't running: {"available",
@@ -906,7 +907,9 @@ class GameAnalyzer:
                 target=self._run, args=(job, list(fens), engine_path, options), daemon=True,
                 name=f"analysis-{game_id[:8]}",
             )
+            self._threads = {t for t in self._threads if t.is_alive()}
             self._job = job
+            self._threads.add(job["thread"])
             job["thread"].start()
             return self._progress(job)
 
@@ -915,12 +918,21 @@ class GameAnalyzer:
         its engine to close, for shutting down."""
         with self._lock:
             job = self._job
-            if not job or not job["thread"].is_alive() or (game_id is not None and job["game_id"] != game_id):
-                return False
-            job["stop"].set()
-        if wait:
-            job["thread"].join(wait)
-        return True
+            active = bool(job and job["thread"].is_alive() and (game_id is None or job["game_id"] == game_id))
+            if active:
+                job["stop"].set()
+            to_join = (
+                [t for t in self._threads if t.is_alive()] if game_id is None
+                else ([job["thread"]] if active else [])
+            )
+        if wait and to_join:
+            deadline = time.monotonic() + wait
+            for t in to_join:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                t.join(remaining)
+        return active
 
     def running(self):
         with self._lock:

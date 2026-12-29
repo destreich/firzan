@@ -772,6 +772,7 @@ class TestGameAnalyzer(unittest.TestCase):
 
         eng = CrashOnThirdEngine()
         evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
         analyzer = engine.GameAnalyzer(evals, open_engine=lambda _p: eng)
         analyzer.request("g1", self.fens, "sf")
         self._join(analyzer)
@@ -787,6 +788,7 @@ class TestGameAnalyzer(unittest.TestCase):
 
     def test_lines_true_upgrades_pvless_evals_and_truncates_long_pvs(self):
         evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
         evals.put(self.fens[0], {"cp": 10, "mate": None, "depth": 22})
 
         class LongPvEngine:
@@ -838,7 +840,9 @@ class TestGameAnalyzer(unittest.TestCase):
             def close(self):
                 closed.append(True)
 
-        analyzer = engine.GameAnalyzer(engine.EvalStore(self.store), open_engine=lambda _p: BlockingGameEngine())
+        evals = engine.EvalStore(self.store)
+        self.addCleanup(evals.close)
+        analyzer = engine.GameAnalyzer(evals, open_engine=lambda _p: BlockingGameEngine())
         analyzer.request("g1", self.fens, "sf")
         self.assertTrue(entered.wait(5))
         self.assertTrue(analyzer.stop("g1", wait=5.0))

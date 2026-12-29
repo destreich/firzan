@@ -676,7 +676,8 @@ class TestSettingsAndParseIssues(_TempServerBase):
         self.state.load_books()
 
     def test_games_with_unreadable_moves_are_reported(self):
-        self._put_book(PARSE_ISSUE_PGN)
+        with self.assertLogs("chess.pgn", level="ERROR"):
+            self._put_book(PARSE_ISSUE_PGN)
         self.assertEqual(self.state.book_problems["unreadable"], [{"book": "book", "count": 1}])
         self.assertEqual(self.state.db_stats["book"]["parse_issues"][0]["label"], "Broken / 7")
         row = next(d for d in self.state.get_state_payload()["databases"] if d["name"] == "book")

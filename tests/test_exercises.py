@@ -157,7 +157,8 @@ class TestParseIssues(unittest.TestCase):
 1. Ke1 *
 """
         issues = []
-        exs, n_games = exercises.load_pgn_text(pgn, db_name="book", issues=issues)
+        with self.assertLogs("chess.pgn", level="ERROR"):
+            exs, n_games = exercises.load_pgn_text(pgn, db_name="book", issues=issues)
         self.assertEqual(n_games, 2)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["game"], 1)
@@ -165,7 +166,8 @@ class TestParseIssues(unittest.TestCase):
         self.assertIn("illegal san: 'Kd3'", issues[0]["error"])
         # The readable game still yields its exercise; callers that don't ask get no issues list
         self.assertTrue(any(e.ref == "8" for e in exs))
-        exs2, _ = exercises.load_pgn_text(pgn, db_name="book")
+        with self.assertLogs("chess.pgn", level="ERROR"):
+            exs2, _ = exercises.load_pgn_text(pgn, db_name="book")
         self.assertEqual(len(exs2), len(exs))
 
     def test_find_decisive_stop_ply(self):

@@ -491,9 +491,11 @@ class TestGamesApi(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx:
             self._get("/api/game/game:nope")
         self.assertEqual(ctx.exception.code, 404)
+        ctx.exception.close()
         with self.assertRaises(HTTPError) as ctx:
             self._post("/api/game/record", {"game_id": "game:nope", "results": []})
         self.assertEqual(ctx.exception.code, 404)
+        ctx.exception.close()
 
 
 if __name__ == "__main__":
