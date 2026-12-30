@@ -351,12 +351,15 @@ class ChessBoardWidget {
   }
 
   setPieceSvgs(map) {
+    this._cancelDrag();
     this.piecesSvg = map || {};
-    this._renderPieces(true);
+    this._renderPieces(true, null, true);
   }
 
   _buildDom() {
     this.el.innerHTML = "";
+    this._pieceEls = {};
+    this._overlayKey = null;
     this.sqLayer = document.createElement("div");
     this.sqLayer.className = "sq-layer";
     this.el.appendChild(this.sqLayer);
@@ -458,7 +461,6 @@ class ChessBoardWidget {
     if (flipped !== null) this.flipped = flipped;
     if (orientationChanged) this._rebuildSquares();
 
-    const prevPieces = this.pieces;
     this.fen = fen;
     this.pieces = parseFenPieces(fen);
     this.interactive = interactive;
@@ -476,16 +478,17 @@ class ChessBoardWidget {
     }
 
     this._renderSquares();
-    this._renderPieces(orientationChanged || !animateFrom, animateFrom, prevPieces);
+    this._renderPieces(orientationChanged || !animateFrom, animateFrom, orientationChanged);
     this._renderOverlay();
   }
 
   flip() {
     this.flipped = !this.flipped;
     this._cancelPromotion();
+    this._cancelDrag();
     this._rebuildSquares();
     this._renderSquares();
-    this._renderPieces(true);
+    this._renderPieces(true, null, true);
     this._renderOverlay();
   }
 
@@ -559,14 +562,30 @@ class ChessBoardWidget {
     return div;
   }
 
-  _renderPieces(instant = true, animateFrom = null) {
-    this.pieceLayer.innerHTML = "";
-    this._pieceEls = {};
-
+  _renderPieces(instant = true, animateFrom = null, forceRebuild = false) {
     const animTo = !instant && animateFrom ? animateFrom.to : null;
     const animFrom = !instant && animateFrom ? animateFrom.from : null;
 
+    if (forceRebuild || !this._pieceEls) {
+      this.pieceLayer.innerHTML = "";
+      this._pieceEls = {};
+    }
+
+    // Reconcile pieces by square so unchanged SVG nodes stay in place instead of wiping and
+    // re-parsing all 32 inline SVGs on every move
+    for (const [sq, el] of Object.entries(this._pieceEls)) {
+      const sym = this.pieces[sq];
+      const keep = sym && el.dataset.sym === sym && sq !== animTo
+        && !el.classList.contains("gliding") && !el.style.transform
+        && !el.dataset.dragged && !el.dataset.captured;
+      if (!keep) {
+        el.remove();
+        delete this._pieceEls[sq];
+      }
+    }
+
     for (const [sq, sym] of Object.entries(this.pieces)) {
+      if (this._pieceEls[sq]) continue;
       const node = this._createPieceNode(sym, sq);
       this.pieceLayer.appendChild(node);
       this._pieceEls[sq] = node;
@@ -576,20 +595,36 @@ class ChessBoardWidget {
         const [toCol, toRow] = this._sqToColRow(sq);
         const dx = (fromCol - toCol) * 100;
         const dy = (fromRow - toRow) * 100;
-        node.style.transform = `translate(${dx}%, ${dy}%)`;
-        // Force layout, then smoothly glide to 0,0 and clear transform when settled so SVG renders natively crisp
-        void node.offsetWidth;
-        node.classList.add("gliding");
-        node.style.transform = "translate(0%, 0%)";
-        node.addEventListener("transitionend", () => {
-          node.classList.remove("gliding");
-          node.style.transform = "";
-        }, { once: true });
+        if (dx || dy) {
+          node.style.transform = `translate(${dx}%, ${dy}%)`;
+          // Force layout, then smoothly glide to 0,0 and clear transform when settled so SVG renders natively crisp
+          void node.offsetWidth;
+          node.classList.add("gliding");
+          node.style.transform = "translate(0%, 0%)";
+          node.addEventListener("transitionend", () => {
+            node.classList.remove("gliding");
+            node.style.transform = "";
+          }, { once: true });
+        }
       }
     }
   }
 
-  _renderOverlay() {
+  _overlaySignature() {
+    return JSON.stringify([
+      this.flipped,
+      [...this.userCircles],
+      [...this.userArrows],
+      this.arrows,
+      this.nagBadge,
+    ]);
+  }
+
+  _renderOverlay(force = false) {
+    const key = this._overlaySignature();
+    if (!force && key === this._overlayKey) return;
+    this._overlayKey = key;
+
     const ns = "http://www.w3.org/2000/svg";
     this.svgOverlay.innerHTML = "";
 
@@ -719,6 +754,7 @@ class ChessBoardWidget {
     this.el.addEventListener("pointerdown", (e) => this._onPointerDown(e));
     window.addEventListener("pointermove", (e) => this._onPointerMove(e));
     window.addEventListener("pointerup", (e) => this._onPointerUp(e));
+    window.addEventListener("pointercancel", () => this._cancelDrag());
   }
 
   _drawColorForEvent(e) {
@@ -760,10 +796,13 @@ class ChessBoardWidget {
     // Otherwise check if clicked square has legal moves
     const targets = this._legalTargetsFrom(sq);
     if (targets.size > 0) {
+      const pieceEl = this._pieceEls[sq];
+      if (pieceEl?.dataset.dragged) return;
       this.selectedSq = sq;
       this._renderSquares();
-      const pieceEl = this._pieceEls[sq];
       if (pieceEl) {
+        pieceEl.classList.remove("gliding");
+        pieceEl.style.transform = "";
         this._drag = {
           from: sq,
           pieceEl,
@@ -821,22 +860,34 @@ class ChessBoardWidget {
       return;
     }
 
-    if (!this._drag) return;
+    if (e.button !== 0 || !this._drag) return;
     const drag = this._drag;
     this._drag = null;
 
     if (!drag.moved) return;
 
     drag.pieceEl.classList.remove("dragging");
+    drag.pieceEl.style.transform = "";
     const dropSq = this._clientToSq(e.clientX, e.clientY);
     const castleTo = dropSq && this._castleTarget(drag.from, dropSq);
-    if (dropSq && this._legalTargetsFrom(drag.from).has(dropSq)) {
-      this._commitAttempt(drag.from, dropSq);
-    } else if (castleTo) {
-      this._commitAttempt(drag.from, castleTo);
-    } else {
-      // Snap piece back cleanly with no lingering GPU transform
-      drag.pieceEl.style.transform = "";
+    const targetSq = dropSq && this._legalTargetsFrom(drag.from).has(dropSq) ? dropSq : castleTo;
+    if (targetSq) {
+      // Snap cleanly to the destination square at scale 1 with no lingering GPU transform while
+      // async callers (e.g. Explorer) fetch the next position; hide any captured piece so it never
+      // paints over the capturing piece, and keep promotions on their origin square so cancelling
+      // the promotion picker leaves the pawn cleanly in place
+      if (!this.legal[drag.from + targetSq + "q"]) {
+        const captured = this._pieceEls[targetSq];
+        if (captured && captured !== drag.pieceEl) {
+          captured.style.visibility = "hidden";
+          captured.dataset.captured = "1";
+        }
+        const [col, row] = this._sqToColRow(targetSq);
+        drag.pieceEl.style.left = `${col * 12.5}%`;
+        drag.pieceEl.style.top = `${row * 12.5}%`;
+        drag.pieceEl.dataset.dragged = "1";
+      }
+      this._commitAttempt(drag.from, targetSq);
     }
   }
 

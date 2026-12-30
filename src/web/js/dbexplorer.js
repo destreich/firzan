@@ -115,7 +115,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       start: "",              // the position the line starts from: a FEN, or "" for the start of the game
       line: [], at: 0,        // the moves on the page ({uci, san}), and how many of them are on the board
       treeId: "xp-tree", columns: 4, // where the tree is drawn, and how many moves deep
-      data: null, db: "", seen: new Map(), trees: new Map(), request: 0,
+      data: null, db: "", seen: new Map(), trees: new Map(), request: 0, fetching: false,
       _abort: null, _treeAbort: null, _treePending: null, _treeGen: 0, _movesCache: null,
       band: 0, era: 0, side: "white", view: "moves", chart: "year", game: null, allGames: false, searching: false,
       sort: "games", sortDir: "desc", gameResult: "all", gameSort: "rating", treeColor: "memory",
@@ -182,6 +182,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (e.key === "Enter" && e.target.matches("tr[tabindex]")) e.target.click();
     });
     on("xp-right", "pointerover", (e) => {
+      if (this.xp.loading || this.xp.game) return;
       const row = e.target.closest("[data-uci],[data-line]");
       const uci = row?.dataset.uci || row?.dataset.line?.split(" ")[0] || null;
       if (uci !== this._xpHot) {
@@ -332,7 +333,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // Play moves from the position on the board; ones that are already next in the line keep the rest of it
   _xpPlay(moves) {
     const xp = this.xp;
-    if (!xp.data || xp.game) return;
+    if (!xp.data || xp.game || xp.fetching) {
+      this.xpBoard._renderPieces();
+      return;
+    }
     for (const m of moves) {
       if (xp.line[xp.at]?.uci !== m.uci) xp.line = [...xp.line.slice(0, xp.at), m];
       xp.at++;
@@ -424,7 +428,8 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   // the position it starts from, if that isn't the start of the game; `back`: the page to return to.
   openInExplorer(line, at, side, start = "", back = null) {
     this.xp.request++; // a search still running is for the position before, and must not end up here
-    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null });
+    this.xp._abort?.abort();
+    Object.assign(this.xp, { line, at, start: this._isStandardStartFen(start) ? "" : start || "", game: null, data: null, loading: false, fetching: false });
     this._xpWantedSide = side === "Black" ? "black" : "white";
     this.showPage("explorer");
     this._xpBack = back;
@@ -466,6 +471,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     const current = () => request === xp.request;
     const show = (data) => {
       xp.data = data;
+      xp.fetching = false;
       xp.loading = data.search;
       xp.allGames = false;
       data.path.forEach((m, i) => { xp.line[i] = m; });
@@ -473,6 +479,11 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       if (!stay) document.getElementById("xp-right").scrollTop = 0;
     };
     if (sound) this._playMoveSound(sound.san, sound, this.xpBoard);
+    if (this._xpHot) {
+      this._xpHot = null;
+      this._xpArrows();
+    }
+    xp.fetching = true;
     xp.loading = true;
     const where = this._xpWhere();
     if (xp.view === "tree" && !xp.game) {
@@ -481,8 +492,10 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     try {
       await this._xpFetch(where, current, show, 150, controller.signal);
     } catch (err) {
-      if (!current() || err.name === "AbortError") return;
+      if (!current()) return;
+      xp.fetching = false;
       xp.loading = false;
+      if (err.name === "AbortError") return;
       // Back to the last position that worked
       xp.line = xp.data ? xp.data.path.slice() : [];
       xp.start = xp.data ? xp.data.start : "";
@@ -629,6 +642,14 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
   async _xpOpenGame(id) {
     const xp = this.xp;
     const request = ++xp.request;
+    xp._abort?.abort();
+    if (xp.fetching && xp.data) {
+      xp.line = xp.data.path.slice();
+      xp.start = xp.data.start || "";
+      xp.at = xp.line.length;
+    }
+    xp.fetching = false;
+    xp.loading = false;
     try {
       const data = await apiGet(`/api/explore/game?${new URLSearchParams({ ...this._xpWhere(), id })}`);
       if (request !== xp.request) return;
@@ -637,14 +658,16 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
       document.getElementById("xp-right").scrollTop = 0;
       this._xpShowGameMove();
     } catch (err) {
+      if (request !== xp.request) return;
       this.showToast(`Explorer: ${err.message}`, "bad", 6000);
+      if (xp.data) this._renderExplorer();
     }
   }
 
   _xpCloseGame() {
     this.xp.game = null;
     // Opening the game stopped a search that was still going
-    if (this.xp.data?.search) this._xpLoad();
+    if (this.xp.data?.search || this.xp.loading) this._xpLoad();
     else this._renderExplorer();
   }
 
@@ -823,6 +846,7 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     document.getElementById("xp-clear").disabled = !line.length && !game && !xp.start;
     document.getElementById("xp-fwd").disabled = game ? atEnd : atEnd && !this._xpMoves()[0]?.n;
 
+    this._xpHot = null;
     this._renderExplorerBoard();
     const lineEl = document.getElementById("xp-line");
     document.getElementById("xp-type-box").classList.toggle("hidden", Boolean(game));
@@ -838,7 +862,6 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
         : `<span class="xp-hint">${xp.start ? "Set-up position" : "Start position"}</span>`;
       lineEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
     }
-    this._xpHot = null;
     document.getElementById("xp-right").innerHTML = game ? this._xpGameHtml() : this._xpPositionHtml();
     if (game) this._xpShowGameMove();
     else if (xp.view === "tree" && !xp.data.search) this._xpLoadTree();
@@ -866,7 +889,9 @@ mixinMethods(FirzanApp, class DbExplorerMethods {
     if (!data) return [];
     if (game) return this.xpEngine.arrow();
     const arrow = (m, width, opacity) => ({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: "var(--accent)", width, opacity });
-    if (this._xpHot) return [arrow({ uci: this._xpHot }, 15, 0.92)];
+    // Only draw a hovered move if it is legal in the position currently on the board
+    const hot = this._xpHot && data.legal?.[this._xpHot] ? this._xpHot : null;
+    if (hot) return [arrow({ uci: hot }, 15, 0.92)];
     const moves = this._xpMoves();
     const total = xpSum(moves.map((m) => m.n)) || 1;
     return [...moves.slice(0, 4).filter((m) => m.n / total > 0.04)
