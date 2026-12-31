@@ -1,6 +1,32 @@
 # Firzan
 
-Spaced-repetition chess trainer for your own library of exercise books and opening repertoires, plus guess-the-move practice on annotated games and an explorer for big game databases. Books are PGN files; big databases are imported from PGN or SCID 5 (`.si5`). Scheduling uses FSRS-5.
+A chess training app for Windows, built around spaced repetition. It drills your opening repertoire and the exercises you've saved from books, and it lets you explore databases of millions of games.
+
+![The Openings page: a repertoire line to play on the board, and every line coloured by how well it's remembered (sample data)](docs/images/openings.png)
+
+## Why I built it
+I wanted a way to drill my opening repertoire, and to review the exercises I'd saved from chess books. It grew from there into a full chess program in the spirit of SCID, ChessBase and En Croissant, with Lichess integration and a focus on spaced repetition for learning.
+
+## What it does
+- **Drills** for exercises and opening lines, scheduled with FSRS-5 so each one comes back around when you're about to forget it.
+- **An explorer** for big game databases: what's played in any position, how it scores, and where your own repertoire has gaps.
+- **Lichess integration:** see which of your lines you actually meet, and turn your blunders into cards.
+- **Guess the Move** on annotated master games, a game and book editor, and Stockfish analysis throughout.
+
+![The Explorer on a main line of the Ruy Lopez, in a database of 13.4 million games: the moves played, how they score, their popularity over time, and the top-rated games](docs/images/explorer.png)
+
+## How it's built
+Python on the back end, plain JavaScript on the front end (no framework or build step), SQLite for training records, and a C# importer for the big databases.
+
+I designed and directed Firzan, and AI coding agents (Claude Code and Gemini) wrote the code. I decide what it should do, test it, and use it every day. My friend [mckeimic](https://github.com/mckeimic) worked on parts of it with me.
+
+A few design choices:
+- **Big databases get their own file format.** The importer reads a PGN or SCID 5 file once and writes indexed files that are looked up straight from disk. 13.4 million games took just under two minutes on my PC.
+- **Two PCs can't overwrite each other's data.** Each one writes only its own file to a shared folder and reads the others', so a sync service never has two versions of a file to choose from.
+- **Your books stay ordinary PGN files,** so you can take them to any other chess program.
+- **It's tested:** over 400 unit tests, and over 140 browser tests that use the real interface.
+
+To try it, go to [Setup & running](#setup--running). The rest of this page is the user guide, and [AGENTS.md](AGENTS.md) is for working on the code.
 
 The *firzan* is the counsellor of medieval Arabic chess, the piece that later became the queen. Until December 2026 the app was called SCID Drills.
 
