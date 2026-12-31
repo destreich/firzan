@@ -24,7 +24,7 @@ npx playwright test --fully-parallel --workers=5   # all browser tests: about 2 
 npx playwright test -g "part of a test's name"  # add --repeat-each=10 to see if it is flaky
 ```
 - Use `discover`: `python -m unittest tests.test_server` can't find the shared helpers in `tests/`.
-- CI may be switched off on GitHub (it was in December 2026, to save minutes). **A push without a red cross proves nothing, so run the checks yourself:** both linters and the unit tests for every change, and the browser tests that touch what you changed. Run all of them for changes to `core.js`, `util.js`, `drill.js`, `index.html` or shared styles.
+- CI runs everything on each push to `main` and on pull requests, but `main` is what the owner runs. **So run the checks yourself before you push:** both linters and the unit tests for every change, and the browser tests that touch what you changed. Run all of them for changes to `core.js`, `util.js`, `drill.js`, `index.html` or shared styles.
 - The code must work on Python 3.12 (ruff's target) as well as the newest version, which CI uses.
 
 ## Where things are

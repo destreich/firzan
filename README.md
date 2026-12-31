@@ -1,5 +1,7 @@
 # Firzan
 
+[![CI](https://github.com/destreich/firzan/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/destreich/firzan/actions/workflows/ci.yml)
+
 A chess training app for Windows, built around spaced repetition. It drills your opening repertoire and the exercises you've saved from books, and it lets you explore databases of millions of games.
 
 ![The Openings page: a repertoire line to play on the board, and every line coloured by how well it's remembered (sample data)](docs/images/openings.png)
@@ -294,7 +296,7 @@ ruff check src tests
 npm install
 npm run lint
 ```
-`.github/workflows/ci.yml` has GitHub Actions run both linters, the unit tests and the browser tests on every push to `main` and on pull requests. The workflow can be switched off on GitHub (Actions → CI), and is at the moment, so run them yourself before you push.
+`.github/workflows/ci.yml` has GitHub Actions run both linters, the unit tests and the browser tests on every push to `main` and on pull requests. It takes several minutes, so run them yourself before you push.
 
 ## Working on the code
 [AGENTS.md](AGENTS.md) has what to know before changing the app, for people and coding agents alike: which file does what, how to try things without touching your data, and what to watch out for.
