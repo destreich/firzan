@@ -275,3 +275,12 @@ npm run lint
 
 ## Frontend layout
 The frontend in `src/web/js/` is plain `<script>` files with no build step. `core.js` defines the `FirzanApp` class, and each feature file (`panes.js`, `queue.js`, `drill.js`, `explorer.js`, `games.js`, `stats.js`, `stats_games.js`, `stats_lichess.js`, `settings.js`, `sharing.js`, `updates.js`, `library.js`, `refdb.js`, `dbexplorer.js`, `xpengine.js`, `viewer.js`, `gamelist.js`, `bookeditor.js`, `evalgraph.js`, `insights.js`, `recall.js`, `today.js`) adds its methods to it via `mixinMethods()` in `util.js`. `board.js` is the board widget, and `main.js` starts the app. `index.html` sets the load order.
+
+## Licence and credits
+Firzan is copyright © 2026 Devon Streich and contributors. It is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any later version, and comes with no warranty.
+
+- **Contributor:** [mckeimic](https://github.com/mckeimic).
+- **[python-chess](https://github.com/niklasf/python-chess)** (GPL-3.0-or-later) handles the rules, PGN files and engine communication, and draws the pieces.
+- **[pywebview](https://pywebview.flowrl.com/)** (BSD 3-Clause) shows the app's window.
+- **Opening names** come from [Lichess's list](https://github.com/lichess-org/chess-openings), which is in the public domain.
+- **Fonts:** [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), both under the SIL Open Font License 1.1. The licence texts are next to the fonts in `src/web/fonts/`.
