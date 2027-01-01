@@ -13,15 +13,15 @@
 const FILES = "abcdefgh";
 const PROMO_ORDER = ["q", "r", "b", "n"];
 
-// Fjord Glass harmonized matte NAG badge fills (>= 5.0:1 contrast with white glyphs) & SCID 5.2
-// custom 100x100 SVG glyph outlines (from C:\Program Files\SCID 5.2\bin\tcl\board.tcl)
+// Exact En Croissant move-quality colors (the owner prefers them to softer ones that match the
+// theme) & SCID 5.2 custom 100x100 SVG glyph outlines (from C:\Program Files\SCID 5.2\bin\tcl\board.tcl)
 const NAG_MOVE_QUALITY = {
-  3: { sym: "!!", cls: "nag-brilliant", color: "#3c7782" },
-  1: { sym: "!",  cls: "nag-good",      color: "#3c7863" },
-  5: { sym: "!?", cls: "nag-interesting", color: "#577749" },
-  6: { sym: "?!", cls: "nag-dubious",   color: "#89683e" },
-  2: { sym: "?",  cls: "nag-mistake",   color: "#8e5939" },
-  4: { sym: "??", cls: "nag-blunder",   color: "#93585b" },
+  3: { sym: "!!", cls: "nag-brilliant", color: "#0c8599" },
+  1: { sym: "!",  cls: "nag-good",      color: "#099268" },
+  5: { sym: "!?", cls: "nag-interesting", color: "#66a80f" },
+  6: { sym: "?!", cls: "nag-dubious",   color: "#f08c00" },
+  2: { sym: "?",  cls: "nag-mistake",   color: "#e8590c" },
+  4: { sym: "??", cls: "nag-blunder",   color: "#e03131" },
 };
 
 const NAG_EVAL_MAP = {

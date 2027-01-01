@@ -146,14 +146,14 @@
   --sq-sel-dark: #75a676;
 }
 
-/* Move-quality text colors in Solution & Variations (harmonized matte slate chroma) */
+/* Move-quality colors in move lists and evaluation graphs: brighter than the theme on purpose */
 :root {
-  --nag-brilliant: #5ec2d4;
-  --nag-good: #5ec49f;
-  --nag-interesting: #8cc272;
-  --nag-dubious: #dba35c;
-  --nag-mistake: #dc8652;
-  --nag-blunder: #e58589;
+  --nag-brilliant: #22b8cf;
+  --nag-good: #20c997;
+  --nag-interesting: #82c91e;
+  --nag-dubious: #fab005;
+  --nag-mistake: #fd7e14;
+  --nag-blunder: #fa5252;
 }
 
 * {

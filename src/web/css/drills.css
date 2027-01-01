@@ -764,12 +764,12 @@
   background: var(--accent);
   color: var(--accent-fg) !important;
 }
-.mv-btn.active.nag-brilliant { background: color-mix(in srgb, var(--nag-brilliant) 58%, var(--seam)); color: #fff !important; }
-.mv-btn.active.nag-good { background: color-mix(in srgb, var(--nag-good) 58%, var(--seam)); color: #fff !important; }
-.mv-btn.active.nag-interesting { background: color-mix(in srgb, var(--nag-interesting) 58%, var(--seam)); color: #fff !important; }
-.mv-btn.active.nag-dubious { background: color-mix(in srgb, var(--nag-dubious) 60%, var(--seam)); color: #fff !important; }
-.mv-btn.active.nag-mistake { background: color-mix(in srgb, var(--nag-mistake) 62%, var(--seam)); color: #fff !important; }
-.mv-btn.active.nag-blunder { background: color-mix(in srgb, var(--nag-blunder) 62%, var(--seam)); color: #fff !important; }
+.mv-btn.active.nag-brilliant { background: #0c8599; color: #fff !important; }
+.mv-btn.active.nag-good { background: #099268; color: #fff !important; }
+.mv-btn.active.nag-interesting { background: #66a80f; color: #fff !important; }
+.mv-btn.active.nag-dubious { background: #d97706; color: #fff !important; }
+.mv-btn.active.nag-mistake { background: #d9480f; color: #fff !important; }
+.mv-btn.active.nag-blunder { background: #c92a2a; color: #fff !important; }
 
 .btn-reply-mode,
 .btn-start-mode {
